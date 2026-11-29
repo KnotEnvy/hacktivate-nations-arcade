@@ -1,6 +1,6 @@
-# HacktivateNations Arcade
+# Hacktivate Nation Arcade
 
-HacktivateNations Arcade is a Next.js + TypeScript arcade hub for modular retro mini-games. Players sign in, move between games, earn a shared currency, unlock tiers, and sync progression through Supabase.
+Hacktivate Nation Arcade is a development project from Hacktivate Nation Studios: a Next.js and TypeScript hub for retro mini-games. Players sign in, move between games, earn a shared currency, unlock tiers, and sync progression through Supabase.
 
 ## Current State
 
@@ -15,7 +15,7 @@ HacktivateNations Arcade is a Next.js + TypeScript arcade hub for modular retro 
 ## Installation
 
 ```bash
-git clone https://github.com/your-org/hacktivate-nations-arcade.git
+git clone https://github.com/KnotEnvy/hacktivate-nations-arcade.git
 cd hacktivate-nations-arcade
 npm install
 npm run type-check
@@ -100,3 +100,7 @@ GitHub Actions runs a production dependency audit before that required gate. The
 - Treat `src/games/registry.ts` as the source of truth for what is actually playable
 - Keep the live Supabase project, `supabase/001_init.sql`, and `src/lib/supabase.types.ts` aligned
 - Use `DOCS/VERCEL-PRODUCTION-RUNBOOK.md` and `DOCS/SUPABASE-PRODUCTION-RUNBOOK.md` before promoting a preview to production
+
+---
+
+**Hacktivate Nation Studios** · [Games & devlogs](https://hacktivatenation.itch.io/) · [YouTube](https://www.youtube.com/@hacktivatenation) · [Build updates on X](https://x.com/Hacktivate16708)
