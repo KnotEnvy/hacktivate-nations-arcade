@@ -1,12 +1,21 @@
 # Hacktivate Nation Arcade
 
-Hacktivate Nation Arcade is a development project from Hacktivate Nation Studios: a Next.js and TypeScript hub for retro mini-games. Players sign in, move between games, earn a shared currency, unlock tiers, and sync progression through Supabase.
+One arcade profile takes you from a round of Mini Golf to Speed Racer or Dungeon Crawl. Games share coins, unlocks and leaderboards, so changing cabinets doesn’t mean starting over.
+
+<p>
+  <img src="public/games/mini-golf/mini-golf-thumb.svg" width="112" alt="Mini Golf cabinet art">
+  <img src="public/games/speed-racer/speed-racer-thumb.svg" width="112" alt="Speed Racer cabinet art">
+  <img src="public/games/dungeon-crawl/dungeon-crawl-thumb.svg" width="112" alt="Dungeon Crawl cabinet art">
+</p>
+
+**[Run the arcade locally](#installation)** · [Browse the game registry](src/games/registry.ts) · [Studio games on itch.io](https://hacktivatenation.itch.io/)
+
+**What’s in the source:** 18 registered mini-games out of 27 catalog entries. The other nine are marked coming soon in the hub. This Next.js and TypeScript project uses Supabase for signed-in play and saved progression; the full hub requires a server, not a static GitHub Pages host.
 
 ## Current State
 
 - The arcade hub, progression loop, auth flow, trusted progression route, sync outbox, and leaderboard plumbing are already implemented.
-- `src/games/registry.ts` currently registers 17 playable games, including Speed Racer.
-- `src/data/Games.ts` still lists a broader 27-entry catalog, with the unregistered items rendered as coming soon in the UI.
+- The [game registry](src/games/registry.ts) maps each implemented game to its module. The [catalog](src/data/Games.ts) also includes upcoming cabinets.
 - The production UX is sign-in-first; the old guest gameplay/profile flow is no longer the intended path.
 - PWA install/offline claims are intentionally disabled until the required assets and service-worker surface are complete.
 - The production home route uses a lightweight boot shell and loads the full arcade hub, Supabase auth/sync clients, and procedural audio system dynamically for faster startup.
