@@ -236,41 +236,47 @@ export function scoreTable(
   ctx.fillStyle = '#2f7a47';
   ctx.fillRect(x0, top, label + col * 10, 34);
   text(ctx, 'Hole', x0 + 10, top + 18, 20, '#fff', 'left');
-  text(ctx, 'Par', x0 + 10, top + 52, 20, INK, 'left');
-  text(ctx, 'You', x0 + 10, top + 98, 20, INK, 'left');
-  text(ctx, 'Best', x0 + 10, top + 140, 20, '#7d5a35', 'left', 700);
+  text(ctx, 'Par', x0 + 10, top + 50, 20, INK, 'left');
+  text(ctx, 'Gold', x0 + 10, top + 76, 20, '#8a6410', 'left', 900);
+  text(ctx, 'Silver', x0 + 10, top + 102, 20, '#526070', 'left', 900);
+  text(ctx, 'You', x0 + 10, top + 143, 20, INK, 'left');
+  text(ctx, 'Best', x0 + 10, top + 185, 20, '#7d5a35', 'left', 700);
   for (let i = 0; i < 9; i++) {
     text(ctx, `${i + 1}`, colX(i), top + 18, 20, '#fff');
-    text(ctx, `${HOLES[i].par}`, colX(i), top + 52, 20, INK);
+    text(ctx, `${HOLES[i].par}`, colX(i), top + 50, 20, INK);
+    text(ctx, `${HOLES[i].gold}`, colX(i), top + 76, 20, '#8a6410', 'center', 900);
+    text(ctx, `${HOLES[i].silver}`, colX(i), top + 102, 20, '#526070', 'center', 900);
     if (card[i]) {
       ctx.save();
       if (i === fresh && pop < 1) {
         const s = 1 + (1 - pop) * 1.4;
-        ctx.translate(colX(i), top + 98);
+        ctx.translate(colX(i), top + 143);
         ctx.scale(s, s);
-        ctx.translate(-colX(i), -(top + 98));
+        ctx.translate(-colX(i), -(top + 143));
         ctx.globalAlpha = Math.min(1, pop * 2);
       }
-      scoreMark(ctx, colX(i), top + 98, card[i], HOLES[i].par);
+      scoreMark(ctx, colX(i), top + 143, card[i], HOLES[i].par);
       ctx.restore();
     }
-    text(ctx, best[i] ? `${best[i]}` : '-', colX(i), top + 140, 20, '#7d5a35', 'center', 700);
-    medal(ctx, colX(i), top + 186, 15, card[i] ? medalFor(card[i], HOLES[i].par) : 0);
+    text(ctx, best[i] ? `${best[i]}` : '-', colX(i), top + 185, 20, '#7d5a35', 'center', 700);
+    medal(ctx, colX(i), top + 224, 15, card[i] ? medalFor(card[i], HOLES[i]) : 0);
   }
-  const t = totals(card, HOLES.map(h => h.par));
+  const t = totals(card, HOLES);
   text(ctx, 'Total', colX(9), top + 18, 20, '#fff');
-  text(ctx, `${TOTAL_PAR}`, colX(9), top + 52, 20, INK);
-  text(ctx, t.strokes ? `${t.strokes}` : '-', colX(9), top + 98, 28, INK, 'center', 900);
+  text(ctx, `${TOTAL_PAR}`, colX(9), top + 50, 20, INK);
+  text(ctx, `${HOLES.reduce((sum, h) => sum + h.gold, 0)}`, colX(9), top + 76, 20, '#8a6410', 'center', 900);
+  text(ctx, `${HOLES.reduce((sum, h) => sum + h.silver, 0)}`, colX(9), top + 102, 20, '#526070', 'center', 900);
+  text(ctx, t.strokes ? `${t.strokes}` : '-', colX(9), top + 143, 28, INK, 'center', 900);
   ctx.strokeStyle = 'rgba(58, 39, 22, 0.28)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  for (const y of [70, 120, 160]) {
+  for (const y of [117, 169, 201]) {
     ctx.moveTo(x0, top + y);
     ctx.lineTo(x0 + label + col * 10, top + y);
   }
   for (let i = 0; i <= 10; i++) {
     ctx.moveTo(x0 + label + col * i, top);
-    ctx.lineTo(x0 + label + col * i, top + 210);
+    ctx.lineTo(x0 + label + col * i, top + 244);
   }
   ctx.stroke();
 }
@@ -385,6 +391,7 @@ export function drawRoundEnd(
   ctx: Ctx,
   card: readonly number[],
   best: readonly number[],
+  points: number,
   coins: number,
   newBest: boolean,
   unlocked: string | null,
@@ -393,7 +400,7 @@ export function drawRoundEnd(
   ctx.fillStyle = 'rgba(28, 16, 4, 0.55)';
   ctx.fillRect(0, 0, 800, 600);
   paper(ctx, { x: 24, y: 20, w: 752, h: 560 });
-  const t = totals(card, HOLES.map(h => h.par));
+  const t = totals(card, HOLES);
   const diff = t.strokes - t.par;
   text(ctx, 'Round complete', 400, 62, 36, INK, 'center', 900);
   text(
@@ -406,14 +413,13 @@ export function drawRoundEnd(
     'center',
     900
   );
-  scoreTable(ctx, 138, card, best, -1, 1);
-  const lineY = 392;
+  scoreTable(ctx, 132, card, best, -1, 1);
+  const lineY = 400;
   medal(ctx, 90, lineY + 6, 18, 3);
   text(ctx, `${t.golds} gold`, 118, lineY + 6, 22, INK, 'left');
   text(ctx, t.holeInOnes ? `${t.holeInOnes} ${t.holeInOnes === 1 ? 'hole' : 'holes'} in one` : `${t.birdies} holes under par`, 330, lineY + 6, 22, INK, 'center');
   coin(ctx, 532, lineY + 5, 13);
   text(ctx, coins < COIN_CAP ? `${coins} coins` : `Max ${coins} coins`, 554, lineY + 6, 24, INK, 'left', 900);
-  const points = best.reduce((sum, s, i) => sum + medalFor(s, HOLES[i].par), 0);
   const next = nextSkin(points);
   const news = unlocked
     ? `New ball unlocked: ${unlocked}!`

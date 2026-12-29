@@ -1,14 +1,16 @@
-// Best strokes per hole, rounds played and the chosen ball.
+// Best strokes and medals per hole, rounds played and the chosen ball.
 
 import { GameSave } from '@/games/shared/save/GameSave';
 import { BALL_SKINS } from '../content/balls';
 import { HOLES } from '../content/holes';
-import { STROKE_LIMIT, medalFor } from './scoring';
+import { STROKE_LIMIT, firstMedalFor, medalFor } from './scoring';
 
 export interface GolfSave {
   version: 1;
   /** Best strokes per hole; 0 = never finished. */
   best: number[];
+  /** Best medal ever earned per hole. Kept, so a harder target takes nothing back. */
+  medals: number[];
   bestRound: number;
   rounds: number;
   ball: string;
@@ -21,9 +23,15 @@ export function parseSave(raw: unknown): GolfSave {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const best = Array.isArray(r.best) ? r.best : [];
   const ball = BALL_SKINS.find(skin => skin.id === r.ball)?.id ?? 'classic';
+  const strokes = HOLES.map((_, i) => count(best[i], STROKE_LIMIT));
+  const medals = Array.isArray(r.medals) ? r.medals : null;
   return {
     version: 1,
-    best: HOLES.map((_, i) => count(best[i], STROKE_LIMIT)),
+    best: strokes,
+    // A save from before medals were stored keeps what its scores earned then.
+    medals: HOLES.map((hole, i) =>
+      medals ? Math.max(count(medals[i], 3), medalFor(strokes[i], hole)) : firstMedalFor(strokes[i], hole.par)
+    ),
     bestRound: count(r.bestRound, STROKE_LIMIT * HOLES.length),
     rounds: count(r.rounds, 1_000_000),
     ball,
@@ -32,10 +40,10 @@ export function parseSave(raw: unknown): GolfSave {
 
 export const golfSave = new GameSave<GolfSave>('mini-golf', parseSave);
 
-export const savedMedalPoints = (save: GolfSave): number =>
-  save.best.reduce((sum, strokes, i) => sum + medalFor(strokes, HOLES[i].par), 0);
+export const savedMedalPoints = (save: GolfSave): number => save.medals.reduce((sum, medal) => sum + medal, 0);
 
 export function recordHole(save: GolfSave, hole: number, strokes: number): boolean {
+  save.medals[hole] = Math.max(save.medals[hole], medalFor(strokes, HOLES[hole]));
   const old = save.best[hole];
   if (old && old <= strokes) return false;
   save.best[hole] = strokes;

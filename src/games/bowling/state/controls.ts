@@ -4,7 +4,7 @@
 import type { PressTracker } from '@/games/shared/input/PressTracker';
 import { LANE_HALF } from '../logic/oil';
 import { ARROW_Z } from '../logic/physics';
-import { boardOf, boardX } from '../render/alley';
+import { boardOf, boardX } from '../logic/boards';
 import { unproject } from '../render/camera';
 import type { Setting } from '../render/hud';
 import { buttonAt, type Button } from '../ui/buttons';

@@ -5,12 +5,23 @@ export const STROKE_LIMIT = 8;
 export type Medal = 0 | 1 | 2 | 3;
 export const MEDAL_NAMES = ['', 'Bronze', 'Silver', 'Gold'] as const;
 
-/** Gold is under par, silver par, bronze one over. */
-export function medalFor(strokes: number, par: number): Medal {
+/** What a hole asks: gold and silver are stroke counts, bronze is one over par. */
+export interface Target {
+  par: number;
+  gold: number;
+  silver: number;
+}
+
+export function medalFor(strokes: number, target: Target): Medal {
   if (strokes <= 0) return 0;
-  if (strokes < par) return 3;
-  if (strokes === par) return 2;
-  return strokes === par + 1 ? 1 : 0;
+  if (strokes <= target.gold) return 3;
+  if (strokes <= target.silver) return 2;
+  return strokes <= target.par + 1 ? 1 : 0;
+}
+
+/** The first, easier rule. Scores saved under it keep the medals it gave. */
+export function firstMedalFor(strokes: number, par: number): Medal {
+  return medalFor(strokes, { par, gold: par - 1, silver: par });
 }
 
 export function holeName(strokes: number, par: number): string {
@@ -57,7 +68,7 @@ export interface RoundTotals {
   medalPoints: number;
 }
 
-export function totals(card: readonly number[], pars: readonly number[]): RoundTotals {
+export function totals(card: readonly number[], holes: readonly Target[]): RoundTotals {
   const out: RoundTotals = {
     holes: card.length,
     strokes: 0,
@@ -69,10 +80,10 @@ export function totals(card: readonly number[], pars: readonly number[]): RoundT
   };
   card.forEach((strokes, i) => {
     out.strokes += strokes;
-    out.par += pars[i];
+    out.par += holes[i].par;
     if (strokes === 1) out.holeInOnes++;
-    if (strokes < pars[i]) out.birdies++;
-    const medal = medalFor(strokes, pars[i]);
+    if (strokes < holes[i].par) out.birdies++;
+    const medal = medalFor(strokes, holes[i]);
     if (medal === 3) out.golds++;
     out.medalPoints += medal;
   });
@@ -83,7 +94,7 @@ export const relative = (diff: number): string =>
   diff === 0 ? 'E' : diff > 0 ? `+${diff}` : `${diff}`;
 
 /** The leaderboard score: fewer strokes and more style score higher. */
-export const roundScore = (card: readonly number[], pars: readonly number[], pickups: number): number => {
-  const t = totals(card, pars);
+export const roundScore = (card: readonly number[], holes: readonly Target[], pickups: number): number => {
+  const t = totals(card, holes);
   return Math.max(0, t.par * 100 - t.strokes * 10 + pickups);
 };

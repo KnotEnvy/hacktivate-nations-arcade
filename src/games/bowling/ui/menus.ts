@@ -168,7 +168,7 @@ export function drawIntro(ctx: Ctx, time: number, focus: string, buttons: Button
   text(ctx, `${pattern.name} oil, ${pattern.feet} feet`, 551, 352, 19, INK_DIM, 'center', 350);
   text(ctx, pattern.tip, 551, 380, 19, INK, 'center', 356);
   text(ctx, rung < save.beaten ? `Your best here: ${save.bestByRival[rung]}` : 'Win by one pin to move up', 551, 410, 18, '#ffb45e', 'center', 350);
-  if (rival.reward && rung >= save.beaten) text(ctx, `Prize: ${BALLS[rival.reward].name} ball`, 400, 466, 21, INK);
+  if (rival.reward && rung >= save.beaten) text(ctx, `Prize: their ${BALLS[rival.reward].name} ball`, 400, 466, 21, INK);
   button(ctx, byId(buttons, 'back'), 'BACK', focus === 'back');
   button(ctx, byId(buttons, 'play'), 'BOWL', focus === 'play', 28);
 }

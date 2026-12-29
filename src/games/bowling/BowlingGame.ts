@@ -11,7 +11,7 @@ import { BALLS, BALL_ORDER, type BallId } from './content/balls';
 import { RIVALS } from './content/rivals';
 import { TRICKS } from './content/tricks';
 import type { VenueId } from './content/venues';
-import { bowl, finalScore, newMatch, rivalFrame, scoreBonus, type Call, type Match } from './logic/match';
+import { bowl, finalScore, newMatch, scoreBonus, type Call, type Match } from './logic/match';
 import { PATTERNS, type PatternId } from './logic/oil';
 import { ALL_PINS, mph, type Hit, type ShotResult, type Throw } from './logic/physics';
 import { ballUnlocked, bowlSave, totalStars, trickOpen, tricksCleared, type BowlSave } from './logic/save';
@@ -19,14 +19,16 @@ import { postedScore, scoreSheet } from './logic/scoring';
 import { project } from './render/camera';
 import { drawAim, drawBanner, drawCall, drawHeldBall, drawSetup, drawTrace, drawTurkey, WILD, type CallView } from './render/hud';
 import { drawPortrait, type Mood } from './render/portrait';
+import { drawRivalTurn, type RivalNote } from './render/rival';
 import { drawScene, pinCamera } from './render/scene';
 import { drawScoreboard, drawTrickBoard, type BoardRow } from './render/scoreboard';
 import { CONFIRM, Controls } from './state/controls';
 import { Deck, SWEEP_TIME } from './state/deck';
+import { RivalTurn, type RivalEvents } from './state/rivalTurn';
 import { buttonAt, navigate, type Button, type Direction } from './ui/buttons';
 import * as layout from './ui/layout';
 import * as menus from './ui/menus';
-import { plate, text, wrap } from './ui/paint';
+import { plate, text } from './ui/paint';
 
 export type Screen = 'title' | 'ladder' | 'intro' | 'tricks' | 'rack' | 'play';
 export type Phase = 'setup' | 'meter' | 'rolling' | 'call' | 'sweep' | 'rival' | 'result' | 'trickResult';
@@ -97,8 +99,8 @@ export class BowlingGame extends BaseGame {
   private mood = 0;
   private lastPower: number | null = null;
   private call: (CallView & { duration: number; next: Call | null }) | null = null;
-  private rivalShown = 0;
-  private rivalBalls: number[] = [];
+  private turn = new RivalTurn(() => this.rng());
+  private rivalNote: RivalNote | null = null;
   private result: ResultCard = { score: 0, rivalScore: 0, stats: [], news: [], coins: 0 };
   private hover = { x: -1, y: -1 };
   private rollIn = 0;
@@ -124,6 +126,8 @@ export class BowlingGame extends BaseGame {
     this.hitStop.reset();
     this.particles.clear();
     this.deck = new Deck(() => this.rng());
+    this.turn = new RivalTurn(() => this.rng());
+    this.rivalNote = null;
     this.match = newMatch();
     this.screen = 'title';
     this.phase = 'setup';
@@ -297,6 +301,7 @@ export class BowlingGame extends BaseGame {
 
   private startLeague(): void {
     this.mode = 'league';
+    this.turn.open(RIVALS[this.rung]);
     this.startGame(RIVALS[this.rung].pattern);
   }
 
@@ -355,7 +360,11 @@ export class BowlingGame extends BaseGame {
   }
 
   private updatePlay(dt: number): void {
-    const closeUp = this.phase === 'call' || (this.phase === 'rolling' && (this.deck.delivery?.ball.z ?? 0) > 430);
+    const theirs = this.phase === 'rival';
+    const ball = (theirs ? this.turn.deck : this.deck).delivery?.ball;
+    const closeUp = theirs
+      ? this.turn.step === 'call' || (this.turn.step === 'rolling' && (ball?.z ?? 0) > 430)
+      : this.phase === 'call' || (this.phase === 'rolling' && (ball?.z ?? 0) > 430);
     const rate = closeUp ? 4.5 : 6;
     this.zoom += ((closeUp ? 1 : 0) - this.zoom) * Math.min(1, dt * rate);
     if (this.deck.updateSweep(dt)) this.sound('setPins', 0.8);
@@ -377,7 +386,7 @@ export class BowlingGame extends BaseGame {
         if (this.deck.sweep < 0 && this.stateTime > SWEEP_TIME + 0.1) this.afterSweep();
         break;
       case 'rival':
-        this.updateRival();
+        this.updateRival(dt);
         break;
       case 'result': {
         const id = this.stateTime > 0.8 ? this.chosen(this.buttons()) : null;
@@ -627,8 +636,8 @@ export class BowlingGame extends BaseGame {
     if (this.mode !== 'trick') {
       const outcome = this.call!.next!.outcome;
       if (this.mode === 'league' && outcome.frameOver) {
-        this.rivalBalls = rivalFrame(this.match, RIVALS[this.rung], this.rng);
-        this.rivalShown = 0;
+        this.turn.begin(this.match);
+        this.rivalNote = null;
         this.phase = 'rival';
         this.stateTime = 0;
         this.call = null;
@@ -642,19 +651,54 @@ export class BowlingGame extends BaseGame {
     this.beginSetup();
   }
 
-  private updateRival(): void {
-    const due = Math.min(this.rivalBalls.length, Math.floor((this.stateTime - 0.35) / 0.55) + 1);
-    if (due > this.rivalShown) {
-      this.rivalShown = due;
-      const pins = this.rivalBalls[due - 1];
-      this.sound(pins >= 9 ? 'crash' : pins > 0 ? 'pin' : 'gutter', 0.4);
+  /** Their frame plays out quickly; one press bowls the rest of it unseen. */
+  private updateRival(dt: number): void {
+    this.knockIn = Math.max(0, this.knockIn - dt);
+    if (this.rivalNote) this.rivalNote.age += dt;
+    const skip = this.stateTime > 0.3 && (this.press.anyJustPressed(CONFIRM) || this.press.pointerJustPressed());
+    if (skip) {
+      this.turn.finish(this.match);
+      this.sound('select');
+    } else {
+      this.turn.update(dt, this.match, this.rivalEvents);
     }
-    const done = this.rivalShown === this.rivalBalls.length;
-    const skip = this.stateTime > 0.4 && (this.press.anyJustPressed(CONFIRM) || this.press.pointerJustPressed());
-    if (!skip && !(done && this.stateTime > 1.35 + this.rivalBalls.length * 0.55)) return;
-    this.rivalShown = this.rivalBalls.length;
+    if (this.turn.step !== 'done') return;
+    this.sound('tick');
     if (this.match.state.frame >= 10) this.finishMatch();
     else this.beginSetup();
+  }
+
+  private readonly rivalEvents: RivalEvents = {
+    release: stance => {
+      this.rivalNote = null;
+      this.struck = false;
+      this.sound('release', 0.45, project(stance, 0, 0).x);
+    },
+    hit: hit => this.rivalHit(hit),
+    ball: (felled, first, cleared) => {
+      const rival = RIVALS[this.rung];
+      const title = cleared ? (first ? 'STRIKE' : 'SPARE') : felled === 0 ? 'MISS' : `${felled} PIN${felled === 1 ? '' : 'S'}`;
+      const mood: Mood = cleared ? 'happy' : felled < (first ? 7 : 1) ? 'sad' : 'calm';
+      const quote = mood === 'happy' ? rival.cheer : mood === 'sad' ? rival.groan : '';
+      this.rivalNote = { title, quote, mood, age: 0 };
+      if (cleared) this.sound('cheer', 0.35);
+    },
+  };
+
+  private rivalHit(hit: Hit): void {
+    const at = project(hit.x, 5, hit.z);
+    const loud = Math.min(1, hit.power / 150);
+    if (hit.kind === 'ball-pin' && !this.struck) {
+      this.struck = true;
+      this.sound('crash', 0.3 + loud * 0.3, at.x);
+      this.shake.add(Math.min(0.25, hit.power / 600));
+      this.splinters(at.x, at.y, 4);
+    } else if (hit.kind === 'gutter') {
+      this.sound('gutter', 0.5, at.x);
+    } else if ((hit.kind === 'ball-pin' || hit.kind === 'pin-pin') && this.knockIn <= 0) {
+      this.sound('pin', 0.2 + loud * 0.3, at.x, 0.9 + this.rng() * 0.25);
+      this.knockIn = 0.05;
+    }
   }
 
   private finishMatch(): void {
@@ -758,10 +802,15 @@ export class BowlingGame extends BaseGame {
   private renderPlay(ctx: CanvasRenderingContext2D, buttons: Button[]): void {
     const lining = this.phase === 'setup' || this.phase === 'meter';
     const c = this.controls;
+    const theirs = this.phase === 'rival';
+    const deck = theirs ? this.turn.deck : this.deck;
     ctx.save();
     this.shake.apply(ctx);
     pinCamera(ctx, this.zoom);
-    drawScene(ctx, { venue: this.venue(), time: this.clock, mood: this.mood, deck: this.deck, zoom: this.zoom });
+    drawScene(ctx, { venue: this.venue(), time: this.clock, mood: this.mood, deck, zoom: this.zoom });
+    if (theirs && this.turn.step === 'ready') {
+      drawHeldBall(ctx, RIVALS[this.rung].bowler.ball, this.turn.stance, 0, this.clock);
+    }
     if (lining) {
       drawTrace(ctx, this.deck.trace);
       drawAim(ctx, c.stance, c.target, c.hook, this.clock);
@@ -808,7 +857,9 @@ export class BowlingGame extends BaseGame {
       drawCall(ctx, this.call);
       if (this.call.detail === 'TURKEY') drawTurkey(ctx, this.call.age);
     }
-    if (this.phase === 'rival') this.renderRival(ctx);
+    if (theirs) {
+      drawRivalTurn(ctx, { rival: RIVALS[this.rung], frame: this.turn.frame, note: this.rivalNote, touch: this.touchUi });
+    }
     if (this.phase === 'result') {
       menus.drawResult(ctx, {
         ...this.result,
@@ -844,15 +895,13 @@ export class BowlingGame extends BaseGame {
     const you: BoardRow = { name: 'YOU', rolls: this.match.rolls, frame: live ? Math.min(9, this.match.state.frame) : -1 };
     const rows = [you];
     if (this.mode === 'league') {
-      const hidden = this.phase === 'rival' ? this.rivalBalls.length - this.rivalShown : 0;
       rows.push({
         name: RIVALS[this.rung].short,
-        rolls: this.match.rivalRolls.slice(0, this.match.rivalRolls.length - hidden),
-        frame: this.phase === 'rival' ? Math.min(9, Math.max(0, this.match.rivalState.frame - 1)) : -1,
+        rolls: this.match.rivalRolls,
+        frame: this.phase === 'rival' ? this.turn.frame : -1,
       });
     }
-    const lanes = this.lanes();
-    const pattern = PATTERNS[lanes[this.lane % lanes.length].pattern];
+    const pattern = this.deck.oil.pattern;
     drawScoreboard(ctx, { rows, note: `${pattern.name} oil, ${pattern.feet} ft. ${pattern.tip}`, time: this.clock });
   }
 
@@ -872,27 +921,6 @@ export class BowlingGame extends BaseGame {
     else if (this.throws === 1) hint = 'The red line is your last ball';
     else if (this.throws === 2) hint = touch ? 'Drag the lane to move your aim' : 'Arrows change stance, aim and hook';
     if (hint && this.phase === 'setup') drawBanner(ctx, hint);
-  }
-
-  private renderRival(ctx: CanvasRenderingContext2D): void {
-    const rival = RIVALS[this.rung];
-    const shown = this.rivalBalls.slice(0, this.rivalShown);
-    const all = this.rivalShown === this.rivalBalls.length;
-    const total = shown.reduce((a, b) => a + b, 0);
-    const great = shown[0] === 10 || (all && shown.length > 1 && shown[0] + shown[1] === 10);
-    const mood: Mood = great ? 'happy' : all && total < 8 ? 'sad' : 'calm';
-    plate(ctx, 150, 214, 500, 160, 'rgba(36,17,9,0.95)', '#e8a93c', 20);
-    drawPortrait(ctx, rival.portrait, 232, 366, 148, mood);
-    let line = '';
-    if (shown.length) {
-      if (shown[0] === 10) line = shown.length > 1 ? shown.map(p => (p === 10 ? 'X' : String(p))).join('  ') : 'STRIKE';
-      else if (shown.length === 1) line = `${shown[0]} down`;
-      else if (shown[0] + shown[1] === 10) line = `${shown[0]}, then a spare`;
-      else line = `${shown[0]}, then ${shown[1]}`;
-    }
-    text(ctx, `${rival.nickname} bowls`, 470, 244, 20, '#d5bb92');
-    text(ctx, line, 470, 280, 32, great ? '#ffd27a' : '#fdf1d4', 'center', 320);
-    if (all && (great || total < 8)) wrap(ctx, `"${great ? rival.cheer : rival.groan}"`, 470, 322, 320, 19);
   }
 
   protected onDestroy(): void {

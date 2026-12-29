@@ -7,7 +7,7 @@ import { LANE_HALF } from '../logic/oil';
 import { ARROW_Z, BALL_R, mph, releaseSpeed } from '../logic/physics';
 import type { Button } from '../ui/buttons';
 import { arrow, heading, INK, INK_DIM, plate, star, text } from '../ui/paint';
-import { boardOf } from './alley';
+import { boardOf } from '../logic/boards';
 import { paintBall } from './ball';
 import { project, type Ctx } from './camera';
 
