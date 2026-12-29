@@ -25,6 +25,7 @@ import { PowerUp, PowerUpType } from '../entities/PowerUp';
 import type { ComboSystem } from '../systems/ComboSystem';
 import { NEAR_MISS_POINTS } from '../systems/ComboSystem';
 import type { FeverSystem } from '../systems/FeverSystem';
+import type { Lesson } from '../systems/Lesson';
 import type { PatternSpawner } from '../systems/PatternSpawner';
 import type { Progression } from '../systems/Progression';
 import { RUSH_LENGTH, RUSH_WARNING } from '../systems/Progression';
@@ -53,6 +54,8 @@ interface Internals {
   gems: Gem[];
   progression: Progression;
   spawner: PatternSpawner;
+  lesson: Lesson;
+  lastActed: number;
   combo: ComboSystem;
   fever: FeverSystem;
   takeHit(): void;
@@ -100,6 +103,9 @@ function rig() {
     seconds(READY_MIN_INPUT);
     press('Space');
     expect(g.gameState).toBe('play');
+    // The opening lesson has its own tests (opening.test.ts).
+    g.obstacles.length = 0;
+    g.lesson.reset();
   };
   return { h, g, keys, frame, seconds, press, touch, lift, play };
 }
@@ -718,6 +724,7 @@ describe('the economy', () => {
     expect(r.g.score - before).toBeLessThanOrEqual(2 * SURVIVAL_POINTS + 1);
 
     before = r.g.score;
+    r.g.lastActed = r.g.runTime; // a ship that has just moved
     r.g.coins.push(new Coin(laneCenter(2), SHIP_Y));
     r.frame();
     expect(r.g.pickups).toBe(1);
