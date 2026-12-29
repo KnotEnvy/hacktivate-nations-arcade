@@ -535,7 +535,9 @@ export class BlockDefenseGame extends BaseGame {
     // The crest choice lies over the sheet.
     const sheet = battle?.world.pending ? null : cell;
 
-    const hover = under?.info ? under.id : null;
+    // A lifted finger is over nothing: leave the studied card where it is.
+    const resting = this.touch && !tracker.pointerDown() && this.longInfo;
+    const hover = resting ? this.hover : under?.info ? under.id : null;
     if (hover !== this.hover) {
       this.hover = hover;
       this.dwell = 0;
@@ -594,7 +596,8 @@ export class BlockDefenseGame extends BaseGame {
         if (!(this.longInfo && this.touch)) this.press(under);
       }
       this.pressed = null;
-      if (this.touch) this.hover = null;
+      // What was held to be read stays up until the next touch.
+      if (this.touch && !this.longInfo) this.hover = null;
     }
   }
 

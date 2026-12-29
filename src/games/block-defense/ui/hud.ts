@@ -4,7 +4,7 @@
 import { CRESTS } from '../content/crests';
 import { ENEMIES } from '../content/enemies';
 import { BRANCH_B, BLUEPRINTS } from '../content/blueprints';
-import { PAINT_INFO } from '../content/pieces';
+import { PAINT_INFO, orient } from '../content/pieces';
 import { TOWERS, TOWER_KINDS, towerName } from '../content/towers';
 import type { BoardArt } from '../render/board';
 import { crestMark } from '../render/blocks';
@@ -169,7 +169,11 @@ function drawer(env: HudEnv): Widget[] {
         box(ctx, x, y, 68, 47, 7, chosen ? '#7a5537' : hot ? '#5c4230' : C.panel);
         if (chosen) frame(ctx, x + 1, y + 1, 66, 45, 6, C.brass, 2.5);
         ctx.globalAlpha = world.lays > 0 ? 1 : 0.35;
-        const big = piece.shape === 'i5' ? 11 : 13;
+        const cells = orient(piece.shape, piece.rot);
+        const wide = Math.max(...cells.map(c => c[0])) + 1;
+        const tall = Math.max(...cells.map(c => c[1])) + 1;
+        // As large as the slot allows, so it can be told apart on a phone.
+        const big = Math.min(19, Math.floor(Math.min(62 / wide, 41 / tall)));
         miniPiece(ctx, piece.shape, piece.rot, piece.paint, x + 34, y + 25, big);
         ctx.globalAlpha = 1;
         if (!env.touch) {
@@ -190,7 +194,7 @@ function drawer(env: HudEnv): Widget[] {
         color: world.lays > 0 ? C.cream : C.creamDim,
       });
       text(ctx, 'to lay', 322, y + 37, {
-        size: 14,
+        size: 16,
         color: C.creamDim,
         align: 'center',
       });
@@ -281,7 +285,7 @@ const heading = (value: string, sub?: string): Widget =>
     });
     if (sub) {
       text(ctx, sub, MID, SIDE.y + 40, {
-        size: 14,
+        size: 16,
         color: C.creamDim,
         align: 'center',
         max: W,
@@ -308,7 +312,7 @@ function placing(env: HudEnv): Widget[] {
       } else if (check.ok) {
         const doors = check.after.length;
         text(ctx, 'Way to box', MID, 236, {
-          size: 15,
+          size: 18,
           color: C.creamDim,
           align: 'center',
         });
@@ -406,7 +410,7 @@ function shop(env: HudEnv, cell: number): Widget[] {
         ctx.globalAlpha = unlocked && world.cogs >= cost ? 1 : 0.4;
         art.towers.portrait(ctx, kind, 1, null, x + 36, y + 36, 1.05);
         text(ctx, def.name, x + 35, y + 68, {
-          size: 14,
+          size: 16,
           align: 'center',
           max: 66,
         });
@@ -648,6 +652,44 @@ function outlook(env: HudEnv): Widget[] {
       },
     });
   });
+  if (building && rows.length <= 4) {
+    const later = [
+      ...new Set(
+        waveGroups(world.mapIndex, world.wave + 1).map(g => g.kind)
+      ),
+    ];
+    const last = !world.endless && world.wave + 1 >= mapOf(world).waves.length;
+    if (!last) {
+      const top = 112 + rows.length * 48;
+      widgets.push(
+        passive('later', X, top, W, 22, ctx => {
+          text(ctx, 'Then', MID, top + 10, {
+            size: 17,
+            color: C.creamDim,
+            align: 'center',
+          });
+        })
+      );
+      later.slice(0, 4).forEach((kind, i) => {
+        const x = X + (i % 2) * 75;
+        const y = top + 24 + Math.floor(i / 2) * 46;
+        widgets.push({
+          id: `later-${kind}`,
+          x,
+          y,
+          w: 71,
+          h: 43,
+          info: enemyInfo(kind),
+          press: () => undefined,
+          draw(ctx, hot) {
+            box(ctx, x, y, 71, 43, 8, hot ? '#5c4230' : 'rgba(47,30,18,0.6)');
+            const radius = ENEMIES[kind].boss ? 17 : 13;
+            art.toys.portrait(ctx, kind, x + 35, y + 23, radius, env.time);
+          },
+        });
+      });
+    }
+  }
   if (building) {
     widgets.push(
       button('reroll', X, 440, W, 46, {
