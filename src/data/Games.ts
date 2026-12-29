@@ -285,13 +285,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'sim-farm',
     title: 'Sim Farm',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard'],
+    thumbnail: '/games/sim-farm/sim-farm-thumb.jpg',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 250,
     tier: 4,
     category: 'Strategy',
     tagline: 'Plant, tend, turn a profit',
-    description: 'Coming soon!',
+    description:
+      'Three years to bring a sleepy valley back to life. Read the soil, the sky and the market, and make every bed count.',
   },
   {
     id: 'battle-arena',

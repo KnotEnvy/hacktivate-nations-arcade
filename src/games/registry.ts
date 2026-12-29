@@ -79,6 +79,7 @@ gameLoader.registerGame('dungeon-crawl', async () => {
 gameLoader.registerGame('rhythm-challenge', async () => {
   const { RhythmGame } = await import('./rhythm-challenge/RhythmGame');
   return new RhythmGame();
+});
 gameLoader.registerGame('sim-farm', async () => {
   const { SimFarmGame } = await import('./sim-farm/SimFarmGame');
   return new SimFarmGame();
