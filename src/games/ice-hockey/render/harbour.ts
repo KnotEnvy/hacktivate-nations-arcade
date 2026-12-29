@@ -2,6 +2,7 @@
 // the quay the ice is flooded on, floodlight towers and a crowd in the cold.
 // Painted in rink coordinates; anything that moves is drawn each frame.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng } from '@/games/shared/fx/juice';
 import type { Team } from '../content/teams';
 import { INK, makeLayer, roundRect, type Ctx } from './kit';
@@ -399,7 +400,9 @@ export function drawCrowd(
   roaring: boolean
 ): void {
   if (image) ctx.drawImage(image, CROWD.x, CROWD.y, CROWD.w, CROWD.h);
-  const flashes = roaring ? 9 : 2;
+  const { flashes: wanted, reducedMotion } = getPlayerSettings();
+  // Cameras in the crowd are flashes like any other.
+  const flashes = !wanted || reducedMotion ? 0 : roaring ? 9 : 2;
   const beat = Math.floor(time * 7);
   ctx.fillStyle = '#ffffff';
   for (let i = 0; i < flashes; i++) {

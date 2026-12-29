@@ -1,5 +1,6 @@
 // Composes a match: harbour, crowd, ice, scratches, players and effects.
 
+import { mark } from '@/games/shared/fx/comfort';
 import { createRng } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Team } from '../content/teams';
@@ -182,7 +183,8 @@ export class Scene {
     const target = m.phase === 'play' ? Math.max(0, near - 0.3) : 0.1;
     this.excitement += (target - this.excitement) * Math.min(1, dt * 2);
 
-    if (framing.replay) {
+    // The replay keeps the match camera when Reduce motion is on: no close-up.
+    if (framing.replay && !getPlayerSettings().reducedMotion) {
       this.view = this.camera.close(dt, m.puck, !this.replaying);
     } else {
       this.view = this.camera.follow(
@@ -330,14 +332,30 @@ export class Scene {
     }
     if (options.marker) this.drawUnderMarkers(ctx, m);
     this.drawPlayers(ctx, m);
+    this.outline(ctx, m);
     this.effects.draw(ctx);
     ctx.restore();
     drawSnow(ctx, this.time, view);
   }
 
+  /** High contrast: your skater, the puck and the opposition told by shape. */
+  private outline(ctx: Ctx, m: Match): void {
+    const mine = m.skaters[m.controlled];
+    const side = mine?.side ?? 0;
+    for (const s of m.skaters) {
+      if (s.active && s.side !== side) mark(ctx, 'danger', s.x, s.y, 21);
+    }
+    for (const g of m.goalies) {
+      if (g.side !== side) mark(ctx, 'danger', g.x, g.y, 24);
+    }
+    if (mine?.active) mark(ctx, 'player', mine.x, mine.y, 25);
+    mark(ctx, 'pickup', m.puck.x, m.puck.y, 13);
+  }
+
   private drawStand(ctx: Ctx): void {
     const lively = this.roar > 0 || this.excitement > 0.55;
-    const beat = Math.floor(this.time * (this.roar > 0 ? 7 : 2.4)) % 2;
+    const calm = getPlayerSettings().reducedMotion;
+    const beat = calm ? 0 : Math.floor(this.time * (this.roar > 0 ? 7 : 2.4)) % 2;
     const frame = this.roar > 0 ? (beat ? 2 : 1) : beat && lively ? 1 : 0;
     drawCrowd(ctx, this.crowd[frame], this.time, this.roar > 0);
     drawFestoon(ctx, this.festoon);
