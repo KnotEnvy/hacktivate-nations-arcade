@@ -151,6 +151,7 @@ export const LIGHTING = {
 // real dt so the world stays alive through the freeze.
 export const JUICE = {
   // Hit-stop lengths (seconds of frozen sim).
+  HITSTOP_HIT: 0.022,
   HITSTOP_KILL: 0.045,
   HITSTOP_BOSS_HIT: 0.03,
   HITSTOP_BOSS_KILL: 0.22,

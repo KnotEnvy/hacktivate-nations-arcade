@@ -3,7 +3,6 @@ import { BOON_TUNING } from '../data/boons';
 import { ENEMY_CONFIGS, spawnWeightsForFloor } from '../data/enemies';
 import { LEVEL_CAP, PROGRESSION } from '../data/progression';
 import { Rng } from '../dungeon/rng';
-import { CharacterStore } from '../persistence/CharacterStore';
 import { DraftPick, ProgressionController } from '../progression/ProgressionController';
 
 const WANT = ['str', 'weapon-specialization', 'death-blow', 'toughness', 'hardiness'];
@@ -14,11 +13,10 @@ const rank = (pick: DraftPick): number => {
 
 /** Pressure is what levelPressure() would say for a hero of this level. */
 function pressureAt(level: number): number {
-  const store = new ProgressionController();
-  store.load();
-  const hero = store.create('fighter', new Rng(1));
-  hero.level = level;
-  return store.levelPressure();
+  const progression = new ProgressionController();
+  progression.load();
+  progression.create('fighter', new Rng(1)).level = level;
+  return progression.levelPressure();
 }
 
 /** Swings to fell the average foe of a deep floor, and the hero's pool. */

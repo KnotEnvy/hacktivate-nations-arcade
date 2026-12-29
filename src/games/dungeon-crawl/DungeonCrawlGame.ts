@@ -72,6 +72,7 @@ import { renderStateScreen, ScreenState } from './rendering/screenRouter';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { playCue } from './audio/sfx';
 import { UiHits } from './ui/hits';
+import { InputBuffer } from './systems/InputBuffer';
 import { keepTabOnGame, TapInput } from './ui/tapInput';
 import { renderDarkness } from './rendering/lights';
 import { TileRenderer } from './rendering/TileRenderer';
@@ -120,6 +121,7 @@ export class DungeonCrawlGame extends BaseGame {
   private hits = new UiHits();
   private pad = new TapInput(() => this.services?.input);
   private sheetPage = 0;
+  private buffer = new InputBuffer();
   private releaseTab: (() => void) | null = null;
   private camX = 0;
   private camY = 0;
@@ -743,6 +745,7 @@ export class DungeonCrawlGame extends BaseGame {
     this.floatingText.update(dt); // real dt — numbers read through hit-stop
     const tap = this.pad.poll(dt, this.hits);
     if (tap) this.onTap(tap.x, tap.y);
+    if (this.state !== 'playing') this.buffer.clear(); // a menu press is not a swing
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
     this.merchantShop.tickFlash(dt); // Wave K — the buy-denial flash fades on real dt
 
@@ -1007,14 +1010,17 @@ export class DungeonCrawlGame extends BaseGame {
     const attackDown = input
       ? input.isKeyPressed('Space') || input.isKeyPressed('KeyJ')
       : false;
-    if (attackDown && !this.attackWas && this.player.trySwing()) {
+    const owed = this.buffer;
+    if (owed.want('attack', attackDown && !this.attackWas, dt) && this.player.trySwing()) {
+      owed.spend('attack');
       this.cue('sword_swing', 0.4);
     }
 
     const daggerDown = input ? input.isKeyPressed('KeyX') || input.isKeyPressed('KeyK') : false;
-    if (daggerDown && !this.daggerWas) {
+    if (owed.want('dagger', daggerDown && !this.daggerWas, dt)) {
       const thrown = this.player.tryThrowDagger();
       if (thrown) {
+        owed.spend('dagger');
         this.daggersThrown++;
         this.projectiles.push(
           new Projectile(
@@ -1036,7 +1042,8 @@ export class DungeonCrawlGame extends BaseGame {
     const dashDown = input
       ? input.isKeyPressed('ShiftLeft') || input.isKeyPressed('ShiftRight') || input.isKeyPressed('KeyC')
       : false;
-    if (dashDown && !this.dashWas && this.player.tryDash(moveX, moveY)) {
+    if (owed.want('dash', dashDown && !this.dashWas, dt) && this.player.tryDash(moveX, moveY)) {
+      owed.spend('dash');
       this.dashesUsed++;
       this.cue('whoosh', 0.45);
       this.particles.spray(this.player.x, this.player.y, -this.player.faceX, -this.player.faceY, '#9a7bff', 8);
@@ -1046,7 +1053,9 @@ export class DungeonCrawlGame extends BaseGame {
     // v3 — signature class ability (Q / L). Effects resolve in Combat; the
     // thief's hide is pure player state.
     const abilityDown = input ? input.isKeyPressed('KeyQ') || input.isKeyPressed('KeyL') : false;
-    if (abilityDown && !this.abilityWas && this.chosenClass && this.player.tryAbility()) {
+    const skill = owed.want('ability', abilityDown && !this.abilityWas, dt);
+    if (skill && this.chosenClass && this.player.tryAbility()) {
+      owed.spend('ability');
       this.abilitiesUsed++;
       this.trackStat('abilities_used', this.abilitiesUsed);
       this.combat.castAbility(this.player.kit.abilityId);

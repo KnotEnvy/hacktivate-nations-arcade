@@ -6,6 +6,7 @@
 // orchestrator's onRender — the Wave C "view assembly lives with the views"
 // precedent.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { Boss } from '../entities/Boss';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
@@ -94,7 +95,7 @@ export function renderDarkness(
   view: DarknessView,
 ): void {
   const lights = gatherLights(view);
-  lights.push(...view.flashLights);
+  if (getPlayerSettings().flashes) lights.push(...view.flashLights);
   lighting.render(
     ctx,
     view.width,

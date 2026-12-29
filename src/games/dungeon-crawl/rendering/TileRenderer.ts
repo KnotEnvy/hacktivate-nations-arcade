@@ -17,6 +17,7 @@ import { Player } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
 import { Urn } from '../entities/Urn';
 import { drawWindup, SILHOUETTES } from './bestiary';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { drawCliff, drawCrackedWall, drawDoor, drawFloor, drawStairs, drawWall } from './terrain';
 
 export class TileRenderer {
@@ -69,6 +70,7 @@ export class TileRenderer {
     const x1 = Math.min(map.cols - 1, Math.floor((camX + viewW) / TILE) + 1);
     const y1 = Math.min(map.rows - 1, Math.floor((camY + viewH) / TILE) + 1);
 
+    const drift = getPlayerSettings().reducedMotion ? 0 : time; // the planes hold still
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const tile = map.get(tx, ty);
@@ -87,7 +89,7 @@ export class TileRenderer {
         }
         switch (tile) {
           case Tile.Floor:
-            drawFloor(ctx, map, biome, tx, ty, time);
+            drawFloor(ctx, map, biome, tx, ty, drift);
             break;
           case Tile.Wall:
           case Tile.TorchWall:

@@ -384,6 +384,7 @@ export class Combat {
     this.host.shake.kick(dirX, dirY, JUICE.KICK_MELEE); // Wave K — follow-through
 
     if (enemy.hp <= 0) this.killEnemy(enemy);
+    else if (source === 'sword') this.host.juice.hitStop(JUICE.HITSTOP_HIT);
   }
 
   /** Direct wound with no knockback/sound spam — Thorn Mail retaliation. */
