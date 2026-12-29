@@ -126,29 +126,49 @@ export function drawSlopeFlow(ctx: Ctx, hole: Hole, t: number): void {
 
 export function drawTunnels(ctx: Ctx, hole: Hole, theme: Theme, t: number): void {
   for (const pipe of hole.tunnels ?? []) {
+    // The run of pipe under the felt, so it is plain where a ball will surface.
+    ctx.strokeStyle = 'rgba(8,20,10,0.22)';
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([2, 17]);
+    ctx.lineDashOffset = -t * 26;
+    ctx.beginPath();
+    ctx.moveTo(pipe.in.x, pipe.in.y);
+    ctx.lineTo(pipe.out.x, pipe.out.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
     for (const [end, entry] of [[pipe.in, true], [pipe.out, false]] as const) {
-      disc(ctx, end.x + 3, end.y + 5, 20, 'rgba(0,0,0,0.25)');
-      disc(ctx, end.x, end.y, 20, theme.railDark);
-      disc(ctx, end.x, end.y - 1, 18, entry ? '#e8ecf2' : '#c3cbd8');
-      disc(ctx, end.x, end.y, 13, '#14100f');
-      ctx.strokeStyle = theme.accent;
-      ctx.lineWidth = 3;
+      // A bolted collar, unlike the cup, which is flush and flagged.
+      disc(ctx, end.x + 3, end.y + 6, 22, 'rgba(0,0,0,0.28)');
+      disc(ctx, end.x, end.y + 2, 22, theme.railDark);
+      disc(ctx, end.x, end.y - 1, 21, theme.accent);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * TAU) / 6 + 0.5;
+        disc(ctx, end.x + Math.cos(a) * 17.5, end.y - 1 + Math.sin(a) * 17.5, 2, '#fff6e2');
+      }
+      disc(ctx, end.x, end.y - 1, 14, '#8b95a5');
+      disc(ctx, end.x, end.y, 12, '#14100f');
+      ctx.strokeStyle = '#fff6e2';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      // The entry swirls inward; the exit shows which way it spits.
+      // The mouth swirls inward; the outlet shows which way it spits.
       if (entry) {
         for (let i = 0; i < 3; i++) {
           const a = t * 3 + (i * TAU) / 3;
-          ctx.moveTo(end.x + Math.cos(a) * 16, end.y + Math.sin(a) * 16);
-          ctx.arc(end.x, end.y, 16, a, a + 0.9);
+          ctx.moveTo(end.x + Math.cos(a) * 9, end.y + Math.sin(a) * 9);
+          ctx.arc(end.x, end.y, 9, a, a + 0.9);
         }
+        ctx.stroke();
       } else {
         const ux = Math.cos(pipe.angle);
         const uy = Math.sin(pipe.angle);
-        ctx.moveTo(end.x + ux * 22 - uy * 7, end.y + uy * 22 + ux * 7);
-        ctx.lineTo(end.x + ux * 31, end.y + uy * 31);
-        ctx.lineTo(end.x + ux * 22 + uy * 7, end.y + uy * 22 - ux * 7);
+        ctx.moveTo(end.x + ux * 25 - uy * 8, end.y + uy * 25 + ux * 8);
+        ctx.lineTo(end.x + ux * 35, end.y + uy * 35);
+        ctx.lineTo(end.x + ux * 25 + uy * 8, end.y + uy * 25 - ux * 8);
+        ctx.lineWidth = 4;
+        ctx.stroke();
       }
-      ctx.stroke();
     }
   }
 }

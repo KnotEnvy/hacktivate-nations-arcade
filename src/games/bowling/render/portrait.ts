@@ -62,8 +62,12 @@ export function drawPortrait(ctx: Ctx, p: Portrait, x: number, y: number, size: 
     ctx.fillRect(-23, -82, 7, 20);
     ctx.fillRect(16, -82, 7, 20);
   } else if (p.style === 'bald') {
-    ctx.fillRect(-23, -70, 6, 16);
-    ctx.fillRect(17, -70, 6, 16);
+    for (const side of [-1, 1]) {
+      circle(ctx, side * 20, -66, 5, 9);
+      circle(ctx, side * 18, -76, 5, 6);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    circle(ctx, -7, -82, 6, 3);
   } else {
     ctx.beginPath();
     ctx.ellipse(0, -76, 22, 13, 0, Math.PI, 0);

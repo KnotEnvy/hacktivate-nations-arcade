@@ -209,7 +209,10 @@ export function drawCall(ctx: Ctx, call: CallView): void {
     plate(ctx, -170, size * 0.95, 340, 38, '#2a140c', '#e8a93c', 18);
     text(ctx, call.detail, 0, size * 0.95 + 20, 21, '#ffd27a', 'center', 320);
   }
-  if (call.coins) text(ctx, `+${call.coins * 10} coins`, 0, -size * 0.8 - 18, 22, '#f0b429');
+  if (call.coins) {
+    plate(ctx, -84, -size * 0.8 - 40, 168, 34, '#2a140c', '#e8a93c', 17);
+    text(ctx, `+${call.coins * 10} coins`, 0, -size * 0.8 - 22, 20, '#f0b429');
+  }
   ctx.restore();
   ctx.globalAlpha = 1;
 }

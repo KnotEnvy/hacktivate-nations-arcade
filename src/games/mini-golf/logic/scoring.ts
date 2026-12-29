@@ -36,6 +36,13 @@ export function holePickups(strokes: number, par: number): number {
   return 1;
 }
 
+/** The server pays no more than this for one run, so never promise more. */
+export const COIN_CAP = 5000;
+
+/** What the shell will pay for these pickups and score. */
+export const paidCoins = (pickups: number, score = 0): number =>
+  Math.min(COIN_CAP, Math.floor(score / 100) + pickups * 10);
+
 /** Extra pickups for finishing the round under par. */
 export const underParPickups = (totalStrokes: number, totalPar: number): number =>
   totalStrokes < totalPar ? (totalPar - totalStrokes) * 20 : 0;

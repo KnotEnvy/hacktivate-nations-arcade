@@ -30,9 +30,9 @@ export const trickButtons = (open: (index: number) => boolean, canFinish: boolea
 
 export const rackButtons = (unlocked: (index: number) => boolean): Button[] => [
   ...BALL_ORDER.map((id, i) =>
-    box(id, i < 4 ? 22 + i * 190 : 117 + (i - 4) * 190, i < 4 ? 82 : 298, 180, 206, !unlocked(i))
+    box(id, i < 4 ? 22 + i * 190 : 117 + (i - 4) * 190, i < 4 ? 76 : 282, 180, 198, !unlocked(i))
   ),
-  box('back', 315, 522, 170, 60),
+  box('back', 315, 524, 170, 58),
 ];
 
 export const resultButtons = (): Button[] => [box('continue', 290, 510, 220, 66)];

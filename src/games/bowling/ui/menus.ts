@@ -249,7 +249,7 @@ export function drawRack(ctx: Ctx, time: number, focus: string, buttons: Button[
     if (chosen) star(ctx, b.x + 18, b.y + 18, 11, '#fff0b3');
   });
   const spec = BALLS[focus as keyof typeof BALLS];
-  if (spec) text(ctx, spec.blurb, 400, 512, 19, INK, 'center', 760);
+  if (spec) text(ctx, spec.blurb, 400, 502, 19, INK, 'center', 760);
   button(ctx, byId(buttons, 'back'), 'BACK', focus === 'back');
 }
 
@@ -293,8 +293,9 @@ export function drawResult(ctx: Ctx, view: ResultView): void {
   view.news.slice(0, 2).forEach((line, i) => text(ctx, line, 400, 434 + i * 24, 19, '#ffd27a', 'center', 540));
   if (view.coins) text(ctx, `+${view.coins} coins`, 400, 481, 19, '#f0b429');
   if (won && view.news.length) {
+    // Down both sides of the panel, clear of the figures.
     for (let i = 0; i < 26; i++) {
-      const x = 130 + ((i * 97) % 540);
+      const x = (i % 2 ? 704 : 12) + ((i * 37) % 80);
       const y = 120 + ((time * (40 + (i % 5) * 9) + i * 61) % 370);
       ctx.fillStyle = BURST[i % 3];
       ctx.fillRect(x, y, 5, 9);

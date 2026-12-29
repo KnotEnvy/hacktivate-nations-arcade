@@ -139,6 +139,8 @@ export interface Hole {
   par: number;
   /** One short line about the hole, shown as it opens. */
   tip: string;
+  /** The intro tag goes at the bottom, where it hides less of the hole. */
+  bannerLow?: boolean;
   tee: Vec;
   cup: Vec;
   /** The felt, as one or more polygons. Edges become rails. */

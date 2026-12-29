@@ -66,6 +66,8 @@ export class BowlingGame extends BaseGame {
   protected renderBaseHud = false;
 
   private readonly press = new PressTracker();
+  private readonly coarse =
+    typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches === true;
   private readonly controls = new Controls();
   private rng = createRng(1);
   private deck = new Deck(() => this.rng());
@@ -732,7 +734,7 @@ export class BowlingGame extends BaseGame {
       case 'title': {
         const lanes = this.lanes();
         const lane = lanes[this.lane % lanes.length];
-        menus.drawTitle(ctx, { time: t, focus: this.focus, buttons, save: this.save, lane: `${PATTERNS[lane.pattern].name} oil`, touch: this.press.isTouch() });
+        menus.drawTitle(ctx, { time: t, focus: this.focus, buttons, save: this.save, lane: `${PATTERNS[lane.pattern].name} oil`, touch: this.touchUi });
         break;
       }
       case 'ladder':
@@ -786,7 +788,7 @@ export class BowlingGame extends BaseGame {
         selected: c.selected,
         meter: c.meter,
         lastPower: this.lastPower,
-        touch: this.press.isTouch(),
+        touch: this.touchUi,
         time: this.clock,
       });
       this.renderCorners(ctx);
@@ -821,6 +823,11 @@ export class BowlingGame extends BaseGame {
     }
   }
 
+  /** A touch screen gets touch wording from the first frame, before any tap. */
+  private get touchUi(): boolean {
+    return this.coarse || this.press.isTouch();
+  }
+
   private renderBoard(ctx: CanvasRenderingContext2D): void {
     if (this.mode === 'trick') {
       drawTrickBoard(ctx, {
@@ -839,7 +846,7 @@ export class BowlingGame extends BaseGame {
     if (this.mode === 'league') {
       const hidden = this.phase === 'rival' ? this.rivalBalls.length - this.rivalShown : 0;
       rows.push({
-        name: RIVALS[this.rung].nickname.split(' ').pop()!.toUpperCase(),
+        name: RIVALS[this.rung].short,
         rolls: this.match.rivalRolls.slice(0, this.match.rivalRolls.length - hidden),
         frame: this.phase === 'rival' ? Math.min(9, Math.max(0, this.match.rivalState.frame - 1)) : -1,
       });
@@ -858,7 +865,7 @@ export class BowlingGame extends BaseGame {
   }
 
   private renderHints(ctx: CanvasRenderingContext2D): void {
-    const touch = this.press.isTouch();
+    const touch = this.touchUi;
     if (this.save.games > 0 || this.mode === 'trick') return;
     let hint = '';
     if (this.throws === 0) hint = touch ? 'Press BOWL to swing, tap to throw' : 'Space to swing, Space again to throw';

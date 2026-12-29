@@ -3,7 +3,7 @@
 import { sansFont } from '@/games/shared/hud/canvasUi';
 import { BALL_SKINS } from '../content/balls';
 import { HOLES, TOTAL_PAR } from '../content/holes';
-import { MEDAL_NAMES, medalFor, relative, totals, type Medal } from '../logic/scoring';
+import { COIN_CAP, MEDAL_NAMES, medalFor, relative, totals, type Medal } from '../logic/scoring';
 import { drawBallSkin } from './scene';
 
 type Ctx = CanvasRenderingContext2D;
@@ -411,8 +411,8 @@ export function drawRoundEnd(
   medal(ctx, 90, lineY + 6, 18, 3);
   text(ctx, `${t.golds} gold`, 118, lineY + 6, 22, INK, 'left');
   text(ctx, t.holeInOnes ? `${t.holeInOnes} ${t.holeInOnes === 1 ? 'hole' : 'holes'} in one` : `${t.birdies} holes under par`, 330, lineY + 6, 22, INK, 'center');
-  coin(ctx, 566, lineY + 5, 13);
-  text(ctx, `${coins * 10} coins`, 588, lineY + 6, 24, INK, 'left', 900);
+  coin(ctx, 532, lineY + 5, 13);
+  text(ctx, coins < COIN_CAP ? `${coins} coins` : `Max ${coins} coins`, 554, lineY + 6, 24, INK, 'left', 900);
   const points = best.reduce((sum, s, i) => sum + medalFor(s, HOLES[i].par), 0);
   const next = nextSkin(points);
   const news = unlocked

@@ -25,6 +25,7 @@ import {
   holeName,
   holePickups,
   medalFor,
+  paidCoins,
   relative,
   roundScore,
   totals,
@@ -98,6 +99,8 @@ export class MiniGolfGame extends BaseGame {
   protected renderBaseHud = false;
 
   private readonly press = new PressTracker();
+  private readonly coarse =
+    typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches === true;
   private readonly shake = new Shake(7, 0.008);
   private readonly hitStop = new HitStop();
   private readonly particles = new ParticlePool(220);
@@ -704,17 +707,17 @@ export class MiniGolfGame extends BaseGame {
     ctx.restore();
 
     if (this.state === 'title') {
-      drawTitle(ctx, t, savedMedalPoints(this.save), this.save.bestRound, this.save.ball, this.focusBall, this.press.isTouch());
+      drawTitle(ctx, t, savedMedalPoints(this.save), this.save.bestRound, this.save.ball, this.focusBall, this.touchUi);
       return;
     }
     if (this.state === 'end') {
-      drawRoundEnd(ctx, this.card, this.save.best, this.pickups, this.newBestRound, this.unlocked, this.stateTime);
+      drawRoundEnd(ctx, this.card, this.save.best, paidCoins(this.pickups, this.score), this.newBestRound, this.unlocked, this.stateTime);
       this.drawParticles(ctx);
       return;
     }
 
     const played = totals(this.card, PARS);
-    drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, this.pickups * 10);
+    drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, paidCoins(this.pickups));
 
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255, 244, 190, ${flashAlpha(this.flash * 0.45)})`;
@@ -722,9 +725,14 @@ export class MiniGolfGame extends BaseGame {
     }
     if (this.state === 'card' || this.peeking) this.drawCard(ctx);
     else if (this.message.time > 0) {
-      const y = this.state === 'holed' || this.state === 'water' ? 300 : hole.tee.y > 330 ? 128 : 512;
+      const y = this.state === 'holed' || this.state === 'water' ? 300 : hole.tee.y > 330 && !hole.bannerLow ? 128 : 512;
       banner(ctx, this.message.title, this.message.sub, y, this.message.time * 3);
     }
+  }
+
+  /** A touch screen gets touch wording from the first frame, before any tap. */
+  private get touchUi(): boolean {
+    return this.coarse || this.press.isTouch();
   }
 
   private drawTheBall(ctx: CanvasRenderingContext2D): void {
@@ -781,7 +789,7 @@ export class MiniGolfGame extends BaseGame {
       text(ctx, `${points} of 27 medal points`, 284, 446, 22, '#3a2716', 'left');
       button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
     } else {
-      text(ctx, 'Tap or Space to close', 400, 434, 21, '#7d5a35');
+      text(ctx, this.touchUi ? 'Tap to close' : 'Tap or Space to close', 400, 434, 21, '#7d5a35');
     }
   }
 
