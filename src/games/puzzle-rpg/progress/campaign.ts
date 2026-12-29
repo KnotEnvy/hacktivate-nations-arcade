@@ -336,6 +336,10 @@ export function towerBattle(
   });
 }
 
+/** A boon is owed for every third floor left behind. */
+export const boonOwed = (floor: number, held: number): boolean =>
+  Math.floor((floor - 1) / 3) > held;
+
 /** Three boons to choose between, fixed for a floor so reloading cannot reroll. */
 export function boonChoices(save: SaveData, floor: number): Boon[] {
   const inks = save.tower.boons.filter(b => b === 'well').length;

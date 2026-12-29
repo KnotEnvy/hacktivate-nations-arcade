@@ -2,7 +2,7 @@
 // Heights differ on purpose: a grown traveller stands about 130 units.
 
 import type { Speaker } from '../content/story';
-import { blot, brush, circle, sheet, type Ctx, type Point } from './paint';
+import { blot, brush, circle, sheet, type Ctx, type Point, sheetDensity, trimmed } from './paint';
 import {
   arm,
   ear,
@@ -696,11 +696,19 @@ export function drawFigure(
   stance: Stance = {}
 ): void {
   const { pose = 'idle', breath = 0 } = stance;
-  const res = scale > 1.3 ? 4 : 2;
+  // Painted at the size they will be shown, so each copy is pixel for pixel. The
+  // cap keeps a close-up on a dense screen from stalling while it is painted.
+  const res = Math.min(3, Math.round(sheetDensity() * scale * 20) / 20);
   const left = x - BOX.x * scale;
   const top = y - BOX.y * scale;
-  ctx.drawImage(layer(who, mood, pose, 'under', res), left, top, BOX.w * scale, BOX.h * scale);
-  ctx.drawImage(layer(who, mood, pose, 'over', res), left, top - breath * scale, BOX.w * scale, BOX.h * scale);
+  const unit = scale / res;
+  const put = (which: 'under' | 'over', lift: number) => {
+    const image = layer(who, mood, pose, which, res);
+    const t = trimmed(image);
+    ctx.drawImage(image, t.x, t.y, t.w, t.h, left + t.x * unit, top + t.y * unit - lift, t.w * unit, t.h * unit);
+  };
+  put('under', 0);
+  put('over', breath * scale);
 }
 
 /** Head and shoulders inside an ink ring of radius r. */
@@ -713,8 +721,10 @@ export function drawPortrait(
   mood: Mood = 'calm',
   down = false
 ): void {
+  const size = (r * 160) / 73;
+  const res = (sheetDensity() * size) / 160;
   const image = sheet(
-    `portrait:${who}:${mood}:${down}`,
+    `portrait:${who}:${mood}:${down}:${res.toFixed(2)}`,
     160,
     160,
     g => {
@@ -749,11 +759,10 @@ export function drawPortrait(
       }
       brush(g, ring, 8, '#e9dfc8', 93, 1);
     },
-    3
+    res
   );
   ctx.save();
   if (down) ctx.globalAlpha *= 0.55;
-  const size = (r * 160) / 73;
   ctx.drawImage(image, x - size / 2, y - size / 2, size, size);
   ctx.restore();
 }

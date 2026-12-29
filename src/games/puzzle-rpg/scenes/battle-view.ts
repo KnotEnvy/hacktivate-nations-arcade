@@ -69,7 +69,7 @@ function segment(dx: number, dy: number, color: string) {
 function drawTile(ctx: Ctx, tile: Tile, x: number, y: number, size: number, revealed: boolean): void {
   const contrast = getPlayerSettings().highContrast;
   const k = tile.k === 'dark' && revealed ? 'plain' : tile.k;
-  ctx.drawImage(runeSheet({ e: tile.e, k }, contrast), x - size / 2, y - size / 2, size, size);
+  ctx.drawImage(runeSheet({ e: tile.e, k }, contrast, size), x - size / 2, y - size / 2, size, size);
   if (tile.k === 'dark' && revealed) {
     circle(ctx, x, y, size * 0.4, 'rgba(8,6,14,0.35)');
   }
@@ -333,7 +333,7 @@ function drawFoe(ctx: Ctx, screen: BattleScreen, host: Host, foe: Foe, at: Spot,
   const struck = fx.struck.get(foe.uid) ?? 0;
   const x = at.x - Math.sin((lunge / 0.32) * Math.PI) * 40 + (struck > 0 ? Math.sin(struck * 90) * 6 : 0);
   const y = at.y + bob - fade * 26;
-  const art = foeArt(foe.id);
+  const art = foeArt(foe.id, s);
   // A blow squashes; a lunge stretches.
   const tall = 1 - struck * 0.35 + (lunge > 0 ? 0.04 : 0);
   ctx.save();
@@ -580,11 +580,12 @@ function drawRule(ctx: Ctx, shown: Shown, brushId: string, clock: number): void 
   if (!foe) return;
   // How long a Line must be depends on the brush in hand.
   const chip = bossRule(foe) === 'line' ? `Line of ${BRUSHES[brushId].lineAt} bites` : ENEMIES[foe.id].turning!.chip;
-  tag(ctx, 408, 8, 286, 38, 'lit');
+  // On the bare ground under the party, where it hides nobody's head.
+  tag(ctx, 8, 232, 286, 36, 'lit');
   ctx.strokeStyle = alpha(INK.lampHot, 0.6 + 0.4 * Math.sin(clock * 4));
   ctx.lineWidth = 2.5;
-  ctx.strokeRect(410, 10, 282, 34);
-  text(ctx, chip, 551, 35, { size: 22, weight: 800, align: 'center', color: INK.lampHot });
+  ctx.strokeRect(10, 234, 282, 32);
+  text(ctx, chip, 151, 258, { size: 22, weight: 800, align: 'center', color: INK.lampHot });
 }
 
 export function drawBattle(
@@ -654,7 +655,11 @@ export function drawBattle(
   }
 
   if (fx.banner) {
-    ctx.globalAlpha = Math.min(1, fx.banner.life);
+    // Hold solid, then clear quickly: a half-faded sentence is hard to read.
+    ctx.globalAlpha = Math.min(1, fx.banner.life * 3);
+    // Solid ink behind the words: they arrive over a busy stage.
+    ctx.fillStyle = 'rgba(10,8,16,0.88)';
+    ctx.fillRect(68, 100, 664, 44);
     tag(ctx, 60, 96, 680, 52, 'lit');
     text(ctx, fx.banner.text, 400, 130, { size: 23, weight: 800, align: 'center', color: INK.lampHot });
     ctx.globalAlpha = 1;

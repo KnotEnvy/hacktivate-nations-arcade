@@ -11,7 +11,7 @@ import { shine, type Hue, type LanternState } from '../puzzles/lanterns';
 import { mirrorPuzzle, PuzzleSession } from '../puzzles/session';
 import { slide, type Dir } from '../puzzles/wards';
 import { paperLantern } from '../render/heroes';
-import { alpha, blot, brush, circle, darkness, glow, grain, INK, paper, paragraph, poly, sheet, tag, text, wrap, type Ctx, type Light, type Point } from '../render/paint';
+import { alpha, blot, brush, circle, darkness, glow, grain, INK, paper, paragraph, poly, sheet, tag, text, wrap, type Ctx, type Light, still, type Point } from '../render/paint';
 import { rewardLines, type RewardLine } from './reward';
 import { Screen, type Button, type Host } from './common';
 import { MapScreen } from './map';
@@ -342,7 +342,9 @@ export class PuzzleScreen extends Screen {
   draw(ctx: Ctx): void {
     const d = this.session.data;
     const family = FAMILY[d.family];
-    ctx.drawImage(paper('puzzle', '#17141f', 83), 0, 0, 800, 600);
+    // Paper, floor and lamplight change only when a piece does.
+    const key = `puzzle:${this.session.def.id}:${this.session.def.rows.join('')}:${d.family === 'wards' ? '' : JSON.stringify(this.session.state)}`;
+    still(ctx, key, g => this.drawGround(g));
     if (d.family === 'ink') this.drawInk(ctx);
     else if (d.family === 'lanterns') this.drawLanterns(ctx);
     else this.drawWards(ctx);
@@ -457,6 +459,28 @@ export class PuzzleScreen extends Screen {
     poly(ctx, [[x + s * r * 1.3, y + r * 0.1], [x + s * r * 1.12, y + r * 1], [x + s * r * 0.45, y + r * 0.82]], color);
   }
 
+  /** What lies under the pieces, lit by wherever the light now reaches. */
+  private drawGround(ctx: Ctx): void {
+    const d = this.session.data;
+    ctx.drawImage(paper('puzzle', '#17141f', 83), 0, 0, 800, 600);
+    if (d.family !== 'lanterns') return;
+    const s = this.grid.size;
+    const light = shine(d.board, this.session.state as LanternState);
+    this.floor(ctx, '#262032', 'rgba(190,172,226,0.3)');
+    const lights: Light[] = light.beams.map(b => {
+      const [x, y] = this.centre(b.to);
+      return { x, y, r: s * 0.95 };
+    });
+    d.board.cells.forEach((c, cell) => {
+      if ('^>v<'.includes(c) || (light.lit.has(cell) && c !== 'X')) {
+        const [x, y] = this.centre(cell);
+        lights.push({ x, y, r: s * 1.6 });
+      }
+    });
+    lights.push({ x: 663, y: 220, r: 260 });
+    darkness(ctx, 0, 0, 800, 600, 0.55, lights);
+  }
+
   private drawInk(ctx: Ctx): void {
     const d = this.session.data;
     if (d.family !== 'ink') return;
@@ -566,21 +590,6 @@ export class PuzzleScreen extends Screen {
     const s = g.size;
     const state = this.session.state as LanternState;
     const light = shine(d.board, state);
-    this.floor(ctx, '#262032', 'rgba(190,172,226,0.3)');
-
-    const lights: Light[] = light.beams.map(b => {
-      const [x, y] = this.centre(b.to);
-      return { x, y, r: s * 0.95 };
-    });
-    d.board.cells.forEach((c, cell) => {
-      if ('^>v<'.includes(c) || (light.lit.has(cell) && c !== 'X')) {
-        const [x, y] = this.centre(cell);
-        lights.push({ x, y, r: s * 1.6 });
-      }
-    });
-    lights.push({ x: 663, y: 220, r: 260 });
-    darkness(ctx, 0, 0, 800, 600, 0.55, lights);
-
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
@@ -708,6 +717,5 @@ export class PuzzleScreen extends Screen {
         poly(ctx, [[x + dx * 8, y + dy * 8], [x - dx * 4 - dy * 6, y - dy * 4 + dx * 6], [x - dx * 4 + dy * 6, y - dy * 4 - dx * 6]], INK.black);
       }
     }
-    darkness(ctx, 0, 0, 548, 600, 0.28, [{ x: AREA.x + AREA.w / 2, y: AREA.y + AREA.h / 2, r: 380 }]);
   }
 }

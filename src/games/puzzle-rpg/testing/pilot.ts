@@ -8,13 +8,12 @@ import type { BattleState, Difficulty } from '../battle/types';
 import { BRUSHES, CHARMS } from '../content/gear';
 import { HEROES, type HeroId } from '../content/heroes';
 import { NODE_BY_ID, REGIONS } from '../content/regions';
-import { canLearn, levelFor, nodeStatus, regionOpen, storyDone } from '../progress/campaign';
+import { boonOwed, canLearn, levelFor, nodeStatus, regionOpen, storyDone } from '../progress/campaign';
 import type { SaveData } from '../progress/save';
 import { solveInk, type InkState } from '../puzzles/ink';
 import { solveLanterns, type LanternState } from '../puzzles/lanterns';
 import type { PuzzleSession } from '../puzzles/session';
 import { solveWards } from '../puzzles/wards';
-import { boonOwed } from '../scenes/tower';
 import type { Button } from '../scenes/common';
 import { cellCentre } from '../scenes/layout';
 

@@ -5,7 +5,7 @@ import { SCENES, SPEAKER_NAME, type Speaker } from '../content/story';
 import { finishScene } from '../progress/campaign';
 import type { Place } from '../progress/save';
 import { drawFigure, paperLantern, type Figure, type Mood } from '../render/heroes';
-import { darkness, glow, INK, tag, text, wrap, type Ctx } from '../render/paint';
+import { darkness, glow, INK, tag, text, wrap, still, type Ctx } from '../render/paint';
 import { battleBackdrop, townBackdrop } from '../render/scenery';
 import { Screen, type Button, type Host } from './common';
 
@@ -98,40 +98,33 @@ export class StoryScreen extends Screen {
     const [speaker, words] = this.content;
     const region = SCENE_REGION[this.id];
     const atSummit = this.id === 'ending';
-    ctx.drawImage(
-      region === undefined ? townBackdrop() : battleBackdrop(region),
-      0,
-      0,
-      800,
-      600
-    );
-
     // The dawn comes up through the last scene.
     const dawn = scene.dawn ? Math.min(1, this.line / (scene.lines.length - 2)) : 0;
-
-    const flicker = Math.sin(this.host.clock * 7) * 4;
     const who: Figure | null = speaker === 'none' ? null : speaker;
     const x = speaker === 'wren' ? 250 : speaker === 'ysolde' ? 540 : who ? 520 : 400;
-    darkness(ctx, 0, 0, 800, 600, 0.66 * (1 - dawn), [
-      { x, y: 270, r: who ? 270 + flicker : 190 + flicker },
-      { x: 400, y: 480, r: 300 },
-    ]);
-
-    // Dawn warms the sky and hills; whoever stands before them stays in ink.
-    if (dawn > 0) {
-      const sky = ctx.createLinearGradient(0, 0, 0, 300);
-      sky.addColorStop(0, `rgba(255,150,160,${0.14 * dawn})`);
-      sky.addColorStop(0.8, `rgba(255,200,120,${0.36 * dawn})`);
-      sky.addColorStop(1, 'rgba(255,200,120,0)');
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, 800, 300);
-      ctx.restore();
-    }
+    const flicker = Math.sin(this.host.clock * 7) * 4;
+    still(ctx, `story:${this.id}:${dawn.toFixed(2)}:${x}:${who ? 1 : 0}`, g => {
+      g.drawImage(region === undefined ? townBackdrop() : battleBackdrop(region), 0, 0, 800, 600);
+      darkness(g, 0, 0, 800, 600, 0.66 * (1 - dawn), [
+        { x, y: 270, r: who ? 270 : 190 },
+        { x: 400, y: 480, r: 300 },
+      ]);
+      // Dawn warms the sky and hills; whoever stands before them stays in ink.
+      if (dawn > 0) {
+        const sky = g.createLinearGradient(0, 0, 0, 300);
+        sky.addColorStop(0, `rgba(255,150,160,${0.14 * dawn})`);
+        sky.addColorStop(0.8, `rgba(255,200,120,${0.36 * dawn})`);
+        sky.addColorStop(1, 'rgba(255,200,120,0)');
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        g.fillStyle = sky;
+        g.fillRect(0, 0, 800, 300);
+        g.restore();
+      }
+      if (who) glow(g, x, 280, 190, INK.lamp, 0.3 * (1 - dawn * 0.6));
+    });
 
     if (who) {
-      glow(ctx, x, 280, 190, INK.lamp, 0.3 * (1 - dawn * 0.6));
       drawFigure(ctx, who, x, 396, 2.05, moodFor(speaker, words), { breath: Math.sin(this.host.clock * 2) });
       const last = [...scene.lines.slice(0, this.line)]
         .reverse()

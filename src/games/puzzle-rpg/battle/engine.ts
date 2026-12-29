@@ -37,7 +37,7 @@ export const DIFFICULTY: Record<
     name: 'Story',
     text: 'Gentle foes and an extra drop of ink.',
     hp: 0.6,
-    dmg: 0.45,
+    dmg: 0.3,
     ink: 1,
     glance: 0.8,
   },

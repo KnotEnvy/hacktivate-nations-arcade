@@ -1,15 +1,11 @@
 // The Night Stair: the endless climb after the story.
 
-import { BOONS, boonChoices, isPuzzleFloor } from '../progress/campaign';
+import { BOONS, boonChoices, boonOwed, isPuzzleFloor } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { brush, darkness, glow, INK, paper, paragraph, tag, text, type Ctx } from '../render/paint';
+import { brush, darkness, glow, INK, paper, paragraph, tag, text, still, type Ctx } from '../render/paint';
 import { Screen, type Button, type Host } from './common';
 import { climb } from './open';
 import { TownScreen } from './town';
-
-/** A boon is owed for every third floor left behind. */
-export const boonOwed = (floor: number, held: number): boolean =>
-  Math.floor((floor - 1) / 3) > held;
 
 export class TowerScreen extends Screen {
   constructor(host: Host) {
@@ -60,17 +56,19 @@ export class TowerScreen extends Screen {
   draw(ctx: Ctx): void {
     const { save, clock } = this.host;
     const { floor, boons } = save.tower;
-    ctx.drawImage(paper('tower', '#131026', 71), 0, 0, 800, 600);
-    // Steps climbing out of sight.
-    for (let i = 0; i < 16; i++) {
-      const y = 590 - i * 36;
-      const half = 300 - i * 15;
-      brush(ctx, [[400 - half, y], [400 + half, y + (i % 2 ? 4 : -3)]], 9 - i * 0.4, `rgba(154,130,200,${0.34 - i * 0.017})`, i + 5, 1);
-    }
-    darkness(ctx, 0, 0, 800, 600, 0.45, [
-      { x: 400, y: 190, r: 300 },
-      { x: 400, y: 430, r: 280 },
-    ]);
+    still(ctx, 'tower', g => {
+      g.drawImage(paper('tower', '#131026', 71), 0, 0, 800, 600);
+      // Steps climbing out of sight.
+      for (let i = 0; i < 16; i++) {
+        const y = 590 - i * 36;
+        const half = 300 - i * 15;
+        brush(g, [[400 - half, y], [400 + half, y + (i % 2 ? 4 : -3)]], 9 - i * 0.4, `rgba(154,130,200,${0.34 - i * 0.017})`, i + 5, 1);
+      }
+      darkness(g, 0, 0, 800, 600, 0.45, [
+        { x: 400, y: 190, r: 300 },
+        { x: 400, y: 430, r: 280 },
+      ]);
+    });
     glow(ctx, 400, 92, 130 + Math.sin(clock * 4) * 5, INK.lamp, 0.55);
     paperLantern(ctx, 400, 88, 22);
     text(ctx, 'The Night Stair', 400, 168, { size: 26, align: 'center' });

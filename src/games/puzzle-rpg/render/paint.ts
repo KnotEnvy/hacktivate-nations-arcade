@@ -1,5 +1,6 @@
 // Ink primitives. Everything with soft or ragged edges is painted once to an
-// offscreen sheet at twice the size, then stamped.
+// offscreen sheet at the screen's own resolution, then copied: shrinking a
+// larger sheet every frame is what a software canvas is slowest at.
 
 import { sansFont, monoFont } from '@/games/shared/hud/canvasUi';
 import { createRng } from '@/games/shared/fx/juice';
@@ -23,13 +24,18 @@ export const INK = {
 
 const sheets = new Map<string, HTMLCanvasElement>();
 
+/** Backing pixels per logical unit that sheets are painted for. */
+let density = 1;
+
+export const sheetDensity = (): number => density;
+
 /** A cached drawing, painted in its own logical units at `scale`. */
 export function sheet(
   key: string,
   w: number,
   h: number,
   paint: (ctx: Ctx) => void,
-  scale = 2
+  scale = density
 ): HTMLCanvasElement {
   let canvas = sheets.get(key);
   if (!canvas) {
@@ -82,20 +88,63 @@ export function still(ctx: Ctx, key: string, paint: (g: Ctx) => void): void {
   ctx.drawImage(held.canvas, 0, 0, 800, 600);
 }
 
+export interface Trim {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const trims = new WeakMap<HTMLCanvasElement, Trim>();
+
+/**
+ * Where a sheet actually has paint, in its own pixels. Blending a figure's
+ * empty margins costs as much as blending the figure.
+ */
+export function trimmed(canvas: HTMLCanvasElement): Trim {
+  let box = trims.get(canvas);
+  if (box) return box;
+  const { width, height } = canvas;
+  box = { x: 0, y: 0, w: width, h: height };
+  const data = canvas.getContext('2d')?.getImageData?.(0, 0, width, height)?.data;
+  if (data) {
+    // Walk in from each edge and stop at the first paint, not over every pixel.
+    const inked = (x: number, y: number) => data[(y * width + x) * 4 + 3] >= 3;
+    const row = (y: number) => {
+      for (let x = 0; x < width; x++) if (inked(x, y)) return true;
+      return false;
+    };
+    const column = (x: number, from: number, to: number) => {
+      for (let y = from; y <= to; y++) if (inked(x, y)) return true;
+      return false;
+    };
+    let top = 0;
+    while (top < height && !row(top)) top++;
+    if (top < height) {
+      let bottom = height - 1;
+      while (!row(bottom)) bottom--;
+      let left = 0;
+      while (!column(left, top, bottom)) left++;
+      let right = width - 1;
+      while (!column(right, top, bottom)) right--;
+      box = { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
+    }
+  }
+  trims.set(canvas, box);
+  return box;
+}
+
 export const clearSheets = (): void => {
   sheets.clear();
   held = null;
 };
 
-export function stamp(
-  ctx: Ctx,
-  image: HTMLCanvasElement,
-  x: number,
-  y: number,
-  w = image.width / 2,
-  h = image.height / 2
-): void {
-  ctx.drawImage(image, x, y, w, h);
+/** Match the sheets to the screen; a change of resolution repaints them. */
+export function fitSheets(canvas: HTMLCanvasElement): void {
+  const scale = Math.min(2, backingScale(canvas));
+  if (scale === density) return;
+  density = scale;
+  clearSheets();
 }
 
 export function alpha(hex: string, a: number): string {

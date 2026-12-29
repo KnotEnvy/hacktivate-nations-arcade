@@ -168,7 +168,7 @@ export const ENEMIES: Record<EnemyLook, EnemyDef> = {
     resist: 'ember',
     xp: 160,
     boss: true,
-    turning: { rule: 'long', at: 0.55, chip: '4 of one colour', banner: 'Its ribs close. Draw long runs.' },
+    turning: { rule: 'long', at: 0.55, chip: 'Only 4 in one colour', banner: 'Its ribs close. Draw long runs.' },
     size: 1.8,
   },
   // Bell Quarry

@@ -3,19 +3,9 @@
 
 import { ELEMENT_INFO, type Element } from '../content/elements';
 import type { Tile } from '../battle/types';
-import {
-  alpha,
-  blot,
-  brush,
-  circle,
-  poly,
-  sheet,
-  text,
-  type Ctx,
-  type Point,
-} from './paint';
+import { alpha, blot, brush, circle, poly, sheet, text, type Ctx, type Point, sheetDensity } from './paint';
 
-/** Draws an element's glyph centred on (x, y) at radius r. */
+/** Draws an element's glyph centred on (x, y) at radius r, from a cached sheet. */
 export function glyph(
   ctx: Ctx,
   e: Element,
@@ -23,6 +13,22 @@ export function glyph(
   y: number,
   r: number,
   color = ELEMENT_INFO[e].color
+): void {
+  const pad = Math.ceil(r * 1.5);
+  const side = pad * 2;
+  const cached = sheet(`glyph:${e}:${r}:${color}:${sheetDensity()}`, side, side, g =>
+    paintGlyph(g, e, pad, pad, r, color)
+  );
+  ctx.drawImage(cached, x - pad, y - pad, side, side);
+}
+
+function paintGlyph(
+  ctx: Ctx,
+  e: Element,
+  x: number,
+  y: number,
+  r: number,
+  color: string
 ): void {
   const p = (dx: number, dy: number): Point => [x + dx * r, y + dy * r];
   const w = r * 0.3;
@@ -76,9 +82,11 @@ function stone(ctx: Ctx, rim: string, seed: number): void {
 
 export function runeSheet(
   tile: Pick<Tile, 'e' | 'k'>,
-  contrast: boolean
+  contrast: boolean,
+  size = SIZE
 ): HTMLCanvasElement {
-  const key = `rune:${tile.k === 'blot' || tile.k === 'dark' || tile.k === 'lamp' ? '' : tile.e}:${tile.k}:${contrast}`;
+  const res = (sheetDensity() * size) / SIZE;
+  const key = `rune:${tile.k === 'blot' || tile.k === 'dark' || tile.k === 'lamp' ? '' : tile.e}:${tile.k}:${contrast}:${res.toFixed(3)}`;
   return sheet(key, SIZE, SIZE, g => {
     const info = ELEMENT_INFO[tile.e];
     if (tile.k === 'blot') {
@@ -110,7 +118,7 @@ export function runeSheet(
     }
     stone(g, contrast ? info.color : alpha(info.color, 0.78), tile.e.length * 11);
     blot(g, 32, 32, 18, 17, alpha(info.color, 0.13), 40, 0.2);
-    glyph(g, tile.e, 32, contrast ? 28 : 32, contrast ? 12.5 : 15.5);
+    paintGlyph(g, tile.e, 32, contrast ? 28 : 32, contrast ? 12.5 : 15.5, info.color);
     if (contrast) {
       text(g, info.letter, 32, 54, { size: 13, weight: 800, align: 'center' });
     }
@@ -127,5 +135,5 @@ export function runeSheet(
         g.stroke();
       }
     }
-  });
+  }, res);
 }

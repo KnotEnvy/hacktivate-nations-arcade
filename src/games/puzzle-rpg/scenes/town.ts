@@ -5,7 +5,7 @@ import type { Difficulty } from '../battle/types';
 import { MEI_TIPS } from '../content/story';
 import { levelFor, regionOpen, storyDone, xpForLevel, LEVEL_CAP } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { brush, darkness, glow, INK, paragraph, tag, text, type Ctx } from '../render/paint';
+import { brush, darkness, glow, INK, paragraph, tag, text, still, type Ctx } from '../render/paint';
 import { BEACON_SPOTS, house, townBackdrop } from '../render/scenery';
 import { Screen, type Button, type Host } from './common';
 import { HallScreen } from './hall';
@@ -66,45 +66,43 @@ export class TownScreen extends Screen {
 
   draw(ctx: Ctx): void {
     const { save, clock } = this.host;
-    ctx.drawImage(townBackdrop(), 0, 0, 800, 600);
-    house(ctx, 115, 462, 128, 92, 3);
-    house(ctx, 305, 456, 150, 118, 11);
-    house(ctx, 495, 462, 132, 96, 17);
-    // The road gate: lacquered posts under a lifted beam.
-    for (const x of [640, 730]) {
-      brush(ctx, [[x, 468], [x, 372]], 11, '#4a2430', x, 0);
-      brush(ctx, [[x - 3, 462], [x - 3, 380]], 2.4, 'rgba(255,190,140,0.35)', x + 1, 0);
-    }
-    brush(ctx, [[612, 364], [640, 374], [685, 376], [730, 374], [758, 362]], 12, '#63303a', 23, 0);
-    brush(ctx, [[624, 394], [746, 394]], 7, '#4a2430', 24, 0);
-    brush(ctx, [[614, 359], [685, 370], [756, 357]], 3, 'rgba(226,212,236,0.4)', 25, 0);
-    brush(ctx, [[685, 378], [685, 392]], 1.6, '#140d14', 26, 0);
-
     const flicker = Math.sin(clock * 6) * 2.5;
     const beacons = storyDone(save) ? 5 : [1, 2, 3, 4].filter(i => regionOpen(save, i)).length;
-    darkness(ctx, 0, 0, 800, 600, storyDone(save) ? 0.2 : 0.55 - beacons * 0.07, [
-      { x: 115, y: 440, r: 110 },
-      { x: 305, y: 430, r: 130 },
-      { x: 495, y: 440, r: 110 },
-      { x: 685, y: 420, r: 130 + flicker },
-      { x: 400, y: 556, r: 170 + flicker },
-      { x: 400, y: 470, r: 320 },
-      { x: 400, y: 40, r: 240 },
-      ...BEACON_SPOTS.slice(0, beacons).map(([x, y]) => ({ x, y, r: 90 })),
-    ]);
-    BEACON_SPOTS.forEach(([x, y], i) => {
-      if (i < beacons) {
-        glow(ctx, x, y - 8, 52 + flicker, INK.lamp, 0.75);
-        paperLantern(ctx, x, y - 8, 9);
+    const done = storyDone(save);
+    still(ctx, `town:${beacons}:${done}`, g => {
+      g.drawImage(townBackdrop(), 0, 0, 800, 600);
+      house(g, 115, 462, 128, 92, 3);
+      house(g, 305, 456, 150, 118, 11);
+      house(g, 495, 462, 132, 96, 17);
+      // The road gate: lacquered posts under a lifted beam.
+      for (const x of [640, 730]) {
+        brush(g, [[x, 468], [x, 372]], 11, '#4a2430', x, 0);
+        brush(g, [[x - 3, 462], [x - 3, 380]], 2.4, 'rgba(255,190,140,0.35)', x + 1, 0);
+      }
+      brush(g, [[612, 364], [640, 374], [685, 376], [730, 374], [758, 362]], 12, '#63303a', 23, 0);
+      brush(g, [[624, 394], [746, 394]], 7, '#4a2430', 24, 0);
+      brush(g, [[614, 359], [685, 370], [756, 357]], 3, 'rgba(226,212,236,0.4)', 25, 0);
+      brush(g, [[685, 378], [685, 392]], 1.6, '#140d14', 26, 0);
+      darkness(g, 0, 0, 800, 600, done ? 0.2 : 0.55 - beacons * 0.07, [
+        { x: 115, y: 440, r: 110 },
+        { x: 305, y: 430, r: 130 },
+        { x: 495, y: 440, r: 110 },
+        { x: 685, y: 420, r: 130 },
+        { x: 400, y: 556, r: 170 },
+        { x: 400, y: 470, r: 320 },
+        { x: 400, y: 40, r: 240 },
+        ...BEACON_SPOTS.slice(0, beacons).map(([x, y]) => ({ x, y, r: 90 })),
+      ]);
+      BEACON_SPOTS.slice(0, beacons).forEach(([x, y]) => paperLantern(g, x, y - 8, 9));
+      for (const x of [115, 305, 495, 400]) {
+        g.save();
+        g.translate(x, x === 400 ? 584 : 462);
+        g.scale(1, 0.24);
+        glow(g, 0, 0, x === 400 ? 150 : 96, '#ff9d45', 0.7);
+        g.restore();
       }
     });
-    for (const x of [115, 305, 495, 400]) {
-      ctx.save();
-      ctx.translate(x, x === 400 ? 584 : 462);
-      ctx.scale(1, 0.24);
-      glow(ctx, 0, 0, x === 400 ? 150 : 96, '#ff9d45', 0.7);
-      ctx.restore();
-    }
+    for (const [x, y] of BEACON_SPOTS.slice(0, beacons)) glow(ctx, x, y - 8, 52 + flicker, INK.lamp, 0.75);
     for (const [x, y] of [[62, 424], [240, 412], [446, 424], [685, 396], [258, 556]]) {
       glow(ctx, x, y, 30 + flicker, INK.lamp, 0.65);
       paperLantern(ctx, x, y, 8);

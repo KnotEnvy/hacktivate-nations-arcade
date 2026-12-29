@@ -3,7 +3,7 @@
 
 import type { EnemyLook } from '../content/enemies';
 import { BOSS_EYES, isBossLook, paintBoss } from './bosses';
-import { blot, brush, circle, poly, sheet, type Ctx, type Point } from './paint';
+import { blot, brush, circle, poly, sheet, type Ctx, type Point, sheetDensity } from './paint';
 import { finish } from './rig';
 
 const BODY = '#0c0a12';
@@ -223,14 +223,21 @@ export interface FoeArt {
 const SMALL = { w: 200, h: 170, x: 100, y: 154 };
 const GREAT = { w: 364, h: 284, x: 182, y: 268 };
 
-export function foeArt(look: EnemyLook): FoeArt {
+export function foeArt(look: EnemyLook, scale = 1): FoeArt {
   const box = isBossLook(look) ? GREAT : SMALL;
-  const image = sheet(`foe:${look}`, box.w, box.h, g => {
-    g.translate(box.x, box.y);
-    if (isBossLook(look)) paintBoss(g, look);
-    else paintFoe(g, look);
-    // The party's lanterns stand to the left, so that edge catches.
-    finish(g, -1, { seed: 61, px: 2 });
-  });
+  const res = Math.round(sheetDensity() * scale * 20) / 20;
+  const image = sheet(
+    `foe:${look}:${res}`,
+    box.w,
+    box.h,
+    g => {
+      g.translate(box.x, box.y);
+      if (isBossLook(look)) paintBoss(g, look);
+      else paintFoe(g, look);
+      // The party's lanterns stand to the left, so that edge catches.
+      finish(g, -1, { seed: 61, px: res });
+    },
+    res
+  );
   return { image, ...box };
 }

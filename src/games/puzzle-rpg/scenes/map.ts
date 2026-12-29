@@ -6,7 +6,7 @@ import { PUZZLE_BY_ID } from '../content/puzzles';
 import { REGIONS, type MapNode } from '../content/regions';
 import { nodeStatus, regionOpen } from '../progress/campaign';
 import { paperLantern } from '../render/heroes';
-import { brush, circle, darkness, glow, INK, poly, tag, text, type Ctx, type Light, type Point } from '../render/paint';
+import { brush, circle, darkness, glow, INK, poly, tag, text, type Ctx, type Light, still, type Point } from '../render/paint';
 import { mapBackdrop } from '../render/scenery';
 import { Screen, type Button, type Host } from './common';
 import { TownScreen } from './town';
@@ -119,29 +119,39 @@ export class MapScreen extends Screen {
   draw(ctx: Ctx): void {
     const { save, clock } = this.host;
     const region = REGIONS[this.index];
-    ctx.drawImage(mapBackdrop(this.index), 0, 0, 800, 600);
+    const marks = region.nodes.map(n => nodeStatus(save, n)[0]).join('');
+    const boss = region.nodes[9];
+    const lit = save.cleared.includes(boss.id);
+    still(ctx, `map:${this.index}:${marks}`, g => {
+      g.drawImage(mapBackdrop(this.index), 0, 0, 800, 600);
+      const lights: Light[] = [{ x: 400, y: 30, r: 300 }];
+      for (const node of region.nodes) {
+        const status = nodeStatus(save, node);
+        if (status === 'cleared') lights.push({ x: node.x, y: node.y, r: 150 });
+        if (status === 'open') lights.push({ x: node.x, y: node.y, r: 130 });
+      }
+      darkness(g, 0, 0, 800, 600, 0.45, lights);
 
-    const lights: Light[] = [{ x: 400, y: 30, r: 300 }];
-    for (const node of region.nodes) {
-      const status = nodeStatus(save, node);
-      if (status === 'cleared') lights.push({ x: node.x, y: node.y, r: 150 });
-      if (status === 'open') lights.push({ x: node.x, y: node.y, r: 130 });
-    }
-    darkness(ctx, 0, 0, 800, 600, 0.45, lights);
+      for (const node of region.nodes) {
+        if (!node.from) continue;
+        const from = region.nodes.find(n => n.id === node.from)!;
+        const walked = save.cleared.includes(node.id);
+        brush(
+          g,
+          curve([from.x, from.y], [node.x, node.y], node.side ? -14 : 12),
+          walked ? 7 : node.side ? 3.5 : 5,
+          walked ? 'rgba(255,200,130,0.8)' : 'rgba(239,230,210,0.3)',
+          node.x + node.y,
+          0.9
+        );
+      }
 
-    for (const node of region.nodes) {
-      if (!node.from) continue;
-      const from = region.nodes.find(n => n.id === node.from)!;
-      const walked = save.cleared.includes(node.id);
-      brush(
-        ctx,
-        curve([from.x, from.y], [node.x, node.y], node.side ? -14 : 12),
-        walked ? 7 : node.side ? 3.5 : 5,
-        walked ? 'rgba(255,200,130,0.8)' : 'rgba(239,230,210,0.3)',
-        node.x + node.y,
-        0.9
-      );
-    }
+      tag(g, 18, 14, 380, 70, 'dark');
+      text(g, `${this.index + 1}. ${region.name}`, 34, 44, { size: 25 });
+      text(g, region.law, 34, 73, { size: 20, weight: 500, color: INK.paperDim });
+      tag(g, 614, 14, 172, 40, lit ? 'lit' : 'dark');
+      text(g, lit ? 'Beacon lit' : 'Beacon dark', 700, 42, { size: 21, align: 'center', color: lit ? INK.lampHot : INK.paperDim });
+    });
 
     let hover: MapNode | null = null;
     for (const node of region.nodes) {
@@ -175,15 +185,6 @@ export class MapScreen extends Screen {
         glow(ctx, node.x, node.y, r * 2.4, INK.lampHot, 0.55);
       }
     }
-
-    tag(ctx, 18, 14, 380, 70, 'dark');
-    text(ctx, `${this.index + 1}. ${region.name}`, 34, 44, { size: 25 });
-    text(ctx, region.law, 34, 73, { size: 20, weight: 500, color: INK.paperDim });
-
-    const boss = region.nodes[9];
-    const lit = save.cleared.includes(boss.id);
-    tag(ctx, 614, 14, 172, 40, lit ? 'lit' : 'dark');
-    text(ctx, lit ? 'Beacon lit' : 'Beacon dark', 700, 42, { size: 21, align: 'center', color: lit ? INK.lampHot : INK.paperDim });
 
     this.note = hover ? `${nodeTitle(hover)}${save.helped.includes(hover.id) ? ' · treasure waits' : ''}` : null;
     if (hover) {

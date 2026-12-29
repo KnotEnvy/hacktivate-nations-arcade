@@ -3,7 +3,7 @@
 import { BRUSHES, CHARMS } from '../content/gear';
 import { buy, regionOpen } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { darkness, INK, paper, tag, text, type Ctx } from '../render/paint';
+import { darkness, INK, paper, tag, text, still, type Ctx } from '../render/paint';
 import { Screen, type Button } from './common';
 import { TownScreen } from './town';
 
@@ -78,11 +78,13 @@ export class ShopScreen extends Screen {
 
   draw(ctx: Ctx): void {
     const { save } = this.host;
-    ctx.drawImage(paper('shop', '#1d1618', 63), 0, 0, 800, 600);
-    darkness(ctx, 0, 0, 800, 600, 0.3, [
-      { x: 200, y: 260, r: 380 },
-      { x: 600, y: 260, r: 380 },
-    ]);
+    still(ctx, 'shop', g => {
+      g.drawImage(paper('shop', '#1d1618', 63), 0, 0, 800, 600);
+      darkness(g, 0, 0, 800, 600, 0.3, [
+        { x: 200, y: 260, r: 380 },
+        { x: 600, y: 260, r: 380 },
+      ]);
+    });
     text(ctx, 'Charms', 24, 48, { size: 26 });
     text(ctx, 'Brushes', 416, 48, { size: 26 });
     tag(ctx, 610, 16, 176, 40, 'dark');

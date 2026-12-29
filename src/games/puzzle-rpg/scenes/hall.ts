@@ -6,7 +6,7 @@ import { HEROES, HERO_IDS, NODE_COST, type HeroId } from '../content/heroes';
 import { canLearn, equipCharm, forget, freePoints, heroStats, learn, toggleMember } from '../progress/campaign';
 import { PARTY_SIZE } from '../progress/save';
 import { drawFigure, drawPortrait } from '../render/heroes';
-import { brush, circle, darkness, glow, INK, paper, paragraph, tag, text, type Ctx } from '../render/paint';
+import { brush, circle, darkness, glow, INK, paper, paragraph, tag, text, still, type Ctx } from '../render/paint';
 import { glyph } from '../render/runes';
 import { Screen, type Button, type Host } from './common';
 import { TownScreen } from './town';
@@ -102,6 +102,22 @@ export class HallScreen extends Screen {
 
   draw(ctx: Ctx): void {
     const { save } = this.host;
+    const key = `hall:${this.who}:${save.xp}:${save.party}:${save.charms}:${JSON.stringify(save.heroes)}`;
+    still(ctx, key, g => this.drawPage(g));
+
+    const buttons = this.buttons();
+    for (const button of buttons) {
+      if (!button.bare || !this.isHot(button)) continue;
+      const reach = button.id.startsWith('node:') ? 90 : 56;
+      glow(ctx, button.x + button.w / 2, button.y + Math.min(button.h / 2, 40), reach, INK.lamp, 0.28);
+    }
+    drawFigure(ctx, this.who, 104, 308, 1.02, 'calm', { breath: Math.sin(this.host.clock * 2) });
+    this.drawButtons(ctx);
+  }
+
+  /** Everything that only changes when a choice is made. */
+  private drawPage(ctx: Ctx): void {
+    const { save } = this.host;
     const def = HEROES[this.who];
     const hero = save.heroes[this.who];
     ctx.drawImage(paper('hall', '#1a1520', 57), 0, 0, 800, 600);
@@ -114,11 +130,8 @@ export class HallScreen extends Screen {
 
     HERO_IDS.forEach((id, i) => {
       const x = 110 + i * 116;
-      const joined = save.heroes[id].joined;
-      const hot = this.buttons().find(b => b.id === `hero:${id}`)!;
       if (id === this.who) glow(ctx, x, 66, 66, INK.lamp, 0.55);
-      else if (this.isHot(hot)) glow(ctx, x, 66, 56, INK.lamp, 0.35);
-      if (joined) {
+      if (save.heroes[id].joined) {
         drawPortrait(ctx, id, x, 66, 36, 'calm');
         text(ctx, HEROES[id].name, x, 124, { size: 20, align: 'center' });
         if (save.party.includes(id)) {
@@ -136,7 +149,6 @@ export class HallScreen extends Screen {
     });
 
     const stats = heroStats(save, this.who);
-    drawFigure(ctx, this.who, 104, 308, 1.02, 'calm', { breath: Math.sin(this.host.clock * 2) });
     glyph(ctx, def.element, 34, 334, 14);
     text(ctx, def.name, 56, 342, { size: 26 });
     text(ctx, def.role, 24, 370, { size: 20, weight: 500, color: ELEMENT_INFO[def.element].color });
@@ -163,10 +175,8 @@ export class HallScreen extends Screen {
           0.6
         );
       }
-      const button = this.buttons().find(b => b.id === `node:${node.id}`)!;
       ctx.save();
       if (!known && !open) ctx.globalAlpha = 0.55;
-      if (this.isHot(button)) glow(ctx, box.x + box.w / 2, box.y + box.h / 2, 90, INK.lamp, 0.35);
       tag(ctx, box.x, box.y, box.w, box.h, known ? 'lit' : 'dark');
       text(ctx, node.name, box.x + 10, box.y + 29, { size: 21, color: known ? INK.lampHot : INK.paper });
       paragraph(ctx, node.text, box.x + 10, box.y + 57, box.w - 16, { size: 20, weight: 500, leading: 25, color: known ? INK.paper : INK.paperDim });
@@ -184,6 +194,5 @@ export class HallScreen extends Screen {
     } else {
       paragraph(ctx, save.charms.length ? 'None worn.' : 'None found yet.', 656, 222, 130, { size: 20, leading: 24, weight: 500, color: INK.paperDim });
     }
-    this.drawButtons(ctx);
   }
 }

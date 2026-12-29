@@ -4,7 +4,7 @@ import { DIFFICULTY } from '../battle/engine';
 import type { Difficulty } from '../battle/types';
 import { freshSave } from '../progress/save';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { brush, darkness, glow, INK, sheet, text, type Ctx, type Point } from '../render/paint';
+import { brush, darkness, glow, INK, sheet, text, type Ctx, still, type Point } from '../render/paint';
 import { townBackdrop, BEACON_SPOTS } from '../render/scenery';
 import { regionOpen, storyDone } from '../progress/campaign';
 import { Screen, type Button, type Host } from './common';
@@ -121,24 +121,22 @@ export class TitleScreen extends Screen {
 
   draw(ctx: Ctx): void {
     const { save, clock } = this.host;
-    ctx.drawImage(townBackdrop(), 0, 0, 800, 600);
     const flicker = Math.sin(clock * 5.3) * 3 + Math.sin(clock * 13.1) * 1.5;
     const beacons = storyDone(save) ? 5 : [1, 2, 3, 4].filter(i => regionOpen(save, i)).length;
-    darkness(ctx, 0, 0, 800, 600, 0.55, [
-      { x: 446, y: 335, r: 300 + flicker * 3 },
-      { x: 400, y: 120, r: 280 },
-      ...BEACON_SPOTS.slice(0, beacons).map(([x, y]) => ({ x, y, r: 70 })),
-    ]);
-    BEACON_SPOTS.forEach(([x, y], i) => {
-      if (i < beacons) {
-        glow(ctx, x, y, 46 + flicker, INK.lamp, 0.7);
-        paperLantern(ctx, x, y - 8, 8);
-      }
+    still(ctx, `title:${beacons}`, g => {
+      g.drawImage(townBackdrop(), 0, 0, 800, 600);
+      darkness(g, 0, 0, 800, 600, 0.55, [
+        { x: 446, y: 335, r: 300 },
+        { x: 400, y: 120, r: 280 },
+        ...BEACON_SPOTS.slice(0, beacons).map(([x, y]) => ({ x, y, r: 70 })),
+      ]);
+      glow(g, 446, 336, 200, '#ff9a4a', 0.34);
+      for (const [x, y] of BEACON_SPOTS.slice(0, beacons)) paperLantern(g, x, y - 8, 8);
+      g.drawImage(logo(), 0, 38, 800, 190);
     });
-    glow(ctx, 446, 336, 200 + flicker * 4, '#ff9a4a', 0.34);
+    for (const [x, y] of BEACON_SPOTS.slice(0, beacons)) glow(ctx, x, y, 46 + flicker, INK.lamp, 0.7);
     glow(ctx, 446, 338, 70 + flicker, INK.lamp, 0.6);
     drawFigure(ctx, 'wren', 388, 424, 1.35, 'calm', { breath: Math.sin(this.host.clock * 2) });
-    ctx.drawImage(logo(), 0, 38, 800, 190);
     if (this.confirmNew) {
       text(ctx, 'Erase this road and start over?', 400, 458, { size: 23, align: 'center' });
     } else if (!save.started) {

@@ -6,7 +6,7 @@ import type { GameManifest, GameScore } from '@/lib/types';
 import { Sounds } from './audio/sfx';
 import { levelFor } from './progress/campaign';
 import { parseSave, type SaveData } from './progress/save';
-import { clearSheets } from './render/paint';
+import { clearSheets, fitSheets } from './render/paint';
 import { Input, type Host, type Screen } from './scenes/common';
 import { screenFor } from './scenes/open';
 import { TitleScreen } from './scenes/title';
@@ -60,6 +60,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    fitSheets(ctx.canvas);
     ctx.save();
     this.screen.draw(ctx);
     ctx.restore();
