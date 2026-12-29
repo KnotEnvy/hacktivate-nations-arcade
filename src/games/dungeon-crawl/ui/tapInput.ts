@@ -35,12 +35,16 @@ export class TapInput implements KeySource {
   private tracker = new PressTracker();
   private pulses = new Set<string>();
   private held: string | null = null;
+  /** The hold button the current press started on, if any. */
+  private armed: string | null = null;
 
   constructor(private base: () => Base | undefined) {}
 
   /**
    * Read the pointer once per frame. Returns the point of a completed tap, and
-   * keeps a 'hold' region's key down while the pointer rests on it.
+   * keeps a 'hold' region's key down while a press that began on it lasts.
+   * A finger already down when the button appears never counts: the only hold
+   * button retires a hero, and it sits where the play HUD has its slots.
    */
   poll(dt: number, hits: UiHits): { x: number; y: number } | null {
     this.pulses.clear();
@@ -49,10 +53,14 @@ export class TapInput implements KeySource {
     if (!input?.getTouches || !input.getMousePosition || !input.isMousePressed) return null;
     this.tracker.update(input as InputSource, [], dt);
     if (this.tracker.isTouch()) hits.touch = true;
-    if (this.tracker.pointerDown()) {
+    if (!this.tracker.pointerDown()) {
+      this.armed = null;
+    } else {
       const at = this.tracker.pointerDownPosition();
       const action = hits.at(at.x, at.y);
-      if (action?.kind === 'hold') this.held = action.code;
+      const code = action?.kind === 'hold' ? action.code : null;
+      if (this.tracker.pointerJustPressed()) this.armed = code;
+      if (code !== null && code === this.armed) this.held = code;
     }
     if (!this.tracker.tapped(TAP_SECONDS, TAP_DRIFT)) return null;
     return this.tracker.pointerDownPosition();
@@ -66,6 +74,7 @@ export class TapInput implements KeySource {
     this.tracker.reset();
     this.pulses.clear();
     this.held = null;
+    this.armed = null;
   }
 
   isKeyPressed(code: string): boolean {
