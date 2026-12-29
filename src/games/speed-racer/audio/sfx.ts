@@ -77,7 +77,7 @@ export const SFX = {
   missile: { layers: [hiss(0.42, 0.34, 'bandpass', 2400, 600), { wave: 'sawtooth', freq: 420, to: 90, decay: 0.36, gain: 0.16 }] },
   oil: { layers: [hiss(0.3, 0.34, 'lowpass', 700, 160), { wave: 'sine', freq: 300, to: 90, decay: 0.22, gain: 0.3 }] },
   smoke: { layers: [hiss(0.6, 0.3, 'highpass', 1200, 4200)] },
-  warn: { layers: [note(988, 0, 'square', 0.14, 0.07), note(988, 0.12, 'square', 0.14, 0.07)] },
+  warn: { warning: true, layers: [note(988, 0, 'square', 0.14, 0.07), note(988, 0.12, 'square', 0.14, 0.07)] },
   shot: { layers: [{ wave: 'sawtooth', freq: 520, to: 190, decay: 0.16, gain: 0.18 }] },
   bombFall: { layers: [{ wave: 'sine', freq: 1500, to: 420, attack: 0.02, decay: 0.9, gain: 0.14 }] },
   chopper: {

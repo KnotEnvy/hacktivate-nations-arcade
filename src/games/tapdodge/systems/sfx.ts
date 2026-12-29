@@ -133,6 +133,7 @@ export const SFX = {
   },
   /** RUSH inbound: two blasts of a horn. */
   warn: {
+    warning: true,
     layers: [
       { wave: 'sawtooth', freq: 233, hold: 0.12, decay: 0.08, gain: 0.13 },
       { wave: 'sawtooth', freq: 294, hold: 0.12, decay: 0.08, gain: 0.1 },

@@ -114,7 +114,7 @@ export const SFX = {
       { wave: 'sine', freq: 420, to: 780, delay: 0.15, decay: 0.05, gain: 0.1 },
     ],
   },
-  alert: { layers: [note(880, 0, 0.2, 0.09), note(880, 0.16, 0.2, 0.09)] },
+  alert: { warning: true, layers: [note(880, 0, 0.2, 0.09), note(880, 0.16, 0.2, 0.09)] },
   tick: { layers: [{ wave: 'square', freq: 1320, decay: 0.035, gain: 0.12 }] },
   fanfare: {
     layers: [
