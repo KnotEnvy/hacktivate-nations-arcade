@@ -99,6 +99,11 @@ gameLoader.registerGame('battle-arena', async () => {
   return new BattleArenaGame();
 });
 
+gameLoader.registerGame('side-scroll-action', async () => {
+  const { SideScrollGame } = await import('./side-scroll-action/SideScrollGame');
+  return new SideScrollGame();
+});
+
 // Future games will be registered here
 // gameLoader.registerGame('puzzle', async () => {
 //   const { PuzzleGame } = await import('./puzzle/PuzzleGame');
