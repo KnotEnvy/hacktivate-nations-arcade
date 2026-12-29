@@ -6,6 +6,7 @@ import {
   attackDir,
   clamp,
   CY,
+  dist,
   GOAL_HALF,
   other,
   ownGoalX,
@@ -33,7 +34,7 @@ export function goalieSkill(m: Match, side: Side): GoalieSkill {
   const g = team.team.goalie;
   // Difficulty only tunes the computer's goalie; yours plays at Pro.
   const computer = side === 1 || !m.config.human;
-  const d = m.config.difficulty;
+  const d = m.tuning;
   const coached = team.boost.goalie;
   const backup = m.score[other(side)] >= PULLED_AFTER;
   const delay =
@@ -44,7 +45,11 @@ export function goalieSkill(m: Match, side: Side): GoalieSkill {
   return {
     delay: backup ? Math.min(delay, 0.12) : delay,
     speed: backup ? Math.max(speed, 1.08) : speed,
-    control: clamp(0.12 + g.reb * 0.11 + coached * 0.04, 0, 0.8),
+    control: clamp(
+      0.12 + g.reb * 0.11 + coached * 0.04 + (computer ? m.surge * 0.2 : 0),
+      0,
+      0.85
+    ),
   };
 }
 
@@ -59,6 +64,21 @@ export function makeGoalie(side: Side): Goalie {
     targetY: CY,
     holding: 0,
   };
+}
+
+const SCREEN_DELAY = 0.07;
+
+/** A body between the puck and the keeper, close enough to hide it. */
+export function screened(m: Match, g: Goalie, shooter: number): boolean {
+  const { puck } = m;
+  return m.skaters.some(
+    s =>
+      s.active &&
+      s.id !== shooter &&
+      dist(s.x, s.y, g.x, g.y) < 48 &&
+      (s.x - g.x) * attackDir(g.side) > 8 &&
+      segmentDistance(s.x, s.y, puck.x, puck.y, g.x, g.y) < 17
+  );
 }
 
 export function stepGoalie(m: Match, g: Goalie, dt: number): void {
@@ -82,7 +102,9 @@ export function stepGoalie(m: Match, g: Goalie, dt: number): void {
 
   const shot = puck.shot;
   if (shot && puck.owner < 0 && puck.vx * out < -60) {
-    const late = shot.oneTimer ? 0.08 : 0;
+    const late =
+      (shot.oneTimer ? 0.08 : 0) +
+      (screened(m, g, shot.shooter) ? SCREEN_DELAY : 0);
     if (shot.age >= skill.delay + late) {
       const t = (g.x - puck.x) / puck.vx;
       if (t > 0 && t < 1.2) {

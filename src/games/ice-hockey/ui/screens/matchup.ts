@@ -93,7 +93,7 @@ export class LeagueScreen extends MenuScreen {
     const d = DIFFICULTIES[this.app.profile.settings.difficulty];
     text(ctx, d.blurb, 400, 394, { font: sansFont(20, 700), halo: 4 });
     text(ctx, `Pays ${Math.round(d.payout * 100)}% points`, 400, 422, {
-      font: sansFont(19, 700),
+      font: sansFont(20, 700),
       color: INK.creamDim,
       halo: 4,
     });
@@ -161,7 +161,7 @@ export class MatchupScreen extends MenuScreen {
           w: 180,
           h: 44,
           label: length.toUpperCase(),
-          size: 17,
+          size: 20,
           on: settings.length === length,
           act: () => {
             settings.length = length;
@@ -217,12 +217,12 @@ export class MatchupScreen extends MenuScreen {
     ] as const) {
       drawCrest(ctx, team, x, 140, 58);
       text(ctx, team.name, x, 222, {
-        font: displayFont(19, 800),
-        max: 330,
+        font: displayFont(22, 800),
+        max: 340,
         halo: 5,
       });
       text(ctx, team.styleLabel, x, 250, {
-        font: sansFont(17, 700),
+        font: sansFont(20, 700),
         color: INK.creamDim,
         halo: 4,
       });
@@ -230,7 +230,7 @@ export class MatchupScreen extends MenuScreen {
     text(ctx, 'v', 400, 142, { font: displayFont(36, 800), halo: 5 });
     const value = Math.round(this.multiplier() * 100);
     text(ctx, `Pays ${value}% of a league match`, 400, 448, {
-      font: sansFont(17, 700),
+      font: sansFont(20, 700),
       color: INK.creamDim,
       halo: 4,
     });

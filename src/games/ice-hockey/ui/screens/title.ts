@@ -89,7 +89,7 @@ export class TitleScreen extends MenuScreen {
           : 'Arrows and Enter, or click',
       400,
       556,
-      { font: sansFont(17, 700), halo: 5 }
+      { font: sansFont(20, 700), halo: 5 }
     );
   }
 }

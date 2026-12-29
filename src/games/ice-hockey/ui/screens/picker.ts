@@ -102,16 +102,16 @@ export class PickerScreen extends MenuScreen {
       max: 380,
     });
     text(ctx, team.blurb, 134, 520, {
-      font: sansFont(18, 700),
+      font: sansFont(21, 700),
       color: INK.creamDim,
       align: 'left',
       max: 630,
     });
     const { spd, sht, pas, str } = star.ratings;
     text(ctx, `Star: #${star.number} ${star.name}`, 134, 556, {
-      font: sansFont(18, 800),
+      font: sansFont(20, 800),
       align: 'left',
-      max: 300,
+      max: 306,
     });
     [
       ['SPD', spd],
@@ -120,8 +120,8 @@ export class PickerScreen extends MenuScreen {
       ['STR', str],
     ].forEach(([label, v], i) => {
       const x = 446 + i * 84;
-      text(ctx, String(label), x, 550, {
-        font: sansFont(17, 800),
+      text(ctx, String(label), x, 547, {
+        font: sansFont(20, 800),
         color: INK.creamDim,
         align: 'left',
       });
@@ -152,13 +152,13 @@ function card(
   const [first, ...rest] = team.name.split(' ');
   const last = rest.pop()!;
   text(ctx, [first, ...rest].join(' '), x + 93, y + 112, {
-    font: sansFont(18, 800),
+    font: sansFont(20, 800),
     color: INK.creamDim,
-    max: 170,
+    max: 174,
   });
   text(ctx, last.toUpperCase(), x + 93, y + 132, {
-    font: displayFont(19, 800),
-    max: 170,
+    font: displayFont(22, 800),
+    max: 174,
   });
   pips(ctx, x + 65, y + 155, ratingPips(team), 5, 5);
   ctx.globalAlpha = 1;

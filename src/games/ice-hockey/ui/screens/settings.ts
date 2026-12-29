@@ -39,22 +39,22 @@ export class SettingsScreen extends MenuScreen {
     return [
       {
         title: 'Pass assist',
-        note: 'Aims and leads your passes',
+        note: 'Aims your passes',
         options: toggle('passAim'),
       },
       {
         title: 'Shot assist',
-        note: 'Nudges shots to the open side',
+        note: 'Finds the open side',
         options: toggle('shotAim'),
       },
       {
         title: 'Slower puck',
-        note: 'More time to think. Pays a little less',
+        note: 'More time. Pays less',
         options: toggle('slowPuck'),
       },
       {
         title: 'Period length',
-        note: 'League and friendly matches',
+        note: 'Every match',
         options: (['short', 'normal', 'long'] as const).map(length => ({
           name: length.toUpperCase(),
           on: settings.length === length,
@@ -63,9 +63,10 @@ export class SettingsScreen extends MenuScreen {
       },
       {
         title: 'Camera',
-        note: 'Close follows the puck on small screens',
+        note: 'Follow the puck, or see it all',
         options: (['auto', 'rink', 'close'] as const).map(camera => ({
-          name: camera === 'rink' ? 'FULL' : camera.toUpperCase(),
+          name:
+            camera === 'rink' ? 'FULL' : camera === 'auto' ? 'FOLLOW' : 'CLOSE',
           on: settings.camera === camera,
           pick: () => void (settings.camera = camera),
         })),
@@ -82,7 +83,7 @@ export class SettingsScreen extends MenuScreen {
         w: 112,
         h: 52,
         label: option.name,
-        size: 16,
+        size: 20,
         on: option.on,
         act: () => {
           option.pick();
@@ -98,12 +99,12 @@ export class SettingsScreen extends MenuScreen {
     this.rows().forEach((row, r) => {
       const y = 90 + r * 84;
       text(ctx, row.title, 26, y + 16, {
-        font: displayFont(20, 700),
+        font: displayFont(22, 700),
         align: 'left',
         halo: 4,
       });
       text(ctx, row.note, 26, y + 42, {
-        font: sansFont(19, 700),
+        font: sansFont(20, 700),
         color: INK.creamDim,
         align: 'left',
         max: 370,
@@ -113,11 +114,11 @@ export class SettingsScreen extends MenuScreen {
     text(
       ctx,
       this.app.touch
-        ? 'Stick skates. Pass, Poke, Shoot and Sprint are your buttons.'
-        : 'Arrows skate. X pass. Space shoot or hit. Z poke. C sprint.',
+        ? 'Stick to skate. Buttons to pass, poke, shoot.'
+        : 'Arrows skate. X pass. Space shoot. Z poke. C sprint.',
       400,
       548,
-      { font: sansFont(18, 700), halo: 4, max: 760 }
+      { font: sansFont(20, 700), halo: 4, max: 760 }
     );
   }
 }

@@ -127,7 +127,10 @@ export class ShootoutScreen implements Screen {
     const { attempt, scene } = this;
     const m = attempt.match;
     this.app.sound.update(dt, m, scene.buzz);
-    scene.update(dt, m, this.app.small);
+    scene.update(dt, m, {
+      zoom: this.app.zoom,
+      keep: attempt.side === 1 ? m.goalies[0] : undefined,
+    });
 
     if (this.winner !== null) {
       this.overFor += dt;
@@ -221,7 +224,7 @@ export class ShootoutScreen implements Screen {
         : touch
           ? 'Stick moves you. Shoot throws the pads'
           : 'Arrows move and step out. Space dives',
-      view.zoom > 1
+      this.app.small
     );
   }
 
@@ -243,7 +246,7 @@ export class ShootoutScreen implements Screen {
     for (const side of [0, 1] as const) {
       const at = (d: number) => (side === 0 ? 130 + d : 670 - d);
       drawCrest(ctx, teams[side], at(32), 38, 24);
-      text(ctx, teams[side].short, at(90), 25, { font: displayFont(19, 700) });
+      text(ctx, teams[side].short, at(90), 24, { font: displayFont(22, 700) });
       const list = this.goals[side];
       const first = Math.max(
         0,
@@ -287,7 +290,7 @@ export class ShootoutScreen implements Screen {
           : `ROUND ${Math.min(ROUNDS, this.goals[this.turn].length + 1)}`,
       400,
       58,
-      { font: sansFont(17, 800), color: INK.creamDim }
+      { font: sansFont(20, 800), color: INK.creamDim }
     );
   }
 

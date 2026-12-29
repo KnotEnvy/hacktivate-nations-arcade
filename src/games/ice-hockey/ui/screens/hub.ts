@@ -91,7 +91,7 @@ export class HubScreen extends MenuScreen {
         w: 162,
         h: 56,
         label: 'TACTICS',
-        size: 17,
+        size: 20,
         disabled: !!paused,
         act: () => app.go(new TacticsScreen(app)),
       },
@@ -103,7 +103,7 @@ export class HubScreen extends MenuScreen {
         h: 56,
         label: 'TRAINING',
         sub: `${season.points} point${season.points === 1 ? '' : 's'}`,
-        size: 17,
+        size: 20,
         disabled: !!paused,
         act: () => app.go(new TrainingScreen(app)),
       },
@@ -166,28 +166,27 @@ export class HubScreen extends MenuScreen {
     text(ctx, title, 616, 100, { font: displayFont(22, 800), max: 320 });
     if (fixture.stage === 'final') {
       text(ctx, `Series ${mine}-${a + b - mine}, first to two`, 616, 126, {
-        font: sansFont(18, 700),
+        font: sansFont(20, 700),
         color: INK.creamDim,
       });
     }
     drawCrest(ctx, them, 616, 186, 52);
-    text(ctx, them.name, 616, 262, { font: displayFont(19, 800), max: 326 });
-    text(ctx, them.styleLabel, 616, 290, {
-      font: sansFont(18, 800),
+    text(ctx, them.name, 616, 262, { font: displayFont(22, 800), max: 326 });
+    text(ctx, them.styleLabel, 616, 292, {
+      font: sansFont(21, 800),
       color: '#8fd8ff',
     });
-    text(ctx, them.blurb, 616, 318, {
-      font: sansFont(18, 700),
-      color: INK.creamDim,
+    text(ctx, them.tell, 616, 320, {
+      font: sansFont(20, 700),
       max: 328,
     });
     const star = starOf(them);
-    text(ctx, `Watch #${star.number} ${star.name}`, 616, 348, {
-      font: sansFont(17, 800),
-      max: 320,
+    text(ctx, `Watch #${star.number} ${star.name}`, 616, 352, {
+      font: sansFont(20, 800),
+      max: 326,
     });
-    text(ctx, `${DIFFICULTIES[season.difficulty].name} league`, 616, 382, {
-      font: sansFont(18, 700),
+    text(ctx, `${DIFFICULTIES[season.difficulty].name} league`, 616, 384, {
+      font: sansFont(20, 700),
       color: INK.creamDim,
     });
   }
@@ -203,7 +202,7 @@ export class HubScreen extends MenuScreen {
     ];
     for (const [label, x] of columns) {
       text(ctx, label, x, 100, {
-        font: sansFont(18, 800),
+        font: sansFont(20, 800),
         color: INK.creamDim,
       });
     }
@@ -216,20 +215,20 @@ export class HubScreen extends MenuScreen {
         ctx.fillStyle = INK.you;
         ctx.fillRect(16, y - 23, 5, 46);
       }
-      text(ctx, String(i + 1), 36, y, { font: sansFont(17, 800) });
+      text(ctx, String(i + 1), 36, y, { font: sansFont(20, 800) });
       drawCrest(ctx, team, 74, y, 19);
       text(ctx, team.name.split(' ').slice(-1)[0], 102, y, {
-        font: sansFont(19, 800),
+        font: sansFont(21, 800),
         align: 'left',
-        max: 110,
+        max: 112,
       });
       [row.played, row.wins, row.ties, row.losses].forEach((v, k) => {
         text(ctx, String(v), columns[k][1], y, {
-          font: sansFont(18, 700),
+          font: sansFont(21, 700),
         });
       });
       text(ctx, String(row.points), 390, y, {
-        font: sansFont(20, 800),
+        font: sansFont(22, 800),
         color: INK.you,
       });
     });
@@ -242,8 +241,8 @@ export class HubScreen extends MenuScreen {
     ctx.lineTo(416, 321);
     ctx.stroke();
     ctx.setLineDash([]);
-    text(ctx, 'Top four make the playoffs', 219, 546, {
-      font: sansFont(17, 700),
+    text(ctx, 'Top four go through', 219, 546, {
+      font: sansFont(20, 700),
       color: INK.creamDim,
     });
   }
@@ -258,11 +257,11 @@ export class HubScreen extends MenuScreen {
     if (champion) {
       drawCrest(ctx, champion, 616, 236, 74);
       text(ctx, champion.name, 616, 340, {
-        font: displayFont(19, 800),
+        font: displayFont(22, 800),
         max: 326,
       });
-      text(ctx, 'lift the Harbour Cup', 616, 368, {
-        font: sansFont(18, 700),
+      text(ctx, 'lift the Harbour Cup', 616, 370, {
+        font: sansFont(21, 700),
         color: INK.creamDim,
       });
     }

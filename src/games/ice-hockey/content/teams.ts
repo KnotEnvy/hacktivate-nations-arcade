@@ -1,15 +1,18 @@
 // The eight clubs of the Quayside Winter League. Every name, crest and colour
-// here is original.
+// here is original, and none is a real professional club's.
+//
+// A club's `id` is what saves hold, so it stays as first written even where the
+// club has since been renamed.
 
 export type CrestId =
-  | 'heron'
-  | 'bull'
-  | 'fox'
-  | 'kraken'
+  | 'curlew'
+  | 'walrus'
+  | 'stoat'
+  | 'angler'
   | 'flame'
   | 'anvil'
   | 'gannet'
-  | 'comet';
+  | 'pennant';
 
 export type TeamStyle =
   | 'possession'
@@ -58,6 +61,8 @@ export interface Team {
   style: TeamStyle;
   styleLabel: string;
   blurb: string;
+  /** What to watch for when playing them. */
+  tell: string;
   /** Six skaters: the first three are the top line. */
   skaters: SkaterProfile[];
   goalie: GoalieProfile;
@@ -82,14 +87,15 @@ const p = (
 export const TEAMS: readonly Team[] = [
   {
     id: 'herons',
-    name: 'Saltmarsh Herons',
-    short: 'HER',
-    crest: 'heron',
+    name: 'Saltmarsh Curlews',
+    short: 'SAL',
+    crest: 'curlew',
     primary: '#2274d4',
     secondary: '#eaf4ff',
     style: 'possession',
     styleLabel: 'Possession',
-    blurb: 'Keep the puck, find the open man, make you chase.',
+    blurb: 'Keep the puck. Make you chase.',
+    tell: 'They cycle low. Stay home.',
     skaters: [
       p('Wren Calloway', 14, 4, 3, 5, 2.5, 4.5, true),
       p('Ansel Pike', 7, 3.5, 3.5, 4, 3, 3.5),
@@ -102,14 +108,15 @@ export const TEAMS: readonly Team[] = [
   },
   {
     id: 'bulls',
-    name: 'Breakwater Bulls',
+    name: 'Breakwater Walruses',
     short: 'BRK',
-    crest: 'bull',
+    crest: 'walrus',
     primary: '#17804a',
     secondary: '#f4ead0',
     style: 'bruisers',
     styleLabel: 'Bruisers',
-    blurb: 'Heavy hits along the boards and no apologies.',
+    blurb: 'Heavy hits. No apologies.',
+    tell: 'They crash the net. Clear it.',
     skaters: [
       p('Tor Magnusen', 44, 3, 4, 2.5, 5, 3, true),
       p('Hattie Grimsby', 6, 3, 3, 3, 4.5, 3),
@@ -122,14 +129,15 @@ export const TEAMS: readonly Team[] = [
   },
   {
     id: 'foxes',
-    name: 'Lantern Row Foxes',
+    name: 'Lantern Row Stoats',
     short: 'LAN',
-    crest: 'fox',
+    crest: 'stoat',
     primary: '#7a3cc4',
     secondary: '#f1e5ff',
     style: 'speed',
     styleLabel: 'Fast break',
-    blurb: 'Gone before you turn. Never give them open ice.',
+    blurb: 'Gone before you turn.',
+    tell: 'Long passes. Hang back.',
     skaters: [
       p('Juno Vesper', 11, 5, 3.5, 3.5, 2, 4.5, true),
       p('Teo Lindqvist', 17, 4.5, 3, 3, 2.5, 3.5),
@@ -142,14 +150,15 @@ export const TEAMS: readonly Team[] = [
   },
   {
     id: 'kraken',
-    name: 'Cold Quay Kraken',
-    short: 'CQK',
-    crest: 'kraken',
+    name: 'Cold Quay Anglers',
+    short: 'CQA',
+    crest: 'angler',
     primary: '#0b7d80',
     secondary: '#7ff0da',
     style: 'trap',
     styleLabel: 'Neutral trap',
-    blurb: 'They wait in the middle and take what you give.',
+    blurb: 'They lurk, then snap.',
+    tell: 'Their wall sits at centre.',
     skaters: [
       p('Elin Drabble', 21, 3.5, 3.5, 3.5, 3.5, 3.5),
       p('Casimir Holt', 5, 3, 3, 3.5, 4, 3),
@@ -175,7 +184,8 @@ export const TEAMS: readonly Team[] = [
     secondary: '#20161a',
     style: 'gunners',
     styleLabel: 'Run and gun',
-    blurb: 'Shoot first, forecheck second, defend eventually.',
+    blurb: 'Shoot first. Defend later.',
+    tell: 'Point shots through traffic.',
     skaters: [
       p('Dax Ferreira', 88, 4, 4.5, 3, 3, 4, true),
       p('Roux Delacourt', 26, 4, 4, 2.5, 3, 3),
@@ -195,7 +205,8 @@ export const TEAMS: readonly Team[] = [
     secondary: '#d5dde8',
     style: 'snipers',
     styleLabel: 'Snipers',
-    blurb: 'One clean look from anywhere and it is in.',
+    blurb: 'One clean look is enough.',
+    tell: 'Cut the cross-ice pass.',
     skaters: [
       p('Rusk Hadley', 99, 3.5, 5, 3.5, 3.5, 4, true),
       p('Ingrid Vasko', 15, 3.5, 4.5, 3.5, 3, 3.5),
@@ -215,7 +226,8 @@ export const TEAMS: readonly Team[] = [
     secondary: '#9adcff',
     style: 'forecheck',
     styleLabel: 'Forecheck',
-    blurb: 'Two on the puck, everywhere, all night.',
+    blurb: 'Two on the puck, all night.',
+    tell: 'Pass early. They hunt.',
     skaters: [
       p('Isla Moreau', 20, 4, 3.5, 3.5, 3.5, 3.5, true),
       p('Fenn Ikande', 36, 4, 3, 3, 3.5, 3),
@@ -228,14 +240,15 @@ export const TEAMS: readonly Team[] = [
   },
   {
     id: 'comets',
-    name: 'Signal Hill Comets',
+    name: 'Signal Hill Pennants',
     short: 'SIG',
-    crest: 'comet',
+    crest: 'pennant',
     primary: '#c22c78',
     secondary: '#ffdcee',
     style: 'balanced',
     styleLabel: 'All-round',
-    blurb: 'Young, loose and a little bit reckless.',
+    blurb: 'Young and a bit reckless.',
+    tell: 'A bit of everything.',
     skaters: [
       p('Noor Vance', 71, 4, 3.5, 3.5, 2.5, 4, true),
       p('Arlo Quist', 63, 3.5, 3, 3, 3, 3),

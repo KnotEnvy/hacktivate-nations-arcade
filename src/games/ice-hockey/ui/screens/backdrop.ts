@@ -51,7 +51,7 @@ export class Backdrop {
     stepMatch(this.match, dt, null);
     for (const e of this.match.events) this.scene.react(e, this.match);
     this.match.events.length = 0;
-    this.scene.update(dt, this.match, false);
+    this.scene.update(dt, this.match, { zoom: 1 });
   }
 
   update(dt: number): void {

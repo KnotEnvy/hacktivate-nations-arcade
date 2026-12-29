@@ -56,19 +56,19 @@ describe('the ice', () => {
   it('keeps the puck and every skater inside the boards for a whole match', () => {
     const m = match(false, false, 9);
     m.phase = 'faceoff' as Match['phase'];
+    // One assertion at the end: thousands of them are what makes a test slow.
+    let strays = 0;
     for (let i = 0; i < 60 * 400 && m.phase !== 'over'; i++) {
       stepMatch(m, 1 / 60, null);
       m.events.length = 0;
       const { puck } = m;
-      expect(boardContact(puck.x, puck.y, PUCK_R - 2)).toBeNull();
+      if (boardContact(puck.x, puck.y, PUCK_R - 2)) strays++;
       for (const s of m.skaters) {
         if (!s.active) continue;
-        expect(s.x).toBeGreaterThan(0);
-        expect(s.x).toBeLessThan(RINK_W);
-        expect(s.y).toBeGreaterThan(0);
-        expect(s.y).toBeLessThan(RINK_H);
+        if (s.x <= 0 || s.x >= RINK_W || s.y <= 0 || s.y >= RINK_H) strays++;
       }
     }
+    expect(strays).toBe(0);
     expect(m.phase).toBe('over');
     expect(m.score[0] + m.stats[1].saves).toBeGreaterThan(0);
   });

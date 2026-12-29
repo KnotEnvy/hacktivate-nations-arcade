@@ -5,6 +5,7 @@
 import type { Attack, Forecheck } from '../content/rules';
 import {
   attackDir,
+  BLUE_LINE,
   boardContact,
   clamp,
   CX,
@@ -29,6 +30,7 @@ import {
   startPoke,
   inShootingZone,
 } from './actions';
+import { playSpots, traitsOf, type Spot } from './plays';
 import { BASE_SPEED } from './skating';
 import { idleCommand, type Command, type Match, type Skater } from './types';
 
@@ -52,7 +54,7 @@ const isRival = (m: Match, s: Skater): boolean =>
   !m.config.human || s.side === 1;
 
 export const thinkEvery = (m: Match, s: Skater): number =>
-  isRival(m, s) ? m.config.difficulty.think : 0.13;
+  isRival(m, s) ? m.tuning.think : 0.13;
 
 /** Seconds for a skater to reach a moving puck. */
 export function interceptTime(m: Match, s: Skater): number {
@@ -229,6 +231,33 @@ function setPlan(
   s.plan.mark = mark;
 }
 
+/**
+ * Take up a place in the side's set play, once the puck is deep enough for
+ * one. Two men share two places: whichever pairing is less skating wins.
+ */
+function runPlay(m: Match, s: Skater, owner: Skater, mates: Skater[]): boolean {
+  const play = m.plays[s.side];
+  const dir = attackDir(s.side);
+  if (!play || (owner.x - ownGoalX(s.side)) * dir <= RINK_W * 0.55) {
+    return false;
+  }
+  const spots = playSpots(m, s.side, play);
+  const reach = (o: Skater, at: Spot) => dist(o.x, o.y, at.x, at.y);
+  const mate = mates.find(o => o !== s);
+  const toNet =
+    !mate ||
+    reach(s, spots.net) + reach(mate, spots.help) <=
+      reach(mate, spots.net) + reach(s, spots.help);
+  const at = toNet ? spots.net : spots.help;
+  // A wound-up stick means a rebound is coming: get there now.
+  const hurry =
+    play.kind === 'rush' || (toNet && owner.charge >= 0) || reach(s, at) > 120;
+  const set =
+    (play.kind === 'oneTimer' && toNet) || (play.kind === 'point' && !toNet);
+  setPlan(s, set ? 'set' : 'move', at.x, at.y, hurry && s.stamina > 30);
+  return true;
+}
+
 /** Choose where to be. Called every few frames per skater. */
 function decide(m: Match, s: Skater): void {
   const { puck } = m;
@@ -260,8 +289,20 @@ function decide(m: Match, s: Skater): void {
     const mates = m.skaters.filter(
       o => o.side === s.side && o.active && o !== owner
     );
+    if (runPlay(m, s, owner, mates)) return;
     const deepest =
       mates.reduce((a, b) => ((a.x - b.x) * dir >= 0 ? a : b), mates[0]) === s;
+    // Some clubs leave a man up the ice for the long pass out.
+    if (
+      deepest &&
+      traitsOf(m, s.side).stretch &&
+      (owner.x - goal) * dir < RINK_W * 0.4
+    ) {
+      const x = dir > 0 ? RINK_W - BLUE_LINE + 24 : BLUE_LINE - 24;
+      const y = owner.y < CY ? CY + 110 : CY - 110;
+      setPlan(s, 'move', x, y, far(x, y));
+      return;
+    }
     const spot = supportSpot(m, s, owner, deepest);
     setPlan(
       s,
@@ -274,6 +315,23 @@ function decide(m: Match, s: Skater): void {
   }
 
   if (!owner) {
+    // Our own shot: somebody goes to the net for what comes off the pads.
+    const shot = puck.shot;
+    if (shot && shot.side === s.side && shot.shooter !== s.id) {
+      const crasher = m.skaters
+        .filter(o => o.side === s.side && o.active && o.id !== shot.shooter)
+        .sort(
+          (a, b) =>
+            Math.abs(a.x - targetGoalX(s.side)) -
+            Math.abs(b.x - targetGoalX(s.side))
+        )[0];
+      if (crasher === s) {
+        const x = targetGoalX(s.side) - dir * 30;
+        const y = CY + (s.y < CY ? -18 : 18);
+        setPlan(s, 'chase', x, y, far(x, y));
+        return;
+      }
+    }
     // Loose puck, including a pass in flight.
     const meant = puck.passTo >= 0 ? m.skaters[puck.passTo] : null;
     if (meant === s || (s.id === roles.chaser && meant?.side !== s.side)) {
@@ -357,6 +415,8 @@ function decide(m: Match, s: Skater): void {
 /** With the puck: wind up, pass, or keep carrying. */
 function carry(m: Match, s: Skater, dt: number): void {
   const attack = m.teams[s.side].tactics.attack;
+  const traits = traitsOf(m, s.side);
+  const play = m.plays[s.side];
   s.plan.patience -= dt;
 
   if (s.charge >= 0) {
@@ -371,7 +431,26 @@ function carry(m: Match, s: Skater, dt: number): void {
   s.plan.patience = 0.1 + m.rng() * 0.2;
 
   const dir = attackDir(s.side);
-  const range = SHOOT_RANGE[attack];
+  const range = SHOOT_RANGE[attack] + traits.range;
+  const need = SHOOT_NEED[attack] + traits.need;
+  // The man the play is for gets the puck as soon as he can take it.
+  const target = m.skaters.find(
+    o =>
+      o.side === s.side &&
+      o !== s &&
+      o.active &&
+      o.stun <= 0 &&
+      o.plan.kind === 'set' &&
+      dist(o.x, o.y, o.plan.x, o.plan.y) < 34
+  );
+  if (
+    target &&
+    laneClear(m, s.side, s.x, s.y, target.x, target.y) > 0.55 &&
+    m.rng() < 0.7
+  ) {
+    pass(m, s, target.x - s.x, target.y - s.y, target);
+    return;
+  }
   const progress = (x: number) =>
     clamp((x - ownGoalX(s.side)) * dir, 0, RINK_W) / RINK_W;
   const worth = (o: Skater) =>
@@ -394,8 +473,9 @@ function carry(m: Match, s: Skater, dt: number): void {
   if (
     inShootingZone(s) &&
     sight > 0.3 &&
-    quality >= SHOOT_NEED[attack] &&
-    m.rng() < 0.85
+    quality >= need &&
+    // Working for the one-timer means passing up an ordinary look.
+    m.rng() < (play?.kind === 'oneTimer' && quality < 0.8 ? 0.3 : 0.85)
   ) {
     s.charge = 0;
     s.plan.fire = pressure > 70 ? 0.2 + m.rng() * 0.35 : 0.04 + m.rng() * 0.1;
@@ -417,9 +497,9 @@ function carry(m: Match, s: Skater, dt: number): void {
   const squeezed = pressure < 48;
   if (
     mate &&
-    (value > worth(s) + PASS_MARGIN[attack] ||
+    (value > worth(s) + PASS_MARGIN[attack] - traits.pass ||
       (squeezed && m.rng() < 0.75) ||
-      (attack === 'patient' && m.rng() < 0.08))
+      ((attack === 'patient' || play?.kind === 'cycle') && m.rng() < 0.09))
   ) {
     pass(m, s, mate.x - s.x, mate.y - s.y, mate);
     return;
@@ -436,15 +516,20 @@ function carry(m: Match, s: Skater, dt: number): void {
   }
 }
 
-/** Where a carrier skates: toward the slot, around whoever is in the way. */
+/** Where a carrier skates: where the play wants it, around whoever is there. */
 function carryTarget(m: Match, s: Skater): { x: number; y: number } {
   const dir = attackDir(s.side);
   const gx = targetGoalX(s.side);
   const wing = s.y > CY ? 1 : -1;
   let x = gx - dir * 105;
   let y = CY + wing * 42;
-  // Past the slot: cut back across the front instead of running into the corner.
-  if ((s.x - x) * dir > 30) y = CY - wing * 30;
+  const play = m.plays[s.side];
+  if (play && (s.x - ownGoalX(s.side)) * dir > RINK_W * 0.55) {
+    ({ x, y } = playSpots(m, s.side, play).carry);
+  } else if ((s.x - x) * dir > 30) {
+    // Past the slot: cut back across instead of running into the corner.
+    y = CY - wing * 30;
+  }
   for (const o of m.skaters) {
     if (o.side === s.side || !o.active) continue;
     const ahead = (o.x - s.x) * dir;
@@ -536,26 +621,37 @@ function defend(m: Match, s: Skater, dt: number): void {
   const facing =
     Math.abs(wrapAngle(Math.atan2(puck.y - s.y, puck.x - s.x) - s.heading)) <
     0.8;
-  const keen = isRival(m, s) ? m.config.difficulty.aggression : 0.85;
-  const rough = m.teams[s.side].team.style === 'bruisers' ? 1.7 : 1;
+  const keen = isRival(m, s) ? m.tuning.aggression : 0.85;
+  const { hit, poke } = traitsOf(m, s.side);
   toward.mx = owner.x - s.x;
   toward.my = owner.y - s.y;
   const len = Math.hypot(toward.mx, toward.my) || 1;
   toward.mx /= len;
   toward.my /= len;
-  if (d < SKATER_R * 2 + 20 && m.rng() < 0.65 * keen * rough * dt) {
+  if (d < SKATER_R * 2 + 20 && m.rng() < 0.65 * keen * hit * dt) {
     startCheck(s, toward);
-  } else if (d < POKE_REACH + 12 && facing && m.rng() < 1.3 * keen * dt) {
+  } else if (
+    d < POKE_REACH + 12 &&
+    facing &&
+    m.rng() < 1.3 * keen * poke * dt
+  ) {
     startPoke(s, toward);
   }
 }
 
 /** True if the computer's receiver should fire a pass straight away. */
 export function wantsOneTimer(m: Match, s: Skater): boolean {
+  if (!inShootingZone(s)) return false;
   const attack = m.teams[s.side].tactics.attack;
+  const range = SHOOT_RANGE[attack] + traitsOf(m, s.side).range;
+  // The man set up for it lets fly; from the point, through whatever is there.
+  if (s.plan.kind === 'set') {
+    return (
+      shotQuality(m, s.side, s.x, s.y, range + 40) > 0.25 && m.rng() < 0.85
+    );
+  }
   return (
-    inShootingZone(s) &&
-    shotQuality(m, s.side, s.x, s.y, SHOOT_RANGE[attack]) > 0.55 &&
+    shotQuality(m, s.side, s.x, s.y, range) > 0.55 &&
     m.rng() < (attack === 'shoot' ? 0.7 : 0.45)
   );
 }

@@ -33,7 +33,7 @@ export class TacticsScreen extends MenuScreen {
         w: 180,
         h: 56,
         label: option.name.toUpperCase(),
-        size: 17,
+        size: 20,
         on: tactics[row.key] === option.id,
         act: () => {
           Object.assign(tactics, { [row.key]: option.id });
@@ -49,7 +49,7 @@ export class TacticsScreen extends MenuScreen {
     heading(ctx, 'TACTICS');
     ROWS.forEach((row, r) => {
       text(ctx, row.title, 400, 104 + r * 150, {
-        font: displayFont(18, 700),
+        font: displayFont(21, 700),
         color: '#8fd8ff',
         halo: 4,
       });
@@ -57,7 +57,7 @@ export class TacticsScreen extends MenuScreen {
         o => o.id === tactics[row.key]
       )!;
       text(ctx, chosen.note, 400, 208 + r * 150, {
-        font: sansFont(19, 700),
+        font: sansFont(22, 700),
         color: INK.cream,
         halo: 4,
       });

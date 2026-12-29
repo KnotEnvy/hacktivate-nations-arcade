@@ -17,6 +17,7 @@ import {
 import { aiCommand, resetPlan, wantsOneTimer } from './ai';
 import { autoSwitch, driveHuman, setControl } from './control';
 import { goalieCovers, goalieSave, stepGoalie, makeGoalie } from './goalie';
+import { stepPlays } from './plays';
 import { movePuck, restInNet } from './puck';
 import {
   attackDir,
@@ -42,6 +43,7 @@ import {
   wantsChange,
 } from './roster';
 import { keepOnIce, skate } from './skating';
+import { surgeFor, tune } from './tuning';
 import {
   idleCommand,
   type Command,
@@ -88,6 +90,7 @@ export function setupFaceoff(
   puck.passTo = -1;
   puck.touches.length = 0;
   m.oneTimerBuffer = 0;
+  m.plays = [null, null];
 
   for (const side of [0, 1] as const) {
     if (wantsChange(m, side)) changeLine(m, side);
@@ -142,7 +145,7 @@ function stepFaceoff(m: Match, dt: number, human: Command | null): void {
   const press = f.press[0];
   const clean = press !== null && press <= 0.13;
   const early = press !== null && press > 0.13;
-  let chance = 1 - m.config.difficulty.faceoff;
+  let chance = 1 - m.tuning.faceoff;
   if (!m.config.human) {
     chance = 0.5;
   } else if (clean) {
@@ -246,6 +249,11 @@ export function scoreGoal(m: Match, side: Side): void {
     powerPlay,
   };
   m.score[side]++;
+  const before = m.surge;
+  setSurge(m);
+  if (before < ROUSED_AT && m.surge >= ROUSED_AT) {
+    m.events.push({ type: 'roused' });
+  }
   m.goals.push(goal);
   if (oneTimer) m.stats[side].oneTimerGoals++;
   if (powerPlay) {
@@ -260,6 +268,15 @@ export function scoreGoal(m: Match, side: Side): void {
   m.phase = 'goal';
   m.phaseTime = 0;
   m.events.push({ type: 'goal', goal });
+}
+
+/** Surge at which the bench lets the person know. */
+const ROUSED_AT = 0.75;
+
+/** Match the computer's effort to the score. Call whenever the score moves. */
+export function setSurge(m: Match): void {
+  m.surge = m.config.human ? surgeFor(m.score[0] - m.score[1]) : 0;
+  m.tuning = tune(m.config.difficulty, m.surge);
 }
 
 export const isOvertime = (m: Match): boolean => m.period > 3;
@@ -531,6 +548,7 @@ export function stepMatch(m: Match, dt: number, human: Command | null): void {
   m.sinceSwitch += dt;
   m.sinceManual += dt;
 
+  stepPlays(m, dt);
   const driven = human && m.controlled >= 0 ? m.skaters[m.controlled] : null;
   if (driven && driven.active && driven.stun <= 0)
     driveHuman(m, driven, human!);
