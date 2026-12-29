@@ -45,9 +45,9 @@ export function renderQuestBoard(
   const quest = QUESTS[ids[selected]];
   drawChoiceScreen(ctx, hits, {
     title: 'THE QUEST BOARD',
-    keys: 'LEFT/RIGHT choose · UP/DOWN sagas · E close',
+    keys: 'UP/DOWN choose · LEFT/RIGHT sagas · E close',
     touch: 'Tap a contract, then DEPART',
-    tabs: { labels: BOARD_TABS, active: 0, code: 'ArrowDown' },
+    tabs: { labels: BOARD_TABS, active: 0, code: 'ArrowRight' },
     rows: ids.map(id => ({
       name: QUESTS[id].name,
       icon: QUESTS[id].floors > 0 ? 'scroll' : 'skull',
@@ -81,9 +81,9 @@ export function renderSagaBoard(
   const quest = QUESTS[next ?? saga.quests[total - 1]];
   drawChoiceScreen(ctx, hits, {
     title: 'THE SAGA BOARD',
-    keys: 'LEFT/RIGHT choose · UP/DOWN contracts · E close',
+    keys: 'UP/DOWN choose · LEFT/RIGHT contracts · E close',
     touch: 'Tap a saga, then DEPART',
-    tabs: { labels: BOARD_TABS, active: 1, code: 'ArrowUp' },
+    tabs: { labels: BOARD_TABS, active: 1, code: 'ArrowLeft' },
     rows: ids.map(id => {
       const told = chaptersDone(progress, id);
       const all = SAGAS[id].quests.length;
@@ -125,7 +125,7 @@ export function renderWaydoor(
   const plane = quest.biomeId ? planeFor(quest.biomeId) : null;
   drawChoiceScreen(ctx, hits, {
     title: 'THE WAYDOOR',
-    keys: `LEFT/RIGHT choose · E close · THE ROAD ${road.done}/${road.total}`,
+    keys: `UP/DOWN choose · E close · THE ROAD ${road.done}/${road.total}`,
     touch: `Tap a way, then STEP THROUGH · THE ROAD ${road.done}/${road.total}`,
     accent: '#cfe3ff',
     rows: ids.map(id => {
@@ -177,7 +177,7 @@ export function renderSmith(
   drawChoiceScreen(ctx, hits, {
     title: 'THE BLACKSMITH',
     gold,
-    keys: 'LEFT/RIGHT choose · SPACE forge · E close',
+    keys: 'UP/DOWN choose · SPACE forge · E close',
     touch: 'Tap a piece, then FORGE',
     rows: ids.map(id => ({
       name: GEAR[id].name,
@@ -246,7 +246,7 @@ export function renderAlchemist(
   drawChoiceScreen(ctx, hits, {
     title: 'THE ALCHEMIST',
     gold,
-    keys: 'LEFT/RIGHT choose · SPACE pack · E close',
+    keys: 'UP/DOWN choose · SPACE pack · E close',
     touch: 'Tap a flask, then PACK',
     rows: ids.map(id => provisionRow(id, packed(id), gold)),
     selected,
@@ -325,7 +325,7 @@ export function renderTemple(
   drawChoiceScreen(ctx, hits, {
     title: 'THE TEMPLE',
     gold,
-    keys: 'LEFT/RIGHT choose · SPACE accept · E close',
+    keys: 'UP/DOWN choose · SPACE accept · E close',
     touch: 'Tap a rite, then ACCEPT',
     rows: entries.map(e => e.row),
     selected,
@@ -345,7 +345,7 @@ export function renderInn(
   const speaker = NPCS[ids[selected]];
   drawChoiceScreen(ctx, hits, {
     title: 'THE LAST LANTERN',
-    keys: 'LEFT/RIGHT patrons · SPACE another word · E close',
+    keys: 'UP/DOWN patrons · SPACE another word · E close',
     touch: 'Tap a patron to hear them',
     rows: ids.map(id => ({ name: NPCS[id].name, icon: NPCS[id].icon, color: NPCS[id].color })),
     selected,

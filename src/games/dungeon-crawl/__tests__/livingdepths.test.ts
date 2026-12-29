@@ -234,11 +234,11 @@ function startWithClass(h: Harness, digit: string): Set<string> {
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
-  held.add(digit);
+  held.add(digit).add('Space');
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);

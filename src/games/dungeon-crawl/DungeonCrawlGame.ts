@@ -383,6 +383,8 @@ export class DungeonCrawlGame extends BaseGame {
   private bannerText = '';
   private bannerSub = '';
   private bannerTimer = 0;
+  /** Raised from inside a dialog, so it is drawn there too. */
+  private bannerOverDialog = false;
   // v3 — run-start class draft.
   private chosenClass: ClassId | null = null;
   // v4 — the persistent hero + retire affordance.
@@ -732,7 +734,13 @@ export class DungeonCrawlGame extends BaseGame {
     }
   }
 
+  /** A counter, the sheet or the pack is up over the world. */
+  private dialogOpen(): boolean {
+    return this.state === 'town' ? this.town.overlay !== 'none' : this.state === 'sheet' || this.state === 'inventory';
+  }
+
   private showBanner(text: string, sub: string): void {
+    this.bannerOverDialog = this.dialogOpen();
     this.bannerText = text;
     this.bannerSub = sub;
     this.bannerTimer = OVERLAY.BANNER_FADE_IN + OVERLAY.BANNER_HOLD + OVERLAY.BANNER_FADE_OUT;
@@ -865,21 +873,17 @@ export class DungeonCrawlGame extends BaseGame {
   /** A tap or click on a recorded region. Key regions are one-frame presses. */
   private onTap(x: number, y: number): void {
     const action = this.hits.at(x, y);
+    const counter: Parameters<TownController['select']>[1] = {
+      hero: this.progression.character(),
+      pickRumor: pool => this.rng.pick(pool),
+      playSound: (name, volume) => this.cue(name, volume),
+    };
+    if (!action && this.state === 'town') this.town.tapAt(x / WORLD_ZOOM + this.camX, y / WORLD_ZOOM + this.camY, counter);
     if (!action) return;
-    if (action.kind === 'key') {
-      this.pad.press(action.code);
-      return;
-    }
+    if (action.kind === 'key') return this.pad.press(action.code);
     if (action.kind !== 'select') return;
     const { index } = action;
-    if (this.state === 'town') {
-      this.town.select(index, {
-        hero: this.progression.character(),
-        pickRumor: pool => this.rng.pick(pool),
-        playSound: (name, volume) => this.cue(name, volume),
-      });
-      return;
-    }
+    if (this.state === 'town') return this.town.select(index, counter);
     if (this.state === 'inventory') this.inventory.index = index;
     else if (this.state === 'sheet') this.sheetPage = index;
     else this.draftFlow.select(this.state, index);
@@ -1682,6 +1686,15 @@ export class DungeonCrawlGame extends BaseGame {
       this.renderPlayChrome(ctx);
     }
     this.renderScreen(ctx);
+    // A purchase or a refusal is answered where it was asked.
+    // 502 is just above the dialog's buttons.
+    if (this.bannerOverDialog && this.dialogOpen()) this.paintBanner(ctx, false, 502);
+  }
+
+  private paintBanner(ctx: CanvasRenderingContext2D, underBossBar: boolean, bottom?: number): void {
+    if (this.bannerTimer <= 0) return;
+    const still = getPlayerSettings().reducedMotion;
+    this.hud.renderBanner(ctx, this.bannerText, this.bannerSub, this.bannerTimer, underBossBar, still, this.hits.touch, bottom);
   }
 
   /** The HUD and everything that floats over the live world. */
@@ -1769,16 +1782,7 @@ export class DungeonCrawlGame extends BaseGame {
       const prompt = this.town.promptText();
       if (prompt) this.hud.renderShopPrompt(ctx, this.hits, prompt, true, 0);
     }
-    if (this.bannerTimer > 0) {
-      this.hud.renderBanner(
-        ctx,
-        this.bannerText,
-        this.bannerSub,
-        this.bannerTimer,
-        !!this.boss?.alive,
-        comfort.reducedMotion, this.hits.touch,
-      );
-    }
+    this.paintBanner(ctx, !!this.boss?.alive);
   }
 
   /** The full-page view for the state, if it has one. */

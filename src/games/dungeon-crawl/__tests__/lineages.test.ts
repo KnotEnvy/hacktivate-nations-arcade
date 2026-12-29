@@ -191,6 +191,12 @@ describe('the Player passives', () => {
 });
 
 describe('the title page and the bloodline flow (public surface)', () => {
+  /** A number moves the cursor; the confirm takes what it rests on. */
+  const pick = (h: Harness, held: Set<string>, digit: string): void => {
+    press(h, held, digit);
+    press(h, held, 'Space');
+  };
+
   test('the title holds until a confirm; digits do nothing on the page', () => {
     const h = initGame(new DungeonCrawlGame());
     const held = wireHeldKeys(h);
@@ -200,24 +206,27 @@ describe('the title page and the bloodline flow (public surface)', () => {
     h.game.update(1 / 60);
     expect(metrics(h).fighter_depth).toBe(0); // still on the page
     press(h, held, 'Space'); // the page turns -> roster
-    press(h, held, 'Digit1'); // pick fighter -> the bloodline page
+    pick(h, held, 'Digit1'); // pick fighter -> the bloodline page
     expect(metrics(h).fighter_depth).toBe(0); // not forged yet
-    press(h, held, 'Digit2'); // forge a DWARF
+    pick(h, held, 'Digit2'); // forge a DWARF
     expect(metrics(h).fighter_depth).toBe(1);
     expect(new CharacterStore().load().characters.fighter?.lineage).toBe('dwarf');
   });
 
-  test('a held digit cannot fall through the class pick and auto-forge', () => {
+  test('a number, however long it is held, never takes a card', () => {
     const h = initGame(new DungeonCrawlGame());
     const held = wireHeldKeys(h);
     press(h, held, 'Space'); // past the title
     held.add('Digit1');
-    for (let i = 0; i < 10; i++) h.game.update(1 / 60); // held across screens
-    // The bloodline page is armed only after the digit releases.
-    expect(metrics(h).fighter_depth).toBe(0);
+    for (let i = 0; i < 10; i++) h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    press(h, held, 'Digit1'); // now it forges (HUMAN, card 1)
+    press(h, held, 'Digit1');
+    expect(metrics(h).fighter_depth).toBe(0); // still on the roster
+    press(h, held, 'Space'); // to the bloodline page
+    press(h, held, 'Digit1');
+    expect(metrics(h).fighter_depth).toBe(0); // still choosing
+    press(h, held, 'Space'); // now it forges (HUMAN, card 1)
     expect(metrics(h).fighter_depth).toBe(1);
     expect(new CharacterStore().load().characters.fighter?.lineage).toBe('human');
   });
@@ -226,13 +235,13 @@ describe('the title page and the bloodline flow (public surface)', () => {
     const h = initGame(new DungeonCrawlGame());
     const held = wireHeldKeys(h);
     press(h, held, 'Space');
-    press(h, held, 'Digit1');
-    press(h, held, 'Digit3'); // forge an ELF fighter
+    pick(h, held, 'Digit1');
+    pick(h, held, 'Digit3'); // forge an ELF fighter
     expect(new CharacterStore().load().characters.fighter?.lineage).toBe('elf');
 
     h.game.restart?.();
     press(h, held, 'Space'); // title again
-    press(h, held, 'Digit1'); // resume — straight to Lastlight
+    pick(h, held, 'Digit1'); // resume — straight to Lastlight
     expect(metrics(h).fighter_depth).toBe(1);
   });
 

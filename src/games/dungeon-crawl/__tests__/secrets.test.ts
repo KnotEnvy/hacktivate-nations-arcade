@@ -78,7 +78,7 @@ function metrics(h: Harness): Record<string, number> {
 
 function startWithFighter(h: Harness): Set<string> {
   const held = wireHeldKeys(h);
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60); // pick fighter -> town
   held.clear();
   h.game.update(1 / 60);
