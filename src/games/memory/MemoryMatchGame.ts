@@ -278,6 +278,13 @@ export class MemoryMatchGame extends BaseGame {
     };
   }
 
+  getClockMs(): number {
+    const finished = this.results.reduce((sum, table) => sum + table.seconds, 0);
+    const current =
+      this.results.length <= this.tableIndex ? this.tableSeconds : 0;
+    return Math.round((finished + current) * 1000);
+  }
+
   // =============================================================== update ==
 
   protected runPhase(): RunPhase {

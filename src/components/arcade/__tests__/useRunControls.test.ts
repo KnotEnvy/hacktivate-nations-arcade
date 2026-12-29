@@ -36,6 +36,7 @@ const mount = (state: RunState) => {
   const handlers = {
     onStart: jest.fn(),
     onPause: jest.fn(),
+    onAutoPause: jest.fn(),
     onResume: jest.fn(),
   };
   const view = renderHook(
@@ -117,8 +118,9 @@ it('pauses on blur and on reaching for a control outside', () => {
   const view = mount('playing');
   window.dispatchEvent(new Event('blur'));
   outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-  expect(view.onPause).toHaveBeenCalledTimes(2);
+  expect(view.onAutoPause).toHaveBeenCalledTimes(2);
   button.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-  expect(view.onPause).toHaveBeenCalledTimes(2);
+  expect(view.onAutoPause).toHaveBeenCalledTimes(2);
+  expect(view.onPause).not.toHaveBeenCalled();
   view.unmount();
 });

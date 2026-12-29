@@ -224,6 +224,10 @@ export class TapDodgeGame extends BaseGame {
     this.extendedGameData = null;
     this.soundAt.clear();
   }
+  getClockMs(): number {
+    return Math.round(this.runTime * 1000);
+  }
+
 
   protected runPhase(): RunPhase {
     if (this.gameState === 'ready') return 'menu';

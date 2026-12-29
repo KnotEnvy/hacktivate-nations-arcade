@@ -292,6 +292,10 @@ export class MinesweeperGame extends BaseGame {
 
   // ========================================================== update ====
 
+  getClockMs(): number {
+    return Math.round(this.elapsedSec * 1000);
+  }
+
   // Like the game's own clock, a run starts at the first reveal.
   protected runPhase(): RunPhase {
     if (this.gameState === 'ready') return 'menu';

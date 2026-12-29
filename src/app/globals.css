@@ -135,6 +135,11 @@ h4 {
   width: 100%;
 }
 
+/* A finished run shrinks the screen a little so the results fit below it. */
+.run-shell.is-ended {
+  max-width: min(64rem, max(40rem, calc((100dvh - 19rem) * 4 / 3)));
+}
+
 /* Keys reach the game wherever focus is, so a ring here only frames it. */
 .run-canvas:focus-visible {
   outline: none;
@@ -166,9 +171,17 @@ html:has(.run-shell.is-immersive) {
   padding-block: 0.375rem;
 }
 
+.run-shell.is-immersive .run-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .run-shell.is-immersive .run-stage {
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   align-items: center;
   justify-content: center;
@@ -182,6 +195,36 @@ html:has(.run-shell.is-immersive) {
 .run-shell.is-immersive .run-footer,
 .run-shell.is-immersive .run-theme {
   display: none;
+}
+
+/* Wide and short: the results stand beside the screen, not under it. */
+@media (orientation: landscape) {
+  .run-shell.is-immersive.is-ended .run-body {
+    flex-direction: row;
+  }
+
+  .run-shell.is-immersive.is-ended .run-results {
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+    width: 15rem;
+    overflow-y: auto;
+    border-top: 0;
+    border-left: 1px solid var(--color-line);
+  }
+
+  .run-shell.is-immersive.is-ended .run-results-row {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .run-shell.is-immersive.is-ended .run-stats {
+    grid-template-columns: repeat(2, auto);
+  }
+
+  .run-shell.is-immersive.is-ended .run-results-actions {
+    flex-direction: column;
+  }
 }
 
 /* Landscape touch: the pad sits in the gutters beside the screen. */
@@ -221,7 +264,7 @@ html:has(.run-shell.is-immersive) {
   }
 }
 
-/* The last frame gets a moment on its own before the summary arrives. */
+/* The game's ending gets a moment on its own before the summary arrives. */
 @keyframes run-results-in {
   from {
     opacity: 0;

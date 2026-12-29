@@ -642,14 +642,17 @@ export function ArcadeHub() {
 
   const handleBackToHub = () => {
     playUiSound('click');
-    // Leaving mid-run records it, exactly as "End run" would.
+    // Leaving mid-run records it, exactly as "End run" would. A visit that
+    // never got past the title or a menu records nothing.
     const game = currentGame;
-    if (selectedGameId && game?.finishRun && !game.isGameOver?.()) {
-      if ((game.getScore?.().timePlayedMs ?? 0) > 0) {
-        game.finishRun();
-        const result = game.getScore?.();
-        if (result) recordRun(selectedGameId, result);
+    if (selectedGameId && game) {
+      if (game.hasPlayed?.() && !game.isGameOver?.()) {
+        game.resume?.();
+        game.quitRun?.();
       }
+      // Also catches a run that ended a moment ago, before the shell saw it.
+      const result = game.takeRunResult?.();
+      if (result) recordRun(selectedGameId, result);
     }
     leaveGame();
   };

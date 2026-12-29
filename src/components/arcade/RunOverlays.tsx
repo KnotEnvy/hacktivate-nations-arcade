@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type Ref } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { getGameDefinition } from '@/games/definitions';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, RunEnding } from '@/lib/types';
 import { formatCoins } from '@/lib/utils';
 import { ComfortSettings } from './ComfortSettings';
 
@@ -19,14 +19,23 @@ type Controls = NonNullable<
   ReturnType<typeof getGameDefinition>
 >['controls'];
 
-/** How to play, from the game's own definition. */
+/**
+ * How to play, from the game's own definition. A finger is shown the touch
+ * controls only: a row with none is a keyboard or gamepad matter.
+ */
 function ControlsList({ controls }: { controls: Controls }) {
   return (
     <dl className="mx-auto grid w-fit max-w-full grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-left text-xs">
       {controls.map(({ action, keys, touch }) => (
-        <div key={action} className="contents">
-          <dt className="text-ink-faint">{action}</dt>
-          <dd className="font-semibold text-ink-muted">
+        <div
+          key={action}
+          data-touch={touch ? 'yes' : 'no'}
+          className={
+            touch ? 'contents' : 'contents [@media(pointer:coarse)]:hidden'
+          }
+        >
+          <dt className="text-ink-muted">{action}</dt>
+          <dd className="font-semibold text-ink">
             <span className={touch ? '[@media(pointer:coarse)]:hidden' : ''}>
               {keys}
             </span>
@@ -92,9 +101,9 @@ export function ReadyOverlay({
             Start run
           </Button>
           {best > 0 && (
-            <p className="tabular mt-3 text-xs text-ink-faint">
+            <p className="tabular mt-3 text-xs text-ink-muted">
               Your best{' '}
-              <span className="font-bold text-ink-muted">
+              <span className="font-bold text-ink">
                 {best.toLocaleString()}
               </span>
             </p>
@@ -106,7 +115,7 @@ export function ReadyOverlay({
           </div>
         )}
         {!definition?.upright && (
-          <p className="mt-4 hidden text-xs text-ink-faint [@media(orientation:portrait)_and_(pointer:coarse)]:block">
+          <p className="mt-4 hidden text-xs text-ink-muted [@media(orientation:portrait)_and_(pointer:coarse)]:block">
             Turn your phone sideways for a bigger picture.
           </p>
         )}
@@ -172,6 +181,9 @@ export function PausedOverlay({
         <div className={SECOND_COLUMN}>
           {controls.length > 0 && (
             <div className="mb-4 border-b border-line pb-3">
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-ink-muted">
+                Controls
+              </h4>
               <ControlsList controls={controls} />
             </div>
           )}
@@ -184,6 +196,58 @@ export function PausedOverlay({
   );
 }
 
+/** The controls on their own, from the run bar. */
+export function ControlsOverlay({
+  manifest,
+  onClose,
+}: {
+  manifest: GameManifest;
+  onClose: () => void;
+}) {
+  const controls = getGameDefinition(manifest.id)?.controls ?? [];
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className={`${BACKDROP} items-center bg-canvas-deep/70`}>
+      <div
+        role="group"
+        aria-label="Controls"
+        className={`${PANEL} animate-rise-in max-w-md bg-surface/95`}
+        onKeyDown={e => {
+          if (e.key === 'Escape') onClose();
+        }}
+      >
+        <h3 className="mb-3 font-display text-xl font-bold text-ink">
+          Controls
+        </h3>
+        <ControlsList controls={controls} />
+        <Button ref={closeRef} className="mt-4" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** How a finished run reads, beyond the score. */
+export interface RunResult {
+  score: number;
+  coins: number;
+  timeMs: number;
+  previousBest: number;
+  ending: RunEnding;
+  /** False when the game was closed from its own menus. */
+  played: boolean;
+}
+
+const HEADLINES: Record<RunEnding, string> = {
+  won: 'Run complete',
+  lost: 'Game over',
+  quit: 'Run ended',
+};
+
 function Stat({
   label,
   value,
@@ -195,7 +259,7 @@ function Stat({
 }) {
   return (
     <div>
-      <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-faint">
+      <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">
         {label}
       </dt>
       <dd className={`tabular mt-0.5 font-display text-lg font-bold ${tone}`}>
@@ -205,65 +269,84 @@ function Stat({
   );
 }
 
-/** Docked low so the game's last frame stays on show above it. */
-export function ResultsOverlay({
+/** The shell's side of the ending, laid out clear of the game's own. */
+export function ResultsPanel({
   result,
-  previousBest,
+  unlocks,
   onStart,
   onExit,
 }: {
-  result: GameScore;
-  previousBest: number;
+  result: RunResult;
+  unlocks: string[];
   onStart: () => void;
   onExit?: () => void;
 }) {
   // Inert until it has faded in, so a tap meant for the game cannot hit it.
   const [settled, setSettled] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
   const againRef = useRef<HTMLButtonElement>(null);
+  // A press held through the ending is not a wish to play again.
+  const pressedHere = useRef(false);
   useEffect(() => {
     if (!settled) return;
     const active = document.activeElement;
-    const shell = againRef.current?.closest('.run-shell');
+    const shell = panelRef.current?.closest('.run-shell');
     if (!active || active === document.body || shell?.contains(active)) {
       againRef.current?.focus({ preventScroll: true });
+      panelRef.current?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [settled]);
 
-  const score = result.score ?? 0;
-  const newBest = previousBest > 0 && score > previousBest;
-  const best = Math.max(previousBest, score);
+  const { score, previousBest, ending, played } = result;
+  const newBest = played && previousBest > 0 && score > previousBest;
 
   return (
-    <div
-      className={`${BACKDROP} items-end bg-gradient-to-t from-canvas-deep/85 via-canvas-deep/25 to-transparent`}
+    <section
+      ref={panelRef}
+      aria-label="Results"
+      inert={!settled}
+      onAnimationEnd={() => setSettled(true)}
+      onKeyDown={e => {
+        if (e.repeat) e.preventDefault();
+        else pressedHere.current = true;
+      }}
+      onKeyUp={e => {
+        // Space clicks on release, even when it went down somewhere else.
+        if (e.code === 'Space' && !pressedHere.current) e.preventDefault();
+      }}
+      data-testid="run-results"
+      className="run-results border-t border-line bg-surface px-4 py-3 text-center"
     >
-      <div
-        inert={!settled}
-        onAnimationEnd={() => setSettled(true)}
-        data-testid="run-results"
-        className={`${PANEL} run-results max-w-md bg-surface/90 [@media(max-height:540px)]:max-w-xl [@media(max-height:540px)]:p-3`}
-      >
-        <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-ink-faint">
-          {newBest ? (
-            <span className="text-good">New best score</span>
-          ) : (
-            'Run complete'
+      <div className="run-results-row flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
+        <div>
+          <h3 className="font-display text-xl font-bold text-ink">
+            {HEADLINES[ending]}
+          </h3>
+          {newBest && (
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-good">
+              New best score
+            </p>
+          )}
+          {!played && (
+            <p className="text-xs text-ink-muted">Nothing was recorded.</p>
           )}
         </div>
-        <dl className="mt-3 grid grid-cols-4 gap-2 [@media(max-height:540px)]:mt-1.5">
-          <Stat label="Score" value={score.toLocaleString()} />
-          <Stat label="Best" value={best.toLocaleString()} />
-          <Stat
-            label="Coins"
-            value={`+${formatCoins(result.coinsEarned ?? 0)}`}
-            tone="text-coin"
-          />
-          <Stat
-            label="Time"
-            value={formatDuration(result.timePlayedMs ?? 0)}
-          />
-        </dl>
-        <div className="mt-4 flex justify-center gap-2 [@media(max-height:540px)]:mt-2">
+        {played && (
+          <dl className="run-stats grid grid-cols-4 gap-x-5 gap-y-2">
+            <Stat label="Score" value={score.toLocaleString()} />
+            <Stat
+              label="Best"
+              value={Math.max(previousBest, score).toLocaleString()}
+            />
+            <Stat
+              label="Coins"
+              value={`+${formatCoins(result.coins)}`}
+              tone="text-coin"
+            />
+            <Stat label="Time" value={formatDuration(result.timeMs)} />
+          </dl>
+        )}
+        <div className="run-results-actions flex justify-center gap-2">
           <Button ref={againRef} onClick={onStart}>
             <Icon name="replay" size={14} />
             Play again
@@ -275,6 +358,12 @@ export function ResultsOverlay({
           )}
         </div>
       </div>
-    </div>
+      {unlocks.length > 0 && (
+        <p className="mt-2 text-xs text-ink-muted">
+          <span className="font-bold text-good">Unlocked</span>{' '}
+          {unlocks.join(', ')}
+        </p>
+      )}
+    </section>
   );
 }

@@ -184,6 +184,10 @@ export class BlockPuzzleGame extends BaseGame {
   private cards(): Rect[] {
     return this.tall ? tallCards(this.tall.height) : MODE_CARDS;
   }
+  getClockMs(): number {
+    return Math.round(this.played * 1000);
+  }
+
 
   protected runPhase(): RunPhase {
     if (this.gameState === 'menu' || this.gameState === 'ready') return 'menu';

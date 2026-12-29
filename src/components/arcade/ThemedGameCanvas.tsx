@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type Ref,
 } from 'react';
 import { useCanvas } from '@/hooks/useCanvas';
 import { useGameModule } from '@/hooks/useGameModule';
@@ -20,15 +21,18 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { TouchPad } from './TouchPad';
 import {
+  ControlsOverlay,
   LoadingOverlay,
   PausedOverlay,
   ReadyOverlay,
-  ResultsOverlay,
+  ResultsPanel,
+  type RunResult,
 } from './RunOverlays';
 import { useRunControls, type RunState } from './useRunControls';
 import { useRunLayout } from './useRunLayout';
 import { readBestScore, recordScore } from './runRecords';
 import { getGameDefinition } from '@/games/definitions';
+import { AVAILABLE_GAMES } from '@/data/Games';
 import { cn, formatCoins } from '@/lib/utils';
 
 const EMPTY_SCORE: GameScore = {
@@ -49,22 +53,36 @@ interface ThemedGameCanvasProps {
   onExit?: () => void;
 }
 
-/** A live value in the run's top bar. */
-function Readout({ label, value }: { label: string; value: string }) {
+/** A live value in the run's top bar, written straight to the page each frame. */
+function Readout({
+  label,
+  valueRef,
+}: {
+  label: string;
+  valueRef: Ref<HTMLDivElement>;
+}) {
   return (
-    <div className="min-w-0 text-right">
-      <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-faint">
+    <div className="min-w-0 text-right max-sm:flex max-sm:items-baseline max-sm:gap-1.5">
+      <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">
         {label}
       </div>
-      <div className="tabular font-display text-lg font-bold leading-tight text-ink">
-        {value}
-      </div>
+      <div
+        ref={valueRef}
+        className="tabular font-display text-lg font-bold leading-tight text-ink max-sm:text-base"
+      />
     </div>
   );
 }
 
+const write = (element: HTMLElement | null, text: string) => {
+  if (element && element.textContent !== text) element.textContent = text;
+};
+
 const keyName = (code: string) =>
   code.replace(/^Key/, '').replace('Escape', 'Esc');
+
+const subtitleOf = (id: string): string | undefined =>
+  AVAILABLE_GAMES.find(entry => entry.id === id)?.tagline;
 
 export function ThemedGameCanvas({
   game,
@@ -79,6 +97,15 @@ export function ThemedGameCanvas({
     GAME_CONFIG.CANVAS_WIDTH,
     GAME_CONFIG.CANVAS_HEIGHT
   );
+  const scoreRef = useRef<HTMLDivElement>(null);
+  const coinsRef = useRef<HTMLDivElement>(null);
+  const showScore = useCallback((score: GameScore) => {
+    write(scoreRef.current, (score.score ?? 0).toLocaleString());
+    write(coinsRef.current, formatCoins(score.coinsEarned ?? 0));
+  }, []);
+  const followScore = useCallback(() => {
+    showScore(game?.getScore?.() ?? EMPTY_SCORE);
+  }, [game, showScore]);
   const { isInitialized, isRunning, startGame, stopGame, pauseGame, resumeGame } =
     useGameModule(
       canvasRef.current,
@@ -87,14 +114,20 @@ export function ThemedGameCanvas({
       audioManager,
       achievementService,
       analyticsOwnerId,
-      trackFrame
+      trackFrame,
+      followScore
     );
 
   const [runState, setRunState] = useState<RunState>('loading');
-  const [currentScore, setCurrentScore] = useState<GameScore>(EMPTY_SCORE);
+  const [result, setResult] = useState<RunResult | null>(null);
+  const [unlocks, setUnlocks] = useState<string[]>([]);
   const [best, setBest] = useState(0);
+  const [decided, setDecided] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [, setSoundChanges] = useState(0);
   const hasHandledGameOverRef = useRef(false);
+  const resumeAfterControlsRef = useRef(false);
+  const knownUnlocksRef = useRef(new Set<string>());
   const shellRef = useRef<HTMLDivElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const resumeRef = useRef<HTMLButtonElement>(null);
@@ -111,29 +144,87 @@ export function ThemedGameCanvas({
     }
   }, [canvasRef, game]);
 
-  // The game is on screen before Start, not a black box.
+  const focusCanvas = useCallback(
+    () => canvasRef.current?.focus({ preventScroll: true }),
+    [canvasRef]
+  );
+
+  // What the results will list is whatever unlocks from here on.
+  const markUnlocks = useCallback(() => {
+    knownUnlocksRef.current = new Set(
+      achievementService.getUnlockedAchievementIds?.() ?? []
+    );
+    setUnlocks([]);
+  }, [achievementService]);
+  const readUnlocks = useCallback(() => {
+    setUnlocks(
+      (achievementService.getAchievements?.() ?? [])
+        .filter(a => a.unlocked && !knownUnlocksRef.current.has(a.id))
+        .map(a => a.title)
+    );
+  }, [achievementService]);
+  // The server's answer can arrive after the results are up.
+  useEffect(
+    () => achievementService.onAchievementsChanged?.(readUnlocks),
+    [achievementService, readUnlocks]
+  );
+
+  // The game is on screen before Start, not a black box. One with its own start
+  // screen opens straight on it; nothing counts until it is played.
   useEffect(() => {
     if (!isInitialized || !game) return;
-    setRunState('ready');
-    setCurrentScore(game.getScore?.() || EMPTY_SCORE);
-    setBest(readBestScore(game.manifest.id));
     hasHandledGameOverRef.current = false;
+    setResult(null);
+    setDecided(false);
+    setControlsOpen(false);
+    setBest(readBestScore(game.manifest.id));
+    markUnlocks();
+    showScore(game.getScore?.() || EMPTY_SCORE);
+    if (game.opensOnTitle?.()) {
+      setRunState('playing');
+      startGame();
+      focusCanvas();
+    } else {
+      setRunState('ready');
+    }
     renderFrame();
-  }, [isInitialized, game, renderFrame]);
+  }, [
+    isInitialized,
+    game,
+    renderFrame,
+    markUnlocks,
+    showScore,
+    startGame,
+    focusCanvas,
+  ]);
 
   // Shows the results once per run, however it ended.
   const completeRun = useCallback(() => {
     if (!game || hasHandledGameOverRef.current) return;
     hasHandledGameOverRef.current = true;
-    // The final values, including the time the live readouts skip.
     const finalScore = game.getScore?.() || EMPTY_SCORE;
-    setCurrentScore(finalScore);
-    setBest(recordScore(game.manifest.id, finalScore.score ?? 0));
+    const played = game.hasPlayed?.() ?? true;
+    // Handed over once: never twice, and never for a run nobody played.
+    const toRecord = game.takeRunResult ? game.takeRunResult() : finalScore;
+    const id = game.manifest.id;
+    setResult({
+      score: finalScore.score ?? 0,
+      coins: finalScore.coinsEarned ?? 0,
+      timeMs: game.getClockMs?.() ?? finalScore.timePlayedMs ?? 0,
+      previousBest: played
+        ? recordScore(id, finalScore.score ?? 0)
+        : readBestScore(id),
+      ending: game.getEnding?.() ?? 'lost',
+      played,
+    });
+    showScore(finalScore);
+    readUnlocks();
+    setControlsOpen(false);
     setRunState('ended');
     stopGame();
     renderFrame();
-    onGameEnd?.(finalScore);
-  }, [game, stopGame, onGameEnd, renderFrame]);
+    if (toRecord) onGameEnd?.(toRecord);
+  }, [game, stopGame, onGameEnd, renderFrame, showScore, readUnlocks]);
 
   useEffect(() => {
     if (!game || !isInitialized) return;
@@ -143,18 +234,21 @@ export function ThemedGameCanvas({
         completeRun();
         return;
       }
-      const nextScore = game.getScore?.() || EMPTY_SCORE;
-      setCurrentScore(previous =>
-        previous.score === nextScore.score &&
-        previous.coinsEarned === nextScore.coinsEarned
-          ? previous
-          : nextScore
-      );
+      setDecided(game.isDecided?.() ?? false);
+    };
+    // Closing the page on a game's own recap must not lose the run.
+    const onPageHide = () => {
+      if (game.isDecided?.() && !game.isGameOver?.()) game.finishRun?.();
+      syncGameState();
     };
 
     syncGameState();
     const interval = window.setInterval(syncGameState, 80);
-    return () => clearInterval(interval);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('pagehide', onPageHide);
+    };
   }, [game, isInitialized, completeRun]);
 
   // Keep the picture sharp at any window size, redrawing if nothing else will.
@@ -168,27 +262,36 @@ export function ThemedGameCanvas({
     return () => observer.disconnect();
   }, [canvasRef, fit, isInitialized, isRunning, renderFrame]);
 
-  const focusCanvas = () =>
-    canvasRef.current?.focus({ preventScroll: true });
-
   const handleStart = () => {
     if (!game) return;
     if (runState === 'ended') {
       game.restart?.();
       hasHandledGameOverRef.current = false;
-      setCurrentScore(game.getScore?.() || EMPTY_SCORE);
+      setResult(null);
+      setDecided(false);
+      showScore(game.getScore?.() || EMPTY_SCORE);
       setBest(readBestScore(game.manifest.id));
     }
+    markUnlocks();
+    setControlsOpen(false);
     focusCanvas();
     setRunState('playing');
     startGame();
   };
   const handlePause = () => {
+    // A decided run has nothing left to pause.
     if (runState !== 'playing') return;
+    if (game?.isGameOver?.() || game?.isDecided?.()) return;
     setRunState('paused');
     pauseGame();
   };
+  const handleAutoPause = () => {
+    // Nothing is at stake on a start screen, so looking away costs nothing.
+    if (game?.opensOnTitle?.() && !game.hasPlayed?.()) return;
+    handlePause();
+  };
   const handleResume = () => {
+    setControlsOpen(false);
     if (runState !== 'paused') return;
     focusCanvas();
     setRunState('playing');
@@ -197,9 +300,19 @@ export function ThemedGameCanvas({
   const handleEndRun = () => {
     // Some games only finish from their running state.
     game?.resume?.();
-    game?.finishRun?.();
+    if (game?.quitRun) game.quitRun();
+    else game?.finishRun?.();
     // Not every isGameOver() notices a run that was ended from outside.
     completeRun();
+  };
+  const openControls = () => {
+    resumeAfterControlsRef.current = runState === 'playing' && !decided;
+    handlePause();
+    setControlsOpen(true);
+  };
+  const closeControls = () => {
+    setControlsOpen(false);
+    if (resumeAfterControlsRef.current) handleResume();
   };
 
   useRunControls({
@@ -208,10 +321,11 @@ export function ThemedGameCanvas({
     gameId,
     onStart: handleStart,
     onPause: handlePause,
+    onAutoPause: handleAutoPause,
     onResume: handleResume,
   });
   const { immersive, fullscreen, canFullscreen, toggleFullscreen } =
-    useRunLayout(shellRef, handlePause);
+    useRunLayout(shellRef, handleAutoPause);
 
   // Keyboard players start on the button that moves the run forward.
   useEffect(() => {
@@ -224,10 +338,10 @@ export function ThemedGameCanvas({
       return;
     }
     if (runState === 'ready') startRef.current?.focus({ preventScroll: true });
-    if (runState === 'paused') {
+    if (runState === 'paused' && !controlsOpen) {
       resumeRef.current?.focus({ preventScroll: true });
     }
-  }, [runState]);
+  }, [runState, controlsOpen]);
 
   if (!game) {
     return (
@@ -244,17 +358,17 @@ export function ThemedGameCanvas({
   const pauseKeys = (definition?.pauseKeys ?? ['KeyP', 'Escape'])
     .map(keyName)
     .join(' or ');
+  const subtitle = subtitleOf(manifest.id);
   // The game's own palette is allowed exactly one job in the harness: the rule
   // above its screen, so each cabinet still feels distinct.
   const accentStyle = { '--game-accent': theme.colors.primary } as CSSProperties;
-  const idle = runState === 'ready' || runState === 'ended';
-  const running = runState === 'playing' || runState === 'paused';
+  const ended = runState === 'ended';
   const announcement = {
     loading: '',
     ready: `${manifest.title} ready.`,
     playing: 'Run in progress.',
     paused: `Paused. Press ${pauseKeys} to resume.`,
-    ended: `Run over. Score ${(currentScore.score ?? 0).toLocaleString()}, ${formatCoins(currentScore.coinsEarned ?? 0)} coins.`,
+    ended: `Run over. Score ${(result?.score ?? 0).toLocaleString()}, ${formatCoins(result?.coins ?? 0)} coins.`,
   }[runState];
 
   return (
@@ -266,6 +380,7 @@ export function ThemedGameCanvas({
       className={cn(
         'run-shell mx-auto w-full overflow-hidden rounded-panel border border-line bg-surface shadow-raised',
         immersive && 'is-immersive',
+        ended && 'is-ended',
         pad && 'has-pad'
       )}
     >
@@ -273,8 +388,8 @@ export function ThemedGameCanvas({
         {announcement}
       </p>
 
-      {/* Run bar */}
-      <div className="run-bar flex items-center gap-3 border-b-2 border-[color:var(--game-accent)] px-3 py-3 sm:gap-4 sm:px-4">
+      {/* Run bar. On a phone the readouts take a line of their own. */}
+      <div className="run-bar flex flex-wrap items-center gap-x-3 gap-y-1 border-b-2 border-[color:var(--game-accent)] px-3 py-3 sm:flex-nowrap sm:gap-x-4 sm:px-4">
         {immersive && !fullscreen && onExit && (
           <Button
             size="sm"
@@ -282,74 +397,77 @@ export function ThemedGameCanvas({
             className="w-9 px-0"
             aria-label="Back to hub"
             // Mid-run it pauses first, so a stray tap cannot throw the run away.
-            onClick={runState === 'playing' ? handlePause : onExit}
+            onClick={
+              runState === 'playing' && !decided && game.hasPlayed?.() !== false
+                ? handlePause
+                : onExit
+            }
           >
             <Icon name="arrow-left" size={18} />
           </Button>
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-base font-bold text-ink sm:text-lg">
+          <h2 className="font-display text-base font-bold leading-tight text-ink sm:text-lg">
             {manifest.title}
           </h2>
-          <div className="run-theme hidden truncate text-xs text-ink-faint sm:block">
-            {theme.name}
+          <div className="run-theme text-xs text-ink-muted max-sm:hidden">
+            {subtitle}
           </div>
         </div>
 
-        <div className="flex items-center gap-3 sm:gap-5">
-          <Readout
-            label="Score"
-            value={(currentScore.score ?? 0).toLocaleString()}
-          />
-          <Readout
-            label="Coins"
-            value={formatCoins(currentScore.coinsEarned ?? 0)}
-          />
+        <div className="flex items-center gap-3 max-sm:order-last max-sm:w-full sm:gap-5">
+          <p className="min-w-0 flex-1 text-xs text-ink-muted sm:hidden">
+            {subtitle}
+          </p>
+          <Readout label="Score" valueRef={scoreRef} />
+          <Readout label="Coins" valueRef={coinsRef} />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           <Button
             size="sm"
-            variant={idle ? 'primary' : 'secondary'}
+            variant="ghost"
+            className="max-lg:w-9 max-lg:px-0"
+            aria-label="Controls"
+            aria-expanded={controlsOpen}
             disabled={runState === 'loading'}
-            aria-label={
-              runState === 'ended'
-                ? 'Play again'
-                : idle
+            onClick={controlsOpen ? closeControls : openControls}
+          >
+            <Icon name="help" size={16} />
+            <span className="max-lg:hidden">Controls</span>
+          </Button>
+          {/* The results below have their own Play again. */}
+          {!ended && (
+            <Button
+              size="sm"
+              variant={runState === 'ready' ? 'primary' : 'secondary'}
+              disabled={runState === 'loading' || decided}
+              aria-label={
+                runState === 'ready' || runState === 'loading'
                   ? 'Start'
                   : runState === 'paused'
                     ? 'Resume'
                     : 'Pause'
-            }
-            className="max-sm:w-9 max-sm:px-0"
-            onClick={
-              idle
-                ? handleStart
-                : runState === 'paused'
-                  ? handleResume
-                  : handlePause
-            }
-          >
-            <Icon
-              name={
-                runState === 'ended'
-                  ? 'replay'
-                  : running && runState !== 'paused'
-                    ? 'pause'
-                    : 'play'
               }
-              size={14}
-            />
-            <span className="max-sm:hidden">
-              {runState === 'ended'
-                ? 'Play again'
-                : runState === 'paused'
+              className="max-sm:w-9 max-sm:px-0"
+              onClick={
+                runState === 'ready'
+                  ? handleStart
+                  : runState === 'paused'
+                    ? handleResume
+                    : handlePause
+              }
+            >
+              <Icon name={runState === 'playing' ? 'pause' : 'play'} size={14} />
+              <span className="max-sm:hidden">
+                {runState === 'paused'
                   ? 'Resume'
                   : runState === 'playing'
                     ? 'Pause'
                     : 'Start'}
-            </span>
-          </Button>
+              </span>
+            </Button>
+          )}
           {canFullscreen && (
             <Button
               size="sm"
@@ -369,59 +487,70 @@ export function ThemedGameCanvas({
         </div>
       </div>
 
-      {/* Screen */}
-      <div className="run-stage relative bg-canvas-deep">
-        <canvas
-          ref={canvasRef}
-          tabIndex={0}
-          role="application"
-          aria-label={`${manifest.title} game screen`}
-          className="run-canvas mx-auto block"
-          onContextMenu={e => e.preventDefault()}
-          style={{
-            aspectRatio: '4 / 3',
-            height: 'auto',
-            backgroundColor: '#000000',
-            // Suppress browser-level touch gestures (pinch-zoom, swipe-back,
-            // double-tap zoom) over the canvas so the game owns every touch.
-            touchAction: 'none',
-          }}
-        />
-
-        {runState === 'loading' && <LoadingOverlay title={manifest.title} />}
-        {runState === 'ready' && (
-          <ReadyOverlay
-            manifest={manifest}
-            best={best}
-            startRef={startRef}
-            onStart={handleStart}
-          />
-        )}
-        {runState === 'paused' && (
-          <PausedOverlay
-            manifest={manifest}
-            muted={audioManager.isMutedState()}
-            resumeRef={resumeRef}
-            onResume={handleResume}
-            onEndRun={game.finishRun ? handleEndRun : undefined}
-            onToggleSound={() => {
-              audioManager.toggleMute();
-              setSoundChanges(n => n + 1);
+      <div className="run-body">
+        {/* Screen */}
+        <div className="run-stage relative bg-canvas-deep">
+          <canvas
+            ref={canvasRef}
+            tabIndex={0}
+            role="application"
+            aria-label={`${manifest.title} game screen`}
+            className="run-canvas mx-auto block"
+            onContextMenu={e => e.preventDefault()}
+            style={{
+              aspectRatio: '4 / 3',
+              height: 'auto',
+              backgroundColor: '#000000',
+              // Suppress browser-level touch gestures (pinch-zoom, swipe-back,
+              // double-tap zoom) over the canvas so the game owns every touch.
+              touchAction: 'none',
             }}
-            onExit={immersive ? onExit : undefined}
           />
-        )}
-        {runState === 'ended' && (
-          <ResultsOverlay
-            result={currentScore}
-            previousBest={best}
+
+          {runState === 'loading' && <LoadingOverlay title={manifest.title} />}
+          {runState === 'ready' && !controlsOpen && (
+            <ReadyOverlay
+              manifest={manifest}
+              best={best}
+              startRef={startRef}
+              onStart={handleStart}
+            />
+          )}
+          {runState === 'paused' && !controlsOpen && (
+            <PausedOverlay
+              manifest={manifest}
+              muted={audioManager.isMutedState()}
+              resumeRef={resumeRef}
+              onResume={handleResume}
+              onEndRun={
+                game.finishRun && game.hasPlayed?.() !== false
+                  ? handleEndRun
+                  : undefined
+              }
+              onToggleSound={() => {
+                audioManager.toggleMute();
+                setSoundChanges(n => n + 1);
+              }}
+              onExit={immersive ? onExit : undefined}
+            />
+          )}
+          {controlsOpen && (
+            <ControlsOverlay manifest={manifest} onClose={closeControls} />
+          )}
+        </div>
+
+        {/* Beside or below the screen, never over the game's own ending. */}
+        {ended && result && (
+          <ResultsPanel
+            result={result}
+            unlocks={unlocks}
             onStart={handleStart}
             onExit={onExit}
           />
         )}
       </div>
 
-      {pad && (
+      {pad && !ended && (
         <div className="run-pad-slot">
           {/* Idle, it only holds its space so the screen never jumps. The
               remount between runs lets go of anything still held. */}
@@ -436,10 +565,14 @@ export function ThemedGameCanvas({
       )}
 
       {/* Run footer */}
-      <div className="run-footer hidden flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-ink-faint sm:flex">
-        <p className="min-w-0 flex-1 truncate">{manifest.description}</p>
-        <span className="whitespace-nowrap">Pause: {pauseKeys}</span>
-      </div>
+      {!ended && (
+        <div className="run-footer hidden flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-ink-muted sm:flex">
+          <p className="min-w-0 flex-1">{manifest.description}</p>
+          <span className="whitespace-nowrap [@media(pointer:coarse)]:hidden">
+            Pause: {pauseKeys}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

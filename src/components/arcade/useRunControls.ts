@@ -14,6 +14,8 @@ interface RunControls {
   /** Start a new run, or play again from the results. */
   onStart: () => void;
   onPause: () => void;
+  /** The pause nobody asked for: the player looked or reached away. */
+  onAutoPause: () => void;
   onResume: () => void;
 }
 
@@ -115,7 +117,7 @@ export function useRunControls(controls: RunControls): void {
 
     // Looking away, or reaching for the page's own controls, never costs a life.
     const pauseIfPlaying = () => {
-      if (latest.current.state === 'playing') latest.current.onPause();
+      if (latest.current.state === 'playing') latest.current.onAutoPause();
     };
     const onVisibility = () => {
       if (document.hidden) pauseIfPlaying();

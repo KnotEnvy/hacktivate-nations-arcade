@@ -219,6 +219,13 @@ export class SideScrollGame extends BaseGame {
     this.menu.open(this.screen);
   }
 
+  /** Stage clocks already banked, plus the one still running. */
+  getClockMs(): number {
+    const live = this.view === 'play' ? (this.world?.time ?? 0) : 0;
+    return Math.round(((this.run?.time ?? 0) + live) * 1000);
+  }
+
+
   protected runPhase(): RunPhase {
     return this.view === 'play' ? 'play' : 'menu';
   }
