@@ -30,6 +30,12 @@ export interface StoryEvent {
     trigger: StoryTrigger;
 }
 
+// The quotation is what the blade says; the buttons are the game talking, so
+// they stay outside the quotes and no page is left with half a pair.
+const BLADE_LORE = '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it."';
+const BLADE_TEXT = `${BLADE_LORE} Press SHIFT to draw your sword. Press Z to strike. Hold X to parry.`;
+const BLADE_TOUCH_TEXT = `${BLADE_LORE} Tap STANCE to draw your sword. Tap STRIKE to strike. Hold GUARD to parry.`;
+
 export const STORY_BY_LEVEL: Record<number, StoryEvent[]> = {
     0: [
         {
@@ -55,8 +61,8 @@ export const STORY_BY_LEVEL: Record<number, StoryEvent[]> = {
         },
         {
             id: 'l1-item-sword', speaker: 'item', title: 'Ancient Blade',
-            text: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Press SHIFT to draw your sword. Press Z to strike. Press X to block."',
-            touchText: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Tap STANCE to draw your sword. Tap STRIKE to strike. Hold GUARD to block."',
+            text: BLADE_TEXT,
+            touchText: BLADE_TOUCH_TEXT,
             trigger: { type: 'item_pickup', itemType: 'item_sword' },
         },
     ],
@@ -84,8 +90,8 @@ export const STORY_BY_LEVEL: Record<number, StoryEvent[]> = {
         {
             // For a seeker who passed the blade by on the first level.
             id: 'l2-item-sword', speaker: 'item', title: 'Ancient Blade',
-            text: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Press SHIFT to draw your sword. Press Z to strike. Press X to block."',
-            touchText: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Tap STANCE to draw your sword. Tap STRIKE to strike. Hold GUARD to block."',
+            text: BLADE_TEXT,
+            touchText: BLADE_TOUCH_TEXT,
             trigger: { type: 'item_pickup', itemType: 'item_sword' },
         },
     ],
@@ -117,14 +123,14 @@ export const STORY_BY_LEVEL: Record<number, StoryEvent[]> = {
         },
         {
             id: 'l3-item-boots', speaker: 'item', title: 'Dash Boots',
-            text: '"The Captain once wore these in life. Enchanted with the speed of wind, they carried him through battles no mortal could survive. Press X (sword sheathed) to dash."',
-            touchText: '"The Captain once wore these in life. Enchanted with the speed of wind, they carried him through battles no mortal could survive. Tap GUARD (sword sheathed) to dash."',
+            text: '"The Captain once wore these in life. Enchanted with the speed of wind, they carried him through battles no mortal could survive." Press X (sword sheathed) to dash.',
+            touchText: '"The Captain once wore these in life. Enchanted with the speed of wind, they carried him through battles no mortal could survive." Tap GUARD (sword sheathed) to dash.',
             trigger: { type: 'item_pickup', itemType: 'item_boots' },
         },
         {
             id: 'l3-item-sword', speaker: 'item', title: 'Ancient Blade',
-            text: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Press SHIFT to draw your sword. Press Z to strike. Press X to block."',
-            touchText: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Tap STANCE to draw your sword. Tap STRIKE to strike. Hold GUARD to block."',
+            text: BLADE_TEXT,
+            touchText: BLADE_TOUCH_TEXT,
             trigger: { type: 'item_pickup', itemType: 'item_sword' },
         },
     ],
@@ -151,8 +157,8 @@ export const STORY_BY_LEVEL: Record<number, StoryEvent[]> = {
         },
         {
             id: 'l4-item-sword', speaker: 'item', title: 'Ancient Blade',
-            text: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Press SHIFT to draw your sword. Press Z to strike. Press X to block."',
-            touchText: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Tap STANCE to draw your sword. Tap STRIKE to strike. Hold GUARD to block."',
+            text: BLADE_TEXT,
+            touchText: BLADE_TOUCH_TEXT,
             trigger: { type: 'item_pickup', itemType: 'item_sword' },
         },
     ],
@@ -199,8 +205,8 @@ export const STORY_BY_LEVEL: Record<number, StoryEvent[]> = {
         },
         {
             id: 'l5-item-sword', speaker: 'item', title: 'Ancient Blade',
-            text: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Press SHIFT to draw your sword. Press Z to strike. Press X to block."',
-            touchText: '"The blade of the First Seeker. It has waited centuries for a hand brave enough to wield it. Tap STANCE to draw your sword. Tap STRIKE to strike. Hold GUARD to block."',
+            text: BLADE_TEXT,
+            touchText: BLADE_TOUCH_TEXT,
             trigger: { type: 'item_pickup', itemType: 'item_sword' },
         },
         {
@@ -210,6 +216,27 @@ export const STORY_BY_LEVEL: Record<number, StoryEvent[]> = {
         },
     ],
 };
+
+/**
+ * A story card stops the chamber until it is read or skipped: the bosses'
+ * speeches, and the plea that ends in a choice. Every other line is read while
+ * Kael keeps moving.
+ */
+export function isStoryCard({ trigger }: StoryEvent): boolean {
+    switch (trigger.type) {
+        case 'boss_alert':
+        case 'boss_defeat':
+        case 'boss_phase':
+        case 'kael_response':
+        case 'victory':
+        case 'defeat':
+            return true;
+        case 'tile_proximity':
+            return trigger.tileType === 'fallen_seeker';
+        default:
+            return false;
+    }
+}
 
 export const GLOBAL_STORY_EVENTS: StoryEvent[] = [
     {

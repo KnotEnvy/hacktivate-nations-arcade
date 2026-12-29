@@ -16,7 +16,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { UI, edgeVignette, withAlpha } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Coin } from './entities/Coin';
 import { Gem } from './entities/Gem';
 import { NEAR_MISS_PX, Obstacle } from './entities/Obstacle';
@@ -119,6 +119,8 @@ export class TapDodgeGame extends BaseGame {
   protected renderBaseHud = false;
 
   private gameState: Phase = 'ready';
+  /** Only a replay starts itself: a cabinet just opened waits to be asked. */
+  private countIn = false;
   private phaseTime = 0;
 
   private player = new Player();
@@ -177,6 +179,7 @@ export class TapDodgeGame extends BaseGame {
   }
 
   protected onRestart(): void {
+    this.countIn = true;
     this.resetRun();
   }
 
@@ -221,6 +224,15 @@ export class TapDodgeGame extends BaseGame {
     this.extendedGameData = null;
     this.soundAt.clear();
   }
+  getClockMs(): number {
+    return Math.round(this.runTime * 1000);
+  }
+
+
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'ready') return 'menu';
+    return this.gameState === 'play' ? 'play' : 'decided';
+  }
 
   protected onUpdate(dt: number): void {
     const intents = this.controls.update(this.services.input, dt);
@@ -248,7 +260,8 @@ export class TapDodgeGame extends BaseGame {
     this.backdrop.update(dt, dy);
     this.player.update(dt, dt, dy);
     const pressed = intents.anyPress && this.phaseTime >= READY_MIN_INPUT;
-    if (pressed || this.phaseTime >= READY_SECONDS) this.startPlay(pressed);
+    const counted = this.countIn && this.phaseTime >= READY_SECONDS;
+    if (pressed || counted) this.startPlay(pressed);
   }
 
   private startPlay(fromPress: boolean): void {
@@ -937,7 +950,8 @@ export class TapDodgeGame extends BaseGame {
       this.hud.renderReady(
         ctx,
         this.accentHex(),
-        this.phaseTime / READY_SECONDS,
+        // While waiting, the card fades in and its bar then stays put.
+        Math.min(this.countIn ? 1 : 0.125, this.phaseTime / READY_SECONDS),
         this.view()
       );
     } else if (this.gameState === 'recap' && this.stats) {

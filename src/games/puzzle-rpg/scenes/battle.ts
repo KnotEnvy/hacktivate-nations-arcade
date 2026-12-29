@@ -145,6 +145,7 @@ export class BattleScreen extends Screen {
   /** Few words: these are read on a phone too. */
   get tip(): string | null {
     const { save, input } = this.host;
+    if (this.host.over) return null;
     if (this.aiming !== null) return 'Pick a rune for the skill.';
     if (this.spared > 0) return 'Nothing would happen, so your turn is kept.';
     if (this.inkNote > 0) return 'Each rune costs one ink. It all comes back next turn.';
@@ -653,6 +654,8 @@ export class BattleScreen extends Screen {
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
-    drawBattle(ctx, this, this.host, this.buttons(), b => this.isHot(b));
+    // A finished run keeps the board on screen, with nothing left to press.
+    const buttons = this.host.over ? [] : this.buttons();
+    drawBattle(ctx, this, this.host, buttons, b => this.isHot(b));
   }
 }

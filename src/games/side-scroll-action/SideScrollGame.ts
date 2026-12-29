@@ -4,7 +4,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SoundDirector } from './audio/director';
 import { MAX_FRAME, STEP } from './core/constants';
 import { advance, bankScrap, newRun, RUSH, settle, worldFor, type Run, type Tally } from './meta/run';
@@ -27,6 +27,7 @@ import { resultsScreen } from './ui/screens/results';
 import { stagesScreen } from './ui/screens/stages';
 import { titleScreen } from './ui/screens/title';
 import { workshopCaption, workshopScreen } from './ui/screens/workshop';
+import { footer } from './ui/widgets';
 
 export type View = 'title' | 'stages' | 'brief' | 'workshop' | 'play' | 'results';
 
@@ -215,6 +216,17 @@ export class SideScrollGame extends BaseGame {
     this.menu.open(this.screen);
   }
 
+  /** Stage clocks already banked, plus the one still running. */
+  getClockMs(): number {
+    const live = this.view === 'play' ? (this.world?.time ?? 0) : 0;
+    return Math.round(((this.run?.time ?? 0) + live) * 1000);
+  }
+
+
+  protected runPhase(): RunPhase {
+    return this.view === 'play' ? 'play' : 'menu';
+  }
+
   protected onUpdate(dt: number): void {
     this.press.update(this.services.input, CODES, dt);
     const fresh = this.keys.take();
@@ -306,6 +318,14 @@ export class SideScrollGame extends BaseGame {
         }
         break;
       case 'end':
+        // Stopping with stages still ahead is not a completed run.
+        if (
+          this.endGameOutcome === 'completed' &&
+          this.run &&
+          advance(this.run, this.save, 1)
+        ) {
+          this.endingWords = 'quit';
+        }
         this.finishRun();
         break;
     }
@@ -443,13 +463,19 @@ export class SideScrollGame extends BaseGame {
     this.open('results');
   }
 
+  /** The same picture, without the buttons and prompts that no longer work. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    const over = !this.isRunning;
     if (this.view === 'play' && this.world) {
-      this.scene.draw(ctx, this.world, this.fx, this.touch);
+      this.scene.draw(ctx, this.world, this.fx, this.touch, !over);
       drawHud(ctx, this.world, {
         score: this.shownScore,
         bossGhost: this.bossGhost,
-        swapHint: this.touch ? 'SWAP' : 'Q',
+        swapHint: over ? '' : this.touch ? 'SWAP' : 'Q',
         banked: this.save.scrap,
         intro: this.world.time,
       });
@@ -458,6 +484,8 @@ export class SideScrollGame extends BaseGame {
     const screen = this.screen ?? this.build();
     const focus = this.menu.focused(screen);
     screen.paint(ctx, focus);
+    // The footer under every menu only says which keys work, so blank it too.
+    if (over) return footer(ctx, '');
     for (const item of screen.items) item.draw(ctx, item.id === focus?.id);
     if (this.view === 'workshop') workshopCaption(ctx, focus?.id, this.touch);
   }

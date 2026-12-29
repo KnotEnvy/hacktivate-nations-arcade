@@ -1,9 +1,9 @@
 // Everything in a chamber that can change: pickups, traps, gates and lights.
-import { VIEW_H, VIEW_W } from '../core/config';
+import { SPIKE_GRAZE, VIEW_H, VIEW_W } from '../core/config';
 import { TILE_SIZE as T } from '../data/TileTypes';
 import type { Collectible, CollectibleType } from '../entities/Collectible';
 import { LOOSE, type Trap } from '../entities/Trap';
-import type { GateColor, LevelWorld } from '../world/LevelWorld';
+import type { GateColor, LevelWorld, SpikeLip } from '../world/LevelWorld';
 import { BASE_POSE, drawFigure } from './figure';
 import { crystalShard, disc, fillPoly, glow, poly, rgba, stroke } from './paint';
 import type { Theme } from './theme';
@@ -169,6 +169,23 @@ export function drawOwl(ctx: CanvasRenderingContext2D, x: number, y: number, tim
     fillPoly(ctx, [[-2.5, -11], [2.5, -11], [0, -6]], '#a86a1a');
     for (let i = 0; i < 3; i++) stroke(ctx, [[-5 + i * 5, 0], [-3 + i * 5, 3], [-1 + i * 5, 0]], '#c48a2a', 1.3);
     ctx.restore();
+}
+
+/**
+ * The edge of a spike bed: a striped cap on the footing, as wide as the slip
+ * the ledge forgives, and a bright line down the wall of the pit.
+ */
+export function drawLip(ctx: CanvasRenderingContext2D, lip: SpikeLip, camX: number, camY: number): void {
+    const x = lip.x - camX;
+    const y = lip.y - camY;
+    if (!onScreen(x - T / 2, y)) return;
+    const block = SPIKE_GRAZE / 3;
+    for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i % 2 ? '#2a1a12' : '#ffd166';
+        ctx.fillRect(lip.side < 0 ? x - block * (i + 1) : x + block * i, y, block, 6);
+    }
+    ctx.fillStyle = '#fff1c4';
+    ctx.fillRect(lip.side < 0 ? x - 2.5 : x, y, 2.5, 20);
 }
 
 export function drawTrap(ctx: CanvasRenderingContext2D, trap: Trap, camX: number, camY: number, time: number, theme: Theme): void {

@@ -88,7 +88,8 @@ function aimGuide(ctx: Ctx, p: World['player']): void {
 
 export class SceneRenderer {
 
-  draw(ctx: Ctx, world: World, fx: Effects, touch: boolean): void {
+  /** `live` is false once the run has ended: the key prompts no longer apply. */
+  draw(ctx: Ctx, world: World, fx: Effects, touch: boolean, live = true): void {
     const settings = getPlayerSettings();
     const stage = STAGES[world.stage];
     const palette = PALETTES[world.stage];
@@ -106,7 +107,7 @@ export class SceneRenderer {
 
     drawTerrain(ctx, stage, world, palette, settings.reducedMotion);
     // Signs belong to the backdrop: nothing that moves may hide behind one.
-    if (world.mode === 'campaign') prompts(ctx, world, touch);
+    if (live && world.mode === 'campaign') prompts(ctx, world, touch);
     drawBoss(ctx, world);
     drawZones(ctx, world);
     drawPickups(ctx, world);

@@ -163,6 +163,8 @@ function run(seed: number, seconds: number, bot: boolean): RunResult {
       (code: string) => held.has(code)
     );
     const g = h.game as unknown as SnakeInternals;
+    // A replay counts itself in; a cabinet just opened waits to be asked.
+    h.game.restart?.();
     const top = PACE_TIERS.length - 1;
     const result: RunResult = {
       seconds: 0,

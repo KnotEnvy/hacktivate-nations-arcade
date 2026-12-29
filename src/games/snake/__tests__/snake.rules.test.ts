@@ -703,7 +703,7 @@ describe('growth and the tail', () => {
 // -------------------------------------------------------- lifecycle ----
 
 describe('run lifecycle', () => {
-  it('opens on READY and starts on the first turn, a tap, or after 2s', () => {
+  it('opens on READY and starts on the first turn or a tap', () => {
     const a = rig();
     expect(a.g.gameState).toBe('ready');
     step(a.h, 1);
@@ -717,6 +717,13 @@ describe('run lifecycle', () => {
     expect(b.g.gameState).toBe('playing');
 
     const c = rig();
+    step(c.h, 600);
+    expect(c.g.gameState).toBe('ready');
+  });
+
+  it('counts a replay in by itself after 2s', () => {
+    const c = rig();
+    c.h.game.restart?.();
     step(c.h, 110);
     expect(c.g.gameState).toBe('ready');
     step(c.h, 15);

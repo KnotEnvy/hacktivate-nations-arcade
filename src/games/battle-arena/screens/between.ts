@@ -411,7 +411,9 @@ export function drawResults(
   ctx: CanvasRenderingContext2D,
   s: Summary,
   focus: string,
-  age: number
+  age: number,
+  /** False once the run has ended: no button works, so none is drawn. */
+  live = true
 ): void {
   ctx.fillStyle = 'rgba(42, 18, 48, 0.9)';
   ctx.fillRect(0, 0, 800, 600);
@@ -460,7 +462,7 @@ export function drawResults(
   const labels: Record<string, string> = s.trial
     ? { retry: 'AGAIN', next: 'NEXT', done: 'LEAVE' }
     : { done: 'LEAVE THE SAND' };
-  for (const h of resultsHots(s)) {
+  for (const h of live ? resultsHots(s) : []) {
     button(ctx, h, labels[h.id], focus === h.id);
   }
 }

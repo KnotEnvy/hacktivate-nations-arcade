@@ -18,6 +18,9 @@ describe('InputManager mouse release', () => {
     document.body.dispatchEvent(
       new MouseEvent('mouseup', { button: 0, bubbles: true })
     );
+    // Not yet seen by the game, so it stays for one update.
+    expect(input.isMousePressed(0)).toBe(true);
+    input.endFrame();
     expect(input.isMousePressed(0)).toBe(false);
 
     input.destroy();

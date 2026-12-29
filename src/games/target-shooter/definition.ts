@@ -26,6 +26,7 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: ID,
+  ownTitle: true,
   controls: [
     {
       action: 'Aim',
@@ -46,6 +47,7 @@ export const definition: GameDefinition = {
     { action: 'Back', keys: 'X or Backspace', touch: 'Tap Back' },
   ],
   touch: 'native',
+  ownEvents: true,
   gamepad: {
     2: 'KeyR',
     4: 'ShiftLeft',

@@ -73,6 +73,7 @@ const createServices = (overrides: {
     }),
     getChallenges: jest.fn(() => []),
     setChallenges: jest.fn(),
+    setPlayer: jest.fn(),
   };
 
   const achievementService = {
@@ -164,6 +165,9 @@ const mockHydrationQueries = () => {
   jest
     .spyOn(SupabaseArcadeService.prototype, 'fetchChallenges')
     .mockResolvedValue([]);
+  jest
+    .spyOn(SupabaseArcadeService.prototype, 'fetchDailyChallenges')
+    .mockResolvedValue({ day: '2026-04-15', challenges: [] } as never);
   jest
     .spyOn(SupabaseArcadeService.prototype, 'fetchGameSave')
     .mockResolvedValue(null);
@@ -552,10 +556,11 @@ describe('useArcadeSupabaseSync', () => {
         accessToken: 'token-123',
       });
     });
-    expect(SupabaseArcadeService.prototype.syncChallengesTrusted).toHaveBeenCalledWith(
-      expect.any(Array),
-      { accessToken: 'token-123' }
-    );
+    expect(SupabaseArcadeService.prototype.fetchDailyChallenges).toHaveBeenCalledWith({
+      accessToken: 'token-123',
+    });
+    // The server chooses the tasks; the browser sends none of its own.
+    expect(SupabaseArcadeService.prototype.syncChallengesTrusted).not.toHaveBeenCalled();
     expect(directChallengeWrite).not.toHaveBeenCalled();
     expect(services.userService.setProfile).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -578,6 +583,41 @@ describe('useArcadeSupabaseSync', () => {
       expect.arrayContaining(['runner']),
       { sync: false }
     );
+  });
+
+  it("shows the server's set for the day, chosen for the games the account owns", async () => {
+    jest.spyOn(SupabaseArcadeService.prototype, 'fetchDailyChallenges').mockResolvedValue({
+      day: '2026-04-15',
+      challenges: [
+        {
+          user_id: 'user-1',
+          challenge_id: 'daily-2026-04-15-runner_coin_collector',
+          title: 'Coin Collector',
+          description: 'Collect 50 coins in a single run',
+          type: 'daily',
+          game_id: 'runner',
+          target: 50,
+          progress: 20,
+          reward: 300,
+          completed_at: null,
+          claimed_at: null,
+          expires_at: '2026-04-16T00:00:00.000Z',
+        },
+      ],
+    } as never);
+
+    const { services } = renderSupabaseSyncHook();
+
+    await waitFor(() =>
+      expect(services.challengeService.setChallenges).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'daily-2026-04-15-runner_coin_collector', progress: 20 }),
+      ])
+    );
+    expect(services.challengeService.setPlayer).toHaveBeenCalledWith(
+      'user-1',
+      expect.arrayContaining(['runner'])
+    );
+    expect(SupabaseArcadeService.prototype.fetchChallenges).not.toHaveBeenCalled();
   });
 
   it('tracks offline state and keeps queued sync work local until connectivity returns', async () => {

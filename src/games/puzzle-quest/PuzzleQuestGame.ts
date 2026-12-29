@@ -7,7 +7,7 @@ import { HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import type { ClassId, Difficulty } from './content/types';
 import {
@@ -306,6 +306,7 @@ export class PuzzleQuestGame extends BaseGame {
       this.persist();
     } else {
       this.endGameOutcome = run?.endless != null ? 'completed' : 'abandoned';
+      this.endingWords = 'quit';
     }
     this.sound('page');
     this.finishRun();
@@ -394,6 +395,12 @@ export class PuzzleQuestGame extends BaseGame {
     this.services?.audio?.setMusicIntensity?.(boss ? 0.9 : 0.5);
   }
 
+  protected runPhase(): RunPhase {
+    if (this.menu !== 'campaign') return 'menu';
+    const phase = this.data.run?.phase.k;
+    return phase === 'victory' || phase === 'over' ? 'decided' : 'play';
+  }
+
   protected onUpdate(dt: number): void {
     this.clock += dt;
     const codes = this.battle ? BATTLE_KEYS : [...MENU_KEYS.map(k => k[0]), 'Space', 'Enter', 'KeyX', 'Backspace'];
@@ -458,17 +465,25 @@ export class PuzzleQuestGame extends BaseGame {
 
   private lastHover = { x: -1, y: -1 };
 
+  /** The same page, without the buttons and prompts that no longer work. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    const over = !this.isRunning;
     ctx.save();
     this.shake.apply(ctx);
     if (this.battle && this.menu === 'campaign') {
       surround(ctx);
-      this.battle.draw(ctx);
+      this.battle.draw(ctx, over);
     } else if (this.screen) {
       const screen = this.screen;
       screen.draw(ctx, this.focus, this.clock);
-      for (const widget of screen.widgets) widget.draw(ctx, widget.id === this.focus);
-      screen.overlay?.(ctx, this.focus, this.clock);
+      for (const widget of screen.widgets) {
+        if (!over || !widget.button) widget.draw(ctx, widget.id === this.focus);
+      }
+      if (!over) screen.overlay?.(ctx, this.focus, this.clock);
     }
     ctx.restore();
     if (this.turnFade > 0 && !getPlayerSettings().reducedMotion) {

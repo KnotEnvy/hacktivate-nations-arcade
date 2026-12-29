@@ -103,6 +103,11 @@ export class TurnQueue {
     this.pending = [];
   }
 
+  /** Forget turns not yet taken, keeping the heading. */
+  clear(): void {
+    this.pending = [];
+  }
+
   queued(): readonly Dir[] {
     return this.pending;
   }

@@ -1,3 +1,4 @@
+import type { RunEnding, RunPhase } from '@/lib/types';
 import type { Achievement } from '@/services/AchievementService';
 
 /** One row in the run shell's controls list. */
@@ -61,8 +62,24 @@ export interface GameDefinition {
   payout?: PayoutRules;
   /** New games list achievements here; older ones are in data/Achievements. */
   achievements?: Achievement[];
-  /** True when the game fills an upright phone, so no hint to turn it. */
+  /**
+   * True when the game draws a tall layout for an upright phone. The shell then
+   * makes its canvas taller there and drops the hint to turn the phone.
+   */
   upright?: boolean;
   /** True when the game stores progress through GameSave. */
   save?: boolean;
+  /**
+   * True when the game queues DOM events itself and reads InputManager as
+   * well, so a short press must not be held over for it: it would act twice.
+   */
+  ownEvents?: boolean;
+  /**
+   * For a game that does not override these on its class: where its run
+   * stands, and how it ended when the session outcome does not say.
+   */
+  runPhase?: (game: unknown) => RunPhase;
+  ending?: (game: unknown) => RunEnding | null;
+  /** The game has its own start screen, so the shell shows no card over it. */
+  ownTitle?: boolean;
 }

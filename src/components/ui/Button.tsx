@@ -21,7 +21,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   // One primary action per view. Violet means "this is the thing to press".
-  primary: 'bg-brand text-white hover:bg-brand-bright active:translate-y-px',
+  primary: 'bg-brand text-white hover:bg-brand-deep active:translate-y-px',
   // The default supporting action: reads as a surface, not as a colour.
   secondary:
     'bg-surface-2 text-ink border border-line hover:bg-surface-3 hover:border-line-strong active:translate-y-px',

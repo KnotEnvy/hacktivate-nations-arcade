@@ -231,7 +231,7 @@ export class HumanBot extends Bot {
         this.chamberSeconds[session.index] += Math.max(0, seconds - this.playMark);
         this.playMark = seconds;
 
-        if (session.story.open) return this.tap('Space', 30);
+        if (session.story.blocking) return this.tap('Space', 30);
         if (session.choiceOpen) {
             if (this.screenFrames % 40 === 0) this.keys.add(this.screenFrames % 120 === 0 ? 'Space' : 'ArrowDown');
             return;

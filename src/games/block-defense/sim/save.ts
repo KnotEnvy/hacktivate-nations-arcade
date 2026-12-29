@@ -1,6 +1,8 @@
 // What is kept between visits: progress, and a sheet left half built. The
 // parser takes anything and always hands back a whole, valid save.
 
+import { owedTotals, readOwed } from '@/games/shared/save/purse';
+import type { Earning } from '@/lib/earnings';
 import {
   BLUEPRINTS,
   isBlueprintId,
@@ -75,6 +77,8 @@ export interface SaveData {
   /** Earned, not yet banked by a run. */
   unpaid: number;
   unpaidStars: number;
+  /** Both, visit by visit, so no copy of this save is paid twice. */
+  owed: Earning[];
   run: RunSave | null;
 }
 
@@ -91,6 +95,7 @@ export function freshSave(): SaveData {
     life: { kills: 0, bosses: 0, bastions: 0 },
     unpaid: 0,
     unpaidStars: 0,
+    owed: [],
     run: null,
   };
 }
@@ -409,8 +414,10 @@ export function parseSave(raw: unknown): SaveData {
     bosses: int(life.bosses, 0, 1_000_000),
     bastions: int(life.bastions, 0, 1_000_000),
   };
-  save.unpaid = int(raw.unpaid, 0, 400_000);
-  save.unpaidStars = int(raw.unpaidStars, 0, 90);
+  save.owed = readOwed(raw.owed, int(raw.unpaid, 0, 400_000), int(raw.unpaidStars, 0, 90));
+  const owed = owedTotals(save.owed);
+  save.unpaid = Math.min(400_000, owed.score);
+  save.unpaidStars = Math.min(90, owed.pickups);
   try {
     save.run = parseRun(raw.run);
   } catch {

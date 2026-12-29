@@ -213,6 +213,20 @@ export interface Database {
         };
         Relationships: [];
       };
+      /** 008. What was paid of the earnings that waited in a save. */
+      paid_earnings: {
+        Row: {
+          user_id: string;
+          game_id: string;
+          claim_id: string;
+          score_paid: Json;
+          pickups_paid: Json;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       leaderboard_scores: {
         Row: {
           id: string;
@@ -221,6 +235,8 @@ export interface Database {
           period_start: string;
           user_id: string;
           score: number;
+          /** 007. 'live', 'late' or null when unknown. */
+          arrival: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -310,6 +326,31 @@ export interface Database {
           duplicate: boolean;
           achievement_ids: string[];
         }[];
+      };
+      /** 007. commit_arcade_session, labelling its leaderboard rows. */
+      commit_arcade_session_checked: {
+        Args: Database['public']['Functions']['commit_arcade_session']['Args'] & {
+          _arrival: string;
+        };
+        Returns: Database['public']['Functions']['commit_arcade_session']['Returns'];
+      };
+      /** 008. */
+      commit_arcade_session_paid: {
+        Args: Database['public']['Functions']['commit_arcade_session']['Args'] & {
+          _arrival: string | null;
+          _paid: Json;
+        };
+        Returns: Database['public']['Functions']['commit_arcade_session']['Returns'];
+      };
+      /** 007. Returns how many assignments it added. */
+      assign_daily_challenges: {
+        Args: {
+          _user_id: string;
+          _expires_at: string;
+          _challenges: Json;
+          _retire: string[];
+        };
+        Returns: number;
       };
       claim_trusted_challenge: {
         Args: { _user_id: string; _challenge_id: string; _reward: number };

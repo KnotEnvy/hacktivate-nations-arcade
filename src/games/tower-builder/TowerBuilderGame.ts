@@ -6,7 +6,7 @@ import { flashAlpha, HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import { BIOMES } from './content/biomes';
 import { BLOCKS, POWERUPS } from './content/blocks';
@@ -131,6 +131,11 @@ export class TowerBuilderGame extends BaseGame {
     this.mortarTold = false;
     this.endGameOutcome = 'died';
     this.extendedGameData = this.run.metrics();
+  }
+
+  protected runPhase(): RunPhase {
+    const { phase } = this.run;
+    return phase === 'toppling' || phase === 'done' ? 'decided' : 'play';
   }
 
   protected onUpdate(dt: number): void {

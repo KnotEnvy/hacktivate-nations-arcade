@@ -4,7 +4,9 @@
 import {
   getChallengeTemplate,
   getDailyChallengeExpiresAt,
+  getDayKey,
   isDailyMultiplierActive,
+  isSwappedOut,
 } from '@/lib/challenges';
 import {
   advancePlayDays,
@@ -41,6 +43,7 @@ export interface AccountSnapshot {
     progress: number;
     target: number;
     completed_at: string | null;
+    expires_at?: string;
   }>;
 }
 
@@ -48,7 +51,7 @@ export interface AccountSnapshot {
 const activeChallenges = (rows: AccountSnapshot['challenges'], now: Date) =>
   rows.filter(row => {
     const expires = Date.parse(getDailyChallengeExpiresAt(row.challenge_id) ?? '');
-    return expires > now.getTime() && expires <= now.getTime() + DAY_MS;
+    return expires > now.getTime() && expires <= now.getTime() + DAY_MS && !isSwappedOut(row);
   });
 
 export const challengePayout = (challengeId: string, level: number): number =>
@@ -60,22 +63,27 @@ export const challengePayout = (challengeId: string, level: number): number =>
 export const planSessionCommit = (
   session: TrustedGameSessionInput,
   account: AccountSnapshot,
-  now: Date
+  now: Date,
+  playedAt: Date = now
 ) => {
   const today = activeChallenges(account.challenges, now);
+  // A stored run from an earlier day arrives after that day's tasks closed. It
+  // is paid as that day would have paid it, and counts toward no other day.
+  const challengesClosed = getDayKey(playedAt) < getDayKey(now);
+  const playedDay = challengesClosed ? activeChallenges(account.challenges, playedAt) : today;
   const reward = calculateTrustedGameReward({
     level: account.level,
     gameId: session.gameId,
     score: session.score,
     pickups: session.pickups,
     timePlayedMs: session.timePlayedMs ?? 0,
-    dailyChallengeMultiplierActive: isDailyMultiplierActive(today),
+    dailyChallengeMultiplierActive: isDailyMultiplierActive(playedDay),
   });
 
   const next = UserService.applyExperience(
     account.level,
     account.experience,
-    UserService.experienceForRun(session.score, reward, account.level)
+    UserService.experienceForRun(reward, session.timePlayedMs ?? 0, account.level)
   );
   const bonusCoins = UserService.getNewMilestones(account.level, next.level).reduce(
     (total, milestone) => total + milestone.bonusCoins,
@@ -113,13 +121,21 @@ export const planSessionCommit = (
         session,
         rewardAwarded: reward,
       });
-      return update && { ...update, changed: update.progress !== row.progress };
+      if (!update) return update;
+      const progress = challengesClosed ? Math.min(update.target, row.progress) : update.progress;
+      return {
+        ...update,
+        progress,
+        completed: progress >= update.target,
+        changed: progress !== row.progress,
+      };
     })
     .filter((update): update is TrustedChallengeProgressUpdate & { changed: boolean } =>
       Boolean(update)
     );
 
   return {
+    challengesClosed,
     reward,
     bonusCoins,
     level: next.level,

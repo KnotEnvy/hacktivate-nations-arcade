@@ -3,3 +3,14 @@
 - Use the components in `src/components/ui` and the `@theme` tokens in `globals.css`. Review at `/dev/hub-preview` under `npm run dev`.
 - Amber means currency, red a problem, emerald earned, violet the one primary action.
 - The look is clean and dark. Retro CRT (scanlines, chromatic aberration, pixel fonts) was rejected; the flags for it in `gameThemes.ts` are unused.
+
+## Filling an upright phone
+
+A 4:3 picture on an upright phone is about 390 × 290 CSS px. A game can ask for the rest of the screen:
+
+1. Set `upright: true` in the game's `definition.ts`. The shell then makes the canvas 800 wide and 1200 to 1650 tall on a phone held upright, and 800 × 600 everywhere else. It also drops the "Turn your phone sideways" hint.
+2. Draw from `this.canvas.height`. Above 600 means upright: lay the panels out above or below the play area and draw it larger. Check the height in both `onUpdate` and `onRender` (or in `onResize`), because the phone can turn mid-run, and `onRenderEnded` must handle both shapes too.
+3. Keep the run when it turns: change only layout, gesture distances and sprite detail. Never reset game state.
+4. Touch positions arrive in canvas units, so map them through the same offset and scale you draw with.
+
+Do not set the canvas's size or CSS from a game. `src/games/block` is the example: `render/layout.ts` holds the tall layout, `fitScreen` in `BlockPuzzleGame.ts` picks it, and `useUprightCanvas.ts` is the shell's half.

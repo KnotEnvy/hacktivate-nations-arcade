@@ -99,7 +99,7 @@ export default function InstructionsPage() {
         <div className="mt-12">
           <Link
             href="/"
-            className="inline-flex h-11 items-center rounded-control bg-brand px-5 font-semibold text-white transition-colors hover:bg-brand-bright"
+            className="inline-flex h-11 items-center rounded-control bg-brand px-5 font-semibold text-white transition-colors hover:bg-brand-deep"
           >
             Start playing
           </Link>

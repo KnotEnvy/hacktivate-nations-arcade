@@ -44,9 +44,11 @@ describe('DungeonCrawlGame characterization', () => {
       expect(h.canvas.height).toBe(600);
     });
 
-    test('trackGameStart is reported to analytics on init', () => {
+    test('a look at the title is not reported as a game played', () => {
       const h = newHarness();
-      expect(h.services.analytics.trackGameStart).toHaveBeenCalledWith('dungeon-crawl');
+      step(h, 60);
+      expect(h.services.analytics.trackGameStart).not.toHaveBeenCalled();
+      expect(h.game.getScore!().timePlayedMs).toBe(0);
     });
   });
 
@@ -225,7 +227,8 @@ describe('DungeonCrawlGame characterization', () => {
   describe('destroy -> endGame contract', () => {
     test('destroy() ends the run, awards coins, and reports analytics', () => {
       const h = newHarness();
-      step(h, 30);
+      // As if a floor had been played: a visit to the title records nothing.
+      (h.game as unknown as { playTime: number }).playTime = 1;
       h.game.destroy?.();
       expect(h.game.isGameOver?.()).toBe(true);
       expect(h.services.currency.addCoins).toHaveBeenCalledWith(

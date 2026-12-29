@@ -1,6 +1,7 @@
 import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
 import { HOLES } from '../content/holes';
 import { definition } from '../definition';
+import { compileCourse, forecastJump, rollOut } from '../logic/physics';
 import { golfSave } from '../logic/save';
 import { MiniGolfGame } from '../MiniGolfGame';
 import { SOLUTIONS } from '../testing/solutions';
@@ -103,5 +104,59 @@ describe('Mini Golf through its own loop', () => {
     (h.services.input.isKeyPressed as jest.Mock).mockImplementation((code: string) => code === 'Space');
     step(h, 10);
     expect((game as unknown as Inside).state).toBe('title');
+  });
+});
+
+describe('the boost pad says what it will do', () => {
+  const hole = HOLES[2];
+  const course = compileCourse(hole);
+  const pad = hole.jumps![0].rect;
+  const angle = Math.atan2(
+    pad.y + pad.h / 2 - hole.tee.y,
+    pad.x + pad.w / 2 - hole.tee.x
+  );
+  const at = (power: number) => forecastJump(course, hole.tee, angle, power, 0);
+
+  it('tells too soft, wet and safe apart, and agrees with the real roll', () => {
+    expect(at(0.4)!.kind).toBe('slow');
+    expect(at(0.84)!.kind).toBe('splash');
+    expect(at(0.96)!.kind).toBe('lands');
+    for (let power = 0.56; power <= 1; power += 0.02) {
+      const wet = rollOut(course, hole.tee, angle, power, 0).events.some(
+        e => e.kind === 'water'
+      );
+      expect([power, at(power)!.kind === 'splash']).toEqual([power, wet]);
+    }
+  });
+
+  it('stays quiet for a putt that never reaches a pad', () => {
+    expect(forecastJump(course, hole.tee, -Math.PI / 2, 0.8, 0)).toBeNull();
+    expect(
+      forecastJump(compileCourse(HOLES[0]), HOLES[0].tee, 0, 0.8, 0)
+    ).toBeNull();
+  });
+});
+
+describe('a drag carried off the picture', () => {
+  it('keeps the aim out there, and putts from it on release', () => {
+    const { h, inside, tap } = start();
+    tap('Space');
+    let fingers: Array<{ id: number; x: number; y: number }> = [];
+    (h.services.input.getTouches as jest.Mock).mockImplementation(
+      () => fingers
+    );
+    step(h, 2);
+    fingers = [{ id: 1, x: 300, y: 500 }];
+    step(h, 2);
+    // Below the picture and off its left edge, as on a phone held upright
+    fingers = [{ id: 1, x: -40, y: 690 }];
+    step(h, 5);
+    const aimed = inside.angle;
+    expect(inside.state).toBe('aim');
+    expect(inside.power).toBe(1);
+    expect(aimed).toBeCloseTo(Math.atan2(500 - 690, 300 - -40));
+    fingers = [];
+    step(h, 1);
+    expect(inside.state).toBe('roll');
   });
 });

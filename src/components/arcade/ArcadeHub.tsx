@@ -2,7 +2,13 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+} from 'react';
 import type { GameModule, GameScore } from '@/lib/types';
 import { gameLoader } from '@/games/registry';
 import { CurrencyService } from '@/services/CurrencyService';
@@ -28,8 +34,12 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { StatTile } from '@/components/ui/StatTile';
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
 import { useArcadeUnlockState } from '@/hooks/useArcadeUnlockState';
-import { useArcadeSupabaseSync, type SyncEvents } from '@/hooks/useArcadeSupabaseSync';
+import {
+  useArcadeSupabaseSync,
+  type SyncEvents,
+} from '@/hooks/useArcadeSupabaseSync';
 import { useArcadeRunRecorder } from '@/hooks/useArcadeRunRecorder';
+import { useDailyChallengeRollover } from '@/hooks/useDailyChallengeRollover';
 import { purchaseName, useArcadePurchases } from '@/hooks/useArcadePurchases';
 import { useSaveGate } from '@/hooks/useSaveGate';
 import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
@@ -119,9 +129,11 @@ export function ArcadeHub() {
   const schedulePlayerSyncRef = useRef<
     (overrides?: { unlockedTiers?: number[]; unlockedGames?: string[] }) => void
   >(() => {});
-  const runWhileHydratingRef = useRef<(callback: () => void) => void>(callback => {
-    callback();
-  });
+  const runWhileHydratingRef = useRef<(callback: () => void) => void>(
+    callback => {
+      callback();
+    }
+  );
   const schedulePlayerSyncAdapter = useCallback(
     (overrides?: { unlockedTiers?: number[]; unlockedGames?: string[] }) => {
       schedulePlayerSyncRef.current(overrides);
@@ -164,22 +176,29 @@ export function ArcadeHub() {
   const playUiSound = useCallback((sound: SoundName) => {
     audioManagerRef.current?.playSound(sound);
   }, []);
-  const addNotification = useCallback((type: 'achievement' | 'challenge' | 'levelup', title: string, message: string) => {
-    const notification = {
-      id: `${Date.now()}-${Math.random()}`,
-      type,
-      title,
-      message,
-      timestamp: new Date()
-    };
-    
-    setNotifications(prev => [notification, ...prev.slice(0, 4)]); // Keep only 5 notifications
-    
-    // Auto-remove after 5 seconds
-    setTimeout(() => {
-      setNotifications(prev => prev.filter(n => n.id !== notification.id));
-    }, 5000);
-  }, []);
+  const addNotification = useCallback(
+    (
+      type: 'achievement' | 'challenge' | 'levelup',
+      title: string,
+      message: string
+    ) => {
+      const notification = {
+        id: `${Date.now()}-${Math.random()}`,
+        type,
+        title,
+        message,
+        timestamp: new Date(),
+      };
+
+      setNotifications(prev => [notification, ...prev.slice(0, 4)]); // Keep only 5 notifications
+
+      // Auto-remove after 5 seconds
+      setTimeout(() => {
+        setNotifications(prev => prev.filter(n => n.id !== notification.id));
+      }, 5000);
+    },
+    []
+  );
   const {
     session,
     profile,
@@ -225,21 +244,19 @@ export function ArcadeHub() {
     return manager;
   }, [getAudioManager]);
 
-  const {
-    unlockedTiers,
-    unlockedGames,
-    unlocksRef,
-    saveUnlockState,
-  } = useArcadeUnlockState({
-    achievementService,
-    schedulePlayerSync: schedulePlayerSyncAdapter,
-  });
+  const { unlockedTiers, unlockedGames, unlocksRef, saveUnlockState } =
+    useArcadeUnlockState({
+      achievementService,
+      schedulePlayerSync: schedulePlayerSyncAdapter,
+    });
 
   const resetLocalState = useCallback(() => {
     runWhileHydratingRef.current(() => {
       LOCAL_STORAGE_KEYS.forEach(key => removeDevice(key));
       currencyService.resetCoins();
-      saveUnlockState([0], Array.from(DEFAULT_UNLOCKED_GAME_IDS), { sync: false });
+      saveUnlockState([0], Array.from(DEFAULT_UNLOCKED_GAME_IDS), {
+        sync: false,
+      });
       challengeService.init();
       achievementService.init();
       userService.resetToDefaults();
@@ -292,6 +309,8 @@ export function ArcadeHub() {
   schedulePlayerSyncRef.current = schedulePlayerSync;
   runWhileHydratingRef.current = runWhileHydrating;
 
+  useDailyChallengeRollover({ challengeService, supabaseService, session, unlockedGames });
+
   const {
     recordRun,
     startPlaying,
@@ -330,17 +349,19 @@ export function ArcadeHub() {
     },
     [addNotification, announceUnlockAchievements, playUiSound]
   );
-  const { buy, newPrice, dismissNewPrice, onRefusedLater } = useArcadePurchases({
-    currencyService,
-    unlocksRef,
-    saveUnlockState,
-    reconcileTrustedBalance,
-    deliver,
-    cancelDelivery,
-    refreshAccount,
-    onUnlocked: announceUnlock,
-    reportProblem,
-  });
+  const { buy, newPrice, dismissNewPrice, onRefusedLater } = useArcadePurchases(
+    {
+      currencyService,
+      unlocksRef,
+      saveUnlockState,
+      reconcileTrustedBalance,
+      deliver,
+      cancelDelivery,
+      refreshAccount,
+      onUnlocked: announceUnlock,
+      reportProblem,
+    }
+  );
   syncEventsRef.current = {
     onSessionRecorded: applySessionResult,
     onSessionRejected: reportRejected,
@@ -383,7 +404,7 @@ export function ArcadeHub() {
     setCurrentCoins(currencyService.getCurrentCoins());
 
     let lastCoins = currencyService.getCurrentCoins();
-    const unsubscribe = currencyService.onCoinsChanged((newCoins) => {
+    const unsubscribe = currencyService.onCoinsChanged(newCoins => {
       const delta = newCoins - lastCoins;
       lastCoins = newCoins;
       setCurrentCoins(newCoins);
@@ -455,7 +476,7 @@ export function ArcadeHub() {
 
   useEffect(() => {
     setChallenges(challengeService.getChallenges());
-    const unsubscribe = challengeService.onChallengesChanged((next) => {
+    const unsubscribe = challengeService.onChallengesChanged(next => {
       setChallenges(next);
     });
     return unsubscribe;
@@ -463,7 +484,9 @@ export function ArcadeHub() {
 
   useEffect(() => {
     currencyService.setBonusMultiplier(
-      isDailyMultiplierActive(challenges) ? ECONOMY.DAILY_CHALLENGE_MULTIPLIER : 1
+      isDailyMultiplierActive(challenges)
+        ? ECONOMY.DAILY_CHALLENGE_MULTIPLIER
+        : 1
     );
   }, [challenges, currencyService]);
 
@@ -541,7 +564,9 @@ export function ArcadeHub() {
         manager.playGameMusic(gameId, 'primary', 2.0);
       } catch (error) {
         console.error('Failed to load game:', error);
-        reportProblem('That game could not be opened. Check your connection and try again.');
+        reportProblem(
+          'That game could not be opened. Check your connection and try again.'
+        );
       }
     },
     [ensureAudioInitialized, reportProblem, setActiveGame, startPlaying]
@@ -567,7 +592,8 @@ export function ArcadeHub() {
 
   const handleTierUnlock = (tier: number, cost: number) => {
     if (!requireSignedIn()) return;
-    if (!hasImplementedGamesInTier(tier) || unlockedTiers.includes(tier)) return;
+    if (!hasImplementedGamesInTier(tier) || unlockedTiers.includes(tier))
+      return;
     void buy({ kind: 'tier', tier, cost });
   };
 
@@ -581,18 +607,23 @@ export function ArcadeHub() {
     void buy({ kind: 'game', gameId, cost });
   };
 
-  /** Leaving mid-run records it, exactly as "End run" would. */
+  /**
+   * Leaving mid-run records it, exactly as "End run" would. A visit that never
+   * got past the title or a menu records nothing.
+   */
   const endRun = () => {
-    if (!selectedGameId || !currentGame) return;
-    const played = (currentGame.getScore?.().timePlayedMs ?? 0) > 0;
-    if (currentGame.finishRun && !currentGame.isGameOver?.() && played) {
-      currentGame.finishRun();
-      const result = currentGame.getScore?.();
-      if (result) recordRun(selectedGameId, result);
-      return;
+    const game = currentGame;
+    if (!selectedGameId || !game) return;
+    const played =
+      game.hasPlayed?.() ?? (game.getScore?.().timePlayedMs ?? 0) > 0;
+    if (played && !game.isGameOver?.()) {
+      game.resume?.();
+      if (game.quitRun) game.quitRun();
+      else game.finishRun?.();
     }
-    // It ended a moment ago and the shell has not noticed yet.
-    finishOpenRun(selectedGameId, currentGame.getScore?.());
+    // Ending announced the run, and only a played one is announced. This hands
+    // it over, as it does one that ended before the shell saw it.
+    finishOpenRun(selectedGameId, game.getScore?.());
   };
 
   const leaveGame = () => {
@@ -662,7 +693,11 @@ export function ArcadeHub() {
   const handleRestoreCopy = (gameId: string, keptAt: string) => {
     const result = restoreSaveCopy(gameId, keptAt);
     if (result === 'done') {
-      addNotification('challenge', 'Save brought back', 'The save it replaced is kept too.');
+      addNotification(
+        'challenge',
+        'Save brought back',
+        'The save it replaced is kept too.'
+      );
     } else {
       reportProblem(
         result === 'no-space'
@@ -675,18 +710,18 @@ export function ArcadeHub() {
   const resetProgress = () => {
     const confirmed = window.confirm(
       '🔄 Reset All Progress?\n\n' +
-      'This will reset:\n' +
-      '\u2022 Coins and unlocks\n' +
-      '\u2022 User profile and stats\n' +
-      '\u2022 Achievements and challenges\n' +
-      '\u2022 All saved progress\n\n' +
-      'This action cannot be undone!'
+        'This will reset:\n' +
+        '\u2022 Coins and unlocks\n' +
+        '\u2022 User profile and stats\n' +
+        '\u2022 Achievements and challenges\n' +
+        '\u2022 All saved progress\n\n' +
+        'This action cannot be undone!'
     );
-    
+
     if (!confirmed) return;
-    
+
     resetLocalState();
-    
+
     alert('\u{1F3AE} All progress reset! Welcome back to the beginning.');
   };
 
@@ -704,19 +739,22 @@ export function ArcadeHub() {
   const showAuthUnavailable = authDisabled;
   const showAccountLoading = authLoading || (!!session && isAccountHydrating);
 
-  const releasedTiers = Array.from(new Set(PLAYABLE_GAME_CATALOG.map(g => g.tier))).sort(
-    (a, b) => a - b
+  const releasedTiers = Array.from(
+    new Set(PLAYABLE_GAME_CATALOG.map(g => g.tier))
+  ).sort((a, b) => a - b);
+  const nextTierToUnlock = releasedTiers.find(
+    t => t !== 0 && !unlockedTiers.includes(t)
   );
-  const nextTierToUnlock = releasedTiers.find(t => t !== 0 && !unlockedTiers.includes(t));
   const nextUnlockMessage =
     nextTierToUnlock != null
       ? `Next tier unlock: ${getTierUnlockCost(nextTierToUnlock)} coins (Tier ${nextTierToUnlock})`
       : 'All released tiers unlocked';
   const daily = challenges.filter(c => c.type === 'daily');
   const dailyCompleted = daily.filter(c => c.completed).length;
-  const unlockedReleasedTierCount = releasedTiers.filter(tier => unlockedTiers.includes(tier)).length;
+  const unlockedReleasedTierCount = releasedTiers.filter(tier =>
+    unlockedTiers.includes(tier)
+  ).length;
   const unlockedGameCount = unlockedGames.filter(isGameImplemented).length;
-
 
   return (
     <div
@@ -738,7 +776,12 @@ export function ArcadeHub() {
             setActiveTab(tab);
           }
         }}
-        showTabs={showHub && !showAuthGate && !showAuthUnavailable && !showAccountLoading}
+        showTabs={
+          showHub &&
+          !showAuthGate &&
+          !showAuthUnavailable &&
+          !showAccountLoading
+        }
         inGame={!showHub}
         onBackToHub={handleBackToHub}
         signedIn={!!session}
@@ -813,7 +856,9 @@ export function ArcadeHub() {
       <HubNotifications
         notifications={notifications}
         onDismiss={id =>
-          setNotifications(previous => previous.filter(entry => entry.id !== id))
+          setNotifications(previous =>
+            previous.filter(entry => entry.id !== id)
+          )
         }
       />
 
@@ -835,10 +880,14 @@ export function ArcadeHub() {
             className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-3 rounded-control border border-bad/30 bg-bad-dim px-4 py-3 text-sm text-bad"
           >
             <span>
-              Your account could not be loaded, so the coins and unlocks shown may be out of
-              date. Nothing has been lost.
+              Your account could not be loaded, so the coins and unlocks shown
+              may be out of date. Nothing has been lost.
             </span>
-            <Button size="sm" variant="ghost" onClick={() => void retryPendingSyncs()}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void retryPendingSyncs()}
+            >
               Retry
             </Button>
           </div>
@@ -848,7 +897,10 @@ export function ArcadeHub() {
         ) : showAuthUnavailable ? (
           <AuthUnavailable />
         ) : showAuthGate ? (
-          <SignInGate onOpenAuth={() => setShowAuthModal(true)} authError={authError} />
+          <SignInGate
+            onOpenAuth={() => setShowAuthModal(true)}
+            authError={authError}
+          />
         ) : showHub ? (
           <div className="space-y-6">
             {authError && (
@@ -863,7 +915,9 @@ export function ArcadeHub() {
                 className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-good/30 bg-good-dim px-4 py-3"
               >
                 <div className="text-sm text-ink">
-                  <span className="font-semibold">Local {offer.title} save found.</span>{' '}
+                  <span className="font-semibold">
+                    Local {offer.title} save found.
+                  </span>{' '}
                   <span className="text-ink-muted">
                     Bring it into your account, or leave it on this device?
                   </span>
@@ -895,7 +949,9 @@ export function ArcadeHub() {
                     suffix="coins"
                     tone="coin"
                     footer={
-                      <div className="text-xs text-ink-faint">{nextUnlockMessage}</div>
+                      <div className="text-xs text-ink-faint">
+                        {nextUnlockMessage}
+                      </div>
                     }
                   />
                   <StatTile
@@ -929,7 +985,9 @@ export function ArcadeHub() {
                     value={dailyCompleted}
                     suffix={`/ ${daily.length}`}
                     tone={
-                      daily.length > 0 && dailyCompleted === daily.length ? 'good' : 'ink'
+                      daily.length > 0 && dailyCompleted === daily.length
+                        ? 'good'
+                        : 'ink'
                     }
                     footer={
                       <button
@@ -1032,8 +1090,8 @@ export function ArcadeHub() {
             The price has changed
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-            {purchaseName(newPrice)} now costs {formatCoins(newPrice.cost)} coins. Nothing
-            has been spent. Do you still want it?
+            {purchaseName(newPrice)} now costs {formatCoins(newPrice.cost)}{' '}
+            coins. Nothing has been spent. Do you still want it?
           </p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Button
@@ -1064,7 +1122,9 @@ export function ArcadeHub() {
           open={showAuthModal}
           onClose={() => setShowAuthModal(false)}
           onMagicLink={handleEmailSignIn}
-          onPasswordSignIn={(email, password) => signInWithPassword(email, password)}
+          onPasswordSignIn={(email, password) =>
+            signInWithPassword(email, password)
+          }
           onPasswordSignUp={(email, password, username) =>
             signUpWithPassword(email, password, username)
           }
