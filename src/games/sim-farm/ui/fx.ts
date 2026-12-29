@@ -10,7 +10,7 @@ import { GOALS } from '../content/town';
 import { dab, type Ctx } from '../render/brush';
 import { coinIcon, goodIcon } from '../render/icons';
 import { card, text, textWidth } from '../render/kit';
-import { SPOTS, TILE_H, TILE_W, tileX, tileY, type Rect } from '../render/layout';
+import { SPOTS, tileRect, type Rect } from '../render/layout';
 import type { Farm, FarmEvent, Tone } from '../sim/types';
 
 interface Float {
@@ -143,8 +143,7 @@ export class Fx {
       this.sfx(name, rate);
     };
     if ('tile' in event) {
-      const x = tileX(event.tile) + TILE_W / 2;
-      const y = tileY(event.tile) + TILE_H / 2;
+      const [x, y] = centre(tileRect(event.tile, farm.land));
       switch (event.t) {
         case 'till':
           this.burst(x, y + 8, '#7a5132', 10, 0);
@@ -332,11 +331,11 @@ export class Fx {
   drawToast(ctx: Ctx, y: number): void {
     const toast = this.toast;
     if (!toast) return;
-    const w = Math.min(500, textWidth(ctx, toast.text, 20, 800) + 46);
+    const w = Math.min(560, textWidth(ctx, toast.text, 22, 800) + 46);
     const style = toast.tone === 'bad' ? 'bad' : toast.tone === 'good' ? 'good' : 'paper';
-    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, 38, style);
-    text(ctx, toast.text, 400, y + 19, {
-      size: 20,
+    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, 40, style);
+    text(ctx, toast.text, 400, y + 20, {
+      size: 22,
       weight: 800,
       align: 'center',
       max: w - 24,

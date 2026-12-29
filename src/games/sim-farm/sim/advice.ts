@@ -37,6 +37,8 @@ export type Step =
   | { kind: 'rest'; crop: CropId }
   | { kind: 'grow'; good: GoodId }
   | { kind: 'wait'; crop: CropId; season: number }
+  /** In season, but every bed is taken. */
+  | { kind: 'room'; crop: CropId }
   | { kind: 'build'; id: UpgradeId; cost: number }
   | { kind: 'buy'; animal: AnimalId; cost: number }
   | { kind: 'make'; recipe: RecipeId }
@@ -78,14 +80,25 @@ const restCrop = (farm: Farm): CropId =>
 function towards(farm: Farm, good: GoodId, qty: number, depth: number): Step {
   if (isCrop(good)) {
     const season = seasonOf(farm.day);
-    const canPlant = ownedTiles(farm).some(i => canSow(farm, i, good));
+    const beds = ownedTiles(farm);
     // Roughly two thirds of the packet's promise reaches the barn.
     const coming = growing(farm, good) * CROPS[good].units * 0.65;
     if (coming >= qty) return { kind: 'grow', good };
-    if (canPlant) {
+    const sowable = beds.filter(
+      i => canSow(farm, i, good) && !farm.tiles[i].crop
+    );
+    if (sowable.length) {
+      if (farm.money < CROPS[good].seed) {
+        return { kind: 'earn', money: CROPS[good].seed };
+      }
       return averageSoil(farm) < TIRED
         ? { kind: 'rest', crop: restCrop(farm) }
         : { kind: 'sow', crop: good };
+    }
+    if (beds.some(i => canSow(farm, i, good) || inSeason(good, season))) {
+      return growing(farm, good)
+        ? { kind: 'grow', good }
+        : { kind: 'room', crop: good };
     }
     let next = season;
     for (let k = 1; k <= 4; k++) {
@@ -166,8 +179,15 @@ const PROMPTNESS: Record<Step['kind'], number> = {
   grow: 1,
   earn: 0,
   wait: 0,
+  room: 0,
   sell: 9,
 };
+
+/** Something to save for is no more pressing than money owed. */
+const promptness = (farm: Farm, step: Step): number =>
+  (step.kind === 'buy' || step.kind === 'build') && farm.money < step.cost
+    ? 0.5
+    : PROMPTNESS[step.kind];
 
 /** The step for one project, and the good it concerns. */
 function plan(farm: Farm, goal: GoalId): (Advice & { goal: GoalId }) | null {
@@ -203,7 +223,7 @@ function plan(farm: Farm, goal: GoalId): (Advice & { goal: GoalId }) | null {
   let best: (Advice & { goal: GoalId }) | null = null;
   for (const want of open) {
     const step = towards(farm, want.good, want.missing, 0);
-    if (best && PROMPTNESS[step.kind] <= PROMPTNESS[best.step.kind]) continue;
+    if (best && promptness(farm, step) <= promptness(farm, best.step)) continue;
     best = { goal, good: want.good, have: want.given, need: want.asked, step };
   }
   return best;
@@ -311,7 +331,7 @@ export function advise(farm: Farm): Advice | null {
     const missing = wants(farm, goal).reduce((sum, w) => sum + w.missing, 0);
     // One year's projects are finished before the next year's are suggested.
     const value =
-      PROMPTNESS[advice.step.kind] + (1 - missing / asked) * 3 - def.year * 20;
+      promptness(farm, advice.step) + (1 - missing / asked) * 3 - def.year * 20;
     if (value > bestScore) {
       bestScore = value;
       best = advice;

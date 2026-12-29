@@ -404,7 +404,13 @@ function casualDay(
       for (const good of GOOD_IDS) {
         if (held(farm, good)) act_({ c: 'sell', good, qty: held(farm, good) });
       }
-    } else if (step.kind === 'sow' || step.kind === 'rest') wanted = step.crop;
+    } else if (
+      step.kind === 'sow' ||
+      step.kind === 'rest' ||
+      step.kind === 'room'
+    ) {
+      wanted = step.crop;
+    }
     else if (step.kind === 'make') act_({ c: 'make', recipe: step.recipe });
     else if (step.kind === 'build' && farm.money >= step.cost + 40) {
       act_({ c: 'upgrade', id: step.id });

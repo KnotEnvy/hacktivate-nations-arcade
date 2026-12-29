@@ -58,6 +58,7 @@ export class Session implements App {
   playing = false;
   /** The town board has been opened; the last lesson. */
   townSeen = false;
+  touch = false;
   private dirty = false;
 
   constructor(

@@ -240,8 +240,9 @@ function reportSeason(farm: Farm): void {
 
 /** Nothing left to grow or sell and no money for seed: a neighbour helps. */
 function rescue(farm: Farm): FarmEvent[] {
-  const season = Math.floor(farm.day / SEASON_DAYS);
-  if (farm.money >= 12 || farm.lentSeason === season) return [];
+  // Once in four days at most. The saved field keeps its old name.
+  const stretch = Math.floor(farm.day / 4);
+  if (farm.money >= 12 || farm.lentSeason === stretch) return [];
   const alive = ownedTiles(farm).some(i => {
     const t = farm.tiles[i];
     return t.crop !== null && !t.dead;
@@ -249,8 +250,8 @@ function rescue(farm: Farm): FarmEvent[] {
   const goods = Object.keys(farm.stock).length > 0;
   const animals = farm.animals.chicken + farm.animals.cow > 0;
   if (alive || goods || animals) return [];
-  farm.money += 40;
-  farm.lentSeason = season;
+  farm.money += 30;
+  farm.lentSeason = stretch;
   return [{ t: 'news', text: 'Hazel left seed money', tone: 'good' }];
 }
 

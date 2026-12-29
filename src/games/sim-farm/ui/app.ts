@@ -68,6 +68,8 @@ export interface App {
   tab: number;
   page: number;
   readonly fast: boolean;
+  /** The last press was a finger: leave keyboard hints out. */
+  readonly touch: boolean;
   run(cmd: Command): Result;
   go(screen: ScreenId, tab?: number): void;
   back(): void;

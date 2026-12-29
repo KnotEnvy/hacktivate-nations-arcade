@@ -1,7 +1,6 @@
 // The whole valley for one season, painted once and kept: sky, hills, village,
 // river, farmyard and whatever the player and the town have built.
 
-import { ownedRect } from '../sim/rules';
 import {
   blend,
   blobPath,
@@ -28,19 +27,14 @@ import {
   well,
   workshop,
 } from './buildings';
-import {
-  FIELD_X,
-  FIELD_Y,
-  TILE_H,
-  TILE_W,
-  WORKSHOP_X,
-  WORKSHOP_Y,
-} from './layout';
+import { fieldRect, WORKSHOP_X, WORKSHOP_Y } from './layout';
 import { PALETTES, type Palette } from './palette';
 import { bush, pine, tree, tuft } from './trees';
 
 export interface SceneSpec {
   season: number;
+  /** 1 to 3: cottages and bunting arrive as the valley wakes. */
+  year: number;
   land: number;
   house: number;
   coop: number;
@@ -59,6 +53,8 @@ export interface SceneSpec {
   lanterns: boolean;
   fair: boolean;
   granary: boolean;
+  clinic: boolean;
+  banquet: boolean;
 }
 
 export const sceneKey = (spec: SceneSpec): string =>
@@ -197,6 +193,12 @@ function village(ctx: Ctx, p: Palette, spec: SceneSpec): void {
     [384, 133, 16, '#56788a'],
     [468, 137, 19, '#b4503c'],
   ];
+  if (spec.year >= 2) {
+    houses.push([176, 140, 17, '#56788a'], [522, 141, 18, '#c1743c']);
+  }
+  if (spec.year >= 3) {
+    houses.push([146, 133, 15, '#b4503c'], [630, 139, 19, '#8a5a6a']);
+  }
   // The church tower that marks the middle of town.
   paintPoly(ctx, [[322, 108], [336, 108], [336, 144], [322, 144]], '#e9d9b8', 230);
   paintPoly(ctx, [[319, 110], [329, 88], [339, 110]], '#6d5a72', 231);
@@ -273,8 +275,41 @@ function village(ctx: Ctx, p: Palette, spec: SceneSpec): void {
     brushLine(ctx, x, 104, x + 10, 86, 2.4, '#7a5a44');
   }
   if (spec.granary) {
-    paintPoly(ctx, [[344, 126], [372, 126], [372, 152], [344, 152]], '#c9a25a', 272);
-    paintPoly(ctx, [[340, 128], [358, 110], [376, 128]], '#7a4a36', 273);
+    paintPoly(ctx, [[596, 126], [624, 126], [624, 152], [596, 152]], '#c9a25a', 272);
+    paintPoly(ctx, [[592, 128], [610, 110], [628, 128]], '#7a4a36', 273);
+  }
+  if (spec.clinic) {
+    paintPoly(ctx, [[492, 132], [514, 132], [514, 151], [492, 151]], '#f7f1e0', 274);
+    paintPoly(ctx, [[488, 134], [503, 118], [518, 134]], '#4f8a5a', 275);
+    // A green sprig over the door.
+    brushLine(ctx, 503, 149, 503, 137, 2.4, '#3f7d46', 0);
+    dab(ctx, 499, 141, 7, 4, 0.5, '#57a05c');
+    dab(ctx, 507, 138, 7, 4, -0.5, '#57a05c');
+  }
+  if (spec.banquet) {
+    // Long tables under a white cloth, laden.
+    paintPoly(ctx, [[196, 144], [240, 142], [242, 152], [198, 154]], '#fff4dc', 276);
+    for (let i = 0; i < 6; i++) {
+      dab(ctx, 201 + i * 7, 142 - (i % 2), 5, 4, 0, ['#e0563f', '#f2b23c', '#8fbf4a'][i % 3]);
+    }
+    brushLine(ctx, 202, 153, 202, 160, 2, '#7a5432', 0);
+    brushLine(ctx, 236, 152, 236, 159, 2, '#7a5432', 0);
+  }
+  if (spec.year >= 2) bunting(ctx, 146, spec.year >= 3 ? 520 : 320);
+}
+
+function bunting(ctx: Ctx, from: number, to: number): void {
+  const colours = ['#e0563f', '#f2b23c', '#7cc4ea', '#8fbf4a'];
+  brushLine(ctx, from, 127, to, 127, 1, '#5b4638', 4);
+  for (let x = from + 8, i = 0; x < to - 6; x += 13, i++) {
+    const sag = Math.sin(((x - from) / (to - from)) * Math.PI) * 4;
+    ctx.fillStyle = colours[i % colours.length];
+    ctx.beginPath();
+    ctx.moveTo(x - 4, 127 + sag);
+    ctx.lineTo(x + 4, 127 + sag);
+    ctx.lineTo(x, 135 + sag);
+    ctx.closePath();
+    ctx.fill();
   }
 }
 
@@ -486,11 +521,7 @@ function paths(ctx: Ctx, p: Palette): void {
 /** The fenced, stone-edged ground the player owns, and what lies fallow. */
 function fieldGround(ctx: Ctx, p: Palette, spec: SceneSpec): void {
   const r = rng(450);
-  const own = ownedRect(spec.land);
-  const x = FIELD_X + own.col * TILE_W;
-  const y = FIELD_Y + own.row * TILE_H;
-  const w = own.cols * TILE_W;
-  const h = own.rows * TILE_H;
+  const { x, y, w, h } = fieldRect(spec.land);
   // A worn earth apron around the beds.
   roughRectPath(ctx, x - 7, y - 7, w + 14, h + 14, r, 3);
   wash(ctx, blend(p.meadow, p.path, p.snow ? 0.15 : 0.42), {

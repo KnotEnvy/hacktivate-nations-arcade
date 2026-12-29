@@ -29,6 +29,17 @@ describe('the next step', () => {
     expect(advise(farm)!.step).toEqual({ kind: 'pay', money: 120 });
   });
 
+  it('never leaves a farm with nothing at all to sow', () => {
+    const farm = newFarm('campaign', 3);
+    let lent = 0;
+    for (let day = 0; day < 12; day++) {
+      farm.money = 0;
+      act(farm, { c: 'sleep' });
+      if (farm.money > 0) lent++;
+    }
+    expect(lent).toBeGreaterThanOrEqual(2);
+  });
+
   it('says to sell once that would win a challenge', () => {
     const farm = newFarm('challenge', 3, 'onepair');
     farm.money = CHALLENGES.onepair.goal.money;
