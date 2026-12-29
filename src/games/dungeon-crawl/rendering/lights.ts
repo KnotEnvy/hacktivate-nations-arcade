@@ -9,7 +9,7 @@
 import { Boss } from '../entities/Boss';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
-import { Lighting, LightSource } from '../systems/Lighting';
+import { Lighting, LightSource, Tint } from '../systems/Lighting';
 
 export interface LightGatherView {
   player: Player;
@@ -85,6 +85,7 @@ export interface DarknessView extends LightGatherView {
   floor: number;
   /** The live palette's override; undefined on every dungeon floor. */
   darkness: number | undefined;
+  tint: Tint;
 }
 
 export function renderDarkness(
@@ -94,5 +95,15 @@ export function renderDarkness(
 ): void {
   const lights = gatherLights(view);
   lights.push(...view.flashLights);
-  lighting.render(ctx, view.width, view.height, view.camX, view.camY, view.floor, lights, view.darkness);
+  lighting.render(
+    ctx,
+    view.width,
+    view.height,
+    view.camX,
+    view.camY,
+    view.floor,
+    lights,
+    view.darkness,
+    view.tint,
+  );
 }

@@ -79,6 +79,14 @@ export class DraftFlow {
     this.relicIndex = 0;
   }
 
+  /** A tapped card moves that draft's cursor. */
+  select(draft: string, index: number): void {
+    if (draft === 'classSelect') this.classIndex = index;
+    else if (draft === 'lineageSelect') this.lineageIndex = index;
+    else if (draft === 'relic') this.relicIndex = index;
+    else if (draft === 'levelUp') this.index = index;
+  }
+
   /**
    * Wave O valve — the stair relic draft, moved beside its sibling drafts.
    * Deterministic per (run, floor): a fresh seeded Rng, never the live one.

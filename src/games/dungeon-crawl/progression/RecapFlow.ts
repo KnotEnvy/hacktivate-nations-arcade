@@ -9,7 +9,7 @@
 import { SoundName } from '@/services/AudioManager';
 import { OVERLAY } from '../data/constants';
 import { PROGRESSION } from '../data/progression';
-import type { RecapStats } from '../rendering/HudRenderer';
+import type { RecapStats } from '../rendering/pageScreens';
 import { DraftInput } from './DraftFlow';
 import { ProgressionController } from './ProgressionController';
 

@@ -12,6 +12,7 @@ import { STAT_TUNING } from '../data/stats';
 import type { ShopItemPlan, ShopProduct } from '../dungeon/DungeonGenerator';
 import { Player } from '../entities/Player';
 import type { HudRenderer } from '../rendering/HudRenderer';
+import type { UiHits } from '../ui/hits';
 import type { TileRenderer } from '../rendering/TileRenderer';
 import { ParticleSystem } from './ParticleSystem';
 
@@ -123,10 +124,10 @@ export class MerchantShop {
   }
 
   /** Screen-space buy prompt when a pedestal is in reach; true if it drew. */
-  renderPrompt(ctx: CanvasRenderingContext2D, hud: HudRenderer): boolean {
+  renderPrompt(ctx: CanvasRenderingContext2D, hits: UiHits, hud: HudRenderer): boolean {
     const p = this.prompt();
     if (!p) return false;
-    hud.renderShopItemPrompt(ctx, p.product, p.price, p.canAfford, p.denied);
+    hud.renderShopItemPrompt(ctx, hits, p.product, p.price, p.canAfford, p.denied);
     return true;
   }
 
