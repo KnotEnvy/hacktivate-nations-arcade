@@ -55,6 +55,7 @@ import {
   RETURN_ENGLISH,
   SERVE_ENGLISH,
   SERVE_TIMEOUT,
+  IDLE_PAYS_FOR,
   SLOWMO_SCALE,
   SLOWMO_TIME,
   SLOW_SCALE,
@@ -156,6 +157,11 @@ export class BreakoutGame extends BaseGame {
 
   // Beats and washes.
   private serveWait = 0;
+  /** The next serve waits for the player: the first of every set. */
+  private manualServe = true;
+  /** When the paddle last actually moved, on the game clock. */
+  private movedAt = -Infinity;
+  private stillWarned = false;
   /** Which way a dead-centre serve leans (±1), rolled per serve. */
   private serveLean = 1;
   private cardOpen = false;
@@ -248,6 +254,9 @@ export class BreakoutGame extends BaseGame {
     this.nextLayoutBuilt = false;
     this.railFlashes = [];
     this.shuttleClock = 0;
+    this.manualServe = true;
+    this.movedAt = -Infinity;
+    this.stillWarned = false;
     this.bricksDestroyedThisGame = 0;
     this.levelsCompletedThisGame = 0;
     this.powerupsCollectedThisGame = 0;
@@ -261,6 +270,7 @@ export class BreakoutGame extends BaseGame {
     this.gameState = 'ready';
     this.stateTime = 0;
     this.serveWait = 0;
+    this.stillWarned = false;
     this.serveLean = Math.random() < 0.5 ? -1 : 1;
     this.streak.reset();
     this.balls = [this.ballOnPaddle(0, levelSpeed(this.level))];
@@ -305,7 +315,11 @@ export class BreakoutGame extends BaseGame {
         break;
       case 'lost':
         this.stateTime += dt;
-        if (this.stateTime >= LOST_BEAT) this.enterReady();
+        if (this.stateTime >= LOST_BEAT) {
+          // Mid-set the court keeps moving: this serve counts itself down.
+          this.manualServe = false;
+          this.enterReady();
+        }
         break;
       case 'clear':
         this.updateClear(dt, sim);
@@ -348,6 +362,7 @@ export class BreakoutGame extends BaseGame {
     p.targetW = target;
     p.w += (target - p.w) * Math.min(1, dt * 10);
     if (this.live) {
+      const from = p.cx;
       this.controller.update(
         p,
         this.services.input,
@@ -356,6 +371,7 @@ export class BreakoutGame extends BaseGame {
         ARENA.left,
         ARENA.right
       );
+      if (Math.abs(p.cx - from) > 0.5) this.movedAt = this.gameTime;
     }
     for (const b of this.balls) {
       if (!b.stuck) continue;
@@ -380,7 +396,11 @@ export class BreakoutGame extends BaseGame {
 
   private updateReady(dt: number): void {
     this.stateTime += dt;
-    this.serveWait += dt;
+    // A finger or button on the court is still aiming: the count starts again
+    // when it lifts, so letting go of a drag never serves by itself.
+    const input = this.services.input;
+    const aiming = input.isMousePressed(0) || input.getTouches().length > 0;
+    this.serveWait = aiming ? 0 : this.serveWait + dt;
     const launch = this.launchPressed();
     if (
       this.cardOpen &&
@@ -388,7 +408,7 @@ export class BreakoutGame extends BaseGame {
     ) {
       this.cardOpen = false;
     }
-    if (launch || this.serveWait >= SERVE_TIMEOUT) {
+    if (launch || (!this.manualServe && this.serveWait >= SERVE_TIMEOUT)) {
       this.releaseStuck();
       this.gameState = 'playing';
       this.stateTime = 0;
@@ -565,8 +585,21 @@ export class BreakoutGame extends BaseGame {
     const points = BREAK_POINTS * mult;
     this.score += points;
     if (this.bricksDestroyedThisGame % BRICKS_PER_PICKUP === 0) {
-      this.pickups += 1;
-      this.particles.coin(cx, cy, COIN_TARGET.x, COIN_TARGET.y);
+      // Standing still earns nothing: a parked paddle would otherwise bank
+      // whatever the ball happens to do on its own.
+      if (this.gameTime - this.movedAt <= IDLE_PAYS_FOR) {
+        this.pickups += 1;
+        this.particles.coin(cx, cy, COIN_TARGET.x, COIN_TARGET.y);
+      } else if (!this.stillWarned) {
+        this.stillWarned = true;
+        this.particles.popup(
+          this.paddle.cx,
+          this.paddle.y - 24,
+          'MOVE TO EARN COINS',
+          UI.inkMuted,
+          this.compact ? 22 : 13
+        );
+      }
     }
     this.particles.shards(cx, cy, b.w, b.h, b.color);
     this.particles.popup(
@@ -699,7 +732,11 @@ export class BreakoutGame extends BaseGame {
       this.gameState = 'lost';
       this.banner = {
         title: 'BALL OUT',
-        sub: this.lives === 1 ? 'LAST SERVE' : `${this.lives} SERVES LEFT`,
+        // The next ball comes out of the spares.
+        sub:
+          this.lives === 1
+            ? 'LAST BALL'
+            : `${this.lives - 1} SPARE${this.lives === 2 ? '' : 'S'} LEFT`,
         accent: UI.bad,
         t: 0,
         dur: LOST_BEAT,
@@ -759,7 +796,10 @@ export class BreakoutGame extends BaseGame {
       this.streak.newLevel();
       this.nextLayoutBuilt = true;
     }
-    if (beat >= CLEAR_BEAT) this.enterReady();
+    if (beat >= CLEAR_BEAT) {
+      this.manualServe = true;
+      this.enterReady();
+    }
   }
 
   private beginClearBeat(): void {
@@ -901,7 +941,13 @@ export class BreakoutGame extends BaseGame {
     for (const b of this.balls) this.art.ball(ctx, b, look);
     for (const b of this.balls) {
       if (!b.stuck) continue;
-      const waited = this.gameState === 'ready' ? this.serveWait : b.stuckTime;
+      // No countdown ring on a serve that waits for the player.
+      const waited =
+        this.gameState !== 'ready'
+          ? b.stuckTime
+          : this.manualServe
+            ? null
+            : this.serveWait;
       const angle = launchAngle(
         b.stuckOffset,
         this.paddle.vx,

@@ -4,7 +4,7 @@
 // keyboard (see testing/bot.ts: it sees the ball late, never predicts, and
 // meets it off-centre like a person) and check the run as a whole:
 //
-//   * doing nothing ends the run, but not at once — every lost serve plays
+//   * serving once and doing nothing ends the run, but not at once — every lost serve plays
 //     its beat, and a still paddle cannot rally forever (MIN_OFF_VERTICAL)
 //   * a player who tracks the ball can keep it in play and make progress
 //   * the coin flow per cleared wall stays in the band the brief set
@@ -12,16 +12,17 @@
 // If a tuning change makes the ball unreturnable, the bot's floor drops and
 // these fail; if it makes idling profitable, the first one fails.
 
-import { boot, seedRandom } from '../testing/rig';
+import { boot, seedRandom, serve } from '../testing/rig';
 import { playBot } from '../testing/bot';
 import { LOST_BEAT, START_LIVES } from '../constants';
 
 afterEach(() => jest.restoreAllMocks());
 
 describe('playability', () => {
-  it('ends an idle run by itself, one beat per lost serve', () => {
+  it('ends a served and abandoned run by itself, one beat per lost ball', () => {
     seedRandom(1);
     const r = boot();
+    serve(r);
     const states: string[] = [];
     let t = 0;
     for (; t < 120 && !r.h.game.isGameOver?.(); t += 1 / 60) {
@@ -31,8 +32,10 @@ describe('playability', () => {
       }
     }
     expect(r.h.game.isGameOver?.()).toBe(true);
-    // Not immediately: three auto-serves, three flights, three beats.
-    expect(t).toBeGreaterThan(START_LIVES * (3 + LOST_BEAT));
+    // Not immediately: three flights, two counted serves, three beats.
+    expect(t).toBeGreaterThan(2 * 3 + START_LIVES * LOST_BEAT);
+    // And it earned next to nothing by being left alone.
+    expect(r.g.pickups).toBe(0);
     expect(states.filter(s => s === 'lost')).toHaveLength(START_LIVES - 1);
     expect(states[states.length - 1]).toBe('gameover');
   });

@@ -261,7 +261,7 @@ export class EntityRenderer {
     ctx: CanvasRenderingContext2D,
     b: Ball,
     angle: number,
-    waited: number,
+    waited: number | null,
     color: string
   ): void {
     const dx = Math.sin(angle);
@@ -283,12 +283,14 @@ export class EntityRenderer {
       ctx.lineTo(x - dx * s - dy * s, y - dy * s + dx * s);
       ctx.stroke();
     }
-    const left = Math.max(0, 1 - waited / SERVE_TIMEOUT);
-    ctx.globalAlpha = 0.85;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
-    ctx.stroke();
+    if (waited !== null) {
+      const left = Math.max(0, 1 - waited / SERVE_TIMEOUT);
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }

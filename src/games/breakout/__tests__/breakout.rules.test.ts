@@ -194,9 +194,40 @@ describe('the ball never tunnels at the loop dt clamp (0.05s) and top speed', ()
 
 // ------------------------------------------------------------------ 4 ----
 describe('the serve waits for the player and aims from the paddle', () => {
+  it('waits as long as the player likes for the first serve', () => {
+    const r = boot();
+    run(r, SERVE_TIMEOUT * 4);
+    expect(r.g.gameState).toBe('ready');
+    expect(r.g.balls[0].stuck).toBe(true);
+  });
+
+  it('counts a serve down after a lost ball, but not under a dragging finger', () => {
+    const r = boot();
+    serve(r);
+    run(r, 0.2);
+    for (const b of r.g.balls) b.y = 700;
+    r.h.game.update(1 / 60);
+    run(r, LOST_BEAT + 0.05);
+    r.touches.push({ id: 1, x: 400, y: 500 });
+    run(r, SERVE_TIMEOUT + 1);
+    r.touches[0].x = 200;
+    run(r, 0.5);
+    r.touches.length = 0;
+    // Lifting starts the count again rather than firing the ball.
+    run(r, SERVE_TIMEOUT - 0.2);
+    expect(r.g.gameState).toBe('ready');
+    run(r, 0.4);
+    expect(r.g.gameState).toBe('playing');
+  });
+
   it('rides the paddle until the serve timeout (not the old 1.2s), then serves', () => {
     const r = boot();
     const { g } = r;
+    serve(r);
+    run(r, 0.2);
+    for (const b of g.balls) b.y = 700;
+    r.h.game.update(1 / 60);
+    run(r, LOST_BEAT + 0.02);
     run(r, 1.3);
     expect(g.gameState).toBe('ready');
     run(r, SERVE_TIMEOUT - 1.3 - 0.1);
@@ -420,7 +451,8 @@ describe('beats run before the game moves on', () => {
     r.h.game.update(1 / 60);
     expect(g.gameState).toBe('lost');
     expect(g.lives).toBe(START_LIVES - 1);
-    expect(g.banner?.sub).toContain('2');
+    // Two balls left: this next one, and one spare behind it.
+    expect(g.banner?.sub).toBe('1 SPARE LEFT');
 
     run(r, LOST_BEAT - 0.1);
     expect(g.gameState).toBe('lost');
@@ -857,11 +889,32 @@ describe('the run', () => {
   it('pays one pickup for every second brick broken', () => {
     const r = boot();
     serve(r);
+    // Coins need a paddle that has moved lately.
+    r.held.add('ArrowRight');
+    run(r, 0.1);
+    r.held.clear();
     for (let i = 0; i < 10; i++) {
       r.g.onBrick(r.g.balls[0], r.g.bricks.find(b => b.alive && b.hp === 1)!);
     }
     expect(r.g.bricksDestroyedThisGame).toBe(10);
     expect(r.g.pickups).toBe(5);
+  });
+
+  it('pays no pickups while the paddle stands parked', () => {
+    const r = boot();
+    serve(r);
+    const hit = () =>
+      r.g.onBrick(r.g.balls[0], r.g.bricks.find(b => b.alive && b.hp === 1)!);
+    for (let i = 0; i < 10; i++) hit();
+    expect(r.g.pickups).toBe(0);
+    expect(r.g.score).toBeGreaterThan(0);
+
+    // Moving pays again, and keeps paying for a few seconds after.
+    r.held.add('ArrowLeft');
+    run(r, 0.1);
+    r.held.clear();
+    for (let i = 0; i < 4; i++) hit();
+    expect(r.g.pickups).toBeGreaterThan(0);
   });
 
   it('opens on the serve card, which closes on the first input or after 2s', () => {

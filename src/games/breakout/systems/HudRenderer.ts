@@ -278,25 +278,29 @@ export class HudRenderer {
       ctx.restore();
     });
 
-    label('SERVES', C.serves.x + 14);
-    const last = s.lives === 1;
-    for (let i = 0; i < s.maxLives; i++) {
-      const filled = i < s.lives;
+    // The ball on the court is the one in play; these are the ones behind it.
+    label('SPARES', C.serves.x + 14);
+    if (s.lives === 1) {
       ctx.save();
-      if (filled && last && s.blink !== false) {
+      if (s.blink !== false) {
         ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(s.time * 5));
       }
+      ctx.font = sansFont(20, 800);
+      ctx.fillStyle = UI.bad;
+      ctx.fillText('LAST', C.serves.x + 14, 46);
+      ctx.restore();
+    }
+    for (let i = 0; s.lives > 1 && i < s.maxLives - 1; i++) {
       servePip(
         ctx,
         C.serves.x + 13 + i * 18,
         32,
         14,
         12,
-        filled,
-        last ? UI.bad : COURT.mint,
+        i < s.lives - 1,
+        COURT.mint,
         'rgba(255, 255, 255, 0.16)'
       );
-      ctx.restore();
     }
 
     ctx.font = displayFont(28);
@@ -411,25 +415,30 @@ export class HudRenderer {
 
   private servesCell(ctx: CanvasRenderingContext2D, s: HudState): void {
     const x = CELLS.serves.x;
-    eyebrow(ctx, 'SERVES', x + 16, 19);
-    const last = s.lives === 1;
-    for (let i = 0; i < s.maxLives; i++) {
-      const filled = i < s.lives;
+    eyebrow(ctx, 'SPARES', x + 16, 19);
+    if (s.lives === 1) {
       ctx.save();
-      if (filled && last && s.blink !== false) {
+      if (s.blink !== false) {
         ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(s.time * 5));
       }
+      ctx.font = sansFont(10, 800);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = UI.bad;
+      ctx.fillText('LAST BALL', x + 14, 38);
+      ctx.restore();
+      return;
+    }
+    for (let i = 0; i < s.maxLives - 1; i++) {
       servePip(
         ctx,
         x + 13 + i * 18,
         30,
         14,
         5,
-        filled,
-        last ? UI.bad : COURT.mint,
+        i < s.lives - 1,
+        COURT.mint,
         'rgba(255, 255, 255, 0.16)'
       );
-      ctx.restore();
     }
   }
 
