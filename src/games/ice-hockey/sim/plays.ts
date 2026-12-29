@@ -192,16 +192,16 @@ export function playSpots(m: Match, side: Side, play: SidePlay): PlaySpots {
   const screen = { x: goalie.x - dir * 24, y: goalie.y };
   switch (play.kind) {
     case 'cycle':
-      return { net: at(20, 100), help: at(150, 122), carry: at(44, 148) };
+      return { net: at(34, 12), help: at(170, 110), carry: at(44, 148) };
     case 'crash':
-      return { net: at(32, -8), help: at(52, -78), carry: at(118, 62) };
+      return { net: at(32, -8), help: at(128, -118), carry: at(118, 62) };
     case 'screen':
       return { net: screen, help: at(196, -64), carry: at(148, 44) };
     case 'oneTimer':
-      return { net: at(104, -94), help: at(158, 118), carry: at(122, 84) };
+      return { net: at(104, -94), help: at(222, 14), carry: at(122, 84) };
     case 'point':
       return { net: screen, help: at(214, -28), carry: at(72, 128) };
     case 'rush':
-      return { net: at(66, -66), help: at(134, 108), carry: at(108, 36) };
+      return { net: at(66, -66), help: at(188, 122), carry: at(108, 36) };
   }
 }

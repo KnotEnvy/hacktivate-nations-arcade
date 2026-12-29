@@ -25,6 +25,17 @@ export interface Deeds {
     speedrun: boolean;
 }
 
+/** A run's figures at one moment, to go back to. */
+export interface RunMark {
+    score: number;
+    time: number;
+    gems: number;
+    guards: number;
+    secrets: number;
+    seekerChoice: SeekerChoice | null;
+    level: LevelTally;
+}
+
 export interface BreakdownLine {
     label: string;
     value: number;
@@ -54,7 +65,9 @@ export class Run {
     seekerChoice: SeekerChoice | null = null;
     deeds: Deeds = freshDeeds();
     level: LevelTally = freshTally();
-    private entry = { score: 0, time: 0, gems: 0, guards: 0, secrets: 0, seekerChoice: null as SeekerChoice | null };
+    private entry: RunMark = {
+        score: 0, time: 0, gems: 0, guards: 0, secrets: 0, seekerChoice: null, level: freshTally(),
+    };
 
     constructor(startLevel = 0) {
         this.fromFirstLevel = startLevel === 0;
@@ -63,22 +76,31 @@ export class Run {
     enterLevel(timeBonus: number): void {
         this.time = Math.min(TIMER.max, this.time + timeBonus);
         this.level = freshTally();
-        this.entry = {
-            score: this.score, time: this.time, gems: this.gems,
-            guards: this.guardsDefeated, secrets: this.secrets, seekerChoice: this.seekerChoice,
+        this.entry = this.mark();
+    }
+
+    mark(): RunMark {
+        return {
+            score: this.score, time: this.time, gems: this.gems, guards: this.guardsDefeated,
+            secrets: this.secrets, seekerChoice: this.seekerChoice, level: { ...this.level },
         };
     }
 
-    /** Back to how the level began. `deathCost` seconds are taken for a death. */
-    retryLevel(deathCost = 0): void {
-        this.score = this.entry.score;
-        this.time = Math.max(30, this.entry.time - deathCost);
-        this.gems = this.entry.gems;
-        this.guardsDefeated = this.entry.guards;
-        this.secrets = this.entry.secrets;
-        this.seekerChoice = this.entry.seekerChoice;
+    /** Back to a marked moment. `deathCost` seconds are taken for a death. */
+    rewind(mark: RunMark, deathCost = 0): void {
+        this.score = mark.score;
+        this.time = Math.max(30, mark.time - deathCost);
+        this.gems = mark.gems;
+        this.guardsDefeated = mark.guards;
+        this.secrets = mark.secrets;
+        this.seekerChoice = mark.seekerChoice;
         this.timePenalty += deathCost;
-        this.level = freshTally();
+        this.level = { ...mark.level };
+    }
+
+    /** Back to how the level began. */
+    retryLevel(deathCost = 0): void {
+        this.rewind(this.entry, deathCost);
     }
 
     tick(dt: number): void {

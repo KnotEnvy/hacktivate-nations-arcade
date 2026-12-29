@@ -78,6 +78,16 @@ export function react(events: readonly SessionEvent[], session: LevelSession, st
                 stage.hitStop.trigger(0.09);
                 hud.hurtPulse = 0.35;
                 break;
+            case 'graze':
+                sound.play('hurt');
+                sound.play('mantle');
+                effects.burst(player.centerX, player.feetY, '#ff8a7a', 10, 180, 'spark');
+                effects.flashScreen('#f87171', 0.18, 0.2);
+                effects.popup(player.centerX, player.y - 14, 'Grazed', '#ffb4aa');
+                camera.shakePreset('PLAYER_HURT');
+                stage.hitStop.trigger(0.06);
+                hud.hurtPulse = 0.35;
+                break;
             case 'collect': {
                 const { item, points } = e;
                 const gain = points ? `+${points}` : '';

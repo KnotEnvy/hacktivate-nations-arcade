@@ -164,6 +164,11 @@ describe('control', () => {
     s.x = 300;
     s.y = CY;
     m.puck.x = 600;
+    // The rest stand clear: this is about the command, not who is in the way.
+    for (const other of m.skaters.slice(1)) {
+      other.x = 100 + other.id * 90;
+      other.y = CY + 150;
+    }
     const command = { ...idleCommand(), mx: 1 };
     for (let i = 0; i < 30; i++) {
       m.sinceManual = 0;

@@ -63,6 +63,8 @@ export class Crossing {
   lives = START_LIVES;
   score = 0;
   timer = TIME_LIMIT;
+  /** The clock waits for the run's first hop. */
+  begun = false;
   phase: Phase = 'play';
   phaseT = 0;
   time = 0;
@@ -179,6 +181,7 @@ export class Crossing {
 
   step(dt: number, hop: Direction | null): SimEvent[] {
     this.time += dt;
+    this.begun ||= hop !== null;
     if (this.phase === 'over') return this.drain();
 
     if (this.phase === 'cleared') {
@@ -213,7 +216,7 @@ export class Crossing {
     if (this.phase === 'play') this.checkHazards();
     if (this.phase === 'play') {
       this.collect();
-      this.tickTimer(dt);
+      if (this.begun) this.tickTimer(dt);
     }
     this.closeChainLeft = Math.max(0, this.closeChainLeft - dt);
     return this.drain();

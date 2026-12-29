@@ -263,8 +263,7 @@ export class FrogHopGame extends BaseGame {
       this.fx.drawParticles(ctx);
     } else {
       drawBanner(ctx, sim, this.bannerAge);
-      const teaching = sim.round === 1 && sim.stats.frogsRescued === 0 && this.bannerAge > 2.4;
-      if (teaching && this.bannerAge < 9 && sim.frog.row >= 8) {
+      if (!sim.begun && this.bannerAge > 2.4) {
         drawHint(ctx, this.touchDevice, this.bannerAge);
       }
     }

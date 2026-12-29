@@ -17,7 +17,7 @@ import {
   type Ctx,
 } from '../../render/kit';
 import type { App, Screen } from '../app';
-import type { Button } from '../menu';
+import { tickBadge, type Button } from '../menu';
 import { heading, MenuScreen, pips } from './base';
 import { LeagueScreen, MatchupScreen } from './matchup';
 import { TitleScreen } from './title';
@@ -84,10 +84,13 @@ export class PickerScreen extends MenuScreen {
   }
 
   protected paint(ctx: Ctx): void {
+    const press = this.app.touch ? 'Tap a club' : 'Choose a club';
     heading(
       ctx,
-      this.ours ? 'PICK THE OPPONENT' : 'PICK YOUR CLUB',
-      this.ours ? `You are the ${teamById(this.ours).name}` : undefined
+      this.ours ? 'NOW PICK A RIVAL' : 'PICK YOUR CLUB',
+      this.ours
+        ? `You are the ${teamById(this.ours).name}`
+        : `${press} to take them on`
     );
     // Details for whichever card is in focus.
     const id = this.menu.focused.replace('club-', '');
@@ -162,4 +165,18 @@ function card(
   });
   pips(ctx, x + 65, y + 155, ratingPips(team), 5, 5);
   ctx.globalAlpha = 1;
+  // Says at a glance that the first choice went in
+  if (taken) {
+    sign(ctx, x + 28, y + 62, 130, 34, {
+      r: 8,
+      fill: '#f3ead7',
+      rule: 'rgba(11, 23, 48, 0.45)',
+    });
+    text(ctx, 'YOUR CLUB', x + 80, y + 80, {
+      font: displayFont(18, 800),
+      color: INK.navy,
+      max: 88,
+    });
+    tickBadge(ctx, x + 141, y + 79);
+  }
 }

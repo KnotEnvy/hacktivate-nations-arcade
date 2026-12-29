@@ -149,6 +149,10 @@ export class TargetShooterGame extends BaseGame implements Host {
 
   // ----------------------------------------------------------------- host --
 
+  get banked(): number {
+    return this.score;
+  }
+
   today(): string {
     return dateKey(new Date());
   }

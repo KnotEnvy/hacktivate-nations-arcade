@@ -1,6 +1,6 @@
 // The signboard across the top, the round banner and the two end cards.
 
-import { HEIGHT, WIDTH } from '../content/layout';
+import { HEIGHT, MEDIAN_ROW, ROW_Y, START_ROW, WIDTH } from '../content/layout';
 import { PLACES, placeForRound } from '../content/places';
 import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { Crossing, TIME_LIMIT, CLEARED_SKIP_AFTER } from '../sim/crossing';
@@ -58,21 +58,34 @@ export function drawHud(g: Ctx, sim: Crossing): void {
   text(g, sim.score.toLocaleString('en-US'), WIDTH - 16, 21, displayFont(24, 800), CREAM, 'right');
 }
 
-/** The name of the place, over the water for the first moments. */
+/**
+ * The name of the place for the first moments, along the grass median where
+ * nothing moves. It goes as soon as the frog sets off.
+ */
 export function drawBanner(g: Ctx, sim: Crossing, age: number): void {
-  if (age > 2.4) return;
+  if (age > 2.4 || sim.frog.hopping || sim.frog.row < START_ROW) return;
   const alpha = Math.min(1, age * 5, (2.4 - age) * 2.5);
   g.globalAlpha = Math.max(0, alpha);
-  box(g, 190, 190, 420, 76, 16, 'rgba(24,38,30,0.9)');
-  box(g, 196, 196, 408, 64, 12, 'rgba(122,76,39,0.55)');
-  text(g, sim.place.name, WIDTH / 2, 216, displayFont(28, 800), CREAM);
-  text(g, sim.place.when, WIDTH / 2, 247, sansFont(20, 600), '#cfe8b8');
+  const y = ROW_Y[MEDIAN_ROW];
+  box(g, 150, y - 21, 500, 42, 14, 'rgba(24,38,30,0.9)');
+  box(g, 155, y - 16, 490, 32, 10, 'rgba(122,76,39,0.55)');
+  text(
+    g,
+    `${sim.place.name} \u00b7 ${sim.place.when}`,
+    WIDTH / 2,
+    y + 1,
+    displayFont(21, 800),
+    CREAM
+  );
   g.globalAlpha = 1;
 }
 
+/** How to hop, after the name, until the first hop is made. */
 export function drawHint(g: Ctx, touch: boolean, age: number): void {
-  const words = touch ? 'Swipe to hop. Tap hops forward.' : 'Arrows or WASD to hop';
-  g.globalAlpha = Math.min(1, Math.max(0, 9 - age));
+  const words = touch
+    ? 'Swipe to hop. Tap hops forward.'
+    : 'Arrows or WASD to hop';
+  g.globalAlpha = Math.min(1, Math.max(0, (age - 2.4) * 4));
   box(g, 196, 326, 408, 44, 22, 'rgba(20,34,26,0.92)');
   text(g, words, WIDTH / 2, 349, sansFont(22, 800), CREAM);
   g.globalAlpha = 1;

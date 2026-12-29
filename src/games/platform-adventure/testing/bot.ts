@@ -119,7 +119,6 @@ export class Bot {
         switch (screen) {
             case 'title': return this.tap('Enter');
             case 'cutscene': return this.tap('Escape');
-            case 'intro': return this.tap('Space');
             case 'tally': return this.tap('Space', 40);
             case 'name': return this.tap('Space', 40);
             case 'victory': return this.tap('Space', 90);
@@ -139,7 +138,7 @@ export class Bot {
             this.gaveUp.clear();
             this.reset();
         }
-        if (session.story.open) return this.tap('Space', 16);
+        if (session.story.blocking) return this.tap('Space', 16);
         // Carrying the seeker is the third answer
         if (session.choiceOpen) {
             if (this.screenFrames % 30 === 0) this.keys.add(this.screenFrames % 90 === 0 ? 'Space' : 'ArrowDown');

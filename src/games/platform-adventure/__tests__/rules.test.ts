@@ -6,6 +6,7 @@ import { Guard } from '../entities/Guard';
 import { emptyInventory, Player, type PlayerIntent, type PlayerInventory } from '../entities/Player';
 import { STORY_BY_LEVEL } from '../levels/StoryData';
 import { PlatformGame } from '../PlatformGame';
+import { lieFor } from '../rendering/hero';
 import { resolveCombat, type CombatEvent } from '../systems/combat';
 import { LevelSession, type SessionEvent } from '../systems/level';
 import { PAGE_CHARS, paginate, StoryDirector } from '../systems/story';
@@ -246,11 +247,9 @@ describe('through the game loop', () => {
 
     test('the opening can be skipped, and a restart offers the chamber again', () => {
         const { game, press, screen } = boot();
-        press('Enter');
+        press('Enter', 30);
         expect(screen()).toBe('cutscene');
         press('Escape', 30);
-        expect(screen()).toBe('intro');
-        press('Space');
         expect(screen()).toBe('playing');
 
         game.finishRun();
@@ -260,7 +259,204 @@ describe('through the game loop', () => {
         expect(game.getScore().score).toBe(0);
         game.update(DT);
         press('Enter');
-        expect(screen()).toBe('intro');
+        expect(screen()).toBe('playing');
+    });
+
+    test('one press of any kind leaves the whole story, and left alone it plays itself out', () => {
+        for (const code of ['Space', 'Enter', 'Escape']) {
+            const { press, screen } = boot();
+            press('Enter', 40);
+            expect(screen()).toBe('cutscene');
+            press(code, 1);
+            expect(screen()).toBe('playing');
+        }
+        const { game, press, screen } = boot();
+        press('Enter');
+        for (let i = 0; i < 60 * 120 && screen() === 'cutscene'; i++) game.update(DT);
+        expect(screen()).toBe('playing');
+    });
+
+    test('chamber text runs beside the play: Kael moves while it is up, and it leaves by itself', () => {
+        const { game, press } = boot();
+        press('Enter', 40);
+        press('Space', 1);
+        const session = (game as unknown as { session: LevelSession }).session;
+        expect(session.story.active?.id).toBe('l1-opening');
+        const start = session.player.x;
+        const held = (game as unknown as { services: { input: { isKeyPressed: (c: string) => boolean } } }).services.input;
+        held.isKeyPressed = code => code === 'ArrowRight';
+        for (let i = 0; i < 30; i++) game.update(DT);
+        expect(session.story.open).toBe(true);
+        expect(session.player.x).toBeGreaterThan(start + 40);
+        held.isKeyPressed = () => false;
+        for (let i = 0; i < 60 * 30; i++) game.update(DT);
+        expect(session.story.open).toBe(false);
+    });
+});
+
+describe('story cards and chamber text', () => {
+    const events = Object.values(STORY_BY_LEVEL).flat();
+    const find = (id: string) => events.find(e => e.id === id)!;
+
+    test('a card waits for its reader and goes ahead of chamber text', () => {
+        const story = new StoryDirector(events);
+        story.say(find('l3-opening'));
+        expect(story.blocking).toBe(false);
+        story.say(find('l3-captain-alert'));
+        story.say(find('l3-captain-reply'));
+        expect(story.blocking).toBe(true);
+        expect(story.active?.id).toBe('l3-captain-alert');
+        story.update(60);
+        expect(story.active?.id).toBe('l3-captain-alert');
+        const heard: string[] = [];
+        while (story.open) {
+            heard.push(story.active!.id);
+            story.update(60);
+            story.advance();
+        }
+        expect([...new Set(heard)]).toEqual(['l3-captain-alert', 'l3-captain-reply', 'l3-opening']);
+    });
+
+    test('the blade’s buttons are said outside its quotation, and the move is called parry', () => {
+        const blades = events.filter(e => e.id.endsWith('item-sword'));
+        expect(blades.length).toBeGreaterThan(0);
+        for (const event of blades) {
+            for (const line of [event.text, event.touchText ?? event.text]) {
+                expect(line).not.toMatch(/\bblock\b/i);
+                expect(line).toMatch(/to parry\.$/);
+                const pages = paginate(line);
+                expect(pages[pages.length - 1]).not.toContain('"');
+            }
+        }
+    });
+});
+
+describe('solved ground', () => {
+    const open = (level: number, run = new Run(level), inventory = emptyInventory()): LevelSession => {
+        const session = new LevelSession(level, run, inventory, { totalBlocksEver: 0, totalGemsEver: 0 });
+        for (const guard of session.guards) guard.state = 'knocked_out';
+        for (const guard of session.guards) guard.knockoutTimer = 999;
+        return session;
+    };
+    const checkpointFrom = (events: SessionEvent[]) =>
+        events.flatMap(e => (e.type === 'checkpoint' ? [e.checkpoint] : []))[0];
+
+    test('the switch and the blade each leave a checkpoint that a retry returns to', () => {
+        const runState = new Run(0);
+        runState.enterLevel(120);
+        const inventory = emptyInventory();
+        const first = open(0, runState, inventory);
+        const plate = first.world.plates[0];
+        first.player.x = plate.tileX * T + 12;
+        first.player.y = (plate.tileY + 1) * T - 48;
+        const atSwitch = checkpointFrom(first.update(DT, still));
+        expect(atSwitch).toBeDefined();
+        expect(first.world.gates.every(g => g.open)).toBe(true);
+
+        const sword = first.world.collectibles.find(c => c.type === 'item_sword')!;
+        first.player.x = sword.x - 12;
+        first.player.y = 13 * T - 48;
+        const atBlade = checkpointFrom(first.update(DT, still))!;
+        expect(atBlade).toBeDefined();
+        const gem = first.world.collectibles.find(c => c.type === 'gem')!;
+
+        // Time passes, a gem is taken, then the fall
+        runState.tick(20);
+        gem.collected = true;
+        runState.gem();
+        const again = open(0, runState, inventory);
+        again.restore(atBlade, 10);
+        expect(again.world.gates.every(g => g.open && g.openProgress === 1)).toBe(true);
+        expect(again.world.plates[0].pressed).toBe(true);
+        expect(again.world.collectibles.some(c => c.type === 'item_sword')).toBe(false);
+        expect(again.world.collectibles.find(c => c.x === gem.x && c.y === gem.y)!.collected).toBe(false);
+        expect(again.player.x).toBeCloseTo(sword.x - 12);
+        expect(again.player.feetY).toBe(13 * T);
+        expect(runState.time).toBeCloseTo(atBlade.run.time - 10);
+        expect(runState.score).toBe(atBlade.run.score);
+    });
+
+    test('a death after the blade continues beside it, and restarting the chamber forgets it', () => {
+        const game = new PlatformGame();
+        const harness = initGame(game);
+        const inner = game as unknown as {
+            screen: string; session: LevelSession; checkpoint: unknown;
+            startFrom(level: number): void; retryLevel(): void; lose(timeUp: boolean): void;
+        };
+        harness.services.input.isKeyPressed = () => false;
+        inner.startFrom(0);
+        const sword = inner.session.world.collectibles.find(c => c.type === 'item_sword')!;
+        inner.session.player.x = sword.x - 12;
+        inner.session.player.y = 13 * T - 48;
+        game.update(DT);
+        expect(inner.checkpoint).not.toBeNull();
+        inner.lose(false);
+        inner.retryLevel();
+        expect(inner.session.player.x).toBeCloseTo(sword.x - 12);
+        expect(inner.session.player.inventory.hasBlade).toBe(true);
+        // A spent clock gives the whole chamber back
+        inner.lose(true);
+        inner.retryLevel();
+        expect(inner.checkpoint).toBeNull();
+        expect(inner.session.player.x).toBe(inner.session.world.spawn.x);
+    });
+
+    test('a graze at the lip costs one heart and Kael hauls himself out', () => {
+        for (const side of [-1, 1] as const) {
+            const session = open(0);
+            const lip = session.world.lips.find(l => l.side === side)!;
+            // Just inside the pit, up against the edge he clipped
+            session.player.x = side < 0 ? lip.x + 1 : lip.x - 25;
+            session.player.y = lip.y - 20;
+            session.player.isGrounded = false;
+            session.player.vy = 300;
+            const seen: string[] = [];
+            for (let i = 0; i < 60; i++) seen.push(...session.update(DT, still).map(e => e.type));
+            expect(seen).toContain('graze');
+            expect(seen).not.toContain('died');
+            expect(session.player.health).toBe(session.player.maxHealth - 1);
+            expect(session.player.feetY).toBe(lip.y);
+            expect(Math.sign(session.player.centerX - lip.x)).toBe(side);
+        }
+    });
+
+    test('the middle of a spike bed still kills', () => {
+        const session = open(0);
+        const lips = session.world.lips;
+        const left = lips[0];
+        session.player.x = left.x + 36;
+        session.player.y = left.y - 20;
+        session.player.isGrounded = false;
+        session.player.vy = 300;
+        const seen: string[] = [];
+        for (let i = 0; i < 120; i++) seen.push(...session.update(DT, still).map(e => e.type));
+        expect(seen).toContain('died');
+    });
+
+    test('a heal waits until there is something to heal', () => {
+        const session = open(0);
+        const heal = session.world.collectibles.find(c => c.type === 'potion_hp')!;
+        const stand = (): void => {
+            session.player.x = heal.x - 12;
+            session.player.y = 13 * T - 48;
+            session.update(DT, still);
+        };
+        stand();
+        expect(heal.collected).toBe(false);
+        session.player.health = 1;
+        stand();
+        expect(heal.collected).toBe(true);
+        expect(session.player.health).toBe(2);
+    });
+
+    test('a body falls to the side with room for it', () => {
+        const wall: TileWorld = { solidityAt: (col, row) => (row === 10 || col === 1 ? 'solid' : 'none') };
+        const at = (x: number, facingRight: boolean) => lieFor(wall, { centerX: x, feetY: 10 * T, facingRight });
+        expect(at(2 * T + 12, true)).toBe('forward');
+        expect(at(2 * T + 12, false)).toBe('back');
+        expect(at(6 * T, true)).toBe('back');
+        const shaft: TileWorld = { solidityAt: (col, row) => (row === 10 || col === 1 || col === 3 ? 'solid' : 'none') };
+        expect(lieFor(shaft, { centerX: 2.5 * T, feetY: 10 * T, facingRight: true })).toBe('slump');
     });
 });
 
@@ -285,9 +481,10 @@ describe('dialogue pages', () => {
         story.say(long);
         const read: string[] = [];
         while (story.open) {
-            story.update(10);
             read.push(story.text);
-            story.advance();
+            // Long enough to be typed out and read
+            story.update(10);
+            if (story.blocking) story.advance();
         }
         expect(read.join(' ')).toBe(long.touchText);
     });

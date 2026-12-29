@@ -30,6 +30,7 @@ export const definition: GameDefinition = {
     { action: 'Turn', keys: 'Left/Right or A/D', touch: 'Stick' },
     { action: 'Thrust', keys: 'Up or W', touch: 'Stick up' },
     { action: 'Fire', keys: 'Hold Space or J', touch: 'Hold Fire' },
+    { action: 'Auto-fire', keys: 'F', touch: 'Auto (starts on)' },
     { action: 'Warp', keys: 'Shift or K', touch: 'Warp' },
     {
       action: 'Refit',
@@ -40,9 +41,11 @@ export const definition: GameDefinition = {
   ],
   touch: {
     stick: 'full',
+    // Warp sits across the pad from Fire, so a thumb cannot roll onto it
     buttons: [
-      { code: 'Space', label: 'Fire' },
       { code: 'ShiftLeft', label: 'Warp' },
+      { code: 'KeyF', label: 'Auto' },
+      { code: 'Space', label: 'Fire' },
     ],
   },
   gamepad: { 1: 'ShiftLeft', 2: 'ShiftLeft', 5: 'ShiftLeft', 7: 'ArrowUp' },
