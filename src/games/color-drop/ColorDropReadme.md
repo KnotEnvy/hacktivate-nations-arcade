@@ -1,5 +1,9 @@
 # Color Drop: how to play
 
-Click gems to swap them and match three or more. Press H for a hint.
+Swap neighbouring drops to line up three or more. Drag one onto the other, tap the two in turn, or use arrows with Space. H, or the lamp on the level card, shows a move.
 
-Match four to make a line-clearing gem, or five to make a bomb that clears 3×3. Every third level adds a rainbow gem, which clears every gem of a random color.
+Each level asks for points, a number of one colour, or broken sugar crust, in a set number of moves. Spare moves boil over for extra points. The run ends when the moves run out.
+
+Four in a line makes a line clearer. An L, a T or five makes a bomb. Six in a line makes a prism, which takes a whole colour. Swapping two specials together fires both. Every third level also starts with a prism.
+
+Keep swapping without a pause and the chain keeps climbing.
