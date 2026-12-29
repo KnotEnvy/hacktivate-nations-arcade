@@ -26,6 +26,8 @@
 - Dice notation appears only on the hit-die labels. The thief's skill percentages are the only probabilities on screen.
 - Feature-complete since 2026-08-04. New content needs the owner's direction; polish doesn't.
 - In a draft, 1–4 only moves the cursor; Space or Enter takes it. The Quest Board turns its page with Left and Right.
+- The cast is drawn in code (`rendering/figures/`): flat cut facets rimmed by the torch, one outline per character. Figures stand on their origin and the hitbox ends at the feet (`figures.test.ts`).
+- `Lighting` samples its soft layers to the nearest texel on purpose; smoothing them looks the same and costs more than the whole cast.
 - Waiting on the owner (new content): few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two.
 
 ## Sim Farm

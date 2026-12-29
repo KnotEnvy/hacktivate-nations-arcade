@@ -211,7 +211,8 @@ export class TileRenderer {
 
   // ------------------------------------------------------------- the cast
 
-  drawPlayer(ctx: CanvasRenderingContext2D, player: Player, time: number): void {
+  drawPlayer(ctx: CanvasRenderingContext2D, player: Player, time: number, fallen = false): void {
+    if (fallen) return this.cast.heroFallen(ctx, player, time);
     // Sword slash arc (visual tail) + Wave K bright inner edge.
     if (player.swingAnim > 0 && !(player.invuln > 0 && Math.floor(time * 16) % 2 === 0)) {
       const swingProgress = 1 - player.swingAnim / 0.22;
@@ -238,10 +239,6 @@ export class TileRenderer {
   }
 
   /** The hero going down, while the recap comes up. */
-  drawHeroFallen(ctx: CanvasRenderingContext2D, player: Player, time: number): void {
-    this.cast.heroFallen(ctx, player, time);
-  }
-
   /** Whatever died on screen since the last frame. */
   drawFallen(ctx: CanvasRenderingContext2D, time: number): void {
     this.cast.drawFallen(ctx, time);
@@ -308,7 +305,8 @@ export class TileRenderer {
   }
 
   /** Wave O — THE SELLSWORD: leather and steel at the hero's shoulder. */
-  drawHireling(ctx: CanvasRenderingContext2D, hireling: Hireling, time: number): void {
+  drawHireling(ctx: CanvasRenderingContext2D, hireling: Hireling | null, time: number): void {
+    if (!hireling?.alive) return;
     this.cast.hireling(ctx, hireling, time);
     // A sliver of hired health over the helm.
     const px = Math.round(hireling.x);

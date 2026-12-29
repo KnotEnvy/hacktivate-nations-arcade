@@ -1,7 +1,7 @@
 // Foes that carry something, and the made or unmade things of the planes.
 
 import { rig } from './heroes';
-import { Figure, INK, mix, Pen, Pose, wave } from './pen';
+import { Figure, INK, Pen, Pose, wave } from './pen';
 
 type Paint = Figure['paint'];
 
