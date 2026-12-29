@@ -717,7 +717,7 @@ export class SimFarmGame extends BaseGame {
       if (!night) {
         // News sits under the lesson or the farm card, whichever is up.
         const card = view.widgets.some(w => w.id === 'next');
-        const under = lesson ? 164 : card ? 126 : 68;
+        const under = lesson ? 164 : card ? 140 : 68;
         if (this.fx.toast) this.fx.drawToast(ctx, under);
         else if (!lesson) this.paintInfo(ctx, under);
       }

@@ -84,7 +84,7 @@ export function titleView(app: App, hooks: TitleHooks): View {
   const widgets: Widget[] = entries.map(([id, label, sub, press], i) =>
     button(
       id,
-      { x: 240, y: 212 + i * 86, w: 320, h: 82 },
+      { x: 240, y: 208 + i * 96, w: 320, h: 92 },
       { label, sub, size: 27, style: i === 0 ? 'go' : 'button' },
       press
     )
@@ -92,7 +92,7 @@ export function titleView(app: App, hooks: TitleHooks): View {
   widgets.push(
     button(
       'help',
-      { x: 672, y: 510, w: 120, h: 82 },
+      { x: 672, y: 500, w: 120, h: 92 },
       { label: 'How', size: 22, icon: toolIcon('book') },
       () => app.go('help')
     )
@@ -109,13 +109,13 @@ export function confirmView(app: App): View {
     widgets: [
       button(
         'keep',
-        { x: 200, y: 326, w: 190, h: 88 },
+        { x: 200, y: 326, w: 190, h: 92 },
         { label: 'Keep it', style: 'go' },
         () => app.go('title')
       ),
       button(
         'wipe',
-        { x: 410, y: 326, w: 190, h: 88 },
+        { x: 410, y: 326, w: 190, h: 92 },
         { label: 'Start over', style: 'bad' },
         () => app.start('campaign')
       ),
@@ -172,7 +172,7 @@ export function challengesView(app: App): View {
     widgets.push(
       challengeCard(app, id, {
         x: 42 + (i % 2) * 362,
-        y: 92 + Math.floor(i / 2) * 116,
+        y: 118 + Math.floor(i / 2) * 114,
         w: 354,
         h: 108,
       })
@@ -210,7 +210,7 @@ export function helpView(app: App): View {
     paint: ctx => {
       paintPanel(ctx, 'How to farm');
       HELP.forEach((row, i) => {
-        const y = 96 + i * 73;
+        const y = 112 + i * 71;
         card(ctx, 42, y, 716, 68, 'slip');
         if (row.night) {
           // A pale moon needs a patch of night behind it.
@@ -224,7 +224,7 @@ export function helpView(app: App): View {
         text(ctx, row.body, 116, y + 49, { size: 21, max: 630 });
       });
       if (app.touch) return;
-      text(ctx, 'Arrows move, Space acts, N sleeps, G does the card', 400, 554, {
+      text(ctx, 'Arrows move, Space acts, N sleeps, G does the card', 400, 558, {
         size: 20,
         align: 'center',
         color: INK_SOFT,
@@ -285,7 +285,7 @@ export function reportView(app: App): View {
     ? [
         button(
           'onward',
-          { x: 270, y: 486, w: 260, h: 86 },
+          { x: 270, y: 484, w: 260, h: 92 },
           { label: 'See the ending', style: 'go' },
           () => {
             app.run({ c: 'closeReport' });
@@ -296,13 +296,13 @@ export function reportView(app: App): View {
     : [
         button(
           'rest',
-          { x: 158, y: 486, w: 236, h: 86 },
+          { x: 158, y: 484, w: 236, h: 92 },
           { label: 'Rest here', sub: 'bank score' },
           () => app.rest()
         ),
         button(
           'onward',
-          { x: 406, y: 486, w: 236, h: 86 },
+          { x: 406, y: 484, w: 236, h: 92 },
           { label: 'Next season', style: 'go' },
           () => {
             app.run({ c: 'closeReport' });
@@ -420,14 +420,14 @@ export function overView(app: App, keepFarming: () => void): View {
   const widgets: Widget[] = [
     button(
       'done',
-      { x: 410, y: 462, w: 228, h: 88 },
+      { x: 410, y: 462, w: 228, h: 92 },
       { label: 'Finish', sub: 'bank score', style: 'go' },
       () => app.rest()
     ),
     farm.challenge
       ? button(
           'again',
-          { x: 164, y: 462, w: 228, h: 88 },
+          { x: 164, y: 462, w: 228, h: 92 },
           { label: farm.over?.won ? 'More farms' : 'Try again' },
           () => {
             if (farm.over?.won || !farm.challenge) app.go('challenges');
@@ -436,7 +436,7 @@ export function overView(app: App, keepFarming: () => void): View {
         )
       : button(
           'again',
-          { x: 164, y: 462, w: 228, h: 88 },
+          { x: 164, y: 462, w: 228, h: 92 },
           { label: 'Keep farming', sub: 'endless valley' },
           keepFarming
         ),

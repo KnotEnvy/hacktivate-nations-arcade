@@ -110,9 +110,9 @@ export function seedsView(app: App): View {
     widgets.push(
       seedCard(app, id, {
         x: 42 + (i % 4) * 181,
-        y: 90 + Math.floor(i / 4) * 198,
+        y: 118 + Math.floor(i / 4) * 188,
         w: 173,
-        h: 190,
+        h: 182,
       })
     );
   });
@@ -120,7 +120,7 @@ export function seedsView(app: App): View {
     widgets.push(
       button(
         'more',
-        { x: 602, y: 490, w: 156, h: 74 },
+        { x: 602, y: 490, w: 156, h: 88 },
         { label: app.page ? 'First' : 'More seeds', size: 22 },
         () => {
           app.page = (app.page + 1) % pages;
@@ -135,8 +135,8 @@ export function seedsView(app: App): View {
       paintPanel(ctx, `${SEASON_NAMES[seasonOf(farm.day)]} seeds`);
       art(ctx, coinIcon(), 370, 39, 32);
       text(ctx, `$${Math.floor(farm.money)}`, 406, 55, { size: 26, weight: 800 });
-      card(ctx, 42, 500, 546, 56, 'slip');
-      text(ctx, 'Change family each time. Beans feed soil.', 315, 528, {
+      card(ctx, 42, 506, 546, 56, 'slip');
+      text(ctx, 'Change family each time. Beans feed soil.', 315, 534, {
         size: 21,
         align: 'center',
         max: 522,
@@ -208,7 +208,7 @@ export function soilView(app: App): View {
       widgets.push(
         button(
           `buy-${which}`,
-          { x: 42 + (k + 1) * 144, y: 348, w: 136, h: 74 },
+          { x: 42 + (k + 1) * 144, y: 344, w: 136, h: 88 },
           {
             label: `+5  $${FERT_PRICE * 5}`,
             size: 22,

@@ -200,7 +200,7 @@ export function marketView(app: App): View {
   const body = app.tab === 0 ? sellRows(app, list) : buyRows(app);
   const widgets: Widget[] = [
     closeButton(app),
-    ...tabs(app, ['Sell', 'Buy'], 42, 80),
+    ...tabs(app, ['Sell', 'Buy'], 42, 72),
     ...body.widgets,
   ];
   if (app.tab === 0) {
@@ -233,7 +233,7 @@ export function marketView(app: App): View {
       art(ctx, coinIcon(), 200, 39, 32);
       text(ctx, `$${Math.floor(farm.money)}`, 236, 55, { size: 26, weight: 800 });
       if (app.tab === 0) {
-        text(ctx, 'Big sales lower the price', 752, 119, {
+        text(ctx, 'Big sales lower the price', 752, 126, {
           size: 20,
           align: 'right',
           color: INK_SOFT,

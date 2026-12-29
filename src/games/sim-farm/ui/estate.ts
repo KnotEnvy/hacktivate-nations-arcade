@@ -124,14 +124,14 @@ function build(app: App): Body {
     w: 354,
     h: 116,
   });
-  const widgets: Widget[] = [...pager(app, pages, 42, 512)];
+  const widgets: Widget[] = [...pager(app, pages, 42, 510)];
   shown.forEach((offer, i) => {
     const r = rect(i);
     if (offer.cost === null) return;
     widgets.push(
       button(
         `build-${offer.id}`,
-        { x: r.x + r.w - 104, y: r.y + 42, w: 96, h: 68 },
+        { x: r.x + r.w - 104, y: r.y + 14, w: 100, h: 96 },
         {
           label: `$${offer.cost}`,
           size: 22,
@@ -152,7 +152,7 @@ function build(app: App): Body {
         text(ctx, offer.name, r.x + 16, r.y + 24, {
           size: 22,
           weight: 800,
-          max: r.w - 32,
+          max: r.w - 128,
         });
         wrap(ctx, offer.blurb, 166, 20, 600)
           .slice(0, 2)
@@ -181,7 +181,7 @@ function animals(app: App): Body {
     widgets.push(
       button(
         `buy-${id}`,
-        { x: 452, y: y + 11, w: 104, h: 72 },
+        { x: 448, y: y + 2, w: 102, h: 88 },
         {
           label: `$${animal.cost}`,
           sub: 'buy',
@@ -192,7 +192,7 @@ function animals(app: App): Body {
       ),
       button(
         `tend-${id}`,
-        { x: 562, y: y + 11, w: 104, h: 72 },
+        { x: 556, y: y + 2, w: 104, h: 88 },
         {
           label: farm.tended[id] ? 'Fed' : 'Feed',
           sub: farm.tended[id] ? 'today' : '& collect',
@@ -202,7 +202,7 @@ function animals(app: App): Body {
       ),
       button(
         `sell-${id}`,
-        { x: 672, y: y + 11, w: 80, h: 72 },
+        { x: 666, y: y + 2, w: 90, h: 88 },
         { label: 'Sell', size: 20, off: count <= 0 },
         () => send(app, { c: 'sellAnimal', animal: id })
       )
@@ -255,7 +255,7 @@ function helpers(app: App): Body {
     widgets.push(
       button(
         `hire-${id}`,
-        { x: 592, y: y + 11, w: 156, h: 72 },
+        { x: 592, y: y + 2, w: 160, h: 88 },
         here
           ? { label: 'Send home', size: 21 }
           : { label: 'Hire', style: 'go', off: farm.money < HELPERS[id].wage },
@@ -308,7 +308,7 @@ function make(app: App): Body {
   const pages = Math.ceil(list.length / RECIPE_PAGE);
   app.page = Math.min(app.page, pages - 1);
   const shown = list.slice(app.page * RECIPE_PAGE, (app.page + 1) * RECIPE_PAGE);
-  const widgets: Widget[] = [...pager(app, pages, 42, 512)];
+  const widgets: Widget[] = [...pager(app, pages, 42, 510)];
   shown.forEach((id, i) => {
     const y = 144 + i * 91;
     const recipe = RECIPES[id];
@@ -316,7 +316,7 @@ function make(app: App): Body {
     widgets.push(
       button(
         `make-${id}`,
-        { x: 522, y: y + 10, w: 104, h: 70 },
+        { x: 522, y: y + 1, w: 104, h: 86 },
         {
           label: 'Make',
           style: 'go',
@@ -328,7 +328,7 @@ function make(app: App): Body {
       ),
       button(
         `auto-${id}`,
-        { x: 632, y: y + 10, w: 118, h: 70 },
+        { x: 632, y: y + 1, w: 122, h: 86 },
         {
           label: 'Auto',
           sub: farm.auto.includes(id) ? 'on' : 'off',
@@ -394,7 +394,7 @@ export function estateView(app: App): View {
   app.tab = Math.min(app.tab, TABS.length - 1);
   const body = [build, animals, helpers, make][app.tab](app);
   return {
-    widgets: [closeButton(app), ...tabs(app, TABS, 42, 80, 140), ...body.widgets],
+    widgets: [closeButton(app), ...tabs(app, TABS, 42, 72, 140), ...body.widgets],
     focus: `tab${app.tab}`,
     paint: ctx => {
       paintPanel(ctx, 'The farm');

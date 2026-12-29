@@ -262,7 +262,7 @@ function choreChips(app: App, run: (chore: Chore) => void): Widget[] {
     .map((chore, i) =>
       button(
         `chore-${chore.id}`,
-        { x: 4, y: 434 - i * 68, w: 132, h: 66 },
+        { x: 4, y: 414 - i * 90, w: 132, h: 88 },
         {
           label: `${chore.label} ${chore.count}`,
           size: 22,
@@ -394,7 +394,7 @@ export function farmView(app: App, hooks: FarmViewHooks): View {
     ...toolShelf(app),
     button(
       'lens',
-      { x: 718, y: 418, w: 78, h: 80 },
+      { x: 706, y: 412, w: 90, h: 90 },
       {
         stack: true,
         icon: toolIcon('lens'),

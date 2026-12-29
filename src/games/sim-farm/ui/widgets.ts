@@ -126,8 +126,8 @@ export function paintPanel(ctx: Ctx, title: string, rect: Rect = PANEL): void {
 export function closeButton(app: App, rect: Rect = PANEL): Widget {
   return button(
     'close',
-    { x: rect.x + rect.w - 82, y: rect.y + 6, w: 72, h: 68 },
-    { icon: toolIcon('close'), iconSize: 36 },
+    { x: rect.x + rect.w - 96, y: rect.y + 4, w: 90, h: 90 },
+    { icon: toolIcon('close'), iconSize: 40 },
     () => app.back(),
     false
   );
@@ -144,7 +144,7 @@ export function tabs(
   return labels.map((label, i) =>
     button(
       `tab${i}`,
-      { x: x + i * (w + 8), y, w, h: 58 },
+      { x: x + i * (w + 8), y, w, h: 70 },
       { label, style: app.tab === i ? 'active' : 'button' },
       () => {
         app.tab = i;
@@ -164,7 +164,7 @@ export function pager(
   if (pages <= 1) return [];
   app.page = Math.max(0, Math.min(app.page, pages - 1));
   return [
-    button('prev', { x, y, w: 96, h: 60 }, { label: 'Back', off: app.page === 0 }, () => {
+    button('prev', { x, y, w: 96, h: 68 }, { label: 'Back', off: app.page === 0 }, () => {
       app.page = Math.max(0, app.page - 1);
     }),
     {
@@ -172,16 +172,16 @@ export function pager(
       x: x + 100,
       y,
       w: 68,
-      h: 60,
+      h: 68,
       draw: ctx =>
-        text(ctx, `${app.page + 1}/${pages}`, x + 134, y + 28, {
+        text(ctx, `${app.page + 1}/${pages}`, x + 134, y + 32, {
           align: 'center',
           size: 22,
         }),
     },
     button(
       'more-pages',
-      { x: x + 172, y, w: 96, h: 60 },
+      { x: x + 172, y, w: 96, h: 68 },
       { label: 'More', off: app.page >= pages - 1 },
       () => {
         app.page = Math.min(pages - 1, app.page + 1);

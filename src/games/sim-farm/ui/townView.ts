@@ -91,7 +91,7 @@ function promised(app: App): Body {
   const widgets: Widget[] = farm.orders.map((order, i) =>
     button(
       `deliver-${order.id}`,
-      { x: 588, y: CARD_Y + i * CARD_STEP + 24, w: 162, h: 82 },
+      { x: 588, y: CARD_Y + i * CARD_STEP + 19, w: 164, h: 90 },
       {
         label: 'Deliver',
         size: 23,
@@ -123,17 +123,17 @@ function offers(app: App): Body {
   const list = farm.offers.slice(0, 3);
   const widgets: Widget[] = [];
   list.forEach((offer, i) => {
-    const y = CARD_Y + i * CARD_STEP + 24;
+    const y = CARD_Y + i * CARD_STEP + 19;
     widgets.push(
       button(
         `accept-${offer.id}`,
-        { x: 576, y, w: 108, h: 82 },
+        { x: 574, y, w: 96, h: 90 },
         { label: 'Accept', size: 22, off: farm.orders.length >= MAX_ORDERS },
         () => send(app, { c: 'accept', id: offer.id })
       ),
       button(
         `decline-${offer.id}`,
-        { x: 690, y, w: 62, h: 82 },
+        { x: 674, y, w: 82, h: 90 },
         { icon: toolIcon('close'), iconSize: 30 },
         () => send(app, { c: 'decline', id: offer.id })
       )
@@ -155,35 +155,38 @@ function offers(app: App): Body {
   };
 }
 
-const PER_PAGE = 3;
+// Two to a page, so Give and Pay are each big enough for a thumb.
+const PER_PAGE = 2;
+const PROJECT_Y = 146;
+const PROJECT_STEP = 182;
 
-function projectList(farm: Farm): GoalId[] {
-  return openGoals(farm).sort(
-    (a, b) =>
-      Number(farm.goals[a]?.done ?? false) - Number(farm.goals[b]?.done ?? false)
-  );
+/** The suggested project first, finished ones last. */
+function projectList(farm: Farm, suggested?: GoalId): GoalId[] {
+  const rank = (id: GoalId): number =>
+    farm.goals[id]?.done ? 2 : id === suggested ? 0 : 1;
+  return openGoals(farm).sort((a, b) => rank(a) - rank(b));
 }
 
 function projects(app: App): Body {
   const farm = app.farm;
-  const list = projectList(farm);
+  const suggested = advise(farm)?.goal;
+  const list = projectList(farm, suggested ?? undefined);
   const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   app.page = Math.min(app.page, pages - 1);
   const shown = list.slice(app.page * PER_PAGE, (app.page + 1) * PER_PAGE);
-  const suggested = advise(farm)?.goal;
-  const widgets: Widget[] = [...pager(app, pages, 42, 516)];
+  const widgets: Widget[] = [...pager(app, pages, 42, 510)];
   shown.forEach((id, i) => {
     const goal = GOALS[id];
     const progress = progressOf(farm, id);
     if (progress.done) return;
-    const y = 146 + i * 122;
+    const y = PROJECT_Y + i * PROJECT_STEP;
     const canGive = goal.asks.some(
       ([good, qty]) => held(farm, good) > 0 && (progress.given[good] ?? 0) < qty
     );
     widgets.push(
       button(
         `give-${id}`,
-        { x: 606, y: y + 4, w: 146, h: 56 },
+        { x: 606, y: y + 1, w: 148, h: 88 },
         { label: 'Give', size: 22, style: 'go', off: !canGive },
         () => send(app, { c: 'give', goal: id })
       )
@@ -192,7 +195,7 @@ function projects(app: App): Body {
       widgets.push(
         button(
           `pay-${id}`,
-          { x: 606, y: y + 60, w: 146, h: 56 },
+          { x: 606, y: y + 89, w: 148, h: 88 },
           {
             label: `Pay $${goal.money - progress.paid}`,
             size: 21,
@@ -209,40 +212,40 @@ function projects(app: App): Body {
       shown.forEach((id, i) => {
         const goal = GOALS[id];
         const progress = progressOf(farm, id);
-        const y = 146 + i * 122;
+        const y = PROJECT_Y + i * PROJECT_STEP;
         const style = progress.done ? 'good' : id === suggested ? 'active' : 'slip';
-        card(ctx, 42, y, 716, 118, style);
-        text(ctx, goal.name, 58, y + 24, { size: 23, weight: 800, max: 370 });
-        text(ctx, goal.perk, 58, y + 52, {
-          size: 20,
+        card(ctx, 42, y, 716, PROJECT_STEP - 4, style);
+        text(ctx, goal.name, 58, y + 32, { size: 26, weight: 800, max: 370 });
+        text(ctx, goal.perk, 58, y + 68, {
+          size: 21,
           color: INK_SOFT,
           max: 370,
         });
         if (progress.done) {
-          art(ctx, toolIcon('check'), 670, y + 26, 66);
+          art(ctx, toolIcon('check'), 660, y + 50, 76);
           return;
         }
         let x = 56;
         for (const [good, need] of goal.asks) {
           const given = progress.given[good] ?? 0;
-          art(ctx, goodIcon(good), x, y + 68, 44);
-          text(ctx, `${given}/${need}`, x + 46, y + 85, {
-            size: 20,
+          art(ctx, goodIcon(good), x, y + 106, 52);
+          text(ctx, `${given}/${need}`, x + 56, y + 124, {
+            size: 21,
             weight: 800,
             color: given >= need ? GREEN : undefined,
-            max: 84,
+            max: 74,
           });
-          meter(ctx, x + 46, y + 100, 72, 9, given / need, '#6fa044');
-          x += 130;
+          meter(ctx, x + 56, y + 142, 68, 10, given / need, '#6fa044');
+          x += 132;
         }
         if (goal.money) {
-          art(ctx, coinIcon(), 444, y + 20, 30);
-          text(ctx, `${progress.paid}/${goal.money}`, 478, y + 36, {
-            size: 20,
+          art(ctx, coinIcon(), 444, y + 26, 30);
+          text(ctx, `${progress.paid}/${goal.money}`, 478, y + 42, {
+            size: 21,
             weight: 800,
             max: 118,
           });
-          meter(ctx, 446, y + 58, 146, 9, progress.paid / goal.money, '#e0a020');
+          meter(ctx, 446, y + 68, 146, 10, progress.paid / goal.money, '#e0a020');
         }
       });
     },
@@ -295,7 +298,7 @@ export function townView(app: App): View {
           ? challengeBrief(app)
           : projects(app);
   return {
-    widgets: [closeButton(app), ...tabs(app, labels, 42, 80, 182), ...body.widgets],
+    widgets: [closeButton(app), ...tabs(app, labels, 42, 72, 182), ...body.widgets],
     focus: 'tab0',
     paint: ctx => {
       paintPanel(ctx, 'Town');

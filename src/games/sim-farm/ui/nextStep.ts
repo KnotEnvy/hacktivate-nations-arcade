@@ -18,7 +18,7 @@ import type { App, Widget } from './app';
 import { buildPageOf, upgradeArt } from './estate';
 import { art } from './widgets';
 
-export const NEXT_RECT: Rect = { x: 146, y: 63, w: 394, h: 60 };
+export const NEXT_RECT: Rect = { x: 146, y: 63, w: 394, h: 74 };
 
 const PLURALS: Partial<Record<GoodId, string>> = {
   radish: 'radishes',
@@ -170,19 +170,19 @@ function paint(
 ): void {
   const y = r.y + (held ? 3 : 0);
   card(ctx, r.x, y, r.w, r.h - 4, 'button');
-  art(ctx, icon, r.x + 8, y + 4, 48);
+  art(ctx, icon, r.x + 8, y + 11, 48);
   const wide = progress ? 218 : r.w - 76;
-  text(ctx, title, r.x + 64, y + 16, { size: 20, color: INK_SOFT, max: wide });
-  text(ctx, line, r.x + 64, y + 40, { size: 23, weight: 800, max: wide });
+  text(ctx, title, r.x + 64, y + 23, { size: 20, color: INK_SOFT, max: wide });
+  text(ctx, line, r.x + 64, y + 49, { size: 23, weight: 800, max: wide });
   if (!progress) return;
   const mid = r.x + r.w - 56;
-  text(ctx, progress.label, mid, y + 20, {
+  text(ctx, progress.label, mid, y + 27, {
     size: 21,
     weight: 800,
     align: 'center',
     max: 96,
   });
-  meter(ctx, mid - 44, y + 36, 88, 11, progress.share, '#6fa044');
+  meter(ctx, mid - 44, y + 44, 88, 11, progress.share, '#6fa044');
 }
 
 /** Null on a challenge farm with nothing to say. */
