@@ -250,7 +250,7 @@ export function spawnRival(
     const spec = BOSSES[boss];
     f.boss = boss;
     f.scale = spec.scale;
-    f.radius = 15 * spec.scale;
+    f.radius = 17 * spec.scale;
     f.stats = {
       ...f.stats,
       hp: spec.hp,
@@ -428,7 +428,8 @@ export function afterBout(
     run.boutsWon += 1;
     run.score += 300 * (run.round + 1) + (plan.champion ? 1500 : 0);
     if (plan.champion) run.champions += 1;
-    const faced = w.fighters.length - 1;
+    // Survival sends more through the gates than ever stand at once.
+    const faced = Math.min(plan.cap, w.fighters.length - 1);
     run.biggestMelee = Math.max(run.biggestMelee, faced);
     if (me.hitsTaken === 0) run.flawless += 1;
   }

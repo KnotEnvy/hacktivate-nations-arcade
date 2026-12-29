@@ -71,11 +71,11 @@ function attackBonus(
     mult *= has(a, 'counterweight') ? 3 : 2;
   }
   if (a.empowered > 0) mult *= 1.6;
-  if (a.tempo > 0) mult *= 1 + a.tempo * 0.06;
-  if (info.sweet) mult *= 1.4;
+  if (a.tempo > 0) mult *= 1 + a.tempo * 0.08;
+  if (info.sweet) mult *= 1.25;
   if (a.kind === 'sable') {
     const behind = Math.abs(angleDiff(v.face, a.face)) < 1.1;
-    if (behind || v.state === 'stagger') mult *= 1.45;
+    if (behind || v.state === 'stagger') mult *= 1.55;
   }
   if (info.source === 'heavy') mult *= 1 + 0.35 * stacks(a, 'breaker');
   const lights = KITS[a.kind].lights;
@@ -263,6 +263,11 @@ export function strikeFighter(
     v.hitsTaken += 1;
     setFavour(w, w.favour - (heavy ? 12 : 6));
   }
+  // Rivals soften each other up; finishing the job is left mostly to the
+  // player, so waiting in a corner does not win the bout.
+  if (a && !a.isPlayer && !v.isPlayer && w.fighters.some(f => f.isPlayer)) {
+    dmg *= 0.6;
+  }
   v.hp -= dmg;
   v.calm = 0;
   v.flash = 0.14;
@@ -290,7 +295,8 @@ export function strikeFighter(
     unshaken ||
     (v.kind === 'brugg' &&
       !heavy &&
-      (v.state === 'attack' || v.state === 'charge')) ||
+      (v.state === 'charge' ||
+        (v.state === 'attack' && v.move?.id !== KITS.brugg.lights[0].id))) ||
     (has(v, 'mountain') &&
       (v.state === 'attack' || v.state === 'charge') &&
       v.move?.id === KITS[v.kind].heavy.id) ||
@@ -412,7 +418,7 @@ export function resolveAttacks(w: World): void {
             : m.shape.t === 'arc'
               ? m.shape.reach
               : m.shape.off + m.shape.r;
-        const sweet = a.kind === 'oryx' && d > reach * scale * 0.68;
+        const sweet = a.kind === 'oryx' && d > reach * scale * 0.74;
         a.hit.set(v.id, a.t);
         const landed = strikeFighter(w, a, v, m, {
           source,
@@ -459,9 +465,30 @@ export function resolveAttacks(w: World): void {
           player: a.isPlayer,
         });
       }
+    } else if (a.state === 'dodge' && has(a, 'dust-trail') && !a.hit.has(-3)) {
+      a.hit.set(-3, a.t);
+      for (const v of w.fighters) {
+        if (v === a || !alive(v)) continue;
+        if (Math.hypot(v.x - a.x, v.y - a.y) > 52 + v.radius) continue;
+        strikeFighter(
+          w,
+          a,
+          v,
+          { dmg: 6, poise: 14, push: 180, unblockable: true },
+          { source: 'echo', moveId: 'dust', x: a.x, y: a.y, sweet: false }
+        );
+      }
+      w.events.push({
+        t: 'strike',
+        x: a.x,
+        y: a.y,
+        r: 52,
+        player: a.isPlayer,
+      });
     } else if (a.state === 'script' && a.script) {
       a.script.strikes.forEach((s, n) => {
-        if (a.t < s.at || a.t > s.at + s.dur) return;
+        // Zero-damage strikes are warnings drawn on the sand, not blows.
+        if (!s.hit.dmg || a.t < s.at || a.t > s.at + s.dur) return;
         const zone = a.zones[n];
         for (const v of w.fighters) {
           if (v === a || !alive(v)) continue;

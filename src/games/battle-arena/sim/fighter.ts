@@ -46,7 +46,7 @@ export function createFighter(id: number, spec: SpawnSpec): Fighter {
     boss: null,
     variant: spec.variant ?? 0,
     scale: 1,
-    radius: 15,
+    radius: 17,
     stats,
     power: 1,
     windup: 1,
@@ -103,8 +103,11 @@ export const sigCost = (f: Fighter): number => (has(f, 'encore') ? 75 : 100);
 export const attackSpeed = (f: Fighter): number =>
   1 + f.tempo * 0.07 + (f.boss ? 0 : 0);
 
+/** Matches hitboxes to how large the figures and their weapons are drawn. */
+const REACH = 1.12;
+
 export const reachScale = (f: Fighter): number =>
-  f.scale * (1 + 0.16 * stacks(f, 'long-reach'));
+  REACH * f.scale * (1 + 0.16 * stacks(f, 'long-reach'));
 
 /** Startup of the current swing after riposte, tempo and telegraph scaling. */
 export function startupOf(f: Fighter, m: Move): number {
@@ -304,7 +307,7 @@ function takeAction(w: World, f: Fighter, i: Intent): boolean {
       );
       return true;
     }
-    if (f.isPlayer && f.state === 'free') {
+    if ((f.isPlayer || f.ai?.persona === 'showman') && f.state === 'free') {
       // No meter: salute the stands instead. Risky, and they love it.
       enter(f, 'taunt', 0.9);
       w.events.push({
@@ -503,6 +506,7 @@ export function stepFighter(
 ): void {
   if (f.state === 'ko' || f.state === 'victory') {
     f.t += dt;
+    f.flash = Math.max(0, f.flash - dt);
     return;
   }
   // Presses are remembered even through hit-stop.
@@ -604,7 +608,8 @@ export function stepFighter(
         enter(f, 'free');
         if (taunted) {
           f.sig = Math.min(100, f.sig + 12);
-          gainFavour(w, 14, 'taunt');
+          // Only your own showing off counts with your crowd.
+          if (f.isPlayer) gainFavour(w, 14, 'taunt');
         }
       }
   }
