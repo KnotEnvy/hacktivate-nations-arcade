@@ -276,10 +276,11 @@ export function drawResult(ctx: Ctx, view: ResultView): void {
   const title = !rival ? (score === 300 ? 'PERFECT GAME' : score >= 200 ? 'ON FIRE' : 'GAME OVER') : score === rivalScore ? 'DEAD HEAT' : won ? 'YOU WIN' : 'BEATEN';
   heading(ctx, title, 400, 184, 44, won ? '#fff0b3' : INK, 'center', 540);
   if (rival) {
-    heading(ctx, String(score), 300, 252, 62);
-    heading(ctx, String(rivalScore), 500, 252, 62, INK_DIM);
-    text(ctx, 'You', 300, 298, 19, INK_DIM);
-    text(ctx, rival.nickname, 500, 298, 19, INK_DIM);
+    // Left of centre, so the longest nickname clears the portrait.
+    heading(ctx, String(score), 270, 252, 62);
+    heading(ctx, String(rivalScore), 460, 252, 62, INK_DIM);
+    text(ctx, 'You', 270, 298, 19, INK_DIM);
+    text(ctx, rival.nickname, 460, 298, 19, INK_DIM, 'center', 200);
     drawPortrait(ctx, rival.portrait, 620, 320, 120, won ? 'sad' : 'happy');
     text(ctx, `"${won ? rival.lose : rival.win}"`, 400, 328, 19, INK, 'center', 420);
   } else {
