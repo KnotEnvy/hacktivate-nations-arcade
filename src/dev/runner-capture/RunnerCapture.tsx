@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GAME_CONFIG } from '@/lib/constants';
 import { RunnerGame } from '@/games/runner/RunnerGame';
 import type { Services } from '@/lib/types';
+import { NO_PERKS, runCoins, type RunFacts } from '@/lib/payout';
 
 /** Deterministic PRNG so round N and round N+1 are pixel-comparable. */
 function mulberry32(seed: number): () => number {
@@ -65,8 +66,7 @@ function makeCaptureServices(held: Set<string>): Services {
     },
     currency: {
       getBonusMultiplier: () => 1,
-      calculateGameReward: (score: number, pickups: number) =>
-        Math.floor(score / 100) + pickups,
+      calculateGameReward: (run: RunFacts) => runCoins(run, NO_PERKS),
       addCoins: noop,
       spendCoins: () => true,
       getCurrentCoins: () => 0,

@@ -48,7 +48,8 @@ export interface HudPowerUp {
 export interface HudState {
   score: number;
   best: number;
-  pickups: number;
+  /** Arcade coins the run has earned. */
+  coins: number;
   length: number;
   paceTier: number;
   paceProgress: number;
@@ -94,7 +95,7 @@ export function drawTopHud(ctx: CanvasRenderingContext2D, s: HudState): void {
   ctx.fillStyle = PAL.bone;
   digits(ctx, String(Math.floor(s.score)), BOARD_X, 51, 18);
 
-  // BEST and coins taken this run.
+  // BEST and coins earned this run.
   const bx = 170;
   label(ctx, 'BEST', bx, 20);
   ctx.font = monoFont(13, 700);
@@ -104,7 +105,7 @@ export function drawTopHud(ctx: CanvasRenderingContext2D, s: HudState): void {
   coinGlyph(ctx, bx + 5, 48, 5);
   ctx.font = monoFont(12, 700);
   ctx.fillStyle = PAL.bone;
-  ctx.fillText(`x${s.pickups}`, bx + 14, 52);
+  ctx.fillText(String(s.coins), bx + 14, 52);
 
   // LENGTH.
   const lx = 282;
@@ -483,7 +484,7 @@ function drawTopHudCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
   ctx.fillText(String(Math.max(s.best, 0)), 170, 38);
   coinGlyph(ctx, 177, 52, 7);
   ctx.fillStyle = PAL.bone;
-  ctx.fillText(`x${s.pickups}`, 189, 59);
+  ctx.fillText(String(s.coins), 189, 59);
 
   tag('LENGTH', 270);
   ctx.font = displayFont(28, 800);

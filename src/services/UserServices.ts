@@ -104,7 +104,7 @@ const PERKS: PlayerPerk[] = [
     id: 'high-score-dividend',
     level: 25,
     name: 'High Score Dividend',
-    description: 'Earn +1 bonus coin per 1,000 score.',
+    description: 'Earn a 10% bonus on the coins from your score.',
     modifiers: { bonusCoinsPerScore: 1 },
   },
 ];

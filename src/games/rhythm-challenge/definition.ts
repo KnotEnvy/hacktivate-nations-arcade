@@ -38,6 +38,8 @@ export const definition: GameDefinition = {
     { action: 'Menus', keys: 'Arrows, Enter, Backspace', touch: 'Tap' },
   ],
   touch: 'native',
+  // The ceiling narrows the gap between easy and hard charts.
+  payout: { scorePerCoin: 11.5, coinsPerPickup: 10, maxCoinsPerMinute: 600 },
   // A flawless Hard chart is about 25,000 over 80 seconds or more; a run is
   // any number of songs back to back.
   scoring: {

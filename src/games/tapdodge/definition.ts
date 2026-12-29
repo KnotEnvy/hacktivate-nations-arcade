@@ -26,6 +26,7 @@ export const definition: GameDefinition = {
   touch: 'native',
   // A jumps and B ducks; the d-pad and stick already send the arrows.
   gamepad: { 0: 'ArrowUp', 1: 'ArrowDown' },
+  payout: { scorePerCoin: 100, coinsPerPickup: 12, maxCoinsPerMinute: 400 },
   scoring: {
     maxScore: 2_000_000,
     maxScorePerSecond: 2_000,

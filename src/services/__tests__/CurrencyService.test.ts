@@ -2,14 +2,16 @@ import { CurrencyService } from '@/services/CurrencyService';
 import { ECONOMY } from '@/lib/constants';
 
 describe('CurrencyService', () => {
-  test('calculateGameReward applies score ratio, pickup value, and multiplier', () => {
+  test('calculateGameReward applies the default ratio, pickup value and multiplier', () => {
     const svc = new CurrencyService();
     const score = 1234;
     const pickups = 3;
     const base = Math.floor(score / ECONOMY.SCORE_TO_COINS_RATIO) + pickups * ECONOMY.PICKUP_COIN_VALUE; // 12 + 30 = 42
 
-    expect(svc.calculateGameReward(score, pickups, 1)).toBe(base);
-    expect(svc.calculateGameReward(score, pickups, 1.5)).toBe(Math.floor(base * 1.5));
+    // Speed Racer pays at the default ratios.
+    const run = { gameId: 'speed-racer', score, pickups, timePlayedMs: 60_000 };
+    expect(svc.calculateGameReward(run, 1)).toBe(base);
+    expect(svc.calculateGameReward(run, 1.5)).toBe(Math.floor(base * 1.5));
   });
 
   test('init loads coins from storage; add/spend updates and notifies', () => {

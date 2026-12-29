@@ -120,6 +120,12 @@ function RunReport({ run }: { run: RunReview }) {
         score {run.score.toLocaleString()} · pickups {run.pickups} ·{' '}
         {(run.timePlayedMs / 1000).toFixed(1)}s · {run.coins} coins
       </p>
+      {run.serverCoins !== null && (
+        <p className={run.serverCoins === run.coins ? 'text-good' : 'font-semibold text-bad'}>
+          Server would pay {run.serverCoins} coins
+          {run.serverCoins === run.coins ? '' : ` (shown ${run.coins})`}
+        </p>
+      )}
       <p className={run.rejection ? 'font-semibold text-bad' : 'text-good'}>
         {run.rejection
           ? `Server would reject: ${run.rejection}`

@@ -22,6 +22,7 @@ import { GAME_CONFIG } from '@/lib/constants';
 import { gameLoader } from '@/games/registry';
 import { attachSurface } from '@/games/shared/render/surface';
 import type { GameModule, Services } from '@/lib/types';
+import { NO_PERKS, runCoins, type RunFacts } from '@/lib/payout';
 
 /** Deterministic PRNG so round N and round N+1 are pixel-comparable. */
 function mulberry32(seed: number): () => number {
@@ -95,8 +96,7 @@ function makeCaptureServices(state: FakeInputState): Services {
     },
     currency: {
       getBonusMultiplier: () => 1,
-      calculateGameReward: (score: number, pickups: number) =>
-        Math.floor(score / 100) + pickups * 10,
+      calculateGameReward: (run: RunFacts) => runCoins(run, NO_PERKS),
       addCoins: noop,
       spendCoins: () => true,
       getCurrentCoins: () => 0,

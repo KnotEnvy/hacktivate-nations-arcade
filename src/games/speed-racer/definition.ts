@@ -44,6 +44,7 @@ export const definition: GameDefinition = {
     ],
   },
   gamepad: { 5: 'KeyC', 6: 'ArrowDown', 7: 'ArrowUp' },
+  payout: { scorePerCoin: 100, coinsPerPickup: 10, maxCoinsPerMinute: 640 },
   scoring: {
     maxScore: 3_000_000,
     maxScorePerSecond: 2500,

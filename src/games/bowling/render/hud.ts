@@ -211,7 +211,7 @@ export function drawCall(ctx: Ctx, call: CallView): void {
   }
   if (call.coins) {
     plate(ctx, -84, -size * 0.8 - 40, 168, 34, '#2a140c', '#e8a93c', 17);
-    text(ctx, `+${call.coins * 10} coins`, 0, -size * 0.8 - 22, 20, '#f0b429');
+    text(ctx, `+${call.coins} coins`, 0, -size * 0.8 - 22, 20, '#f0b429');
   }
   ctx.restore();
   ctx.globalAlpha = 1;

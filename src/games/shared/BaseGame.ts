@@ -12,6 +12,8 @@ export abstract class BaseGame implements GameModule {
   protected isRunning: boolean = false;
   protected isPaused: boolean = false;
   protected gameTime: number = 0;
+  /** Set once the run is decided; see stopRunClock. */
+  private decidedAt: number | null = null;
 
   protected score: number = 0;
   protected pickups: number = 0;
@@ -110,15 +112,9 @@ export abstract class BaseGame implements GameModule {
 
   getScore(): GameScore {
     // gameTime accumulates dt only while running and unpaused — wall clock would
-    // count hidden-tab/idle hours and overflow the trusted-progression time cap.
-    const timePlayedMs = Math.round(this.gameTime * 1000);
-    const multiplier = this.services?.currency?.getBonusMultiplier?.() ?? 1;
-    const coinsEarned =
-      this.services?.currency?.calculateGameReward?.(
-        this.score,
-        this.pickups,
-        multiplier
-      ) ?? 0;
+    // count hidden-tab/idle hours as play.
+    const timePlayedMs = this.runTimeMs();
+    const coinsEarned = this.coinsSoFar();
 
     const baseScore = {
       score: this.score,
@@ -133,10 +129,45 @@ export abstract class BaseGame implements GameModule {
       : baseScore;
   }
 
+  /** What the run has earned so far: the number the player is paid. */
+  protected coinsSoFar(): number {
+    return (
+      this.services?.currency?.calculateGameReward?.(
+        {
+          gameId: this.manifest.id,
+          score: this.score,
+          pickups: this.pickups,
+          timePlayedMs: this.runTimeMs(),
+        },
+        this.services.currency.getBonusMultiplier?.() ?? 1
+      ) ?? 0
+    );
+  }
+
+  /** The coins a change to score or pickups is worth, for "+N coins" text. */
+  protected coinsFrom(change: () => void): number {
+    const before = this.coinsSoFar();
+    change();
+    return this.coinsSoFar() - before;
+  }
+
+  /**
+   * Call when the run is decided but the game still shows its own summary, so
+   * reading that screen changes neither the play time nor the coins on it.
+   */
+  protected stopRunClock(): void {
+    this.decidedAt ??= this.gameTime;
+  }
+
+  private runTimeMs(): number {
+    return Math.round((this.decidedAt ?? this.gameTime) * 1000);
+  }
+
   restart(): void {
     this.score = 0;
     this.pickups = 0;
     this.gameTime = 0;
+    this.decidedAt = null;
     this.startTime = Date.now();
     this.isRunning = true;
     this.isPaused = false;
@@ -190,7 +221,7 @@ export abstract class BaseGame implements GameModule {
       ctx.textAlign = 'left';
       ctx.fillText(`Score: ${this.score}`, 20, 40);
       // Pickups display
-      ctx.fillText(`Coins: ${this.pickups}`, 20, 70);
+      ctx.fillText(`Coins: ${this.coinsSoFar()}`, 20, 70);
     }
 
     // Game-specific UI

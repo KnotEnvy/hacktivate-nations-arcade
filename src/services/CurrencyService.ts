@@ -1,5 +1,5 @@
 // ===== src/services/CurrencyService.ts =====
-import { ECONOMY } from '@/lib/constants';
+import { runCoins, type RunFacts } from '@/lib/payout';
 
 export interface CurrencyTransaction {
   amount: number;
@@ -99,15 +99,9 @@ export class CurrencyService {
     return true;
   }
 
-  calculateGameReward(score: number, pickups: number, bonusMultiplier: number = this.bonusMultiplier): number {
-    const baseReward =
-      Math.floor(score / ECONOMY.SCORE_TO_COINS_RATIO) +
-      pickups * ECONOMY.PICKUP_COIN_VALUE;
-    const rewardMultiplier = bonusMultiplier * this.rewardModifiers.coinMultiplier;
-    const scaledReward = Math.floor(baseReward * rewardMultiplier);
-    const scoreBonus = Math.floor(score / 1000) * this.rewardModifiers.bonusCoinsPerScore;
-    const total = scaledReward + scoreBonus;
-    return Math.max(total, this.rewardModifiers.minCoinsPerGame);
+  /** What this run pays, with the player's perks and today's bonus. */
+  calculateGameReward(run: RunFacts, bonusMultiplier: number = this.bonusMultiplier): number {
+    return runCoins(run, this.rewardModifiers, bonusMultiplier);
   }
 
   onCoinsChanged(callback: (coins: number) => void): () => void {

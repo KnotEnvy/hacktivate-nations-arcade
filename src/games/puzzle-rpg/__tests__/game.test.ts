@@ -142,7 +142,7 @@ describe('the game in the cabinet', () => {
     game.enter();
     click(h, game, 'rest');
     expect(game.isGameOver()).toBe(true);
-    expect(h.services.currency.addCoins).toHaveBeenCalledWith(70, 'game_puzzle-rpg');
+    expect(h.services.currency.addCoins).toHaveBeenCalledWith(game.getScore().coinsEarned, 'game_puzzle-rpg');
     expect(game.getScore().score).toBeLessThan(definition.scoring!.maxScore);
   });
 

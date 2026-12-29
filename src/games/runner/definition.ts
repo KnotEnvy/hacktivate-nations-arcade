@@ -32,6 +32,8 @@ export const definition: GameDefinition = {
   },
   // A jumps (the default), B slides.
   gamepad: { 1: 'ArrowDown' },
+  // Coins here are frequent, so each is worth 2.
+  payout: { scorePerCoin: 100, coinsPerPickup: 2, maxCoinsPerMinute: 400 },
   scoring: {
     maxScore: 2_000_000,
     maxScorePerSecond: 500,

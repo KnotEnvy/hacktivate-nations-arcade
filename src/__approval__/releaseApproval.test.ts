@@ -176,6 +176,8 @@ describe('release approval checks', () => {
     expect(session).toEqual(speedRacerSession);
     expect(calculateTrustedGameReward({
       level: 1,
+      gameId: session.gameId,
+      timePlayedMs: session.timePlayedMs ?? 0,
       score: session.score,
       pickups: session.pickups,
       dailyChallengeMultiplierActive: false,
@@ -193,6 +195,8 @@ describe('release approval checks', () => {
     const session = validateTrustedGameSession(speedRacerSession);
     const rewardAwarded = calculateTrustedGameReward({
       level: 1,
+      gameId: session.gameId,
+      timePlayedMs: session.timePlayedMs ?? 0,
       score: session.score,
       pickups: session.pickups,
       dailyChallengeMultiplierActive: false,

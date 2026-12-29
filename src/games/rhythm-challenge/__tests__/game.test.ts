@@ -57,8 +57,9 @@ describe('playing a set', () => {
 
     // The shell's "End run" pays for it.
     stage.game.finishRun();
+    expect(result.coinsEarned).toBeGreaterThan(0);
     expect(stage.services.currency.addCoins).toHaveBeenCalledWith(
-      Math.floor(result.score / 100),
+      result.coinsEarned,
       'game_rhythm-challenge'
     );
     stage.game.destroy();

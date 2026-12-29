@@ -22,6 +22,8 @@ export const definition: GameDefinition = {
   touch: 'native',
   // X on a standard pad: flag. A already sends Space, the d-pad the arrows.
   gamepad: { 2: 'KeyF' },
+  // Weighted to flags, paid only on a clear: random clicking scores too.
+  payout: { scorePerCoin: 12, coinsPerPickup: 34, maxCoinsPerMinute: 360 },
   scoring: {
     maxScore: 10_000,
     maxScorePerSecond: 100,

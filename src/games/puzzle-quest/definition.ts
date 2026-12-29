@@ -42,6 +42,8 @@ export const definition: GameDefinition = {
   gamepad: { 1: 'KeyX', 2: 'Digit1', 3: 'Digit2', 4: 'Digit3', 5: 'Digit4' },
   save: true,
   achievements,
+  // Points come slowly: a fight is a few hundred.
+  payout: { scorePerCoin: 0.6, coinsPerPickup: 10, maxCoinsPerMinute: 800 },
   scoring: {
     maxScore: 5_000_000,
     maxScorePerSecond: 500,

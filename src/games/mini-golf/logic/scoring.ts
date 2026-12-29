@@ -1,3 +1,5 @@
+import { ECONOMY } from '@/lib/constants';
+
 // Par, medals, coins and the run's totals.
 
 export const STROKE_LIMIT = 8;
@@ -48,11 +50,7 @@ export function holePickups(strokes: number, par: number): number {
 }
 
 /** The server pays no more than this for one run, so never promise more. */
-export const COIN_CAP = 5000;
-
-/** What the shell will pay for these pickups and score. */
-export const paidCoins = (pickups: number, score = 0): number =>
-  Math.min(COIN_CAP, Math.floor(score / 100) + pickups * 10);
+export const COIN_CAP = ECONOMY.MAX_COINS_PER_RUN;
 
 /** Extra pickups for finishing the round under par. */
 export const underParPickups = (totalStrokes: number, totalPar: number): number =>

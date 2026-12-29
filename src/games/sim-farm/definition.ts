@@ -43,6 +43,8 @@ export const definition: GameDefinition = {
   touch: 'native',
   gamepad: { 2: 'KeyN', 3: 'KeyH', 4: 'KeyQ', 5: 'KeyE', 8: 'KeyO' },
   save: true,
+  // No ceiling: a run can bank points from an earlier sitting.
+  payout: { scorePerCoin: 0.4, coinsPerPickup: 10 },
   // A run banks at most 2,000 plus 35 a second played; the limits sit above it.
   scoring: {
     maxScore: 2_000_000,

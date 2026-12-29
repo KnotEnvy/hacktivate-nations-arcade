@@ -139,6 +139,7 @@ export const definition: GameDefinition = {
   gamepad: { 3: 'KeyH' },
   save: true,
   achievements,
+  payout: { scorePerCoin: 50, coinsPerPickup: 16, maxCoinsPerMinute: 500 },
   scoring: {
     // A very long keen run scores in the low hundred thousands.
     maxScore: 50_000_000,

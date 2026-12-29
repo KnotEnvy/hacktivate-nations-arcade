@@ -29,6 +29,7 @@ export const definition: GameDefinition = {
     ],
   },
   gamepad: { 2: 'KeyV', 6: 'KeyF', 7: 'KeyG', 10: 'KeyI', 11: 'KeyR' },
+  payout: { scorePerCoin: 30, coinsPerPickup: 28, maxCoinsPerMinute: 550 },
   // Endless delves have no last floor, and a kill pays base x combo (5) x depth
   // (1 + 0.25 a floor). Killing everything on every floor adds up to about
   // 150,000 by floor 10, 61 million by floor 200 and passes the platform's own

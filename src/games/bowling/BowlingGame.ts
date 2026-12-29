@@ -545,8 +545,10 @@ export class BowlingGame extends BaseGame {
       return;
     }
     const call = bowl(this.match, result.standing, result.gutter);
-    this.pickups += call.coins;
-    this.score = postedScore(scoreSheet(this.match.rolls));
+    const paid = this.coinsFrom(() => {
+      this.pickups += call.coins;
+      this.score = postedScore(scoreSheet(this.match.rolls));
+    });
     this.updatePayload(false);
 
     let duration = 1.15;
@@ -571,7 +573,8 @@ export class BowlingGame extends BaseGame {
       this.mood = -1;
       this.sound('groan', 0.8);
     }
-    this.showCall(call.title, call.detail, call.coins, call.kind === 'strike' || call.kind === 'spare', duration, call);
+    // The badge stays on rolls that earn a bonus; any roll can post a score.
+    this.showCall(call.title, call.detail, call.coins && paid, call.kind === 'strike' || call.kind === 'spare', duration, call);
   }
 
   private settleTrick(result: ShotResult): void {
@@ -579,11 +582,14 @@ export class BowlingGame extends BaseGame {
       this.stars = ATTEMPTS + 1 - this.attempt;
       const before = this.save.trickStars[this.trick];
       const gained = Math.max(0, this.stars - before);
+      let paid = 0;
       if (gained) {
         this.save.trickStars[this.trick] = this.stars;
         this.runStars += gained;
-        this.pickups += gained * 3;
-        this.score = this.runStars;
+        paid = this.coinsFrom(() => {
+          this.pickups += gained * 3;
+          this.score = this.runStars;
+        });
         bowlSave.store(this.save);
       }
       this.updatePayload(false);
@@ -591,7 +597,7 @@ export class BowlingGame extends BaseGame {
       this.confetti(40);
       this.sound('spare');
       this.sound('cheer', 0.8);
-      this.showCall('CLEARED', '', gained * 3, true, 1.4, null);
+      this.showCall('CLEARED', '', paid, true, 1.4, null);
     } else {
       this.stars = 0;
       this.mood = -0.6;
@@ -727,6 +733,7 @@ export class BowlingGame extends BaseGame {
     this.score = score;
     this.pickups += extra;
     this.updatePayload(true);
+    this.stopRunClock();
 
     const tally = this.match.tally;
     this.result = {
@@ -739,7 +746,7 @@ export class BowlingGame extends BaseGame {
         ['Gutters', tally.gutterBalls],
       ],
       news,
-      coins: this.pickups * 10 + Math.floor(score / 100),
+      coins: this.coinsSoFar(),
     };
     this.phase = 'result';
     this.stateTime = 0;

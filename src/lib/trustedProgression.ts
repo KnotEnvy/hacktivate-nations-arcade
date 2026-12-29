@@ -9,16 +9,16 @@ import {
 } from '@/lib/challenges';
 import { getGameDefinition } from '@/games/definitions';
 import { isGameImplemented, PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
+import { runCoins, type RunFacts } from '@/lib/payout';
 import { isDefaultUnlockedGame } from '@/lib/unlocks';
-import { CurrencyService } from '@/services/CurrencyService';
 import { UserService, type UserStats } from '@/services/UserServices';
 
 const MAX_TRUSTED_SCORE = 100000000;
 const MAX_TRUSTED_PICKUPS = 1000000;
 const MAX_TRUSTED_PROGRESS = 1000000;
-export const MAX_TRUSTED_TIME_PLAYED_MS = 4 * 60 * 60 * 1000;
+export const MAX_TRUSTED_TIME_PLAYED_MS = ECONOMY.MAX_RUN_TIME_MS;
 const MAX_TRUSTED_SESSION_METRIC = 100000000;
-export const MAX_TRUSTED_REWARD_PER_SESSION = 5000;
+export const MAX_TRUSTED_REWARD_PER_SESSION = ECONOMY.MAX_COINS_PER_RUN;
 export const MAX_TRUSTED_SESSION_METRICS = 128;
 const METRIC_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const RESERVED_METRIC_KEYS = new Set(['constructor', 'prototype']);
@@ -363,9 +363,10 @@ export const validateTrustedGameSession = (
     gameId: input.gameId,
     score: normalizeBoundedInteger(input.score, 'score', MAX_TRUSTED_SCORE),
     pickups: normalizeBoundedInteger(input.pickups, 'pickups', MAX_TRUSTED_PICKUPS),
-    timePlayedMs: normalizeBoundedInteger(
-      input.timePlayedMs ?? 0,
-      'timePlayedMs',
+    // A long sitting is counted up to the cap rather than thrown away whole.
+    // The score-per-second check below runs on the capped time.
+    timePlayedMs: Math.min(
+      normalizeBoundedInteger(input.timePlayedMs ?? 0, 'timePlayedMs', Number.MAX_SAFE_INTEGER),
       MAX_TRUSTED_TIME_PLAYED_MS
     ),
     metrics: normalizeTrustedSessionMetrics(input.metrics),
@@ -377,31 +378,14 @@ export const validateTrustedGameSession = (
   return session;
 };
 
-export const calculateTrustedGameReward = (params: {
-  level: number;
-  score: number;
-  pickups: number;
-  dailyChallengeMultiplierActive: boolean;
-}): number => {
-  const currencyService = new CurrencyService();
-  const modifiers = UserService.getPerkModifiersForLevel(params.level);
-
-  currencyService.setRewardModifiers({
-    coinMultiplier: modifiers.coinMultiplier,
-    minCoinsPerGame: modifiers.minCoinsPerGame,
-    bonusCoinsPerScore: modifiers.bonusCoinsPerScore,
-  });
-  currencyService.setBonusMultiplier(
-    params.dailyChallengeMultiplierActive
-      ? ECONOMY.DAILY_CHALLENGE_MULTIPLIER
-      : 1
+export const calculateTrustedGameReward = (
+  params: RunFacts & { level: number; dailyChallengeMultiplierActive: boolean }
+): number =>
+  runCoins(
+    params,
+    UserService.getPerkModifiersForLevel(params.level),
+    params.dailyChallengeMultiplierActive ? ECONOMY.DAILY_CHALLENGE_MULTIPLIER : 1
   );
-
-  return Math.min(
-    currencyService.calculateGameReward(params.score, params.pickups),
-    MAX_TRUSTED_REWARD_PER_SESSION
-  );
-};
 
 export const getAchievementDefinition = (achievementId: string) =>
   ACHIEVEMENTS.find(achievement => achievement.id === achievementId) ?? null;

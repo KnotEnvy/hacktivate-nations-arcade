@@ -27,6 +27,25 @@ export interface ScoringLimits {
   metrics?: Record<string, number>;
 }
 
+/**
+ * How a run of this game turns into arcade coins. Score and pickup scales differ
+ * by more than 100x between games, so each one sets its own. `lib/payout.ts`
+ * is the only place that applies them.
+ */
+export interface PayoutRules {
+  /** Points that earn one coin. May be under 1 for games that score small. */
+  scorePerCoin: number;
+  /** Coins for each pickup. May be fractional. */
+  coinsPerPickup: number;
+  /**
+   * The most a run earns per minute played, before perks, ramping up over its
+   * first seconds. Set it above good honest play so it only bites on tricks
+   * such as restart farming. Leave it out where a run can bank points earned in
+   * an earlier sitting.
+   */
+  maxCoinsPerMinute?: number;
+}
+
 /** Everything the platform needs to know about a game, kept beside the game. */
 export interface GameDefinition {
   id: string;
@@ -38,6 +57,8 @@ export interface GameDefinition {
   /** Gamepad button index -> key code, on top of the defaults. */
   gamepad?: Record<number, string>;
   scoring?: ScoringLimits;
+  /** Left out: a coin per 100 points and 10 per pickup. */
+  payout?: PayoutRules;
   /** New games list achievements here; older ones are in data/Achievements. */
   achievements?: Achievement[];
   /** True when the game fills an upright phone, so no hint to turn it. */

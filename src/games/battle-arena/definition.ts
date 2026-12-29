@@ -44,6 +44,7 @@ export const definition: GameDefinition = {
       { code: 'KeyE', label: 'Sig' },
     ],
   },
+  payout: { scorePerCoin: 15, coinsPerPickup: 10, maxCoinsPerMinute: 1000 },
   // Survival has no end, so the ceilings sit far above any honest run.
   scoring: {
     maxScore: 20_000_000,
