@@ -174,7 +174,7 @@ function iron(
   last: boolean
 ): void {
   const top = y - LIFT;
-  ctx.fillStyle = 'rgba(255,214,120,0.92)';
+  ctx.fillStyle = 'rgba(255,214,120,0.55)';
   if (across) {
     ctx.fillRect(x, top + 3, CELL, 2);
     ctx.fillRect(x, top + CELL - 6, CELL, 2);

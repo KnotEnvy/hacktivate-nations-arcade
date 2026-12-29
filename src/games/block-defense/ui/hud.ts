@@ -173,7 +173,7 @@ function drawer(env: HudEnv): Widget[] {
         const wide = Math.max(...cells.map(c => c[0])) + 1;
         const tall = Math.max(...cells.map(c => c[1])) + 1;
         // As large as the slot allows, so it can be told apart on a phone.
-        const big = Math.min(19, Math.floor(Math.min(62 / wide, 41 / tall)));
+        const big = Math.min(17, Math.floor(Math.min(58 / wide, 40 / tall)));
         miniPiece(ctx, piece.shape, piece.rot, piece.paint, x + 34, y + 25, big);
         ctx.globalAlpha = 1;
         if (!env.touch) {

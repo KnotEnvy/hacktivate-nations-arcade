@@ -157,6 +157,8 @@ export class BlockDefenseGame extends BaseGame {
   private time = 0;
   private keepHurt = 0;
   private ending: Ending | null = null;
+  /** Points this sitting at the sheet has earned, wave by wave. */
+  private sheetGain = 0;
   private helpOpen = false;
   private desk: Layer | null = null;
 
@@ -262,6 +264,7 @@ export class BlockDefenseGame extends BaseGame {
       event: event => this.onSimEvent(event),
       cleared: world => {
         const gained = this.campaign.waveCleared(world);
+        this.sheetGain += gained;
         this.audio.play('wave');
         this.refreshScore();
         this.battle?.say(
@@ -280,6 +283,7 @@ export class BlockDefenseGame extends BaseGame {
     this.focus = null;
     this.hover = null;
     this.ending = null;
+    this.sheetGain = 0;
     this.keepHurt = 0;
     this.table.confirmScrap = false;
     this.audio.play('scratch');
@@ -323,7 +327,8 @@ export class BlockDefenseGame extends BaseGame {
   private onSheetEnd(world: World): void {
     const result = this.campaign.finished(world);
     this.refreshScore();
-    this.ending = { result, t: 0 };
+    const gained = this.sheetGain + result.gained;
+    this.ending = { result: { ...result, gained }, t: 0 };
     this.endGameOutcome = result.won ? 'completed' : 'died';
     this.audio.play(result.won || result.endless ? 'win' : 'lose');
   }

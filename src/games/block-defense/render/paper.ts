@@ -2,7 +2,7 @@
 // whatever has been left lying on it. Still parts are painted once per sheet.
 
 import { createRng } from '@/games/shared/fx/juice';
-import type { MapDef } from '../content/maps';
+import { MAPS, type MapDef } from '../content/maps';
 import { cellAt, colOf, inside, rowOf, type Layout } from '../sim/board';
 import { LAMP_REACH } from '../sim/effective';
 import { COLS, ROWS, type Terrain } from '../sim/types';
@@ -415,6 +415,47 @@ function door(ctx: Ctx, cell: number, number: number): void {
   }
 }
 
+/**
+ * The draughtsman's working: dimension lines and a title block, faint enough
+ * to sit under everything that matters.
+ */
+function annotations(ctx: Ctx, map: MapDef, number: number): void {
+  const { x, y, w, h } = BOARD;
+  ctx.strokeStyle = 'rgba(219,233,255,0.3)';
+  ctx.lineWidth = 1;
+  const arrow = (ax: number, ay: number, bx: number, by: number) => {
+    const a = Math.atan2(by - ay, bx - ax);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    for (const [px, py, turn] of [
+      [ax, ay, a],
+      [bx, by, a + Math.PI],
+    ]) {
+      ctx.moveTo(px + Math.cos(turn + 0.4) * 8, py + Math.sin(turn + 0.4) * 8);
+      ctx.lineTo(px, py);
+      ctx.lineTo(px + Math.cos(turn - 0.4) * 8, py + Math.sin(turn - 0.4) * 8);
+    }
+    ctx.stroke();
+  };
+  arrow(x + CELL * 0.5, y + h - 14, x + CELL * 5.5, y + h - 14);
+  arrow(x + 14, y + CELL * 0.5, x + 14, y + CELL * 4.5);
+  const note = { size: 13, weight: 600, color: 'rgba(219,233,255,0.5)' };
+  text(ctx, 'five squares', x + CELL * 3, y + h - 27, {
+    ...note,
+    align: 'center',
+  });
+  const bw = CELL * 4;
+  const bx = x + w - bw - 6;
+  const by = y + h - 40;
+  frame(ctx, bx, by, bw, 34, 2, 'rgba(219,233,255,0.36)', 1);
+  text(ctx, map.name.toUpperCase(), bx + 8, by + 11, {
+    ...note,
+    max: bw - 16,
+  });
+  text(ctx, `Sheet ${number} of 10`, bx + 8, by + 25, note);
+}
+
 /** Everything that never moves on one sheet. */
 export function paintSheet(map: MapDef, layout: Layout): Layer {
   const layer = makeLayer(800, 600);
@@ -437,6 +478,8 @@ export function paintSheet(map: MapDef, layout: Layout): Layer {
     ctx.fillRect(-18, -6, 36, 12);
     ctx.restore();
   }
+
+  annotations(ctx, map, MAPS.indexOf(map) + 1);
 
   if (map.rule === 'lamps') {
     ctx.fillStyle = 'rgba(4,8,24,0.42)';
