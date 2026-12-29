@@ -53,17 +53,18 @@ function softBubble(
   ctx.fill();
 }
 
-function wall(): Layer {
-  return makeLayer(WIDTH, HEIGHT, ctx => {
-    const g = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+function wall(height = HEIGHT): Layer {
+  const sideways = height === HEIGHT;
+  return makeLayer(WIDTH, height, ctx => {
+    const g = ctx.createLinearGradient(0, 0, 0, height);
     g.addColorStop(0, '#14244a');
     g.addColorStop(0.55, '#2a2a66');
     g.addColorStop(1, '#3d2a64');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.fillRect(0, 0, WIDTH, height);
     // Glazed tiles.
     const rng = createRng(21);
-    for (let row = 0; row < 15; row++) {
+    for (let row = 0; row < Math.ceil(height / 42); row++) {
       for (let col = -1; col < 18; col++) {
         const x = col * 50 + (row % 2) * 25;
         const y = row * 42;
@@ -74,6 +75,8 @@ function wall(): Layer {
         ctx.fillRect(x + 8, y + 5, 20, 2);
       }
     }
+    // The upright tank covers the margins the bubbles and pipes live in.
+    if (!sideways) return;
     for (let i = 0; i < 18; i++) {
       softBubble(
         ctx,
@@ -129,6 +132,7 @@ function frame(): Layer {
 export class Scene {
   private readonly back = wall();
   private readonly front = frame();
+  private tall: Layer | null = null;
   private readonly depth = new TankDepth();
   private readonly drifters = Array.from({ length: 7 }, (_, i) => {
     const rng = createRng(70 + i);
@@ -143,21 +147,41 @@ export class Scene {
     softBubble(ctx, 32, 32, 30, 0.5)
   );
 
+  /** The wall of the upright works, in canvas coordinates. */
+  drawTallWall(ctx: Ctx, height: number): void {
+    if (this.tall?.h !== height) this.tall = wall(height);
+    blit(ctx, this.tall, 0, 0);
+  }
+
   drawBack(ctx: Ctx, time: number, tension: number, lean = 0): void {
     blit(ctx, this.back, 0, 0);
-    const still = getPlayerSettings().reducedMotion;
-    this.depth.draw(ctx, still ? 0 : time, still ? 0 : lean);
+    this.drawDepth(ctx, time, lean);
     for (const d of this.drifters) {
       const y = 620 - ((time * d.speed + d.offset) % 700);
       const x = d.x + Math.sin(time * 0.7 + d.offset) * 8;
       ctx.drawImage(this.soft.canvas, x - d.r, y - d.r, d.r * 2, d.r * 2);
     }
-    if (tension > 0.45) {
-      // The whole room warms as the line gets close.
-      const beat = 0.75 + Math.sin(time * 6) * 0.25;
-      ctx.fillStyle = `rgba(255, 60, 90, ${(tension - 0.45) * 0.3 * beat})`;
-      ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
-    }
+    this.drawAlarm(ctx, time, tension, -20, HEIGHT + 20);
+  }
+
+  /** The water inside the tank. */
+  drawDepth(ctx: Ctx, time: number, lean: number): void {
+    const still = getPlayerSettings().reducedMotion;
+    this.depth.draw(ctx, still ? 0 : time, still ? 0 : lean);
+  }
+
+  /** The whole room warms as the line gets close. */
+  drawAlarm(
+    ctx: Ctx,
+    time: number,
+    tension: number,
+    top: number,
+    bottom: number
+  ): void {
+    if (tension <= 0.45) return;
+    const beat = 0.75 + Math.sin(time * 6) * 0.25;
+    ctx.fillStyle = `rgba(255, 60, 90, ${(tension - 0.45) * 0.3 * beat})`;
+    ctx.fillRect(-20, top, WIDTH + 40, bottom - top);
   }
 
   /** The press: a brass plate on two pistons. `drop` is in rows, eased. */
@@ -213,18 +237,26 @@ export class Scene {
     blit(ctx, this.front, 0, 0);
   }
 
-  drawWater(ctx: Ctx, time: number): void {
+  /** `floor` is how far down the trough reaches. */
+  drawWater(ctx: Ctx, time: number, floor = HEIGHT): void {
     for (let layer = 0; layer < 2; layer++) {
       ctx.fillStyle = layer ? '#2e6f9e' : 'rgba(127, 224, 232, 0.55)';
+      if (layer && floor > HEIGHT) {
+        // A deeper trough darkens towards its foot.
+        const deep = ctx.createLinearGradient(0, HEIGHT, 0, floor);
+        deep.addColorStop(0, '#2e6f9e');
+        deep.addColorStop(1, '#122b57');
+        ctx.fillStyle = deep;
+      }
       ctx.beginPath();
-      ctx.moveTo(0, HEIGHT);
+      ctx.moveTo(0, floor);
       for (let x = 0; x <= WIDTH; x += 20) {
         const y =
           (layer ? 590 : 584) +
           Math.sin(x * 0.045 + time * (layer ? -1.6 : 2.2)) * 3;
         ctx.lineTo(x, y);
       }
-      ctx.lineTo(WIDTH, HEIGHT);
+      ctx.lineTo(WIDTH, floor);
       ctx.closePath();
       ctx.fill();
     }
@@ -265,8 +297,8 @@ export class Scene {
     ctx.restore();
   }
 
-  drawDish(ctx: Ctx): void {
-    const { x, y, r } = DISH;
+  drawDish(ctx: Ctx, dish: { x: number; y: number; r: number } = DISH): void {
+    const { x, y, r } = dish;
     disc(ctx, x, y + 3, r, 'rgba(6, 8, 28, 0.5)');
     disc(ctx, x, y, r, BRASS_LO);
     disc(ctx, x, y, r - 3, BRASS);

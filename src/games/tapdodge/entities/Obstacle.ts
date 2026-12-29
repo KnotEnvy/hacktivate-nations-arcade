@@ -113,8 +113,11 @@ export class Obstacle {
 
   // ------------------------------------------------------------ render
 
-  /** `compact`: a phone screen, where the beam's HIGH/LOW must be bigger. */
-  render(ctx: CanvasRenderingContext2D, compact = false): void {
+  /**
+   * `compact`: a phone screen, where the beam's HIGH/LOW must be bigger.
+   * `inside`: a road with no shoulders, so the tags sit on the beam's ends.
+   */
+  render(ctx: CanvasRenderingContext2D, compact = false, inside = false): void {
     if (this.destroyed) return;
     ctx.save();
     switch (this.kind) {
@@ -131,7 +134,7 @@ export class Obstacle {
         this.renderDrifter(ctx);
         break;
       case 'laser':
-        this.renderLaser(ctx, compact);
+        this.renderLaser(ctx, compact, inside);
         break;
     }
     ctx.restore();
@@ -269,7 +272,8 @@ export class Obstacle {
   // standing on the road, HIGH an open frame held up with air underneath.
   private renderLaser(
     ctx: CanvasRenderingContext2D,
-    compact: boolean
+    compact: boolean,
+    inside: boolean
   ): void {
     const high = this.band === 'high';
     const cy = this.y + this.h / 2;
@@ -289,10 +293,16 @@ export class Obstacle {
 
     // The band marker on both shoulders, naming the move. LOW is a filled
     // plate at road level, HIGH an outlined one raised above its beam.
-    const pw = compact ? 82 : 56;
-    const ph = compact ? 48 : 32;
-    const py = high ? cy - ph + 4 : cy - ph / 2;
-    for (const tx of compact ? [x0 - 91, x1 + 9] : [x0 - 66, x1 + 10]) {
+    const pw = inside ? 94 : compact ? 82 : 56;
+    const ph = inside ? 56 : compact ? 48 : 32;
+    // Inside the road a LOW tag sits below its beam, clear of the chevrons.
+    const py = high ? cy - ph + 4 : inside ? cy - 6 : cy - ph / 2;
+    const at = inside
+      ? [x0 + 2, x1 - pw - 2]
+      : compact
+        ? [x0 - 91, x1 + 9]
+        : [x0 - 66, x1 + 10];
+    for (const tx of at) {
       platePath(ctx, tx, py, pw, ph, 5);
       ctx.fillStyle = high ? HAZARD.body : HAZARD.signal;
       ctx.fill();
@@ -302,10 +312,10 @@ export class Obstacle {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = high ? HAZARD.signalSoft : HAZARD.body;
-      ctx.font = sansFont(compact ? 16 : 10, 800);
+      ctx.font = sansFont(inside ? 23 : compact ? 16 : 10, 800);
       ctx.fillText(high ? 'HIGH' : 'LOW', tx + pw / 2, py + ph * 0.28);
       ctx.fillStyle = high ? '#ffffff' : HAZARD.body;
-      ctx.font = sansFont(compact ? 22 : 14, 800);
+      ctx.font = sansFont(inside ? 28 : compact ? 22 : 14, 800);
       ctx.fillText(high ? 'DUCK' : 'JUMP', tx + pw / 2, py + ph * 0.7);
     }
   }

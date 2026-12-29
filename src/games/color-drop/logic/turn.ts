@@ -450,6 +450,63 @@ export function playSwap(
   return waves;
 }
 
+/** What the first blast of a special swap is sure to take. */
+export interface Preview {
+  points: number;
+  /** Layers of sugar crust it breaks. */
+  crust: number;
+  /** The colour of every drop it takes. */
+  colors: number[];
+  /** The coin flips may hand it more than this. */
+  open: boolean;
+}
+
+/**
+ * The blast a swap would set off, worked out before the move. Nothing on the
+ * tray moves and nothing is drawn from the dispenser, so asking changes
+ * nothing. Refills and the falls after them are not foreseen. Null when the
+ * swap would set no special off.
+ */
+export function previewSwap(board: Board, from: Pos, to: Pos): Preview | null {
+  if (!swapWorks(board.grid, from, to)) return null;
+  const grid: Grid = board.grid.map(row => row.map(d => d && { ...d }));
+  const chain = new Chain(grid);
+  swapCells(grid, from, to);
+  const moved = grid[to.r][to.c]!;
+  const other = grid[from.r][from.c]!;
+  const clearing = new Clearing(grid);
+  let born = 0;
+  let open = false;
+  if (isCombo(moved, other)) {
+    const primed: Wave['primed'] = [];
+    const still = { rng: () => 0 } as Dispenser;
+    combine({ grid, crust: board.crust }, still, clearing, to, from, primed);
+    // Which way a primed line runs is a coin flip, so count the drop alone.
+    for (const p of primed) {
+      if (p.special === 'bomb') continue;
+      grid[p.pos.r][p.pos.c]!.special = 'none';
+      open = true;
+    }
+  } else {
+    for (const match of findMatches(grid)) {
+      for (const p of match.cells) clearing.take(p, 0);
+      if (match.makes !== 'none') born++;
+    }
+  }
+  clearing.chain();
+  if (!clearing.effects.length) return null;
+  const cleared = [...clearing.cells.values()];
+  const step = Math.max(1, chain.extend(cleared, true));
+  return {
+    points: Math.floor(
+      (cleared.length * DROP_POINTS + born * SPECIAL_POINTS) * multiplier(step)
+    ),
+    crust: cleared.filter(c => board.crust[c.pos.r][c.pos.c] > 0).length,
+    colors: cleared.map(c => c.drop.color),
+    open,
+  };
+}
+
 /**
  * The end-of-level boil over: each unused move turns a drop into a line
  * clearer, and they all go off. It pays more the longer it runs, but nobody

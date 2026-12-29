@@ -15,12 +15,18 @@
 ## Tap Dodge, Memory and Snake
 
 - Tap Dodge dropped its background effects, obstacle glows, after-images and lane warnings for readability. High and low beams share a color on purpose; tell them apart by shape. It hops on release so a swipe doesn't also hop.
+- Tap Dodge upright keeps every rule on the 800×600 highway and only draws it onto a taller road (`systems/upright.ts`): the road ahead is stretched, so a row still arrives after the same time. Don't move a spawn line or a speed for the tall layout.
 - Memory has no shuffle power-up because it punishes memorizing.
 - Snake's golden apple is undecided: amber means currency, and it would raise payouts.
 
 ## Standing still
 
 - Tap Dodge and Breakout pay for pickups only if the player has moved recently (`IDLE_PAYS_FOR`). Measure an active player before shortening it: at 5s Tap Dodge took 11% from players who were only waiting out rows.
+
+## Tower Builder
+
+- A missed first floor gets one more try, once a run, before the safety net is used. A sliver landing always pays at least 1.
+- Upright, the 800×600 world is only drawn lower on a taller sheet (`render/tall.ts`), so fall time and swing are the same on every screen. Keep rules in `core/` unaware of the canvas height.
 
 ## Minesweeper
 

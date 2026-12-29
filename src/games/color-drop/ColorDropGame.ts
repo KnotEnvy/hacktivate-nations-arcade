@@ -21,24 +21,38 @@ import {
   type Pos,
 } from './logic/board';
 import { ColorRun } from './logic/run';
-import { noCrust, type Wave } from './logic/turn';
+import { noCrust, previewSwap, type Wave } from './logic/turn';
 import {
   drawBanner,
   drawOrder,
   drawShortfall,
   drawSummary,
+  drawTallSummary,
   type Summary,
 } from './render/cards';
-import { HEAT_WORDS, drawHud } from './render/hud';
+import {
+  HEAT_WORDS,
+  drawGains,
+  drawHud,
+  drawTallHud,
+  gainFor,
+  type Gain,
+  type HudModel,
+} from './render/hud';
 import {
   CELL,
   CREAM,
+  HEIGHT,
   HINT_AREA,
   PLUM,
   TRAY,
   cellAt,
   centre,
+  tallLayout,
+  toTray,
+  type Tall,
 } from './render/layout';
+import { drawDrop } from './render/art';
 import { TrayView } from './render/tray';
 import { createColorSave, parseColorSave, type ColorSave } from './state/save';
 import { Fx } from './view/fx';
@@ -85,6 +99,9 @@ interface Held {
   id: number;
 }
 
+/** A gain, tagged on the drop the chosen one would swap with. */
+type Tag = Gain & { x: number; y: number };
+
 export class ColorDropGame extends BaseGame {
   manifest: GameManifest = {
     id: 'color-drop',
@@ -130,6 +147,9 @@ export class ColorDropGame extends BaseGame {
   private notice = 0;
   /** False until one frame has been sampled, so a held key is not a press. */
   private armed = false;
+  /** The upright cabinet, or null for the 4:3 one. */
+  private tall: Tall | null = null;
+  private tags: { key: string; list: Tag[] } = { key: '', list: [] };
 
   protected onInit(): void {
     this.endGameSound = null;
@@ -138,7 +158,24 @@ export class ColorDropGame extends BaseGame {
     this.touch =
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    this.fitScreen();
     this.begin();
+  }
+
+  /**
+   * Switches cabinets when the screen is turned, mid-run or not. The shell
+   * resizes the canvas; a taller one than 4:3 means the upright cabinet.
+   */
+  private fitScreen(): void {
+    const height = this.canvas.height > HEIGHT ? this.canvas.height : null;
+    if (height === (this.tall?.height ?? null)) return;
+    this.tall = height ? tallLayout(height) : null;
+    // A drag under way was measured on the old picture.
+    this.drag = null;
+  }
+
+  protected onResize(): void {
+    this.fitScreen();
   }
 
   private begin(): void {
@@ -150,6 +187,7 @@ export class ColorDropGame extends BaseGame {
     this.coach = true;
     this.phase = 0;
     this.notice = 0;
+    this.tags = { key: '', list: [] };
     this.keyboard = false;
     this.cursor = { r: 3, c: 3 };
     this.score = 0;
@@ -188,6 +226,7 @@ export class ColorDropGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     this.tracker.update(this.services.input, CODES, dt);
     if (this.tracker.isTouch()) this.touch = true;
     this.time += dt;
@@ -336,8 +375,20 @@ export class ColorDropGame extends BaseGame {
     }
   }
 
+  /** True when the canvas point asks for a hint. */
+  private asksHint(p: { x: number; y: number }): boolean {
+    const area = this.tall?.hint ?? HINT_AREA;
+    return (
+      p.x >= area.x &&
+      p.x <= area.x + area.w &&
+      p.y >= area.y &&
+      p.y <= area.y + area.h
+    );
+  }
+
   private readPointer(): void {
-    const at = this.tracker.pointerPosition();
+    const screen = this.tracker.pointerPosition();
+    const at = toTray(this.tall, screen);
     if (this.tracker.rightJustPressed()) {
       this.selected = null;
       return;
@@ -345,12 +396,7 @@ export class ColorDropGame extends BaseGame {
     if (this.tracker.pointerJustPressed()) {
       this.keyboard = false;
       this.drag = null;
-      if (
-        at.x >= HINT_AREA.x &&
-        at.x <= HINT_AREA.x + HINT_AREA.w &&
-        at.y >= HINT_AREA.y &&
-        at.y <= HINT_AREA.y + HINT_AREA.h
-      ) {
+      if (this.asksHint(screen)) {
         this.showHint(true);
         return;
       }
@@ -371,7 +417,7 @@ export class ColorDropGame extends BaseGame {
       return;
     }
     if (!this.drag) return;
-    const down = this.tracker.pointerDownPosition();
+    const down = toTray(this.tall, this.tracker.pointerDownPosition());
     const dx = at.x - down.x;
     const dy = at.y - down.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) > DRAG) {
@@ -572,7 +618,20 @@ export class ColorDropGame extends BaseGame {
 
   // ---- drawing -----------------------------------------------------------------
 
-  private drawBoard(ctx: CanvasRenderingContext2D): void {
+  /** Puts the 4:3 tray's coordinates onto whichever cabinet is up. */
+  private inTray(ctx: CanvasRenderingContext2D, draw: () => void): void {
+    if (!this.tall) {
+      draw();
+      return;
+    }
+    ctx.save();
+    ctx.translate(this.tall.dx, this.tall.dy);
+    ctx.scale(this.tall.scale, this.tall.scale);
+    draw();
+    ctx.restore();
+  }
+
+  private drawBoard(ctx: CanvasRenderingContext2D, tags: Tag[]): void {
     ctx.save();
     this.fx.shake.apply(ctx);
     this.tray.drawCrust(ctx, this.shownCrust);
@@ -585,10 +644,69 @@ export class ColorDropGame extends BaseGame {
       playing ? this.hint : null
     );
     if (playing) this.drawMarks(ctx);
-    this.tray.drawDrips(ctx, this.time);
+    this.tray.drawDrips(ctx, this.time, this.tall);
     this.fx.drawOver(ctx);
+    this.drawHeld(ctx);
+    drawGains(ctx, tags);
     this.fx.drawText(ctx);
     ctx.restore();
+  }
+
+  /**
+   * What a special swap would add to the goal, for each neighbour of the
+   * chosen drop, or for the move the hint is showing.
+   */
+  private gains(): Tag[] {
+    if (this.gameState !== 'playing' || this.stage.busy) return [];
+    const from = this.selected?.cell ?? this.hint?.[0];
+    if (!from) return [];
+    const only = this.selected ? null : this.hint![1];
+    const { run } = this;
+    const key = [
+      run.level,
+      run.moves,
+      this.stage.idAt(from),
+      only ? this.stage.idAt(only) : '',
+    ].join(':');
+    if (key === this.tags.key) return this.tags.list;
+    const list: Tag[] = [];
+    const neighbours = only
+      ? [only]
+      : [
+          { r: from.r - 1, c: from.c },
+          { r: from.r + 1, c: from.c },
+          { r: from.r, c: from.c - 1 },
+          { r: from.r, c: from.c + 1 },
+        ].filter(p => inside(p.r, p.c));
+    for (const to of neighbours) {
+      const preview = previewSwap(run.board, from, to);
+      if (!preview) continue;
+      list.push({
+        ...gainFor(run.spec.goal, preview),
+        x: TRAY.x + to.c * CELL + CELL / 2,
+        y: TRAY.y + to.r * CELL + CELL / 2,
+      });
+    }
+    this.tags = { key, list };
+    return list;
+  }
+
+  /** A finger hides the drop it holds, so the upright cabinet shows it above. */
+  private drawHeld(ctx: CanvasRenderingContext2D): void {
+    if (!this.tall || !this.touch || !this.drag) return;
+    if (!this.tracker.pointerDown()) return;
+    const drop = this.run.grid[this.drag.from.r][this.drag.from.c];
+    if (!drop) return;
+    const at = centre(this.drag.from);
+    const y = at.y - CELL * 1.35;
+    ctx.fillStyle = CREAM;
+    ctx.strokeStyle = PLUM;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(at.x, y, CELL * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    drawDrop(ctx, drop.color, drop.special, at.x, y, 1.15);
   }
 
   /** The keyboard cursor and the ring round a chosen drop. */
@@ -616,6 +734,21 @@ export class ColorDropGame extends BaseGame {
     }
   }
 
+  /** The one line of words above the tray. */
+  private drawLine(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    font: string,
+    y: number
+  ): void {
+    ctx.textAlign = 'center';
+    ctx.font = font;
+    ctx.fillStyle = CREAM;
+    const x = this.tall ? 400 : TRAY.x + TRAY.size / 2;
+    ctx.fillText(text, x, this.tall?.lineY ?? y);
+    ctx.textAlign = 'left';
+  }
+
   private drawTopLine(ctx: CanvasRenderingContext2D): void {
     let text = '';
     if (this.notice > 0) text = 'No moves left in the tray. Stirred!';
@@ -625,20 +758,12 @@ export class ColorDropGame extends BaseGame {
         : 'Drag a drop, or use arrows and Space';
     }
     if (!text) return;
-    ctx.textAlign = 'center';
-    ctx.font = sansFont(21, 800);
-    ctx.fillStyle = CREAM;
-    ctx.fillText(text, TRAY.x + TRAY.size / 2, 28);
-    ctx.textAlign = 'left';
+    this.drawLine(ctx, text, sansFont(this.tall ? 32 : 21, 800), 28);
   }
 
-  protected onRender(ctx: CanvasRenderingContext2D): void {
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    this.tray.drawBench(ctx);
-    this.drawBoard(ctx);
+  private hud(tags: Tag[]): HudModel {
     const spec = this.run.spec;
-    drawHud(ctx, {
+    return {
       level: spec.level,
       goal: spec.goal,
       have: this.shownHave,
@@ -649,36 +774,57 @@ export class ColorDropGame extends BaseGame {
       best: this.save.bestScore,
       time: this.time,
       hintReady: this.gameState === 'playing' && !this.stage.busy,
-    });
+      gains: tags,
+    };
+  }
+
+  protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    this.tray.drawBench(ctx, this.tall);
+    const tags = this.gains();
+    this.inTray(ctx, () => this.drawBoard(ctx, tags));
+    if (this.tall) drawTallHud(ctx, this.hud(tags), this.tall);
+    else drawHud(ctx, this.hud(tags));
     this.drawTopLine(ctx);
+    const spec = this.run.spec;
     if (this.gameState === 'won' && !this.boiled) {
-      drawBanner(
-        ctx,
-        `LEVEL ${spec.level} DONE`,
-        this.run.moves > 0
-          ? `${this.run.moves} spare moves boil over!`
-          : 'With nothing to spare!',
-        Math.min(1, this.phase / 0.2)
+      this.inTray(ctx, () =>
+        drawBanner(
+          ctx,
+          `LEVEL ${spec.level} DONE`,
+          this.run.moves > 0
+            ? `${this.run.moves} spare moves boil over!`
+            : 'With nothing to spare!',
+          Math.min(1, this.phase / 0.2)
+        )
       );
     } else if (this.gameState === 'order') {
-      drawOrder(
-        ctx,
-        spec,
-        Math.min(1, this.phase / 0.3),
-        this.touch ? 'Tap to start' : 'Click or press Space'
+      this.inTray(ctx, () =>
+        drawOrder(
+          ctx,
+          spec,
+          Math.min(1, this.phase / 0.3),
+          this.touch ? 'Tap to start' : 'Click or press Space',
+          this.tall ? 20 : undefined
+        )
       );
     } else if (this.gameState === 'ending') {
-      drawShortfall(ctx, spec, this.run.have, Math.min(1, this.phase / 0.35));
+      this.inTray(ctx, () =>
+        drawShortfall(ctx, spec, this.run.have, Math.min(1, this.phase / 0.35))
+      );
     } else if (
       this.gameState === 'playing' &&
       this.run.moves === 0 &&
       !this.run.goalMet
     ) {
-      ctx.textAlign = 'center';
-      ctx.font = displayFont(30, 800);
-      ctx.fillStyle = CREAM;
-      ctx.fillText('LAST MOVE', TRAY.x + TRAY.size / 2, 30);
-      ctx.textAlign = 'left';
+      this.drawLine(
+        ctx,
+        'LAST MOVE',
+        displayFont(this.tall ? 42 : 30, 800),
+        30
+      );
     }
   }
 
@@ -705,13 +851,17 @@ export class ColorDropGame extends BaseGame {
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    this.tray.drawBench(ctx);
-    this.tray.drawCrust(ctx, this.run.board.crust);
-    this.stage.draw(ctx, this.time, null, null);
-    this.tray.drawDrips(ctx, this.time);
-    drawSummary(ctx, this.summary());
+    this.tray.drawBench(ctx, this.tall);
+    this.inTray(ctx, () => {
+      this.tray.drawCrust(ctx, this.run.board.crust);
+      this.stage.draw(ctx, this.time, null, null);
+      this.tray.drawDrips(ctx, this.time, this.tall);
+    });
+    if (this.tall) drawTallSummary(ctx, this.summary(), this.tall.height);
+    else drawSummary(ctx, this.summary());
   }
 
   // ---- run lifecycle -------------------------------------------------------------

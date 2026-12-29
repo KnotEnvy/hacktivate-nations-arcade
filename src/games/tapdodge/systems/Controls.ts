@@ -57,6 +57,8 @@ export class Controls {
   readonly tracker = new PressTracker();
   private dragging = false;
   private gestureUsed = false;
+  /** Screen x to road x, where the road is drawn wider than it is. */
+  roadX: (x: number) => number = x => x;
 
   reset(): void {
     this.tracker.reset();
@@ -101,14 +103,14 @@ export class Controls {
         this.gestureUsed = true;
         t.rearmSwipe();
       } else if (this.dragging) {
-        out.steer = laneAt(p.x);
+        out.steer = laneAt(this.roadX(p.x));
         // Keep sideways travel from masking a later flick: re-anchor while
         // the motion is horizontal, so a swipe measures only itself.
         if (Math.abs(dx) >= Math.abs(dy)) t.rearmSwipe();
       } else if (Math.abs(dx) >= DRAG_PX && Math.abs(dx) > Math.abs(dy)) {
         this.dragging = true;
         this.gestureUsed = true;
-        out.steer = laneAt(p.x);
+        out.steer = laneAt(this.roadX(p.x));
         t.rearmSwipe();
       }
     }

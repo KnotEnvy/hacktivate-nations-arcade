@@ -29,6 +29,7 @@ import {
   mulberry32,
 } from './layout';
 import { RUSH_HOT, ZONES, ZoneStyle } from './palette';
+import { SCALE, toScreen, type Upright } from './upright';
 
 const FADE_SECONDS = 1;
 const SCENERY_PARALLAX = 0.45;
@@ -136,6 +137,8 @@ export class Backdrop {
   bigType = false;
   /** No flashing wanted: the RUSH rails glow steadily instead of pulsing. */
   steady = false;
+  /** The taller road, while the phone is upright. */
+  upright: Upright | null = null;
 
   /**
    * Paint text across the lanes at the far end of the road; `lead` holds it
@@ -153,10 +156,12 @@ export class Backdrop {
 
   update(dt: number, dy: number): void {
     if (this.fade < 1) this.fade = Math.min(1, this.fade + dt / FADE_SECONDS);
-    this.sceneryY = (this.sceneryY + dy * SCENERY_PARALLAX) % VIEW_H;
-    this.dashY = (this.dashY + dy) % 62;
+    // A stretched road runs faster under the eye, scenery and all.
+    const seen = dy * (this.upright?.scroll ?? 1);
+    this.sceneryY = (this.sceneryY + seen * SCENERY_PARALLAX) % VIEW_H;
+    this.dashY = (this.dashY + seen) % 62;
     for (const s of this.specks) {
-      s.y += dy * s.depth;
+      s.y += seen * s.depth;
       if (s.y > VIEW_H) s.y -= VIEW_H;
     }
     for (const p of this.paints) p.y += dy;
@@ -170,7 +175,7 @@ export class Backdrop {
 
     if (rushBlend > 0) {
       ctx.fillStyle = rgba(rgbOf(RUSH_HOT), 0.05 * rushBlend);
-      ctx.fillRect(ROAD_X, 0, ROAD_W, VIEW_H);
+      ctx.fillRect(this.screenX(ROAD_X), 0, this.screenW(ROAD_W), this.height);
     }
 
     this.drawDividers(ctx);
@@ -182,30 +187,51 @@ export class Backdrop {
 
   // ------------------------------------------------------------ layers
 
+  private get height(): number {
+    return this.upright?.height ?? VIEW_H;
+  }
+
+  private screenX(x: number): number {
+    return this.upright ? x * SCALE + this.upright.dx : x;
+  }
+
+  private screenW(w: number): number {
+    return this.upright ? w * SCALE : w;
+  }
+
   private drawZone(
     ctx: CanvasRenderingContext2D,
     zone: number,
     alpha: number
   ): void {
     const style = ZONES[zone];
+    const up = this.upright;
+    const height = this.height;
     ctx.save();
     ctx.globalAlpha = alpha;
-    const base = this.base(zone);
+    const base = up ? null : this.base(zone);
     if (base) ctx.drawImage(base, 0, 0);
-    else this.paintBase(ctx, style);
+    else this.paintBase(ctx, style, height, !up);
 
     ctx.fillStyle = style.detail;
     for (const s of this.specks) {
       ctx.globalAlpha = alpha * (0.12 + s.depth * 0.6);
-      ctx.fillRect(s.x, s.y, s.size, s.size);
+      for (let y = s.y; y < height; y += VIEW_H) {
+        ctx.fillRect(s.x, y, s.size, s.size);
+      }
     }
     ctx.globalAlpha = alpha;
 
     const strip = this.strip(zone);
-    const off = this.sceneryY;
     if (strip) {
-      ctx.drawImage(strip, 0, off - VIEW_H);
-      ctx.drawImage(strip, 0, off);
+      for (let y = this.sceneryY - VIEW_H; y < height; y += VIEW_H) {
+        ctx.drawImage(strip, 0, y);
+      }
+    }
+    // The wider upright road is laid over the scenery's inner edge.
+    if (up) {
+      ctx.fillStyle = style.road;
+      ctx.fillRect(this.screenX(ROAD_X), 0, this.screenW(ROAD_W), height);
     }
     ctx.restore();
   }
@@ -218,9 +244,9 @@ export class Backdrop {
     ctx.lineDashOffset = -this.dashY;
     ctx.beginPath();
     for (let i = 1; i < LANES; i++) {
-      const x = ROAD_X + i * LANE_W;
+      const x = this.screenX(ROAD_X + i * LANE_W);
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, VIEW_H);
+      ctx.lineTo(x, this.height);
     }
     ctx.stroke();
     ctx.setLineDash([]);
@@ -235,12 +261,14 @@ export class Backdrop {
   ): void {
     const glowA = 0.16 + 0.22 * rushBlend * pulse;
     ctx.save();
-    for (const x of [ROAD_X, ROAD_X + ROAD_W]) {
+    const left = this.screenX(ROAD_X);
+    const right = this.screenX(ROAD_X + ROAD_W);
+    for (const x of [left, right]) {
       ctx.strokeStyle = rgba(accent, glowA);
       ctx.lineWidth = 9;
       ctx.beginPath();
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, VIEW_H);
+      ctx.lineTo(x, this.height);
       ctx.stroke();
       ctx.strokeStyle = rgba(accent, 0.95);
       ctx.lineWidth = 2;
@@ -248,9 +276,9 @@ export class Backdrop {
     }
     // Reflector studs riding the rails with the road.
     ctx.fillStyle = rgba(accent, 0.8);
-    for (let y = (this.dashY * 2) % 124; y < VIEW_H; y += 62) {
-      ctx.fillRect(ROAD_X - 7, y, 3, 8);
-      ctx.fillRect(ROAD_X + ROAD_W + 4, y, 3, 8);
+    for (let y = (this.dashY * 2) % 124; y < this.height; y += 62) {
+      ctx.fillRect(left - 7, y, 3, 8);
+      ctx.fillRect(right + 4, y, 3, 8);
     }
     ctx.restore();
   }
@@ -261,34 +289,32 @@ export class Backdrop {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const cx = ROAD_X + ROAD_W / 2;
+    const up = this.upright;
     for (const p of this.paints) {
+      const y = up ? toScreen(up, cx, p.y).y : p.y;
+      const shown = up ? paintFade(p.y) : 1;
       // Bright on a dark edge, so the name reads against every zone's road.
-      ctx.globalAlpha = 0.92;
+      ctx.globalAlpha = 0.92 * shown;
       ctx.fillStyle = p.color;
       ctx.strokeStyle = 'rgba(2, 4, 10, 0.9)';
       ctx.lineWidth = 7;
       ctx.lineJoin = 'round';
       ctx.font = displayFont(44, 800);
-      ctx.strokeText(p.text, cx, p.y);
-      ctx.fillText(p.text, cx, p.y);
+      ctx.strokeText(p.text, cx, y);
+      ctx.fillText(p.text, cx, y);
       if (p.sub) {
-        ctx.font = displayFont(this.bigType ? 26 : 18, 700);
-        ctx.strokeText(p.sub, cx, p.y - 40);
+        const size = up ? 32 : this.bigType ? 26 : 18;
+        ctx.font = displayFont(size, 700);
+        ctx.strokeText(p.sub, cx, y - 40);
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(p.sub, cx, p.y - 40);
+        ctx.fillText(p.sub, cx, y - 40);
       }
       if (p.chevrons) {
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = 0.5 * shown;
         ctx.strokeStyle = p.color;
         for (let l = 0; l < LANES; l++) {
-          chevronPair(
-            ctx,
-            ROAD_X + LANE_W * (l + 0.5),
-            p.y + 46,
-            26,
-            'down',
-            4
-          );
+          const x = this.screenX(ROAD_X + LANE_W * (l + 0.5));
+          chevronPair(ctx, x, y + 46, 26, 'down', 4);
         }
       }
     }
@@ -307,14 +333,20 @@ export class Backdrop {
     return this.bases[zone];
   }
 
-  private paintBase(ctx: CanvasRenderingContext2D, style: ZoneStyle): void {
-    const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+  private paintBase(
+    ctx: CanvasRenderingContext2D,
+    style: ZoneStyle,
+    height = VIEW_H,
+    road = true
+  ): void {
+    const g = ctx.createLinearGradient(0, 0, 0, height);
     g.addColorStop(0, style.skyTop);
     g.addColorStop(1, style.skyBottom);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(0, 0, VIEW_W, height);
+    if (!road) return;
     ctx.fillStyle = rgba(rgbOf(style.road), 0.9);
-    ctx.fillRect(ROAD_X, 0, ROAD_W, VIEW_H);
+    ctx.fillRect(ROAD_X, 0, ROAD_W, height);
   }
 
   private strip(zone: number): HTMLCanvasElement | null {
@@ -327,6 +359,10 @@ export class Backdrop {
     return this.strips[zone];
   }
 }
+
+/** Road paint leaves as it passes under the ship. */
+const paintFade = (y: number): number =>
+  Math.max(0, Math.min(1, (DECK_Y + 90 - y) / 60));
 
 // ---------------------------------------------------------------- scenery
 //
