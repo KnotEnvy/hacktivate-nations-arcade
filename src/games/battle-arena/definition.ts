@@ -31,7 +31,7 @@ export const definition: GameDefinition = {
     { action: 'Dodge', keys: 'Space or Shift', touch: 'Dodge' },
     { action: 'Parry', keys: 'L or C', touch: 'Parry' },
     { action: 'Signature', keys: 'E, V or I', touch: 'Sig' },
-    { action: 'Lock target', keys: 'Q' },
+    { action: 'Lock target', keys: 'Q', touch: 'Automatic' },
     { action: 'Menus', keys: 'Arrows and Enter', touch: 'Tap' },
   ],
   touch: {
@@ -65,16 +65,106 @@ export const definition: GameDefinition = {
     },
   },
   achievements: [
-    goal('first-bout', 'First Sand', 'Win a bout in the colosseum', '🏟️', 'gameplay', 'arenaBoutsWon', 1, 50),
-    goal('parry-master', 'Read Like a Book', 'Parry 10 blows in one run', '🛡️', 'skill', 'arenaParries', 10, 150),
-    goal('crowd-darling', 'Crowd Darling', 'Fill the crowd favour meter', '🎭', 'skill', 'arenaPeakFavour', 100, 150),
-    goal('champion-slayer', 'Giant Among Sand', 'Fell a champion', '👑', 'progression', 'arenaChampions', 1, 200),
-    goal('grand-melee', 'Last of Eight', 'Win a melee against seven rivals', '⚔️', 'skill', 'arenaBiggestMelee', 7, 250),
-    goal('gauntlet', 'Sun-Crowned', 'Clear the gauntlet', '☀️', 'progression', 'arenaGauntletClears', 1, 400),
-    goal('tournament', 'Bracket Breaker', 'Win the tournament', '🏆', 'progression', 'arenaTournamentWins', 1, 300),
-    goal('survivor', 'Still Standing', 'Fell 30 rivals in one survival run', '⏳', 'skill', 'arenaSurvivalKos', 30, 300),
-    goal('roster', 'Many Hands', 'Win bouts with four different fighters', '🎽', 'collection', 'arenaFightersWon', 4, 200),
-    goal('untouched', 'Untouched', 'Win a bout without being hit', '🪶', 'skill', 'arenaFlawless', 1, 150),
+    goal(
+      'first-bout',
+      'First Sand',
+      'Win a bout in the colosseum',
+      '🏟️',
+      'gameplay',
+      'arenaBoutsWon',
+      1,
+      50
+    ),
+    goal(
+      'parry-master',
+      'Read Like a Book',
+      'Parry 10 blows in one run',
+      '🛡️',
+      'skill',
+      'arenaParries',
+      10,
+      150
+    ),
+    goal(
+      'crowd-darling',
+      'Crowd Darling',
+      'Fill the crowd favour meter',
+      '🎭',
+      'skill',
+      'arenaPeakFavour',
+      100,
+      150
+    ),
+    goal(
+      'champion-slayer',
+      'Giant Among Sand',
+      'Fell a champion',
+      '👑',
+      'progression',
+      'arenaChampions',
+      1,
+      200
+    ),
+    goal(
+      'grand-melee',
+      'Last of Eight',
+      'Win a melee against seven rivals',
+      '⚔️',
+      'skill',
+      'arenaBiggestMelee',
+      7,
+      250
+    ),
+    goal(
+      'gauntlet',
+      'Sun-Crowned',
+      'Clear the gauntlet',
+      '☀️',
+      'progression',
+      'arenaGauntletClears',
+      1,
+      400
+    ),
+    goal(
+      'tournament',
+      'Bracket Breaker',
+      'Win the tournament',
+      '🏆',
+      'progression',
+      'arenaTournamentWins',
+      1,
+      300
+    ),
+    goal(
+      'survivor',
+      'Still Standing',
+      'Fell 30 rivals in one survival run',
+      '⏳',
+      'skill',
+      'arenaSurvivalKos',
+      30,
+      300
+    ),
+    goal(
+      'roster',
+      'Many Hands',
+      'Win bouts with four different fighters',
+      '🎽',
+      'collection',
+      'arenaFightersWon',
+      4,
+      200
+    ),
+    goal(
+      'untouched',
+      'Untouched',
+      'Win a bout without being hit',
+      '🪶',
+      'skill',
+      'arenaFlawless',
+      1,
+      150
+    ),
   ],
   save: true,
 };

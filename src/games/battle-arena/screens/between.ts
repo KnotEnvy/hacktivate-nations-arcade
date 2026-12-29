@@ -64,7 +64,14 @@ export function drawIntro(
     const x = 400 - (all.length * wide) / 2 + i * wide + wide / 2;
     const y = 410 + (1 - k) * 60;
     const champ = !!r.boss;
-    slab(ctx, x - wide / 2 + 4, y - 130, wide - 8, 190, champ ? '#3a1630' : INK);
+    slab(
+      ctx,
+      x - wide / 2 + 4,
+      y - 130,
+      wide - 8,
+      190,
+      champ ? '#3a1630' : INK
+    );
     portrait(
       ctx,
       r.entrant.kind,
@@ -165,10 +172,7 @@ export function drawDraft(
       const a = (r / 12) * Math.PI * 2;
       ctx.beginPath();
       ctx.moveTo(x + 114, y + 58);
-      ctx.lineTo(
-        x + 114 + Math.cos(a) * 46,
-        y + 58 + Math.sin(a) * 46
-      );
+      ctx.lineTo(x + 114 + Math.cos(a) * 46, y + 58 + Math.sin(a) * 46);
       ctx.lineTo(
         x + 114 + Math.cos(a + 0.22) * 46,
         y + 58 + Math.sin(a + 0.22) * 46
@@ -302,16 +306,7 @@ export function drawBracket(
       portrait(ctx, e.kind, colourSet, x + 19, y + 64, 0.85, 1.1, 0, false);
       ctx.restore();
       ctx.globalAlpha = out ? 0.45 : 1;
-      text(
-        ctx,
-        mine ? 'YOU' : e.name,
-        x + 44,
-        y + 17,
-        14,
-        CREAM,
-        'left',
-        900
-      );
+      text(ctx, mine ? 'YOU' : e.name, x + 44, y + 17, 14, CREAM, 'left', 900);
       text(
         ctx,
         mine ? KITS[e.kind].name.split(' ')[0] : PERSONAS[e.persona].name,

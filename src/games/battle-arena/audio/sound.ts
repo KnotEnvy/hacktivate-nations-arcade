@@ -134,10 +134,7 @@ export const RECIPES = {
     layers: [hiss('bandpass', 900, 1400, 0.4, 0.3, { attack: 0.12 })],
   },
   quake: {
-    layers: [
-      tone('sine', 82, 30, 0.6, 1),
-      hiss('lowpass', 900, 90, 0.5, 0.8),
-    ],
+    layers: [tone('sine', 82, 30, 0.6, 1), hiss('lowpass', 900, 90, 0.5, 0.8)],
   },
   special: {
     layers: [

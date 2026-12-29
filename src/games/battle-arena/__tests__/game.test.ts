@@ -1,9 +1,5 @@
 import { TextEncoder } from 'util';
-import {
-  initGame,
-  step,
-  type Harness,
-} from '@/games/shared/gameTestHarness';
+import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
 import { gameSaveKey } from '@/games/shared/save/GameSave';
 import { validateTrustedGameSession } from '@/lib/trustedProgression';
 import { BattleArenaGame } from '../BattleArenaGame';
@@ -148,6 +144,28 @@ it('starts clean again after a restart, one press from the next fight', () => {
   b.press('Enter');
   expect(b.game.screen).toBe('intro');
   expect(b.game.run!.boutsWon).toBe(0);
+});
+
+it('says who felled you', () => {
+  const b = bench();
+  step(b, 2);
+  b.game.startRun('vela');
+  step(b, 30);
+  b.press('Enter');
+  const w = b.game.world;
+  const [me, rival] = w.fighters;
+  me.invuln = 0;
+  strikeFighter(
+    w,
+    rival,
+    me,
+    { dmg: 9999, poise: 0, push: 0, unblockable: true },
+    { source: 'script', moveId: 'test', x: rival.x, y: rival.y, sweet: false }
+  );
+  until(b, () => b.game.screen === 'verdict');
+  step(b, 20);
+  const drawn = jest.mocked(b.ctx.fillText).mock.calls.map(c => c[0]);
+  expect(drawn).toContain(`${rival.name} landed the last blow`);
 });
 
 describe('the save', () => {

@@ -5,13 +5,7 @@
 import { BOSSES } from '../content/bosses';
 import { KITS } from '../content/fighters';
 import { inShape } from './combat';
-import {
-  alive,
-  reachScale,
-  sigCost,
-  startScript,
-  startupOf,
-} from './fighter';
+import { alive, reachScale, sigCost, startScript, startupOf } from './fighter';
 import { hazardPhase } from './hazards';
 import { angleDiff } from './math';
 import { DIFFICULTY } from './tuning';
@@ -103,7 +97,11 @@ export const tokenCap = (w: World, target: Fighter): number =>
 export const tokensHeld = (w: World, targetId: number, not?: Fighter) =>
   w.fighters.reduce(
     (n, f) =>
-      f !== not && alive(f) && f.ai && f.ai.token > 0 && f.ai.targetId === targetId
+      f !== not &&
+      alive(f) &&
+      f.ai &&
+      f.ai.token > 0 &&
+      f.ai.targetId === targetId
         ? n + 1
         : n,
     0

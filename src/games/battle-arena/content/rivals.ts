@@ -1,9 +1,6 @@
 import type { KindId, PersonaId } from '../sim/types';
 
-export const PERSONAS: Record<
-  PersonaId,
-  { name: string; line: string }
-> = {
+export const PERSONAS: Record<PersonaId, { name: string; line: string }> = {
   opportunist: { name: 'Opportunist', line: 'strikes the distracted' },
   duelist: { name: 'Duelist', line: 'picks one foe and reads them' },
   bully: { name: 'Bully', line: 'hounds the weakest' },

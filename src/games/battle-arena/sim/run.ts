@@ -178,10 +178,7 @@ export function planBout(run: Run): BoutPlan {
   const base = { reserve: [] as RivalPlan[], champion: null, cap: 7 };
   if (run.mode === 'gauntlet') {
     const rung = GAUNTLET[Math.min(run.round, GAUNTLET.length - 1)];
-    const rivals = plain(
-      makeEntrants(rung.rivals, KIND_IDS, run.rng),
-      rung.hp
-    );
+    const rivals = plain(makeEntrants(rung.rivals, KIND_IDS, run.rng), rung.hp);
     if (rung.boss) rivals.unshift(champion(rung.boss));
     return {
       ...base,
@@ -347,8 +344,7 @@ export function reinforce(w: World, plan: BoutPlan): Fighter | null {
 }
 
 export const boutWon = (w: World, plan: BoutPlan): boolean =>
-  plan.reserve.length === 0 &&
-  w.fighters.every(f => f.isPlayer || !alive(f));
+  plan.reserve.length === 0 && w.fighters.every(f => f.isPlayer || !alive(f));
 
 export const boutLost = (w: World): boolean =>
   w.fighters.some(f => f.isPlayer && !alive(f));

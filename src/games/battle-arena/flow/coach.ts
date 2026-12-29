@@ -6,14 +6,18 @@ import type { Intent, SimEvent } from '../sim/types';
 
 type Lesson = 'move' | 'strike' | 'heavy' | 'dodge' | 'parry';
 
-const LESSONS: Array<{ id: Lesson; keys: string; touch: string; need: number }> =
-  [
-    { id: 'move', keys: 'Move: WASD', touch: 'Move: stick', need: 40 },
-    { id: 'strike', keys: 'Strike x3: J', touch: 'Hit x3', need: 3 },
-    { id: 'heavy', keys: 'Heavy: K', touch: 'Heavy', need: 1 },
-    { id: 'dodge', keys: 'Dodge: Space', touch: 'Dodge', need: 1 },
-    { id: 'parry', keys: 'Parry: L', touch: 'Parry', need: 1 },
-  ];
+const LESSONS: Array<{
+  id: Lesson;
+  keys: string;
+  touch: string;
+  need: number;
+}> = [
+  { id: 'move', keys: 'Move: WASD', touch: 'Move: stick', need: 24 },
+  { id: 'strike', keys: 'Strike x3: J', touch: 'Hit x3', need: 3 },
+  { id: 'heavy', keys: 'Heavy: K', touch: 'Heavy', need: 1 },
+  { id: 'dodge', keys: 'Dodge: Space', touch: 'Dodge', need: 1 },
+  { id: 'parry', keys: 'Parry: L', touch: 'Parry', need: 1 },
+];
 
 export class Coach {
   private done: Record<Lesson, number> = {

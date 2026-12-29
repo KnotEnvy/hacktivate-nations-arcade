@@ -61,12 +61,7 @@ export interface HitInfo {
 }
 
 /** Damage multiplier from the attacker's passive, boons and position. */
-function attackBonus(
-  w: World,
-  a: Fighter,
-  v: Fighter,
-  info: HitInfo
-): number {
+function attackBonus(w: World, a: Fighter, v: Fighter, info: HitInfo): number {
   let mult = a.power * (1 + 0.15 * stacks(a, 'keen-edge'));
   if (a.riposte > 0 && info.source !== 'script') {
     mult *= has(a, 'counterweight') ? 3 : 2;
@@ -441,13 +436,19 @@ export function resolveAttacks(w: World): void {
           sweet,
         });
         if (landed && has(a, 'second-strike') && w.rng() < 0.2) {
-          strikeFighter(w, a, v, { dmg: m.dmg * 0.5, poise: 4, push: 40 }, {
-            source: 'echo',
-            moveId: m.id,
-            x: a.x,
-            y: a.y,
-            sweet: false,
-          });
+          strikeFighter(
+            w,
+            a,
+            v,
+            { dmg: m.dmg * 0.5, poise: 4, push: 40 },
+            {
+              source: 'echo',
+              moveId: m.id,
+              x: a.x,
+              y: a.y,
+              sweet: false,
+            }
+          );
         }
         // A parry ends the swing.
         if (a.state !== 'attack') break;
@@ -507,13 +508,11 @@ export function resolveAttacks(w: World): void {
           if (v === a || !alive(v)) continue;
           const key = v.id * 100 + (s.every ? 0 : n);
           const last = a.hit.get(key);
-          if (
-            last !== undefined &&
-            (!s.every || a.t - last < s.every)
-          ) {
+          if (last !== undefined && (!s.every || a.t - last < s.every)) {
             continue;
           }
-          const face = (s.anchor === 'self' ? a.face : zone.face) + (s.turn ?? 0);
+          const face =
+            (s.anchor === 'self' ? a.face : zone.face) + (s.turn ?? 0);
           if (
             !inShape(
               s.shape,

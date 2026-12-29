@@ -7,7 +7,11 @@ import { startMove } from '../sim/fighter';
 import { KITS } from '../content/fighters';
 import type { KindId } from '../sim/types';
 
-export function duel(kind: KindId = 'vela', foeKind: KindId = 'vela', gap = 46) {
+export function duel(
+  kind: KindId = 'vela',
+  foeKind: KindId = 'vela',
+  gap = 46
+) {
   const world = createWorld({
     arena: 'ring',
     difficulty: 'gladiator',

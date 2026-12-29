@@ -331,12 +331,26 @@ function torso(p: Pose): void {
   at(p[CHEST], p[CHEST + 1], p[CHEST + 2]);
   const cx = px;
   const cy = py;
-  limb(hx, hy, cx, cy, 17 * bulk, kind === 'pell' ? palette.skin : palette.cloth);
+  limb(
+    hx,
+    hy,
+    cx,
+    cy,
+    17 * bulk,
+    kind === 'pell' ? palette.skin : palette.cloth
+  );
   at(p[CHEST], p[CHEST + 1] - 7 * bulk, p[CHEST + 2] + 1);
   const lx = px;
   const ly = py;
   at(p[CHEST], p[CHEST + 1] + 7 * bulk, p[CHEST + 2] + 1);
-  limb(lx, ly, px, py, 11 * bulk, kind === 'pell' ? palette.skin : palette.cloth);
+  limb(
+    lx,
+    ly,
+    px,
+    py,
+    11 * bulk,
+    kind === 'pell' ? palette.skin : palette.cloth
+  );
   if (fig.silhouette) return;
   // Light from the upper left.
   ctx.beginPath();
@@ -636,9 +650,7 @@ function trail(): void {
   for (let i = 1; i < n; i++) {
     const k = i / (n - 1);
     const w =
-      kind === 'vela'
-        ? widest * (0.75 + k * 0.35)
-        : widest * (1 - k * 0.55);
+      kind === 'vela' ? widest * (0.75 + k * 0.35) : widest * (1 - k * 0.55);
     limb(
       t[(i - 1) * 2],
       t[(i - 1) * 2 + 1],

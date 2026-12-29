@@ -174,11 +174,7 @@ function enter(f: Fighter, state: Fighter['state'], dur = 0): void {
   }
 }
 
-export function setState(
-  f: Fighter,
-  state: Fighter['state'],
-  dur = 0
-): void {
+export function setState(f: Fighter, state: Fighter['state'], dur = 0): void {
   enter(f, state, dur);
 }
 
@@ -230,9 +226,7 @@ export function chargedHeavy(f: Fighter, held: number): Move {
     poise: kit.heavy.poise * (1 + 0.6 * k),
     unblockable: k > 0.95 || kit.heavy.unblockable,
     shape:
-      shape.t === 'circle'
-        ? { ...shape, r: shape.r * (1 + 0.35 * k) }
-        : shape,
+      shape.t === 'circle' ? { ...shape, r: shape.r * (1 + 0.35 * k) } : shape,
   };
 }
 
@@ -321,12 +315,7 @@ function takeAction(w: World, f: Fighter, i: Intent): boolean {
     if (f.sig >= sigCost(f)) {
       f.sig -= sigCost(f);
       aimSwing(w, f, i, 220);
-      startScript(
-        w,
-        f,
-        KITS[f.kind].script,
-        pickTarget(w, f, f.face, 220)
-      );
+      startScript(w, f, KITS[f.kind].script, pickTarget(w, f, f.face, 220));
       return true;
     }
     if ((f.isPlayer || f.ai?.persona === 'showman') && f.state === 'free') {
@@ -384,9 +373,7 @@ function stepFree(w: World, f: Fighter, i: Intent, dt: number): void {
   if (takeAction(w, f, i)) return;
   const len = Math.hypot(i.mx, i.my);
   const speed =
-    f.stats.speed *
-    (1 + 0.13 * stacks(f, 'fleet')) *
-    (f.slow > 0 ? 0.55 : 1);
+    f.stats.speed * (1 + 0.13 * stacks(f, 'fleet')) * (f.slow > 0 ? 0.55 : 1);
   if (len > 0.05) {
     const k = Math.min(1, len) / len;
     f.vx = i.mx * k * speed;
@@ -584,10 +571,7 @@ export function stepFighter(
       }
       if (f.buf.dodge > 0 && f.charges > 0) {
         startDodge(w, f, intent);
-      } else if (
-        (!intent.heavyHeld && f.t > 0.18) ||
-        f.t > max + 0.5
-      ) {
+      } else if ((!intent.heavyHeld && f.t > 0.18) || f.t > max + 0.5) {
         startMove(w, f, chargedHeavy(f, f.charge));
       }
       break;

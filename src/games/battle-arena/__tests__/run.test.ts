@@ -114,9 +114,9 @@ describe('builds and mastery', () => {
       expect(new Set(offer.map(b => b.id)).size).toBe(offer.length);
       if (offer[0]) owned.push(offer[0].id);
       for (const b of offer) {
-        expect(
-          owned.filter(id => id === b.id).length
-        ).toBeLessThanOrEqual(b.max);
+        expect(owned.filter(id => id === b.id).length).toBeLessThanOrEqual(
+          b.max
+        );
       }
     }
     const run = newRun('gauntlet', 'vela', 'gladiator', 1, [

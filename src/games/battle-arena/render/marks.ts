@@ -30,7 +30,13 @@ function trace(
     );
   } else if (shape.t === 'arc') {
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, shape.reach * scale * grow, face - shape.half, face + shape.half);
+    ctx.arc(
+      0,
+      0,
+      shape.reach * scale * grow,
+      face - shape.half,
+      face + shape.half
+    );
     ctx.closePath();
   } else {
     const c = Math.cos(face);
@@ -81,10 +87,7 @@ function warning(
   ctx.globalAlpha = 1;
 }
 
-export function drawTelegraphs(
-  ctx: CanvasRenderingContext2D,
-  w: World
-): void {
+export function drawTelegraphs(ctx: CanvasRenderingContext2D, w: World): void {
   for (const f of w.fighters) {
     if (f.state === 'attack' && f.move && !f.isPlayer) {
       const startup = startupOf(f, f.move);
@@ -390,7 +393,8 @@ export function drawHazardFloor(
       ctx.lineTo(x + w, y + i * 9 * SQUASH * 1.3);
       ctx.stroke();
     }
-    if (phase === 'warn') floorDisc(ctx, x, y, h.r + 5, 'rgba(232,50,63,0.14)', DANGER, 2.5);
+    if (phase === 'warn')
+      floorDisc(ctx, x, y, h.r + 5, 'rgba(232,50,63,0.14)', DANGER, 2.5);
   } else if (h.kind === 'sink') {
     floorDisc(ctx, x, y, h.r, '#a9c4cf', '#6f8e9c', 2.5);
     floorDisc(ctx, x - 6, y - 3, h.r * 0.7, '#bdd6de', null);
@@ -532,7 +536,12 @@ export function drawHazardTop(
       ] as const) {
         ctx.beginPath();
         ctx.moveTo(px - 11 * s, py);
-        ctx.quadraticCurveTo(px - 13 * s, py - tall * s * 0.6, px + 3, py - tall * (0.4 + s * 0.7));
+        ctx.quadraticCurveTo(
+          px - 13 * s,
+          py - tall * s * 0.6,
+          px + 3,
+          py - tall * (0.4 + s * 0.7)
+        );
         ctx.quadraticCurveTo(px + 13 * s, py - tall * s * 0.5, px + 11 * s, py);
         ctx.fillStyle = color;
         ctx.fill();

@@ -309,7 +309,14 @@ export type SimEvent =
       player: boolean;
       angle: number;
     }
-  | { t: 'parry'; x: number; y: number; by: number; to: number; player: boolean }
+  | {
+      t: 'parry';
+      x: number;
+      y: number;
+      by: number;
+      to: number;
+      player: boolean;
+    }
   | { t: 'dodge'; x: number; y: number; player: boolean }
   | { t: 'perfect'; x: number; y: number; player: boolean }
   | { t: 'stagger'; x: number; y: number; id: number; player: boolean }

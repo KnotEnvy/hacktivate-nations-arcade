@@ -72,6 +72,12 @@ export type Screen =
 
 const DIFFICULTIES: Difficulty[] = ['squire', 'gladiator', 'champion'];
 const ARENA_IDS: ArenaId[] = ['ring', 'brass', 'ember', 'salt', 'crown'];
+const FELL_TO = {
+  hazard: 'A trap finished you. Each one warns before it bites.',
+  ring: 'The closing ring wore you down. Stay inside it.',
+  wall: 'Thrown into the wall. Keep the sand at your back.',
+  burn: 'You burned out.',
+};
 const MODE_NAMES = {
   gauntlet: 'Gauntlet',
   tournament: 'Tournament',
@@ -111,6 +117,8 @@ export class BattleArenaGame extends BaseGame {
   private decidedFor = 0;
   private next: AfterBout = 'lost';
   private verdictLine = '';
+  /** What ended the fighter, in words, for the fall card. */
+  private fellTo = '';
   private folded = true;
   private start: Start | null = null;
   private coach: Coach | null = null;
@@ -249,6 +257,7 @@ export class BattleArenaGame extends BaseGame {
     this.acc = 0;
     this.slow = 0;
     this.decided = null;
+    this.fellTo = '';
     this.folded = false;
     this.pending = emptyIntent();
     this.sound.play('horn', 0.55);
@@ -425,6 +434,15 @@ export class BattleArenaGame extends BaseGame {
         this.scene.react(e, w);
         this.sound.react(e, w);
         this.coach?.see(e);
+        if (e.t === 'ko' && e.player) {
+          const by = w.fighters.find(f => f.id === e.by);
+          this.fellTo =
+            e.cause === 'blow'
+              ? by
+                ? `${by.name} landed the last blow`
+                : ''
+              : FELL_TO[e.cause];
+        }
         if (e.t === 'parry' && e.player) this.hitStop.trigger(0.09);
         if (e.t === 'ko' && (e.byPlayer || e.player)) {
           this.hitStop.trigger(0.11);
@@ -436,7 +454,10 @@ export class BattleArenaGame extends BaseGame {
         const fresh = reinforce(w, this.plan!);
         if (fresh) this.scene.fx.dust(sx(fresh.x), sy(fresh.y), 14, 2);
       }
-      if (w.lockedId && !w.fighters.some(f => f.id === w.lockedId && alive(f))) {
+      if (
+        w.lockedId &&
+        !w.fighters.some(f => f.id === w.lockedId && alive(f))
+      ) {
         w.lockedId = 0;
       }
     }
@@ -482,7 +503,7 @@ export class BattleArenaGame extends BaseGame {
       ? run.mode === 'gauntlet' && !run.over
         ? gauntletLine(run.round)
         : `${w.tally.kos} felled by your hand`
-      : 'The sand keeps what it takes';
+      : this.fellTo || 'The sand keeps what it takes';
     this.go('verdict');
   }
 

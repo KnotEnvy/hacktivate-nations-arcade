@@ -37,7 +37,15 @@ export function drawHud(
   ctx.fillText(`${Math.ceil(Math.max(0, me.hp))}`, 224, 28);
   const low = me.hp < me.maxHp * 0.3;
   const throb = low && Math.floor(info.time * 5) % 2;
-  meter(ctx, 20, 35, 204, 11, me.hp / me.maxHp, low ? (throb ? '#ff9aa2' : RED) : '#f2e6c6');
+  meter(
+    ctx,
+    20,
+    35,
+    204,
+    11,
+    me.hp / me.maxHp,
+    low ? (throb ? '#ff9aa2' : RED) : '#f2e6c6'
+  );
   const cost = sigCost(me);
   const ready = me.sig >= cost;
   meter(

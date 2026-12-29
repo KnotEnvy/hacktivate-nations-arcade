@@ -15,13 +15,7 @@ import {
 import { arenaHazards, stepHazards } from './hazards';
 import { ARENA_RADIUS, RING_MIN, RING_SPEED } from './tuning';
 import { thinkFor } from './ai';
-import type {
-  ArenaId,
-  Difficulty,
-  Fighter,
-  Intent,
-  World,
-} from './types';
+import type { ArenaId, Difficulty, Fighter, Intent, World } from './types';
 import { emptyIntent } from './types';
 
 export interface WorldSpec {

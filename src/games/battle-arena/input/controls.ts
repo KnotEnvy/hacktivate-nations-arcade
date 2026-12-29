@@ -2,7 +2,10 @@
 // until everything has been let go once, so the press that started the run
 // cannot also act on the first screen.
 
-import { PressTracker, type InputSource } from '@/games/shared/input/PressTracker';
+import {
+  PressTracker,
+  type InputSource,
+} from '@/games/shared/input/PressTracker';
 
 export const KEYS = {
   left: ['ArrowLeft', 'KeyA'],
@@ -37,7 +40,8 @@ export class Controls {
     this.source = input;
     this.tracker.update(input, ALL_CODES, dt);
     const m = input.getMousePosition();
-    const moved = Math.hypot(m.x - this.lastMouse.x, m.y - this.lastMouse.y) > 2;
+    const moved =
+      Math.hypot(m.x - this.lastMouse.x, m.y - this.lastMouse.y) > 2;
     this.lastMouse = { x: m.x, y: m.y };
     this.mouseAge = moved ? 0 : this.mouseAge + dt;
     if (!this.armed) {

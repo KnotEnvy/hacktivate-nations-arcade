@@ -2,9 +2,7 @@
 
 import type { KindId } from '../sim/types';
 
-export const LEVEL_XP = [
-  0, 120, 300, 560, 900, 1350, 1900, 2600, 3450, 4500,
-];
+export const LEVEL_XP = [0, 120, 300, 560, 900, 1350, 1900, 2600, 3450, 4500];
 
 export const masteryLevel = (xp: number): number => {
   let level = 1;

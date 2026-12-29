@@ -134,7 +134,12 @@ function scriptPose(out: Pose, f: Fighter, stance: Stance): void {
     const next = s.strikes.find(k => t < k.at + k.dur);
     const heavy = moves[KITS[f.kind].heavy.id];
     if (next && t < next.at) {
-      blend(out, set.idle, heavy[0], easeOut(clamp((t * 4) / s.duration, 0, 1)));
+      blend(
+        out,
+        set.idle,
+        heavy[0],
+        easeOut(clamp((t * 4) / s.duration, 0, 1))
+      );
       stance.face = f.face;
       if (s.motion === 'charge') add(out, HIP, 0, 0, -5);
     } else {
@@ -154,7 +159,13 @@ function scriptPose(out: Pose, f: Fighter, stance: Stance): void {
       const air = clamp((t - 0.2) / 0.5, 0, 1);
       stance.lift = Math.sin(air * Math.PI) * 78;
       if (t < 0.66) blend(out, set.idle, moves.slam[0], clamp(t / 0.2, 0, 1));
-      else blend(out, moves.slam[0], moves.slam[1], clamp((t - 0.66) / 0.05, 0, 1));
+      else
+        blend(
+          out,
+          moves.slam[0],
+          moves.slam[1],
+          clamp((t - 0.66) / 0.05, 0, 1)
+        );
       break;
     }
     case 'scatterwind': {
@@ -166,7 +177,8 @@ function scriptPose(out: Pose, f: Fighter, stance: Stance): void {
     case 'monsoon':
       blend(out, set.idle, moves.trip[1], clamp(t / 0.15, 0, 1));
       if (t > 0.12 && t < 1.1) stance.face = f.face + (t - 0.12) * 16;
-      stance.lift = t > 0.8 && t < 1.05 ? Math.sin(((t - 0.8) / 0.25) * Math.PI) * 24 : 0;
+      stance.lift =
+        t > 0.8 && t < 1.05 ? Math.sin(((t - 0.8) / 0.25) * Math.PI) * 24 : 0;
       break;
     case 'maelstrom':
       blend(out, set.idle, moves.drop[0], clamp(t / 0.2, 0, 1));
@@ -185,7 +197,13 @@ function scriptPose(out: Pose, f: Fighter, stance: Stance): void {
         const k = (t - 0.42) * 9;
         const m = Math.floor(k) % 2 ? moves['jab-lead'] : moves['jab-cross'];
         blend(out, m[0], m[1], easeOut(k % 1));
-      } else blend(out, moves.riser[0], moves.riser[1], clamp((t - 0.95) / 0.08, 0, 1));
+      } else
+        blend(
+          out,
+          moves.riser[0],
+          moves.riser[1],
+          clamp((t - 0.95) / 0.08, 0, 1)
+        );
     }
   }
 }

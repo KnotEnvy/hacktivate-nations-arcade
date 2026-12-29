@@ -91,7 +91,12 @@ export const BOONS: Boon[] = [
   b('stone', 'breaker', 'Breaker', 'Heavy blows: +35% harm and stagger.', 2),
   b('stone', 'quake-step', 'Quake Step', 'Heavy blows burst outward.'),
   b('stone', 'unshaken', 'Unshaken', 'Shrug off one hit every six seconds.'),
-  b('stone', 'second-wind', 'Second Wind', 'Once a bout, rally when near fall.'),
+  b(
+    'stone',
+    'second-wind',
+    'Second Wind',
+    'Once a bout, rally when near fall.'
+  ),
   b('wind', 'featherfoot', 'Featherfoot', 'One more dodge in reserve.', 2),
   b('wind', 'fleet', 'Fleet', 'Move 13% faster.', 2),
   b('wind', 'dust-trail', 'Dust Trail', 'Dodging kicks up a stinging cloud.'),

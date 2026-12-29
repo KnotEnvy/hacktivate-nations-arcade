@@ -177,15 +177,7 @@ export function drawSelect(
     const x = tileX(i);
     const chosen = p.fighter === id;
     const free = unlocked(id, p.totals);
-    slab(
-      ctx,
-      x,
-      418,
-      116,
-      100,
-      chosen ? '#7a2f5c' : '#3b2344',
-      focus === id
-    );
+    slab(ctx, x, 418, 116, 100, chosen ? '#7a2f5c' : '#3b2344', focus === id);
     ctx.save();
     ctx.beginPath();
     ctx.rect(x + 2, 420, 112, 96);
