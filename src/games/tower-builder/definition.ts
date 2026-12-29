@@ -37,6 +37,7 @@ export const definition: GameDefinition = {
   touch: 'native',
   gamepad: { 1: 'KeyX', 2: 'KeyX', 3: 'KeyX' },
   save: true,
+  payout: { scorePerCoin: 150, coinsPerPickup: 6, maxCoinsPerMinute: 500 },
   // A doubled glass floor on a long streak is worth 1,200 and a floor takes
   // most of a second, so these sit well above any honest run.
   scoring: {

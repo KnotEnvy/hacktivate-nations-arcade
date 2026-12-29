@@ -46,6 +46,8 @@ export const definition: GameDefinition = {
     ],
   },
   gamepad: { 1: 'ShiftLeft', 2: 'ShiftLeft', 5: 'ShiftLeft', 7: 'ArrowUp' },
+  // Score and pickups both run very high.
+  payout: { scorePerCoin: 700, coinsPerPickup: 0.65, maxCoinsPerMinute: 640 },
   // Ten sectors are roughly 250,000; bonuses land in lumps, so the head
   // start is generous.
   scoring: {

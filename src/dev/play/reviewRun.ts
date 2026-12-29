@@ -1,6 +1,7 @@
 // What the server would make of a finished run, using its own pure rules.
 
 import {
+  calculateTrustedGameReward,
   getTrustedProgressionSettings,
   getTrustedSessionAchievementIds,
   getTrustedUserStats,
@@ -13,7 +14,10 @@ export interface RunReview {
   score: number;
   pickups: number;
   timePlayedMs: number;
+  /** What the player was shown. */
   coins: number;
+  /** What the server would pay: a new account, no daily bonus. */
+  serverCoins: number | null;
   metrics: Record<string, number>;
   /** Why the server would refuse the session, or null. */
   rejection: string | null;
@@ -48,8 +52,17 @@ export function reviewRun(gameId: string, result: GameScore): RunReview {
   };
 
   let rejection: string | null = null;
+  let serverCoins: number | null = null;
   try {
-    validateTrustedGameSession(session);
+    const trusted = validateTrustedGameSession(session);
+    serverCoins = calculateTrustedGameReward({
+      level: 1,
+      gameId,
+      score: trusted.score,
+      pickups: trusted.pickups,
+      timePlayedMs: trusted.timePlayedMs ?? 0,
+      dailyChallengeMultiplierActive: false,
+    });
   } catch (error) {
     rejection = error instanceof Error ? error.message : String(error);
   }
@@ -73,6 +86,7 @@ export function reviewRun(gameId: string, result: GameScore): RunReview {
     pickups: result.pickups,
     timePlayedMs: result.timePlayedMs,
     coins: result.coinsEarned,
+    serverCoins,
     metrics,
     rejection,
     unlocked,

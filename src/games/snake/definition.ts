@@ -15,6 +15,8 @@ export const definition: GameDefinition = {
   id: 'snake',
   controls: [{ action: 'Turn', keys: 'Arrows or WASD', touch: 'Swipe' }],
   touch: 'native',
+  // Scores are small; the score carries most of the pay.
+  payout: { scorePerCoin: 10, coinsPerPickup: 5, maxCoinsPerMinute: 400 },
   scoring: {
     maxScore: 500_000,
     maxScorePerSecond: 700,

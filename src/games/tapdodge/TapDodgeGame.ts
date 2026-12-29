@@ -145,7 +145,6 @@ export class TapDodgeGame extends BaseGame {
   /** Seconds of live play: never the READY card, a pause or the recap. */
   private runTime = 0;
   private scoreAcc = 0;
-  private coinsTaken = 0;
   private gemsTaken = 0;
   private best = 0;
   private bestAtStart = 0;
@@ -205,7 +204,6 @@ export class TapDodgeGame extends BaseGame {
     this.scoreAcc = 0;
     this.score = 0;
     this.pickups = 0;
-    this.coinsTaken = 0;
     this.gemsTaken = 0;
     this.bestAtStart = this.best;
     this.hopQueue = [];
@@ -565,7 +563,6 @@ export class TapDodgeGame extends BaseGame {
     for (const c of this.coins) {
       if (c.collected || !intersects(ship, c.hitbox())) continue;
       c.collected = true;
-      this.coinsTaken++;
       this.pickups++;
       this.combo.addCoin();
       this.addPoints(COIN_POINTS);
@@ -702,6 +699,7 @@ export class TapDodgeGame extends BaseGame {
     this.hitFlash = 0.9;
     this.progression.abandonRush();
     this.sound('crash');
+    this.stopRunClock();
     this.stats = this.buildStats();
     this.services?.analytics?.trackFeatureUsage?.('tapdodge_game_over', {
       score: this.score,
@@ -746,7 +744,7 @@ export class TapDodgeGame extends BaseGame {
       survival: this.runTime,
       nearMisses: this.combo.getNearMisses(),
       maxChain: this.combo.getMaxChain(),
-      coins: this.coinsTaken,
+      coins: this.coinsSoFar(),
       gems: this.gemsTaken,
       maxFever: this.fever.maxLevelReached,
       maxFeverName: FEVER_LEVELS[this.fever.maxLevelReached].name,

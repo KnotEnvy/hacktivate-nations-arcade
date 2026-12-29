@@ -48,20 +48,31 @@ describe('trustedProgression helpers', () => {
     });
   });
 
-  test('validateTrustedGameSession rejects over-limit sessions with the typed validation error', () => {
-    const overLimit = () =>
+  test('validateTrustedGameSession counts a very long session up to the time cap', () => {
+    const long = validateTrustedGameSession({
+      gameId: 'runner',
+      score: 100,
+      pickups: 1,
+      timePlayedMs: MAX_TRUSTED_TIME_PLAYED_MS * 3,
+    });
+
+    expect(long.timePlayedMs).toBe(MAX_TRUSTED_TIME_PLAYED_MS);
+    expect(long.score).toBe(100);
+  });
+
+  test('validateTrustedGameSession rejects bad fields with the typed validation error', () => {
+    const negative = () =>
       validateTrustedGameSession({
         gameId: 'runner',
         score: 100,
         pickups: 1,
-        timePlayedMs: MAX_TRUSTED_TIME_PLAYED_MS + 1,
-        clientMutationId: 'over-limit',
+        timePlayedMs: -1,
       });
 
     // The typed error is what lets the API route answer 400 (permanent
     // rejection) instead of 500 — a 500 would poison the client sync outbox.
-    expect(overLimit).toThrow(TrustedProgressionValidationError);
-    expect(overLimit).toThrow('timePlayedMs exceeds the supported limit.');
+    expect(negative).toThrow(TrustedProgressionValidationError);
+    expect(negative).toThrow('timePlayedMs must be a non-negative number.');
   });
 
   test('validateTrustedGameSession rejects malformed numeric values', () => {
@@ -98,6 +109,8 @@ describe('trustedProgression helpers', () => {
     expect(
       calculateTrustedGameReward({
         level: 100,
+        gameId: 'speed-racer',
+        timePlayedMs: MAX_TRUSTED_TIME_PLAYED_MS,
         score: 100_000_000,
         pickups: 1_000_000,
         dailyChallengeMultiplierActive: true,
@@ -119,12 +132,16 @@ describe('trustedProgression helpers', () => {
 
     const withoutDaily = calculateTrustedGameReward({
       level,
+      gameId: 'speed-racer',
+      timePlayedMs: 120_000,
       score,
       pickups,
       dailyChallengeMultiplierActive: false,
     });
     const withDaily = calculateTrustedGameReward({
       level,
+      gameId: 'speed-racer',
+      timePlayedMs: 120_000,
       score,
       pickups,
       dailyChallengeMultiplierActive: true,

@@ -56,6 +56,8 @@ export const definition: GameDefinition = {
     8: 'KeyG',
   },
   save: true,
+  // No ceiling: a run can bank points from an earlier sitting.
+  payout: { scorePerCoin: 0.8, coinsPerPickup: 30 },
   // A sheet is worth at most about 7,000, and only improvement is ever banked.
   // Unbanked points can wait in the save, hence the wide grace.
   scoring: {

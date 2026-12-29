@@ -1051,7 +1051,7 @@ export class SnakeGame extends BaseGame {
     return {
       score: this.score,
       best: this.highScore,
-      pickups: this.pickups,
+      coins: this.coinsSoFar(),
       length: this.snake.length,
       paceTier: this.paceTier,
       paceProgress: paceProgress(this.foodEaten),

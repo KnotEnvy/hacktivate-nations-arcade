@@ -104,6 +104,8 @@ export const definition: GameDefinition = {
   save: true,
   upright: true,
   achievements,
+  // A good run scores in the hundreds of thousands.
+  payout: { scorePerCoin: 900, coinsPerPickup: 14, maxCoinsPerMinute: 420 },
   scoring: {
     // A long climb scores in the millions; these are far above it.
     maxScore: 100_000_000,

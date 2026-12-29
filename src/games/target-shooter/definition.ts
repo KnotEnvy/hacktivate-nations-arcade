@@ -54,6 +54,7 @@ export const definition: GameDefinition = {
     7: 'Space',
   },
   save: true,
+  payout: { scorePerCoin: 55, coinsPerPickup: 12, maxCoinsPerMinute: 800 },
   // Only improvement is banked: a whole career of drills is under 2m, and a
   // long Midnight Run banks a third of what it scores.
   scoring: {

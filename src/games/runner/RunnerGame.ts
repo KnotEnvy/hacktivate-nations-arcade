@@ -132,6 +132,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private player!: Player;
   private obstacles: Obstacle[] = [];
   private coins: Coin[] = [];
+  private bossBonusCoins = 0;
   private powerUps: PowerUp[] = [];
   private flyingEnemies: FlyingEnemy[] = [];
   private hoverEnemies: HoverEnemy[] = [];
@@ -619,7 +620,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       // Transition to boss victory when defeated
       if (this.boss.isDefeated() && this.boss.isOffScreen()) {
         this.bossesDefeated++;
-        this.pickups += BOSS_BONUS_COINS;
+        this.bossBonusCoins = this.coinsFrom(() => (this.pickups += BOSS_BONUS_COINS));
         this.bonusScore += BOSS_BONUS_SCORE;
         this.popups.add(
           this.boss.position.x + this.boss.size.x / 2,
@@ -1094,6 +1095,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
     if (this.deathAnimationTimer >= this.deathAnimationDuration) {
       this.gameState = 'stats-recap';
+      this.stopRunClock();
       this.recapTimer = 0;
       this.recapArmed = false;
       this.sessionBest = Math.max(this.sessionBest, this.score);
@@ -1230,7 +1232,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         this.hud.renderBossVictory(
           ctx,
           this.bossesDefeated,
-          BOSS_BONUS_COINS,
+          this.bossBonusCoins,
           EnvironmentSystem.paletteForIndex(this.themeLevel + 1).name,
           EnvironmentSystem.paletteForIndex(this.themeLevel + 1).accent,
           this.bossVictoryDuration - this.bossVictoryTimer,
@@ -1279,7 +1281,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
     return {
       score: this.score,
-      coins: this.pickups,
+      coins: this.coinsSoFar(),
       lives: this.lives,
       maxLives: this.maxLives,
       distance: this.distance,
@@ -1370,7 +1372,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private buildRecapStats(): { label: string; value: string; highlight?: boolean }[] {
     return [
       { label: 'Distance', value: `${Math.floor(this.distance)}m` },
-      { label: 'Coins', value: String(this.pickups), highlight: true },
+      { label: 'Coins', value: String(this.coinsSoFar()), highlight: true },
       { label: 'Best combo', value: `${this.comboSystem.getMaxCombo()}x` },
       { label: 'Top speed', value: `${this.maxSpeedReached.toFixed(1)}x` },
       { label: 'Stage reached', value: `${this.themeLevel + 1} / 5` },
@@ -1667,13 +1669,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         this.coins.splice(i, 1);
 
         const multiplier = this.comboSystem.addCoin();
-        this.pickups += multiplier;
-        this.popups.add(
-          coin.position.x + coin.size / 2,
-          coin.position.y,
-          multiplier > 1 ? `+${multiplier}` : '+1',
-          'coin'
-        );
+        const paid = this.coinsFrom(() => (this.pickups += multiplier));
+        if (paid > 0) this.popups.add(coin.position.x + coin.size / 2, coin.position.y, `+${paid}`, 'coin');
 
         this.particles.createCoinPickup(
           coin.position.x + coin.size/2,

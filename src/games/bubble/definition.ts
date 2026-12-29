@@ -26,6 +26,8 @@ export const definition: GameDefinition = {
     5: 'ShiftLeft',
   },
   save: true,
+  // Scores reach the hundreds of thousands.
+  payout: { scorePerCoin: 230, coinsPerPickup: 10, maxCoinsPerMinute: 420 },
   scoring: {
     maxScore: 20_000_000,
     maxScorePerSecond: 6_000,

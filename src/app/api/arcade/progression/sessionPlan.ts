@@ -65,8 +65,10 @@ export const planSessionCommit = (
   const today = activeChallenges(account.challenges, now);
   const reward = calculateTrustedGameReward({
     level: account.level,
+    gameId: session.gameId,
     score: session.score,
     pickups: session.pickups,
+    timePlayedMs: session.timePlayedMs ?? 0,
     dailyChallengeMultiplierActive: isDailyMultiplierActive(today),
   });
 

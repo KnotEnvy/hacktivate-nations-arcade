@@ -23,6 +23,7 @@ export const definition: GameDefinition = {
   pauseKeys: ['Escape'],
   // X peeks and Y hints; A already sends Space, the d-pad the arrows.
   gamepad: { 2: 'KeyP', 3: 'KeyH' },
+  payout: { scorePerCoin: 50, coinsPerPickup: 20, maxCoinsPerMinute: 400 },
   scoring: {
     maxScore: 45_000,
     maxScorePerSecond: 2_000,

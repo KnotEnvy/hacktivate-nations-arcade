@@ -8,6 +8,7 @@
 
 import type { GameModule } from '@/games/shared/GameModule';
 import type { Services, GameScore } from '@/lib/types';
+import { NO_PERKS, runCoins, type RunFacts } from '@/lib/payout';
 
 /**
  * Builds a jsdom-backed canvas. jest.setup.ts mocks getContext('2d') to return
@@ -116,11 +117,8 @@ export function makeStubServices(): Services {
     currency: {
       // Deterministic, stable reward math so getScore() is reproducible.
       getBonusMultiplier: jest.fn(() => 1),
-      // Mirrors CurrencyService: floor(score / 100) + pickups * 10.
-      calculateGameReward: jest.fn(
-        (score: number, pickups: number) =>
-          Math.floor(score / 100) + pickups * 10
-      ),
+      // CurrencyService without perks or today's bonus.
+      calculateGameReward: jest.fn((run: RunFacts) => runCoins(run, NO_PERKS)),
       addCoins: jest.fn(),
       spendCoins: jest.fn(() => true),
       getCurrentCoins: jest.fn(() => 0),

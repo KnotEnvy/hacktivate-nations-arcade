@@ -51,6 +51,7 @@ export const definition: GameDefinition = {
     ],
   },
   gamepad: { 5: 'KeyC' },
+  payout: { scorePerCoin: 2, coinsPerPickup: 10, maxCoinsPerMinute: 800 },
   // One cup-winning match on the hardest settings is about 80,000, and a
   // saved match can be finished off seconds after it is picked up again.
   scoring: {

@@ -34,6 +34,8 @@ export const definition: GameDefinition = {
   ],
   touch: 'native',
   gamepad: { 2: 'KeyU', 3: 'KeyH', 6: 'Digit1', 7: 'Digit2', 10: 'Digit3', 11: 'Digit4' },
+  // Points come slowly: a long fight is a few hundred.
+  payout: { scorePerCoin: 0.6, coinsPerPickup: 10, maxCoinsPerMinute: 1000 },
   scoring: {
     maxScore: 3_000_000,
     // A boss pays up to 10,000 at once, so the grace covers a lucky first minute.

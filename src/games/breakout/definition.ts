@@ -19,6 +19,7 @@ export const definition: GameDefinition = {
     { action: 'Serve', keys: 'Click or Space', touch: 'Tap' },
   ],
   touch: 'native',
+  payout: { scorePerCoin: 50, coinsPerPickup: 17, maxCoinsPerMinute: 400 },
   scoring: {
     maxScore: 2_000_000,
     maxScorePerSecond: 2_000,

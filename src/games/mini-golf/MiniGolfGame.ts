@@ -25,7 +25,6 @@ import {
   holeName,
   holePickups,
   medalFor,
-  paidCoins,
   relative,
   roundScore,
   totals,
@@ -607,6 +606,7 @@ export class MiniGolfGame extends BaseGame {
     const after = savedMedalPoints(this.save);
     this.unlocked = [...BALL_SKINS].reverse().find(s => s.needs > before && s.needs <= after)?.name ?? null;
     this.report(true);
+    this.stopRunClock();
     this.setState('end');
     this.sound(t.strokes <= t.par ? 'ace' : 'great');
     if (t.strokes <= t.par) this.burst(400, 100, 120, 0, CONFETTI, 360);
@@ -711,13 +711,13 @@ export class MiniGolfGame extends BaseGame {
       return;
     }
     if (this.state === 'end') {
-      drawRoundEnd(ctx, this.card, this.save.best, paidCoins(this.pickups, this.score), this.newBestRound, this.unlocked, this.stateTime);
+      drawRoundEnd(ctx, this.card, this.save.best, this.coinsSoFar(), this.newBestRound, this.unlocked, this.stateTime);
       this.drawParticles(ctx);
       return;
     }
 
     const played = totals(this.card, PARS);
-    drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, paidCoins(this.pickups));
+    drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, this.coinsSoFar());
 
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255, 244, 190, ${flashAlpha(this.flash * 0.45)})`;

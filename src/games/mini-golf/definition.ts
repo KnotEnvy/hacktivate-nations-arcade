@@ -36,6 +36,8 @@ export const definition: GameDefinition = {
   touch: 'native',
   // Buttons 0 putts, 3 opens the scorecard; the stick aims and sets power.
   gamepad: { 0: 'Space', 3: 'KeyC' },
+  // The ceiling also stops restarting for hole 1 aces.
+  payout: { scorePerCoin: 2.5, coinsPerPickup: 3, maxCoinsPerMinute: 500 },
   scoring: {
     // Nine aces and the under-par bonus come to about 4,400.
     maxScore: 5000,

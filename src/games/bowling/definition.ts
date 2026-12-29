@@ -36,6 +36,8 @@ export const definition: GameDefinition = {
   ],
   touch: 'native',
   gamepad: { 1: 'Backspace', 3: 'KeyB' },
+  // A game scores at most 300, so each pin is about 6 coins.
+  payout: { scorePerCoin: 0.17, coinsPerPickup: 2, maxCoinsPerMinute: 500 },
   scoring: {
     maxScore: 300,
     // A perfect game is twelve balls, each a few seconds on the lane.

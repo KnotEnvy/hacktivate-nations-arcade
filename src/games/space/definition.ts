@@ -40,6 +40,7 @@ export const definition: GameDefinition = {
   // Escape leaves the hangar, so only P pauses.
   pauseKeys: ['KeyP'],
   gamepad: { 1: 'KeyB', 3: 'KeyB', 5: 'KeyB' },
+  payout: { scorePerCoin: 300, coinsPerPickup: 1.2, maxCoinsPerMinute: 640 },
   // A clean first stage is about 120,000 in two and a half minutes; a
   // flagship bounty lands all at once, hence the generous head start.
   scoring: {

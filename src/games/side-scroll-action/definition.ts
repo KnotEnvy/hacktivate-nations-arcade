@@ -49,6 +49,7 @@ export const definition: GameDefinition = {
   },
   // Face buttons: jump, dash, fire, melee; shoulders swap and lock.
   gamepad: { 0: 'Space', 1: 'KeyC', 2: 'KeyX', 3: 'KeyV', 4: 'KeyQ', 5: 'KeyF', 7: 'KeyX' },
+  payout: { scorePerCoin: 5.5, coinsPerPickup: 10, maxCoinsPerMinute: 1000 },
   scoring: {
     // A four-stage Ironline run with long chains stays well under this.
     maxScore: 600000,
