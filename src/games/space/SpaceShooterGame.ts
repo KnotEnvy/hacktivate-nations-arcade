@@ -16,6 +16,7 @@ import { makeLayer, stamp, type Layer } from './render/layer';
 import { drawBattle } from './render/scene';
 import { drawDebrief, drawEnd, drawHangar } from './render/screens';
 import { paintSprites, type SpriteSheet } from './render/sprites';
+import { TITLE_HOLD } from './sim/director';
 import type { GameEvent, Phase } from './sim/types';
 import { gradeStage, World } from './sim/world';
 import { Input, type Intent } from './ui/input';
@@ -202,7 +203,7 @@ export class SpaceShooterGame extends BaseGame {
       this.card = {
         kind: opening ? 'stage' : 'wave',
         t: 0,
-        seconds: opening ? 2.6 : 1.8,
+        seconds: opening ? TITLE_HOLD : 1.8,
       };
     } else if (event.type === 'bossWarning') {
       this.card = { kind: 'boss', t: 0, seconds: 2.2 };

@@ -42,6 +42,12 @@ export const PADDLE_DECEL = 5200;
 export const PADDLE_TURN_ACCEL = 9000;
 /** Mouse / finger follow rate (1/s, exponential approach). */
 export const PADDLE_FOLLOW = 32;
+/**
+ * A finger that lifts inside this time without travelling this far was a
+ * tap: it serves and leaves the paddle where it is. Anything more is a drag.
+ */
+export const TAP_HOLD = 0.35;
+export const TAP_SLOP = 14;
 
 export const BALL_R = 7;
 /** Level 1 serve speed, px/s. */

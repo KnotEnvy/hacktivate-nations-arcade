@@ -5,7 +5,7 @@ import { stageFor, tourOf, WAVES_PER_STAGE } from '../data/stages';
 import { noUpgrades, UPGRADES, upgradeCost } from '../data/upgrades';
 import { createBoss, updateBoss } from './bosses';
 import { resolveCollisions } from './combat';
-import { Director } from './director';
+import { Director, TITLE_HOLD } from './director';
 import { updateEnemies } from './enemies';
 import {
   fireGuns,
@@ -175,7 +175,10 @@ export class World {
     this.setPhase('wave');
     this.waveBeat = 0;
     this.squads.clear();
-    this.director.load(stageFor(this.stage).waves[index]);
+    this.director.load(
+      stageFor(this.stage).waves[index],
+      index === 0 ? TITLE_HOLD : 0
+    );
     this.emit({ type: 'wave', stage: this.stage, wave: index + 1 });
   }
 

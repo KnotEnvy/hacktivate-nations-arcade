@@ -1,0 +1,141 @@
+// The wand and its dish, the lightning bolt and the card between tanks.
+
+import { isColor, type Special } from '../core/board';
+import { cellX, LAUNCH_X, LAUNCH_Y } from '../core/geometry';
+import type { BubbleRun } from '../core/run';
+import type { BubbleArt } from './bubbles';
+import { plaque, starShape, text, type Ctx } from './kit';
+import { DISH, type Scene } from './scene';
+
+export const SPECIAL_INFO: Record<Special, { name: string; rule: string }> = {
+  bomb: { name: 'BOMB', rule: 'blasts two rings' },
+  rainbow: { name: 'PRISM', rule: 'pops the colour it hits' },
+  lightning: { name: 'ZAP', rule: 'clears the row' },
+  freeze: { name: 'FROST', rule: 'holds the press' },
+  star: { name: 'NOVA', rule: 'fires six rays' },
+};
+
+export interface LauncherState {
+  run: BubbleRun;
+  angle: number;
+  /** Recoil after a shot, 1 falling to 0. */
+  kick: number;
+  /** Seconds since the last swap. */
+  swapAge: number;
+  time: number;
+  coarse: boolean;
+}
+
+/** Two short lines to the right of the wand. */
+function caption(ctx: Ctx, first: string, second: string): void {
+  for (const [line, y] of [
+    [first, 551],
+    [second, 574],
+  ] as const) {
+    text(ctx, line, 448, y, { size: 20, color: '#ffffff', outline: true });
+  }
+}
+
+export function drawLauncher(
+  ctx: Ctx,
+  art: BubbleArt,
+  scene: Scene,
+  state: LauncherState
+): void {
+  const { run, angle, kick, swapAge, time, coarse } = state;
+  scene.drawDish(ctx);
+  scene.drawWand(ctx, angle, kick);
+  const slide = Math.min(1, swapAge / 0.16);
+  const lerp = (a: number, b: number) => a + (b - a) * slide;
+  const ready = run.phase === 'aim' || run.phase === 'load';
+  if (ready) {
+    art.draw(ctx, run.current, lerp(DISH.x, LAUNCH_X), lerp(DISH.y, LAUNCH_Y), {
+      shimmer: time,
+      strong: true,
+    });
+  }
+  art.draw(ctx, run.next, lerp(LAUNCH_X, DISH.x), lerp(LAUNCH_Y, DISH.y), {
+    scaleX: 0.86,
+    scaleY: 0.86,
+  });
+  text(ctx, 'SWAP', DISH.x - 40, DISH.y + 6, {
+    size: 20,
+    color: '#ffffff',
+    align: 'right',
+    outline: true,
+  });
+  if (!ready) return;
+  if (!isColor(run.current)) {
+    const info = SPECIAL_INFO[run.current];
+    text(ctx, info.name, 448, 551, {
+      size: 22,
+      color: '#ffe2a0',
+      display: true,
+      outline: true,
+    });
+    text(ctx, info.rule, 448, 574, {
+      size: 20,
+      color: '#ffffff',
+      outline: true,
+    });
+  } else if (run.levelIndex === 0 && run.stats.shots === 0) {
+    caption(
+      ctx,
+      coarse ? 'Drag to aim' : 'Click or Space',
+      coarse ? 'lift to fire' : 'to fire'
+    );
+  } else if (run.levelIndex === 0 && run.stats.shots === 1) {
+    caption(ctx, 'Match three', 'to pop them');
+  }
+}
+
+export function drawBolt(ctx: Ctx, y: number, life: number): void {
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, life * 5);
+  for (const [width, color] of [
+    [10, '#ffc21c'],
+    [3, '#ffffff'],
+  ] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(cellX(0, 0) - 22, y);
+    for (let x = cellX(0, 0), i = 0; x < 660; x += 30, i++) {
+      ctx.lineTo(x, y + (i % 2 ? 9 : -9));
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** `age` is seconds since the tank emptied; the stars land one by one. */
+export function drawClearCard(
+  ctx: Ctx,
+  result: { stars: number; bonus: number; shots: number },
+  age: number
+): void {
+  const rise = Math.min(1, age / 0.25);
+  ctx.save();
+  ctx.globalAlpha = rise;
+  ctx.translate(0, (1 - rise) * 30);
+  plaque(ctx, 230, 150, 340, 196);
+  text(ctx, 'TANK CLEAR', 400, 194, {
+    size: 30,
+    align: 'center',
+    display: true,
+    weight: 900,
+  });
+  for (let i = 0; i < 3; i++) {
+    const at = 0.45 + i * 0.3;
+    const got = i < result.stars && age >= at;
+    const pop = got ? 1 + Math.max(0, 0.2 - (age - at)) * 2 : 1;
+    starShape(ctx, 318 + i * 82, 246, 30 * pop, got);
+  }
+  text(ctx, `${result.shots} shots`, 400, 302, { size: 20, align: 'center' });
+  text(ctx, `bonus +${result.bonus}`, 400, 330, {
+    size: 20,
+    color: '#1557b8',
+    align: 'center',
+  });
+  ctx.restore();
+}

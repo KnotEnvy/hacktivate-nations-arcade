@@ -1,28 +1,55 @@
-// ===== src/games/bowling/BowlingGame.ts =====
-// Retro Strike Bowling - A Tier 2 physics-based bowling game
-//
-// 7 Key Features:
-// 1. Arcade-Style Input - position, aim, power, spin click sequence
-// 2. Multi-Body Pin Physics - pins knock each other down
-// 3. Lane Physics - oil patterns affect ball behavior
-// 4. 10-Frame Scoring - classic bowling rules
-// 5. Visual Polish - reflections, shadows, camera shake
-// 6. Particle Effects - impacts, celebrations
-// 7. Combo Rewards - Turkey, Clean Game tracking
+// Retro Strike: 70s ten-pin with a league ladder, trick shots and a ball rack.
 
 import { BaseGame } from '@/games/shared/BaseGame';
-import { GameManifest } from '@/lib/types';
+import { HitStop, ParticlePool, Shake, createRng } from '@/games/shared/fx/juice';
+import { PressTracker } from '@/games/shared/input/PressTracker';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import type { GameManifest } from '@/lib/types';
 
-import { BowlingBall } from './entities/Ball';
-import { Pin } from './entities/Pin';
-import { Lane } from './entities/Lane';
-import { AimIndicator, InputPhase } from './entities/AimIndicator';
+import { play, type SoundId } from './audio/sfx';
+import { BALLS, BALL_ORDER, type BallId } from './content/balls';
+import { RIVALS } from './content/rivals';
+import { TRICKS } from './content/tricks';
+import type { VenueId } from './content/venues';
+import { bowl, finalScore, newMatch, rivalFrame, scoreBonus, type Call, type Match } from './logic/match';
+import { PATTERNS, type PatternId } from './logic/oil';
+import { ALL_PINS, mph, type Hit, type ShotResult, type Throw } from './logic/physics';
+import { ballUnlocked, bowlSave, totalStars, trickOpen, tricksCleared, type BowlSave } from './logic/save';
+import { postedScore, scoreSheet } from './logic/scoring';
+import { project } from './render/camera';
+import { drawAim, drawBanner, drawCall, drawHeldBall, drawSetup, drawTrace, drawTurkey, WILD, type CallView } from './render/hud';
+import { drawPortrait, type Mood } from './render/portrait';
+import { drawScene, pinCamera } from './render/scene';
+import { drawScoreboard, drawTrickBoard, type BoardRow } from './render/scoreboard';
+import { CONFIRM, Controls } from './state/controls';
+import { Deck, SWEEP_TIME } from './state/deck';
+import { buttonAt, navigate, type Button, type Direction } from './ui/buttons';
+import * as layout from './ui/layout';
+import * as menus from './ui/menus';
+import { plate, text, wrap } from './ui/paint';
 
-import { PhysicsSystem, CollisionEvent } from './systems/PhysicsSystem';
-import { ScoreSystem, ScoreResult } from './systems/ScoreSystem';
-import { ParticleSystem } from './systems/ParticleSystem';
+export type Screen = 'title' | 'ladder' | 'intro' | 'tricks' | 'rack' | 'play';
+export type Phase = 'setup' | 'meter' | 'rolling' | 'call' | 'sweep' | 'rival' | 'result' | 'trickResult';
+export type Mode = 'quick' | 'league' | 'trick';
 
-type GamePhase = 'setup' | 'aiming' | 'rolling' | 'settling' | 'scoring' | 'pinReset' | 'nextFrame' | 'stats' | 'complete';
+const CODES = [
+  'Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB', 'Backspace',
+];
+const ATTEMPTS = 3;
+
+interface Lane {
+  venue: VenueId;
+  pattern: PatternId;
+}
+
+interface ResultCard {
+  score: number;
+  rivalScore: number;
+  stats: Array<[string, number]>;
+  news: string[];
+  coins: number;
+}
 
 export class BowlingGame extends BaseGame {
   manifest: GameManifest = {
@@ -32,1316 +59,849 @@ export class BowlingGame extends BaseGame {
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 100,
     tier: 2,
-    description: 'Master the lanes with physics-based bowling! Features realistic pin action, oil patterns, and classic 10-frame scoring.'
+    description:
+      'Master the lanes with physics-based bowling! Features realistic pin action, oil patterns, and classic 10-frame scoring.',
   };
 
-  // Game objects
-  private ball!: BowlingBall;
-  private pins: Pin[] = [];
-  private lane!: Lane;
-  private aimIndicator!: AimIndicator;
+  protected renderBaseHud = false;
 
-  // Systems
-  private physics!: PhysicsSystem;
-  private scoreSystem!: ScoreSystem;
-  private particles!: ParticleSystem;
+  private readonly press = new PressTracker();
+  private readonly coarse =
+    typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches === true;
+  private readonly controls = new Controls();
+  private rng = createRng(1);
+  private deck = new Deck(() => this.rng());
+  private readonly shake = new Shake(9, 0.008, 2.2);
+  private readonly hitStop = new HitStop();
+  private readonly particles = new ParticlePool(220);
 
-  // Game state
-  private phase: GamePhase = 'setup';
-  private settleTimer: number = 0;
-  private phaseTimer: number = 0;
+  private screen: Screen = 'title';
+  private phase: Phase = 'setup';
+  private mode: Mode = 'quick';
+  private focus = 'quick';
+  private armed = false;
+  private save!: BowlSave;
+  private match: Match = newMatch();
+  private rung = 0;
+  private lane = 0;
+  private trick = 0;
+  private attempt = 1;
+  private stars = 0;
+  /** Trick stars newly earned in this run. */
+  private runStars = 0;
 
-  // Input tracking - new arcade style
-  private keysPressed: Set<string> = new Set();
-  private keyRepeatTimer: number = 0;
-  private readonly KEY_REPEAT_DELAY = 0.15; // seconds between key repeats
-
-  // Visual effects
-  private screenShake: { x: number; y: number; intensity: number; angle: number } = { x: 0, y: 0, intensity: 0, angle: 0 };
-  private messageText: string = '';
-  private messageTimer: number = 0;
-  private celebrationTimer: number = 0;
-
-  // NEW: Slow-motion effect for dramatic moments
-  private slowMotionTimer: number = 0;
-  private slowMotionScale: number = 1; // 1 = normal speed, 0.3 = slow
-
-  // NEW: Track pins knocked during current roll for real-time feedback
-  private pinsKnockedThisRoll: number = 0;
-  private firstPinHitThisRoll: boolean = false;
-
-  // NEW: Pin setter animation state
-  private pinSetterY: number = -100; // Y position of pin setter mechanism
-  private pinSetterPhase: 'descending' | 'sweeping' | 'ascending' | 'done' = 'done';
-  private pinSetterTimer: number = 0;
-  private fallenPinPositions: { x: number; y: number; rotation: number }[] = []; // Store fallen pin positions for sweep
-  private standingPinNumbers: number[] = []; // Which pins to reset after sweep
-
-  // Game stats
-  private totalStrikes: number = 0;
-  private totalSpares: number = 0;
-  private gutterBalls: number = 0;
-  private maxConsecutiveStrikes: number = 0;
-
-  // Constants - TUNED for better pin physics
-  private readonly MAX_BALL_SPEED = 180; // Reduced from 600 for realistic feel
-  private readonly SETTLE_TIMEOUT = 3; // Max seconds to wait for settling
-
-  protected renderBaseHud: boolean = false;
+  private clock = 0;
+  private stateTime = 0;
+  private zoom = 0;
+  private slow = 0;
+  private mood = 0;
+  private lastPower: number | null = null;
+  private call: (CallView & { duration: number; next: Call | null }) | null = null;
+  private rivalShown = 0;
+  private rivalBalls: number[] = [];
+  private result: ResultCard = { score: 0, rivalScore: 0, stats: [], news: [], coins: 0 };
+  private hover = { x: -1, y: -1 };
+  private rollIn = 0;
+  private knockIn = 0;
+  private struck = false;
+  private throws = 0;
 
   protected onInit(): void {
-    // Initialize lane
-    this.lane = new Lane(this.canvas.width, this.canvas.height);
-
-    // Initialize systems
-    this.physics = new PhysicsSystem(this.lane);
-    this.scoreSystem = new ScoreSystem();
-    this.particles = new ParticleSystem();
-
-    // Initialize aim indicator with lane dimensions
-    this.aimIndicator = new AimIndicator();
-    this.aimIndicator.initialize(this.lane.x, this.lane.width, this.lane.height);
-
-    // Setup first frame
-    this.setupFrame();
-
-    // Bind input handlers
-    this.setupInputHandlers();
-
-    // Show intro message
-    this.showMessage('Frame 1 - Good Luck!', 2);
+    this.begin();
   }
 
-  private setupInputHandlers(): void {
-    // Mouse/click events
-    this.canvas.addEventListener('mousedown', this.handleClick.bind(this));
-    this.canvas.addEventListener('touchstart', this.handleTouchStart.bind(this));
-
-    // Keyboard events
-    window.addEventListener('keydown', this.handleKeyDown.bind(this));
-    window.addEventListener('keyup', this.handleKeyUp.bind(this));
+  protected onRestart(): void {
+    this.begin();
   }
 
-  private handleClick(e: MouseEvent): void {
-    e.preventDefault();
-
-    // Handle stats screen click
-    if (this.phase === 'stats') {
-      this.phase = 'complete';
-      this.endGame();
-      return;
-    }
-
-    if (this.phase !== 'aiming') return;
-
-    // Get click position for touch-based position movement
-    const rect = this.canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (this.canvas.width / rect.width);
-
-    // During positioning phase, check if clicking left/right sides
-    if (this.aimIndicator.getPhase() === 'positioning') {
-      const ballX = this.aimIndicator.getBallX();
-      if (x < ballX - 30) {
-        this.aimIndicator.moveLeft();
-        this.services?.audio?.playSound?.('bounce');
-        return;
-      } else if (x > ballX + 30) {
-        this.aimIndicator.moveRight();
-        this.services?.audio?.playSound?.('bounce');
-        return;
-      }
-    }
-
-    // Advance through input phases
-    this.advanceInputPhase();
+  private begin(): void {
+    this.rng = createRng(Math.floor(Math.random() * 0x7fffffff));
+    this.save = bowlSave.load();
+    this.extendedGameData = null;
+    this.press.reset();
+    this.controls.reset();
+    this.shake.reset();
+    this.hitStop.reset();
+    this.particles.clear();
+    this.deck = new Deck(() => this.rng());
+    this.match = newMatch();
+    this.screen = 'title';
+    this.phase = 'setup';
+    this.focus = this.mode === 'trick' ? 'tricks' : this.mode;
+    this.armed = false;
+    this.runStars = 0;
+    this.clock = this.stateTime = this.zoom = this.slow = this.mood = 0;
+    this.lastPower = null;
+    this.call = null;
+    this.hover = { x: -1, y: -1 };
+    this.endGameSound = null;
+    this.endGameOutcome = 'abandoned';
   }
 
-  private handleTouchStart(e: TouchEvent): void {
-    e.preventDefault();
-
-    // Handle stats screen tap
-    if (this.phase === 'stats') {
-      this.phase = 'complete';
-      this.endGame();
-      return;
-    }
-
-    if (this.phase !== 'aiming' || e.touches.length === 0) return;
-
-    const touch = e.touches[0];
-    const rect = this.canvas.getBoundingClientRect();
-    const x = (touch.clientX - rect.left) * (this.canvas.width / rect.width);
-
-    // During positioning phase, check if tapping left/right sides
-    if (this.aimIndicator.getPhase() === 'positioning') {
-      const ballX = this.aimIndicator.getBallX();
-      if (x < ballX - 30) {
-        this.aimIndicator.moveLeft();
-        this.services?.audio?.playSound?.('bounce');
-        return;
-      } else if (x > ballX + 30) {
-        this.aimIndicator.moveRight();
-        this.services?.audio?.playSound?.('bounce');
-        return;
-      }
-    }
-
-    // Advance through input phases
-    this.advanceInputPhase();
-  }
-
-  private handleKeyDown(e: KeyboardEvent): void {
-    if (this.phase !== 'aiming') return;
-
-    const key = e.key.toLowerCase();
-
-    // Track key press for repeating
-    if (!this.keysPressed.has(key)) {
-      this.keysPressed.add(key);
-      this.keyRepeatTimer = 0;
-
-      // Immediate action on first press
-      this.processKeyInput(key, true);
-    }
-  }
-
-  private handleKeyUp(e: KeyboardEvent): void {
-    const key = e.key.toLowerCase();
-    this.keysPressed.delete(key);
-  }
-
-  private processKeyInput(key: string, isFirstPress: boolean): void {
-    // Position movement (only during positioning phase)
-    if (this.aimIndicator.getPhase() === 'positioning') {
-      if (key === 'arrowleft' || key === 'a') {
-        if (this.aimIndicator.moveLeft()) {
-          this.services?.audio?.playSound?.('bounce');
-        }
-        return;
-      }
-      if (key === 'arrowright' || key === 'd') {
-        if (this.aimIndicator.moveRight()) {
-          this.services?.audio?.playSound?.('bounce');
-        }
-        return;
-      }
-    }
-
-    // Confirm/advance input (space or enter) - only on first press
-    if (isFirstPress && (key === ' ' || key === 'enter')) {
-      this.advanceInputPhase();
-    }
-  }
-
-  private advanceInputPhase(): void {
-    const handled = this.aimIndicator.handleClick();
-
-    if (handled) {
-      this.services?.audio?.playSound?.('bounce');
-    }
-
-    // Check if ready to throw
-    if (this.aimIndicator.isReadyToThrow()) {
-      this.executeThrow();
-    }
-  }
-
-  private executeThrow(): void {
-    // Get velocity from aim indicator
-    const { vx, vy, spin } = this.aimIndicator.getVelocity(this.MAX_BALL_SPEED);
-    const params = this.aimIndicator.getThrowParameters();
-
-    // Minimum power threshold
-    if (params.power < 0.1) {
-      this.showMessage('Too weak! Try again.', 1.5);
-      this.aimIndicator.reset();
-      return;
-    }
-
-    // Update ball position to selected position
-    this.ball.x = params.position;
-
-    // Apply velocity to ball
-    this.ball.vx = vx;
-    this.ball.vy = vy;
-    this.ball.spin = spin;
-
-    // Transition to rolling phase
-    this.phase = 'rolling';
-
-    // Play throw sound
-    this.services?.audio?.playSound?.('hit');
-
-    // Add particles at ball
-    this.particles.emit(this.ball.x, this.ball.y, 8, '#ffffff', 'spark');
-
-    // Reset aim indicator for next throw
-    this.aimIndicator.reset();
-  }
-
-  private setupFrame(): void {
-    // Get start position from lane
-    const startPos = this.lane.getBallStartPosition();
-
-    // Initialize or reset ball
-    if (!this.ball) {
-      this.ball = new BowlingBall(startPos.x, startPos.y);
-    } else {
-      this.ball.reset(startPos.x, startPos.y);
-    }
-
-    // Initialize aim indicator with ball Y position
-    this.aimIndicator.initialize(this.lane.x, this.lane.width, this.lane.height);
-    this.aimIndicator.setBallY(startPos.y);
-
-    // Setup pins based on current roll
-    const standingPins = this.scoreSystem.getStandingPins();
-
-    // Only reset pins on first roll of frame
-    if (this.scoreSystem.getCurrentRoll() === 0) {
-      this.pins = [];
-      const pinPositions = this.lane.getPinPositions();
-      for (const pos of pinPositions) {
-        this.pins.push(new Pin(pos.x, pos.y, pos.pinNumber));
-      }
-    } else {
-      // Second roll - only reset pins that were standing
-      for (const pin of this.pins) {
-        if (standingPins[pin.pinNumber - 1]) {
-          pin.reset();
-        }
-      }
-      // Reset ball position
-      this.ball.reset(startPos.x, startPos.y);
-    }
-
-    this.phase = 'aiming';
-    this.settleTimer = 0;
-
-    // Reset per-roll tracking
-    this.pinsKnockedThisRoll = 0;
-    this.firstPinHitThisRoll = false;
-    this.slowMotionTimer = 0;
-    this.slowMotionScale = 1;
-  }
-
-  private showMessage(text: string, duration: number): void {
-    this.messageText = text;
-    this.messageTimer = duration;
-  }
+  // ---------------------------------------------------------------- update --
 
   protected onUpdate(dt: number): void {
-    // Update timers
-    if (this.messageTimer > 0) this.messageTimer -= dt;
-    if (this.celebrationTimer > 0) this.celebrationTimer -= dt;
-    this.phaseTimer += dt;
-
-    // Update screen shake - enhanced with directional component
-    if (this.screenShake.intensity > 0) {
-      const shakeAngle = this.screenShake.angle + (Math.random() - 0.5) * 0.5;
-      this.screenShake.x = Math.cos(shakeAngle) * this.screenShake.intensity * 12;
-      this.screenShake.y = Math.sin(shakeAngle) * this.screenShake.intensity * 12;
-      this.screenShake.intensity *= 0.88;
-      if (this.screenShake.intensity < 0.01) {
-        this.screenShake = { x: 0, y: 0, intensity: 0, angle: 0 };
-      }
+    this.clock += dt;
+    this.stateTime += dt;
+    this.press.update(this.services.input, CODES, dt);
+    // Nothing held on the way in counts, so the Start button cannot choose.
+    if (!this.armed) {
+      if (!this.press.pointerDown() && !CODES.some(c => this.press.isDown(c))) this.armed = true;
+      return;
     }
-
-    // Update slow-motion effect
-    if (this.slowMotionTimer > 0) {
-      this.slowMotionTimer -= dt;
-      // Ease in and out of slow motion
-      if (this.slowMotionTimer > 0.3) {
-        this.slowMotionScale = 0.25; // Full slow-mo
-      } else {
-        this.slowMotionScale = 0.25 + (0.3 - this.slowMotionTimer) / 0.3 * 0.75; // Ease out
-      }
-    } else {
-      this.slowMotionScale = 1;
-    }
-
-    // Update particles
+    this.shake.update(dt);
     this.particles.update(dt);
+    this.mood *= Math.exp(-dt * 0.9);
 
-    // Update aim indicator
-    this.aimIndicator.update(dt);
+    if (this.screen === 'play') this.updatePlay(dt);
+    else this.updateMenu();
+  }
 
-    // Handle key repeat for positioning
-    if (this.phase === 'aiming' && this.aimIndicator.getPhase() === 'positioning') {
-      this.updateKeyRepeat(dt);
+  private sound(id: SoundId, volume = 1, x = 400, rate = 1): void {
+    play(this.services, id, volume, (x - 400) / 600, rate);
+  }
+
+  private show(screen: Screen, focus: string): void {
+    this.screen = screen;
+    this.focus = focus;
+    this.stateTime = 0;
+  }
+
+  private lanes(): Lane[] {
+    return [
+      { venue: 'house', pattern: 'house' },
+      ...RIVALS.slice(0, this.save.beaten).map(r => ({ venue: r.venue, pattern: r.pattern })),
+    ];
+  }
+
+  private buttons(): Button[] {
+    switch (this.screen) {
+      case 'title':
+        return layout.titleButtons(this.lanes().length);
+      case 'ladder':
+        return layout.ladderButtons(this.save.beaten);
+      case 'intro':
+        return layout.introButtons();
+      case 'tricks':
+        return layout.trickButtons(i => trickOpen(this.save, i), this.runStars > 0);
+      case 'rack':
+        return layout.rackButtons(i => ballUnlocked(this.save, BALL_ORDER[i]));
+      default:
+        if (this.phase === 'result') return layout.resultButtons();
+        if (this.phase === 'trickResult') return layout.trickResultButtons(this.hasNextTrick());
+        return layout.setupButtons();
     }
+  }
 
-    // Phase-specific updates
+  /** Shared menu handling: returns the button chosen this frame. */
+  private chosen(buttons: Button[]): string | null {
+    const press = this.press;
+    const direction: Direction | null = press.anyJustPressed(['ArrowLeft', 'KeyA'])
+      ? 'left'
+      : press.anyJustPressed(['ArrowRight', 'KeyD'])
+        ? 'right'
+        : press.anyJustPressed(['ArrowUp', 'KeyW'])
+          ? 'up'
+          : press.anyJustPressed(['ArrowDown', 'KeyS'])
+            ? 'down'
+            : null;
+    if (direction) {
+      const sideways = direction === 'left' || direction === 'right';
+      if (this.screen === 'title' && this.focus === 'quick' && sideways) {
+        this.cycleLane(direction === 'left' ? -1 : 1);
+      } else {
+        const next = navigate(buttons, this.focus, direction);
+        if (next !== this.focus) this.sound('tick');
+        this.focus = next;
+      }
+    }
+    const at = press.pointerPosition();
+    if (!press.isTouch() && (at.x !== this.hover.x || at.y !== this.hover.y)) {
+      this.hover = at;
+      const over = buttonAt(buttons, at.x, at.y);
+      if (over && !over.id.startsWith('lane')) this.focus = over.id;
+    }
+    let picked: Button | undefined;
+    if (press.pointerJustPressed()) picked = buttonAt(buttons, at.x, at.y);
+    else if (press.anyJustPressed(CONFIRM)) picked = buttons.find(b => b.id === this.focus) ?? buttons[0];
+    if (!picked) return null;
+    if (picked.disabled) {
+      this.focus = picked.id;
+      this.sound('locked');
+      return null;
+    }
+    if (!picked.id.startsWith('lane')) this.focus = picked.id;
+    this.sound('select');
+    return picked.id;
+  }
+
+  private cycleLane(step: number): void {
+    const count = this.lanes().length;
+    this.lane = (this.lane + step + count) % count;
+    if (count > 1) this.sound('tick');
+  }
+
+  private updateMenu(): void {
+    const id = this.chosen(this.buttons());
+    const back = this.press.justPressed('Backspace');
+    switch (this.screen) {
+      case 'title':
+        if (id === 'quick') this.startQuick();
+        else if (id === 'league') this.show('ladder', `rival${Math.min(this.save.beaten, RIVALS.length - 1)}`);
+        else if (id === 'tricks') this.openTricks();
+        else if (id === 'rack') this.show('rack', this.save.ball);
+        else if (id === 'lane-') this.cycleLane(-1);
+        else if (id === 'lane+') this.cycleLane(1);
+        break;
+      case 'ladder':
+        if (id === 'back' || back) this.show('title', 'league');
+        else if (id?.startsWith('rival')) {
+          this.rung = Number(id.slice(5));
+          this.show('intro', 'play');
+        }
+        break;
+      case 'intro':
+        if (id === 'back' || back) this.show('ladder', `rival${this.rung}`);
+        else if (id === 'play') this.startLeague();
+        break;
+      case 'tricks':
+        if (id === 'back' || back) this.show('title', 'tricks');
+        else if (id === 'finish') this.finish();
+        else if (id?.startsWith('trick')) this.startTrick(Number(id.slice(5)));
+        break;
+      case 'rack':
+        if (id === 'back' || back) this.show('title', 'rack');
+        else if (id) this.chooseBall(id as BallId);
+        break;
+    }
+  }
+
+  private chooseBall(id: BallId): void {
+    this.save.ball = id;
+    bowlSave.store(this.save);
+  }
+
+  private nextBall(): void {
+    const open = BALL_ORDER.filter(id => ballUnlocked(this.save, id));
+    this.chooseBall(open[(open.indexOf(this.save.ball) + 1) % open.length]);
+    this.sound('select');
+  }
+
+  // ----------------------------------------------------------------- modes --
+
+  private startQuick(): void {
+    this.mode = 'quick';
+    const lanes = this.lanes();
+    this.startGame(lanes[this.lane % lanes.length].pattern);
+  }
+
+  private startLeague(): void {
+    this.mode = 'league';
+    this.startGame(RIVALS[this.rung].pattern);
+  }
+
+  private startGame(pattern: PatternId): void {
+    this.match = newMatch();
+    this.deck.oiled(pattern);
+    this.deck.setPins(ALL_PINS);
+    this.show('play', 'continue');
+    this.lastPower = null;
+    this.beginSetup();
+  }
+
+  private openTricks(): void {
+    this.mode = 'trick';
+    const next = TRICKS.findIndex((_, i) => trickOpen(this.save, i) && !this.save.trickStars[i]);
+    this.show('tricks', `trick${Math.max(0, next)}`);
+  }
+
+  private startTrick(index: number): void {
+    this.mode = 'trick';
+    this.trick = index;
+    this.attempt = 1;
+    this.deck.oiled('house');
+    this.deck.setPins(TRICKS[index].pins, TRICKS[index].posts ?? []);
+    this.match = { ...newMatch(), pickups: 0 };
+    this.show('play', 'retry');
+    this.lastPower = null;
+    this.beginSetup();
+  }
+
+  private hasNextTrick(): boolean {
+    return this.trick + 1 < TRICKS.length && trickOpen(this.save, this.trick + 1);
+  }
+
+  private beginSetup(): void {
+    this.phase = 'setup';
+    this.stateTime = 0;
+    this.call = null;
+    this.controls.rest();
+  }
+
+  private finish(): void {
+    this.endGameOutcome = 'completed';
+    this.finishRun();
+  }
+
+  // ------------------------------------------------------------------ play --
+
+  private venue(): VenueId {
+    if (this.mode === 'league') return RIVALS[this.rung].venue;
+    if (this.mode === 'quick') {
+      const lanes = this.lanes();
+      return lanes[this.lane % lanes.length].venue;
+    }
+    return 'house';
+  }
+
+  private updatePlay(dt: number): void {
+    const closeUp = this.phase === 'call' || (this.phase === 'rolling' && (this.deck.delivery?.ball.z ?? 0) > 430);
+    const rate = closeUp ? 4.5 : 6;
+    this.zoom += ((closeUp ? 1 : 0) - this.zoom) * Math.min(1, dt * rate);
+    if (this.deck.updateSweep(dt)) this.sound('setPins', 0.8);
+
     switch (this.phase) {
-      case 'aiming':
-        this.updateAiming(dt);
+      case 'setup':
+        this.handle(this.controls.aim(this.press, dt, layout.setupButtons()));
+        break;
+      case 'meter':
+        this.handle(this.controls.swinging(this.press, dt));
         break;
       case 'rolling':
         this.updateRolling(dt);
         break;
-      case 'settling':
-        this.updateSettling(dt);
+      case 'call':
+        this.updateCall(dt);
         break;
-      case 'scoring':
-        this.updateScoring(dt);
+      case 'sweep':
+        if (this.deck.sweep < 0 && this.stateTime > SWEEP_TIME + 0.1) this.afterSweep();
         break;
-      case 'pinReset':
-        this.updatePinReset(dt);
+      case 'rival':
+        this.updateRival();
         break;
-      case 'nextFrame':
-        this.updateNextFrame(dt);
+      case 'result': {
+        const id = this.stateTime > 0.8 ? this.chosen(this.buttons()) : null;
+        if (id === 'continue') this.finish();
         break;
-      case 'stats':
-        // Wait for click
+      }
+      case 'trickResult': {
+        const id = this.stateTime > 0.4 ? this.chosen(this.buttons()) : null;
+        if (id === 'retry') this.startTrick(this.trick);
+        else if (id === 'next') this.startTrick(this.trick + 1);
+        else if (id === 'list' || this.press.justPressed('Backspace')) this.openTricks();
         break;
-    }
-  }
-
-  private updateKeyRepeat(dt: number): void {
-    if (this.keysPressed.size === 0) return;
-
-    this.keyRepeatTimer += dt;
-    if (this.keyRepeatTimer >= this.KEY_REPEAT_DELAY) {
-      this.keyRepeatTimer = 0;
-
-      // Process held keys
-      for (const key of this.keysPressed) {
-        if (key === 'arrowleft' || key === 'a' || key === 'arrowright' || key === 'd') {
-          this.processKeyInput(key, false);
-        }
       }
     }
   }
 
-  private updateAiming(dt: number): void {
-    void dt;
-    // Update ball position to match aim indicator during positioning
-    if (this.aimIndicator.getPhase() === 'positioning' ||
-      this.aimIndicator.getPhase() === 'aiming' ||
-      this.aimIndicator.getPhase() === 'power' ||
-      this.aimIndicator.getPhase() === 'spin') {
-      this.ball.x = this.aimIndicator.getBallX();
+  private handle(event: ReturnType<Controls['aim']>): void {
+    if (!event) return;
+    switch (event.kind) {
+      case 'tick':
+        this.sound('tick');
+        break;
+      case 'ball':
+        this.nextBall();
+        break;
+      case 'swing':
+        this.phase = 'meter';
+        this.sound('swing');
+        break;
+      case 'cancel':
+        this.beginSetup();
+        break;
+      case 'throw':
+        this.throwBall(event.power);
+        break;
     }
+  }
+
+  private throwBall(power: number): void {
+    const wobble = () => this.rng() + this.rng() - 1;
+    // Swinging past the line costs accuracy.
+    const wild = Math.max(0, power - WILD) / (1 - WILD);
+    const t: Throw = {
+      stance: this.controls.stance,
+      target: this.controls.target + wobble() * 2.4 * wild,
+      hook: this.controls.hook,
+      power,
+    };
+    this.lastPower = power;
+    this.deck.throwBall(t, this.save.ball);
+    this.phase = 'rolling';
+    this.stateTime = 0;
+    this.throws++;
+    this.struck = false;
+    this.slow = 0;
+    this.rollIn = 0.1;
+    this.sound('release', 0.6 + power * 0.4, project(t.stance, 0, 0).x);
   }
 
   private updateRolling(dt: number): void {
-    // Apply slow-motion scaling to delta time
-    const effectiveDt = dt * this.slowMotionScale;
-
-    // Run physics
-    const events = this.physics.update(this.ball, this.pins, effectiveDt);
-
-    // Process collision events
-    for (const event of events) {
-      this.handleCollisionEvent(event);
+    let step = this.hitStop.filter(dt);
+    if (this.slow > 0) {
+      this.slow -= dt;
+      step *= 0.4;
     }
-
-    // Check if ball reached pins or went to gutter
-    if (this.ball.reachedPins || this.ball.inGutter) {
-      // Continue rolling until ball passes pins
-      if (this.ball.y < this.lane.pinDeckY - 50 || this.ball.isStopped()) {
-        this.phase = 'settling';
-        this.settleTimer = 0;
+    const hits: Hit[] = [];
+    const result = this.deck.update(step, hits);
+    this.knockIn = Math.max(0, this.knockIn - dt);
+    for (const hit of hits) this.react(hit);
+    const ball = this.deck.delivery?.ball;
+    if (ball && !ball.done && ball.z < 700) {
+      this.rollIn -= step;
+      if (this.rollIn <= 0) {
+        this.rollIn = 0.12;
+        const speed = mph(Math.hypot(ball.vx, ball.vz));
+        this.sound(ball.gutter ? 'gutter' : 'roll', ball.gutter ? 0.25 : 0.35 + speed / 45, project(ball.x, 0, ball.z).x, speed / 17);
       }
     }
-
-    // Gutter message
-    if (this.ball.inGutter && !this.ball.reachedPins) {
-      this.particles.emitGutter(this.ball.x, this.ball.y);
-    }
+    if (result) this.settle(result);
   }
 
-  private updateSettling(dt: number): void {
-    // Apply slow-motion scaling
-    const effectiveDt = dt * this.slowMotionScale;
-
-    // Continue physics while pins settle
-    const events = this.physics.update(this.ball, this.pins, effectiveDt);
-
-    for (const event of events) {
-      this.handleCollisionEvent(event);
-    }
-
-    this.settleTimer += dt; // Use real dt for timeout
-
-    // Check if settled or timeout
-    if (this.physics.isSettled(this.ball, this.pins) || this.settleTimer > this.SETTLE_TIMEOUT) {
-      this.phase = 'scoring';
-      this.phaseTimer = 0;
-    }
-  }
-
-  private updateScoring(dt: number): void {
-    void dt;
-    // Small delay before showing score
-    if (this.phaseTimer < 0.5) return;
-
-    // Determine which pins were knocked - indexed by PIN NUMBER (1-10 -> 0-9)
-    // IMPORTANT: Must use pinNumber as index, not array position
-    const knockedPins = new Array(10).fill(false);
-    for (const pin of this.pins) {
-      knockedPins[pin.pinNumber - 1] = !pin.standing;
-    }
-
-    // Record the roll
-    const result = this.scoreSystem.recordRoll(knockedPins);
-
-    // Handle result
-    this.handleScoreResult(result);
-
-    // Move to next phase
-    if (result.gameComplete) {
-      this.finishGame();
-    } else if (result.frameComplete) {
-      this.phase = 'nextFrame';
-      this.phaseTimer = 0;
-    } else {
-      // Second roll - start pin setter animation
-      this.startPinResetAnimation();
-    }
-  }
-
-  // Start the pin setter animation for second ball
-  private startPinResetAnimation(): void {
-    // Get standing pins from SCORE SYSTEM (important for 10th frame)
-    // After a strike/spare in 10th frame, ScoreSystem resets standingPins to all true
-    const scoreSystemStandingPins = this.scoreSystem.getStandingPins();
-
-    // Store positions of fallen pins for sweep animation
-    this.fallenPinPositions = [];
-    this.standingPinNumbers = [];
-
-    for (const pin of this.pins) {
-      // A pin should be reset if the ScoreSystem says it's standing
-      if (scoreSystemStandingPins[pin.pinNumber - 1]) {
-        this.standingPinNumbers.push(pin.pinNumber);
-      } else {
-        // This pin was knocked and stays knocked
-        this.fallenPinPositions.push({ x: pin.x, y: pin.y, rotation: pin.rotation });
+  private react(hit: Hit): void {
+    const at = project(hit.x, 5, hit.z);
+    const loud = Math.min(1, hit.power / 150);
+    if (hit.kind === 'ball-pin') {
+      if (!this.struck) {
+        this.struck = true;
+        this.sound('crash', 0.5 + loud * 0.5, at.x);
+        this.shake.add(Math.min(0.62, hit.power / 260));
+        this.hitStop.trigger(0.06);
+        if (!getPlayerSettings().reducedMotion) this.slow = 0.4;
+      } else if (this.knockIn <= 0) {
+        this.sound('pinLow', loud, at.x);
+        this.knockIn = 0.04;
       }
-    }
-
-    // Start animation
-    this.pinSetterY = -100;
-    this.pinSetterPhase = 'descending';
-    this.pinSetterTimer = 0;
-    this.phase = 'pinReset';
-    this.phaseTimer = 0;
-
-    // Play mechanical sound
-    this.services?.audio?.playSound?.('pin_scatter');
-  }
-
-  private updatePinReset(dt: number): void {
-    this.pinSetterTimer += dt;
-    const targetY = this.lane.pinDeckY + 50; // Where pin setter stops
-
-    switch (this.pinSetterPhase) {
-      case 'descending':
-        // Pin setter comes down
-        this.pinSetterY += 400 * dt; // Speed of descent
-        if (this.pinSetterY >= targetY) {
-          this.pinSetterY = targetY;
-          this.pinSetterPhase = 'sweeping';
-          this.pinSetterTimer = 0;
-          // Clear fallen pins from display
-          for (const pin of this.pins) {
-            if (!pin.standing) {
-              // Move fallen pins off-screen (swept away)
-              pin.x = -100;
-              pin.y = -100;
-            }
-          }
-          this.services?.audio?.playSound?.('bounce');
-        }
-        break;
-
-      case 'sweeping':
-        // Brief pause while pins are "swept"
-        if (this.pinSetterTimer > 0.4) {
-          this.pinSetterPhase = 'ascending';
-          this.pinSetterTimer = 0;
-          // Reset pins that should be standing (based on ScoreSystem)
-          // This properly handles 10th frame strikes/spares where ALL pins reset
-          for (const pin of this.pins) {
-            if (this.standingPinNumbers.includes(pin.pinNumber)) {
-              // Use pin.reset() to fully restore standing state
-              pin.reset();
-            } else {
-              // Move knocked pins off-screen
-              pin.x = -100;
-              pin.y = -100;
-            }
-          }
-        }
-        break;
-
-      case 'ascending':
-        // Pin setter goes back up
-        this.pinSetterY -= 400 * dt;
-        if (this.pinSetterY <= -100) {
-          this.pinSetterY = -100;
-          this.pinSetterPhase = 'done';
-          // Now actually setup for second ball
-          this.setupFrameAfterPinReset();
-        }
-        break;
-    }
-  }
-
-  // Setup frame after pin reset animation completes
-  private setupFrameAfterPinReset(): void {
-    // Get start position from lane
-    const startPos = this.lane.getBallStartPosition();
-    this.ball.reset(startPos.x, startPos.y);
-
-    // Reset aim indicator
-    this.aimIndicator.initialize(this.lane.x, this.lane.width, this.lane.height);
-    this.aimIndicator.setBallY(startPos.y);
-
-    this.phase = 'aiming';
-    this.settleTimer = 0;
-
-    // Reset per-roll tracking
-    this.pinsKnockedThisRoll = 0;
-    this.firstPinHitThisRoll = false;
-    this.slowMotionTimer = 0;
-    this.slowMotionScale = 1;
-
-    // Show correct ball number (handles 10th frame 2nd/3rd balls)
-    const rollNum = this.scoreSystem.getCurrentRoll() + 1;
-    const suffix = rollNum === 2 ? '2nd' : '3rd';
-    this.showMessage(`${suffix} Ball`, 1);
-  }
-
-  private updateNextFrame(dt: number): void {
-    void dt;
-    if (this.phaseTimer > 2) {
-      this.setupFrame();
-      this.showMessage(`Frame ${this.scoreSystem.getCurrentFrame() + 1}`, 1.5);
-    }
-  }
-
-  private handleCollisionEvent(event: CollisionEvent): void {
-    switch (event.type) {
-      case 'ball-pin':
-        // Enhanced impact effects
-        this.particles.emitPinImpact(event.position.x, event.position.y, event.intensity);
-
-        // Add shockwave on big impacts
-        if (event.intensity > 0.6) {
-          this.particles.emitShockwave(event.position.x, event.position.y, event.intensity);
-        }
-
-        // Directional screen shake based on collision
-        this.screenShake.angle = Math.atan2(this.ball.vy, this.ball.vx);
-        this.screenShake.intensity = Math.max(this.screenShake.intensity, event.intensity * 0.6);
-
-        // Track pins hit for slow-mo trigger
-        this.pinsKnockedThisRoll++;
-
-        // Trigger slow-motion on first big impact (potential strike)
-        if (!this.firstPinHitThisRoll && event.intensity > 0.6) {
-          this.firstPinHitThisRoll = true;
-          // Only trigger slow-mo on first ball (potential strike)
-          if (this.scoreSystem.getCurrentRoll() === 0) {
-            this.slowMotionTimer = 0.5; // Half second of slow-mo
-          }
-        }
-
-        // Use pin_hit for satisfying crack/clatter sound
-        this.services?.audio?.playSound?.('pin_hit');
-        // If high intensity collision, also play pin scatter for dramatic effect
-        if (event.intensity > 0.7) {
-          this.services?.audio?.playSound?.('pin_scatter');
-        }
-        break;
-      case 'pin-pin':
-        if (event.intensity > 0.3) {
-          // Use splinter particles for pin-pin collisions too
-          this.particles.emit(event.position.x, event.position.y, 4, '#D4A574', 'splinter');
-          // Use bounce for lighter pin-pin collisions
-          this.services?.audio?.playSound?.('bounce');
-        }
-        break;
-      case 'gutter':
-        this.gutterBalls++;
-        // Play gutter sound for disappointed thud
-        this.services?.audio?.playSound?.('gutter');
-        break;
-    }
-  }
-
-  private handleScoreResult(result: ScoreResult): void {
-    const pinCenterX = this.lane.x + this.lane.width / 2;
-    const pinCenterY = this.lane.pinDeckY + 60;
-
-    // STRIKE - happens on first ball when all 10 pins knocked
-    if (result.isStrike) {
-      this.totalStrikes++;
-      this.maxConsecutiveStrikes = Math.max(this.maxConsecutiveStrikes, this.scoreSystem.getConsecutiveStrikes());
-      this.showMessage('STRIKE!', 2);
-      this.particles.emitStrike(pinCenterX, pinCenterY);
-      this.screenShake.intensity = 1;
-      this.celebrationTimer = 2;
-      this.services?.audio?.playSound?.('win');
-      this.pickups += 10;
-
-      if (result.bonusMessage === 'TURKEY!') {
-        this.particles.emitTurkey(pinCenterX, pinCenterY);
-        this.showMessage('TURKEY!!!', 2.5);
-        this.pickups += 25;
-      } else if (result.bonusMessage) {
-        this.showMessage(result.bonusMessage, 2);
-        this.pickups += 15;
+      this.splinters(at.x, at.y, 7);
+    } else if (hit.kind === 'pin-pin') {
+      if (this.knockIn <= 0) {
+        this.sound(this.rng() < 0.5 ? 'pin' : 'pinLow', 0.3 + loud * 0.7, at.x, 0.9 + this.rng() * 0.25);
+        this.knockIn = 0.035;
       }
-    }
-    // SPARE - only happens on second ball when remaining pins knocked
-    else if (result.isSpare) {
-      this.totalSpares++;
-      this.showMessage('SPARE!', 1.5);
-      this.particles.emitSpare(pinCenterX, pinCenterY);
-      this.screenShake.intensity = 0.5;
-      this.services?.audio?.playSound?.('powerup');
-      this.pickups += 5;
-    }
-    // GUTTER - only on first ball (gutter on second ball is just a miss)
-    else if (result.isGutter) {
-      this.showMessage('Gutter Ball!', 1.5);
-    }
-    // SPLIT - detected after first ball, show the specific split name
-    // Display for any recognized split pattern
-    else if (result.isSplit && result.splitName) {
-      // Famous/difficult splits get extra emphasis
-      const isFamousSplit = ['7-10 Split', 'Greek Church', 'Big Four', 'Big Five'].includes(result.splitName);
-      if (isFamousSplit) {
-        this.showMessage(`${result.splitName}!`, 2.5);
-        this.screenShake.intensity = 0.3; // Dramatic shake for famous splits
-        this.services?.audio?.playSound?.('bounce');
-      } else {
-        this.showMessage(result.splitName, 1.5);
-      }
-    }
-    // Show pins knocked for normal throws (second ball, not spare)
-    else if (result.frameComplete && !result.isStrike && !result.isSpare && result.pinsKnocked > 0) {
-      // Frame ended without spare - open frame
-      this.showMessage(`${result.pinsKnocked} pins`, 1);
+      if (hit.power > 45) this.splinters(at.x, at.y, 2);
+    } else if (hit.kind === 'gutter') {
+      this.sound('gutter', 0.9, at.x);
+    } else if (hit.kind === 'post') {
+      this.sound('post', 0.9, at.x);
+      this.shake.add(0.2);
+    } else if (this.knockIn <= 0) {
+      this.sound('deck', 0.3 + loud * 0.5, at.x);
+      this.knockIn = 0.05;
     }
   }
 
-  private finishGame(): void {
-    const totalScore = this.scoreSystem.getTotalScore();
-    this.score = totalScore;
-
-    // Bonus coins for performance
-    if (totalScore >= 300) {
-      this.pickups += 100; // Perfect game!
-    } else if (totalScore >= 250) {
-      this.pickups += 50;
-    } else if (totalScore >= 200) {
-      this.pickups += 25;
-    } else if (totalScore >= 150) {
-      this.pickups += 10;
+  private splinters(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.spawn({
+        x,
+        y,
+        vx: (this.rng() - 0.5) * 220,
+        vy: -40 - this.rng() * 150,
+        gravity: 460,
+        life: 0.35 + this.rng() * 0.3,
+        size: 1.5 + this.rng() * 2.5,
+        color: this.rng() < 0.3 ? '#d0342c' : '#fff1cf',
+      });
     }
-
-    // Extended game data for achievements
-    this.extendedGameData = {
-      totalScore,
-      strikes: this.totalStrikes,
-      spares: this.totalSpares,
-      gutterBalls: this.gutterBalls,
-      maxConsecutiveStrikes: this.maxConsecutiveStrikes,
-      cleanFrames: this.scoreSystem.getCleanFrames(),
-      isPerfectGame: totalScore === 300
-    };
-
-    this.phase = 'stats';
-    this.phaseTimer = 0;
   }
 
-  protected onRender(ctx: CanvasRenderingContext2D): void {
-    // Stats screen
-    if (this.phase === 'stats' || this.phase === 'complete') {
-      this.renderStatsScreen(ctx);
+  private confetti(count: number): void {
+    const colors = ['#f4b63b', '#ee7b25', '#d2442c', '#62d3c5', '#fdf1d4'];
+    for (let i = 0; i < count; i++) {
+      this.particles.spawn({
+        x: this.rng() * 800,
+        y: 100 + this.rng() * 40,
+        vx: (this.rng() - 0.5) * 90,
+        vy: 60 + this.rng() * 150,
+        gravity: 60,
+        spin: (this.rng() - 0.5) * 12,
+        life: 1.4 + this.rng() * 0.8,
+        size: 4 + this.rng() * 4,
+        color: colors[i % colors.length],
+        kind: 1,
+      });
+    }
+  }
+
+  private showCall(title: string, detail: string, coins: number, big: boolean, duration: number, next: Call | null): void {
+    this.phase = 'call';
+    this.stateTime = 0;
+    this.call = { title, detail, coins, big, age: 0, duration, next };
+  }
+
+  private settle(result: ShotResult): void {
+    if (this.mode === 'trick') {
+      this.settleTrick(result);
       return;
     }
+    const call = bowl(this.match, result.standing, result.gutter);
+    this.pickups += call.coins;
+    this.score = postedScore(scoreSheet(this.match.rolls));
+    this.updatePayload(false);
 
-    // Apply screen shake
-    ctx.save();
-    ctx.translate(this.screenShake.x, this.screenShake.y);
-
-    // Render lane
-    this.lane.render(ctx);
-
-    // Render ball reflection (when in oil zone)
-    this.lane.renderReflections(ctx, this.ball.x, this.ball.y, this.ball.radius);
-
-    // Render pins
-    for (const pin of this.pins) {
-      pin.render(ctx);
+    let duration = 1.15;
+    if (call.kind === 'strike') {
+      duration = 1.9;
+      this.mood = 1;
+      this.confetti(this.match.tally.streak >= 3 ? 90 : 46);
+      this.sound(this.match.tally.streak === 3 ? 'turkey' : 'strike');
+      this.sound('cheer', 0.9);
+    } else if (call.kind === 'spare') {
+      duration = 1.6;
+      this.mood = 0.75;
+      this.confetti(22);
+      this.sound('spare');
+      this.sound('cheer', 0.5);
+    } else if (call.kind === 'split') {
+      duration = 1.5;
+      this.mood = -0.8;
+      this.sound('split', 0.8);
+      this.sound('groan', 0.7);
+    } else if (call.kind === 'gutter' || call.kind === 'miss') {
+      this.mood = -1;
+      this.sound('groan', 0.8);
     }
-
-    // Render ball
-    this.ball.render(ctx);
-
-    // Render aim indicator (when aiming)
-    if (this.phase === 'aiming') {
-      this.aimIndicator.render(ctx, this.lane.width);
-    }
-
-    // Render particles
-    this.particles.render(ctx);
-
-    // Render pin setter mechanism (during pinReset phase)
-    if (this.phase === 'pinReset' && this.pinSetterPhase !== 'done') {
-      this.renderPinSetter(ctx);
-    }
-
-    ctx.restore();
-
-    // Render UI (not affected by shake)
-    this.renderGameUI(ctx);
+    this.showCall(call.title, call.detail, call.coins, call.kind === 'strike' || call.kind === 'spare', duration, call);
   }
 
-  private renderPinSetter(ctx: CanvasRenderingContext2D): void {
-    const laneCenter = this.lane.x + this.lane.width / 2;
-    const setterWidth = this.lane.width - 20;
-    const setterHeight = 80;
-
-    ctx.save();
-
-    // Draw cables/supports going up from setter
-    ctx.strokeStyle = '#444444';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(laneCenter - setterWidth / 2 + 10, this.pinSetterY);
-    ctx.lineTo(laneCenter - setterWidth / 2 + 10, this.lane.y - 20);
-    ctx.moveTo(laneCenter + setterWidth / 2 - 10, this.pinSetterY);
-    ctx.lineTo(laneCenter + setterWidth / 2 - 10, this.lane.y - 20);
-    ctx.stroke();
-
-    // Main setter body - metallic gradient
-    const gradient = ctx.createLinearGradient(0, this.pinSetterY, 0, this.pinSetterY + setterHeight);
-    gradient.addColorStop(0, '#666666');
-    gradient.addColorStop(0.3, '#888888');
-    gradient.addColorStop(0.5, '#aaaaaa');
-    gradient.addColorStop(0.7, '#888888');
-    gradient.addColorStop(1, '#555555');
-
-    ctx.fillStyle = gradient;
-    ctx.fillRect(laneCenter - setterWidth / 2, this.pinSetterY, setterWidth, setterHeight);
-
-    // Edge highlights
-    ctx.strokeStyle = '#cccccc';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(laneCenter - setterWidth / 2, this.pinSetterY);
-    ctx.lineTo(laneCenter + setterWidth / 2, this.pinSetterY);
-    ctx.stroke();
-
-    // Darker bottom edge
-    ctx.strokeStyle = '#333333';
-    ctx.beginPath();
-    ctx.moveTo(laneCenter - setterWidth / 2, this.pinSetterY + setterHeight);
-    ctx.lineTo(laneCenter + setterWidth / 2, this.pinSetterY + setterHeight);
-    ctx.stroke();
-
-    // Pin holder slots (the circular holes that hold pins)
-    ctx.fillStyle = '#222222';
-    const slotRadius = 8;
-    const slotY = this.pinSetterY + setterHeight - 15;
-
-    // Draw slots in triangle formation matching pin positions
-    const slotSpacing = 18;
-    // Back row (4)
-    for (let i = -1.5; i <= 1.5; i++) {
-      ctx.beginPath();
-      ctx.arc(laneCenter + i * slotSpacing, slotY - 45, slotRadius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Row 3 (3)
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath();
-      ctx.arc(laneCenter + i * slotSpacing, slotY - 27, slotRadius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Row 2 (2)
-    for (let i = -0.5; i <= 0.5; i++) {
-      ctx.beginPath();
-      ctx.arc(laneCenter + i * slotSpacing, slotY - 9, slotRadius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Front row (1 - head pin)
-    ctx.beginPath();
-    ctx.arc(laneCenter, slotY + 9, slotRadius, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Add warning stripes
-    ctx.fillStyle = '#FFD700';
-    ctx.globalAlpha = 0.3;
-    const stripeWidth = 6;
-    for (let x = laneCenter - setterWidth / 2; x < laneCenter + setterWidth / 2; x += stripeWidth * 2) {
-      ctx.fillRect(x, this.pinSetterY + 2, stripeWidth, 8);
-    }
-    ctx.globalAlpha = 1;
-
-    // Glow effect when sweeping
-    if (this.pinSetterPhase === 'sweeping') {
-      ctx.fillStyle = 'rgba(255, 200, 100, 0.3)';
-      ctx.fillRect(laneCenter - setterWidth / 2 - 5, this.pinSetterY + setterHeight - 5, setterWidth + 10, 15);
-    }
-
-    ctx.restore();
-  }
-
-  private renderGameUI(ctx: CanvasRenderingContext2D): void {
-    // Top bar
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-    ctx.fillRect(0, 0, this.canvas.width, 60);
-
-    // Frame indicator
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 20px Arial';
-    ctx.textAlign = 'left';
-    ctx.fillText(`Frame ${this.scoreSystem.getCurrentFrame() + 1}/10`, 15, 35);
-
-    // Roll indicator
-    ctx.fillStyle = '#87CEEB';
-    ctx.font = '14px Arial';
-    const rollText = this.scoreSystem.getCurrentRoll() === 0 ? '1st Ball' : '2nd Ball';
-    ctx.fillText(rollText, 15, 52);
-
-    // Current score
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 24px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText(`Score: ${this.scoreSystem.getTotalScore()}`, this.canvas.width / 2 - 60, 40);
-
-    // Coins
-    ctx.fillStyle = '#FFD700';
-    ctx.font = '16px Arial';
-    ctx.textAlign = 'right';
-    ctx.fillText(`Coins: ${this.pickups}`, this.canvas.width - 20, 35);
-
-    // Render scorecard on right side
-    this.renderScorecard(ctx);
-
-    // Current input phase indicator (during aiming)
-    if (this.phase === 'aiming') {
-      this.renderInputPhaseIndicator(ctx);
-    }
-
-    // Message overlay
-    if (this.messageTimer > 0) {
-      const alpha = Math.min(1, this.messageTimer);
-      ctx.fillStyle = `rgba(0, 0, 0, ${alpha * 0.8})`;
-      ctx.fillRect(this.canvas.width / 2 - 150 - 60, this.canvas.height / 2 - 40, 300, 80);
-
-      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-      ctx.font = 'bold 28px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText(this.messageText, this.canvas.width / 2 - 60, this.canvas.height / 2 + 10);
-    }
-
-    // Celebration overlay
-    if (this.celebrationTimer > 0) {
-      ctx.fillStyle = `rgba(255, 215, 0, ${this.celebrationTimer * 0.1})`;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    }
-  }
-
-  private renderInputPhaseIndicator(ctx: CanvasRenderingContext2D): void {
-    const phase = this.aimIndicator.getPhase();
-    const phases: InputPhase[] = ['positioning', 'aiming', 'power', 'spin'];
-    const phaseLabels = ['POSITION', 'AIM', 'POWER', 'SPIN'];
-
-    const indicatorY = this.canvas.height - 32;
-    const indicatorWidth = 85;
-    const indicatorHeight = 28;
-    const totalWidth = phases.length * indicatorWidth + (phases.length - 1) * 12;
-    const startX = (this.canvas.width - totalWidth) / 2 - 60;
-    const cornerRadius = 6;
-
-    for (let i = 0; i < phases.length; i++) {
-      const x = startX + i * (indicatorWidth + 12);
-      const isActive = phases[i] === phase;
-      const isComplete = phases.indexOf(phase) > i || phase === 'ready';
-
-      ctx.save();
-
-      // Arcade button shadow/depth
-      ctx.beginPath();
-      ctx.roundRect(x + 2, indicatorY - indicatorHeight / 2 + 2, indicatorWidth, indicatorHeight, cornerRadius);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-      ctx.fill();
-
-      // Button base with gradient
-      ctx.beginPath();
-      ctx.roundRect(x, indicatorY - indicatorHeight / 2, indicatorWidth, indicatorHeight, cornerRadius);
-
-      if (isActive) {
-        // Active phase - golden glow
-        ctx.shadowColor = '#FFD700';
-        ctx.shadowBlur = 12;
-        const activeGrad = ctx.createLinearGradient(0, indicatorY - indicatorHeight / 2, 0, indicatorY + indicatorHeight / 2);
-        activeGrad.addColorStop(0, '#FFE55C');
-        activeGrad.addColorStop(0.3, '#FFD700');
-        activeGrad.addColorStop(0.7, '#CCAA00');
-        activeGrad.addColorStop(1, '#997700');
-        ctx.fillStyle = activeGrad;
-      } else if (isComplete) {
-        // Complete phase - green LED style
-        const completeGrad = ctx.createLinearGradient(0, indicatorY - indicatorHeight / 2, 0, indicatorY + indicatorHeight / 2);
-        completeGrad.addColorStop(0, '#5CAF50');
-        completeGrad.addColorStop(0.5, '#4CAF50');
-        completeGrad.addColorStop(1, '#388E3C');
-        ctx.fillStyle = completeGrad;
-      } else {
-        // Inactive phase - dark metallic
-        const inactiveGrad = ctx.createLinearGradient(0, indicatorY - indicatorHeight / 2, 0, indicatorY + indicatorHeight / 2);
-        inactiveGrad.addColorStop(0, '#555555');
-        inactiveGrad.addColorStop(0.5, '#444444');
-        inactiveGrad.addColorStop(1, '#333333');
-        ctx.fillStyle = inactiveGrad;
+  private settleTrick(result: ShotResult): void {
+    if (result.standing.length === 0) {
+      this.stars = ATTEMPTS + 1 - this.attempt;
+      const before = this.save.trickStars[this.trick];
+      const gained = Math.max(0, this.stars - before);
+      if (gained) {
+        this.save.trickStars[this.trick] = this.stars;
+        this.runStars += gained;
+        this.pickups += gained * 3;
+        this.score = this.runStars;
+        bowlSave.store(this.save);
       }
-      ctx.fill();
-
-      // 3D beveled edge
-      ctx.shadowBlur = 0;
-      ctx.beginPath();
-      ctx.roundRect(x, indicatorY - indicatorHeight / 2, indicatorWidth, indicatorHeight, cornerRadius);
-      ctx.strokeStyle = isActive ? 'rgba(255, 255, 200, 0.6)' : (isComplete ? 'rgba(150, 255, 150, 0.4)' : 'rgba(100, 100, 100, 0.5)');
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // Top highlight bevel
-      ctx.beginPath();
-      ctx.roundRect(x + 2, indicatorY - indicatorHeight / 2 + 2, indicatorWidth - 4, indicatorHeight / 2 - 2, [cornerRadius - 1, cornerRadius - 1, 0, 0]);
-      ctx.fillStyle = isActive ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.1)';
-      ctx.fill();
-
-      // Label
-      ctx.fillStyle = isActive ? '#1a1a00' : '#ffffff';
-      ctx.font = isActive ? 'bold 11px Arial' : '10px Arial';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(phaseLabels[i], x + indicatorWidth / 2, indicatorY);
-
-      // LED indicator dot for completed phases
-      if (isComplete && !isActive) {
-        ctx.beginPath();
-        ctx.arc(x + indicatorWidth - 10, indicatorY - indicatorHeight / 2 + 8, 4, 0, Math.PI * 2);
-        ctx.shadowColor = '#00ff00';
-        ctx.shadowBlur = 6;
-        ctx.fillStyle = '#00ff00';
-        ctx.fill();
-
-        // LED highlight
-        ctx.shadowBlur = 0;
-        ctx.beginPath();
-        ctx.arc(x + indicatorWidth - 11, indicatorY - indicatorHeight / 2 + 7, 1.5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-        ctx.fill();
-      }
-
-      ctx.restore();
-    }
-  }
-
-  private renderScorecard(ctx: CanvasRenderingContext2D): void {
-    const frames = this.scoreSystem.getFrames();
-    const currentFrame = this.scoreSystem.getCurrentFrame();
-
-    // Scorecard position (right side)
-    const cardX = 505;
-    const cardY = 70;
-    const frameWidth = 52;
-    const frameHeight = 70;
-    const cardWidth = 260;
-    const cardHeight = 480;
-
-    // CRT-style retro green background
-    const bgGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardHeight);
-    bgGrad.addColorStop(0, 'rgba(15, 35, 15, 0.98)');
-    bgGrad.addColorStop(0.5, 'rgba(20, 45, 20, 0.98)');
-    bgGrad.addColorStop(1, 'rgba(12, 30, 12, 0.98)');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(cardX, cardY, cardWidth, cardHeight);
-
-    // Neon gold border with glow
-    ctx.save();
-    ctx.shadowColor = '#FFD700';
-    ctx.shadowBlur = 8;
-    ctx.strokeStyle = '#D4AF37';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cardX, cardY, cardWidth, cardHeight);
-    ctx.restore();
-
-    // Inner border accent
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.3)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(cardX + 3, cardY + 3, cardWidth - 6, cardHeight - 6);
-
-    // Title with LED glow
-    ctx.save();
-    ctx.shadowColor = '#FFD700';
-    ctx.shadowBlur = 6;
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 15px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('SCORECARD', cardX + cardWidth / 2, cardY + 25);
-    ctx.restore();
-
-    // Frame boxes
-    const startX = cardX + 10;
-    const startY = cardY + 40;
-
-    for (let i = 0; i < 10; i++) {
-      const frame = frames[i];
-      const row = Math.floor(i / 2);
-      const col = i % 2;
-      const fx = startX + col * (frameWidth + 10) + (col === 1 ? 5 : 0);
-      const fy = startY + row * (frameHeight + 10);
-      const isCurrentFrame = i === currentFrame;
-      const is10th = i === 9;
-
-      // Frame background
-      ctx.fillStyle = isCurrentFrame ? 'rgba(255, 215, 0, 0.2)' : 'rgba(0, 0, 0, 0.3)';
-      ctx.fillRect(fx, fy, is10th ? frameWidth + 20 : frameWidth, frameHeight);
-
-      // Frame border
-      ctx.strokeStyle = isCurrentFrame ? '#FFD700' : '#555555';
-      ctx.lineWidth = isCurrentFrame ? 2 : 1;
-      ctx.strokeRect(fx, fy, is10th ? frameWidth + 20 : frameWidth, frameHeight);
-
-      // Frame number
-      ctx.fillStyle = '#888888';
-      ctx.font = '10px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${i + 1}`, fx + (is10th ? 36 : 26), fy + 12);
-
-      // Roll boxes
-      const rollBoxSize = 18;
-      const rollY = fy + 18;
-
-      if (is10th) {
-        // 10th frame has 3 roll boxes
-        for (let r = 0; r < 3; r++) {
-          const rx = fx + 5 + r * 22;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-          ctx.fillRect(rx, rollY, rollBoxSize, rollBoxSize);
-          ctx.strokeStyle = '#666666';
-          ctx.strokeRect(rx, rollY, rollBoxSize, rollBoxSize);
-
-          const roll = r === 0 ? frame.roll1 : (r === 1 ? frame.roll2 : frame.roll3);
-          if (roll !== null) {
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 12px Arial';
-            if (roll === 10) {
-              ctx.fillStyle = '#FFD700';
-              ctx.fillText('X', rx + rollBoxSize / 2, rollY + 14);
-            } else if (r === 1 && !frame.isStrike && (frame.roll1 || 0) + roll === 10) {
-              ctx.fillStyle = '#87CEEB';
-              ctx.fillText('/', rx + rollBoxSize / 2, rollY + 14);
-            } else if (r === 2 && frame.isStrike && (frame.roll2 || 0) + roll === 10 && roll !== 10) {
-              ctx.fillStyle = '#87CEEB';
-              ctx.fillText('/', rx + rollBoxSize / 2, rollY + 14);
-            } else if (roll === 0) {
-              ctx.fillStyle = '#666666';
-              ctx.fillText('-', rx + rollBoxSize / 2, rollY + 14);
-            } else {
-              ctx.fillText(`${roll}`, rx + rollBoxSize / 2, rollY + 14);
-            }
-          }
-        }
-      } else {
-        // Regular frame has 2 roll boxes
-        for (let r = 0; r < 2; r++) {
-          const rx = fx + 8 + r * 22;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-          ctx.fillRect(rx, rollY, rollBoxSize, rollBoxSize);
-          ctx.strokeStyle = '#666666';
-          ctx.strokeRect(rx, rollY, rollBoxSize, rollBoxSize);
-
-          const roll = r === 0 ? frame.roll1 : frame.roll2;
-          if (roll !== null) {
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 12px Arial';
-            if (frame.isStrike && r === 1) {
-              // Strike shown in second box
-              ctx.fillStyle = '#FFD700';
-              ctx.fillText('X', rx + rollBoxSize / 2, rollY + 14);
-            } else if (frame.isSpare && r === 1) {
-              ctx.fillStyle = '#87CEEB';
-              ctx.fillText('/', rx + rollBoxSize / 2, rollY + 14);
-            } else if (roll === 0) {
-              ctx.fillStyle = '#666666';
-              ctx.fillText('-', rx + rollBoxSize / 2, rollY + 14);
-            } else if (frame.isStrike && r === 0) {
-              // Don't show first roll for strike
-            } else {
-              ctx.fillText(`${roll}`, rx + rollBoxSize / 2, rollY + 14);
-            }
-          }
-        }
-
-        // Strike indicator
-        if (frame.isStrike) {
-          ctx.fillStyle = '#FFD700';
-          ctx.font = 'bold 12px Arial';
-          ctx.fillText('X', fx + 8 + 22 + rollBoxSize / 2, rollY + 14);
-        }
-      }
-
-      // Cumulative score
-      if (frame.cumulativeScore !== null) {
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 16px Arial';
-        ctx.fillText(`${frame.cumulativeScore}`, fx + (is10th ? 36 : 26), fy + 58);
-      }
-    }
-
-    // Total score at bottom
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 18px Arial';
-    ctx.fillText(`TOTAL: ${this.scoreSystem.getTotalScore()}`, cardX + cardWidth / 2, cardY + cardHeight - 20);
-
-    // Stats
-    ctx.fillStyle = '#888888';
-    ctx.font = '11px Arial';
-    ctx.fillText(`Strikes: ${this.totalStrikes}  Spares: ${this.totalSpares}`, cardX + cardWidth / 2, cardY + cardHeight - 45);
-  }
-
-  private renderStatsScreen(ctx: CanvasRenderingContext2D): void {
-    // Background
-    const gradient = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
-    gradient.addColorStop(0, '#1a2a1a');
-    gradient.addColorStop(1, '#0a150a');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-    const centerX = this.canvas.width / 2;
-
-    // Title
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 32px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('GAME COMPLETE', centerX, 60);
-
-    // Final score
-    const totalScore = this.scoreSystem.getTotalScore();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 72px Arial';
-    ctx.fillText(`${totalScore}`, centerX, 150);
-
-    ctx.fillStyle = '#888888';
-    ctx.font = '18px Arial';
-    ctx.fillText('FINAL SCORE', centerX, 180);
-
-    // Performance rating
-    let rating = '';
-    let ratingColor = '#ffffff';
-    if (totalScore === 300) {
-      rating = 'PERFECT GAME!!!';
-      ratingColor = '#FFD700';
-    } else if (totalScore >= 250) {
-      rating = 'EXCELLENT!';
-      ratingColor = '#4CAF50';
-    } else if (totalScore >= 200) {
-      rating = 'GREAT!';
-      ratingColor = '#8BC34A';
-    } else if (totalScore >= 150) {
-      rating = 'GOOD';
-      ratingColor = '#87CEEB';
-    } else if (totalScore >= 100) {
-      rating = 'NICE TRY';
-      ratingColor = '#FFC107';
+      this.updatePayload(false);
+      this.mood = 1;
+      this.confetti(40);
+      this.sound('spare');
+      this.sound('cheer', 0.8);
+      this.showCall('CLEARED', '', gained * 3, true, 1.4, null);
     } else {
-      rating = 'KEEP PRACTICING';
-      ratingColor = '#FF9800';
+      this.stars = 0;
+      this.mood = -0.6;
+      this.sound('groan', 0.6);
+      const left = ATTEMPTS - this.attempt;
+      const detail = left ? `${left} ball${left === 1 ? '' : 's'} left` : '';
+      this.showCall(`${result.standing.length} LEFT`, detail, 0, false, 1.2, null);
     }
-
-    ctx.fillStyle = ratingColor;
-    ctx.font = 'bold 28px Arial';
-    ctx.fillText(rating, centerX, 230);
-
-    // Stats grid
-    const statsY = 280;
-    const statSpacing = 60;
-
-    const stats = [
-      { label: 'Strikes', value: this.totalStrikes, color: '#FFD700' },
-      { label: 'Spares', value: this.totalSpares, color: '#87CEEB' },
-      { label: 'Gutter Balls', value: this.gutterBalls, color: '#FF6B6B' },
-      { label: 'Max Strike Streak', value: this.maxConsecutiveStrikes, color: '#FF9800' },
-    ];
-
-    const col1X = centerX - 100;
-    const col2X = centerX + 100;
-
-    for (let i = 0; i < stats.length; i++) {
-      const stat = stats[i];
-      const x = i % 2 === 0 ? col1X : col2X;
-      const y = statsY + Math.floor(i / 2) * statSpacing;
-
-      ctx.fillStyle = stat.color;
-      ctx.font = 'bold 36px Arial';
-      ctx.fillText(`${stat.value}`, x, y);
-
-      ctx.fillStyle = '#888888';
-      ctx.font = '14px Arial';
-      ctx.fillText(stat.label, x, y + 20);
-    }
-
-    // Coins earned
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 24px Arial';
-    ctx.fillText(`${this.pickups} Coins Earned!`, centerX, statsY + statSpacing * 2 + 30);
-
-    // Continue prompt
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '18px Arial';
-    const pulse = 0.5 + Math.sin(Date.now() / 300) * 0.5;
-    ctx.globalAlpha = pulse;
-    ctx.fillText('TAP TO CONTINUE', centerX, this.canvas.height - 40);
-    ctx.globalAlpha = 1;
   }
 
-  restart(): void {
-    // IMPORTANT: Call parent restart to reset isRunning flag
-    super.restart();
+  private updateCall(dt: number): void {
+    const call = this.call!;
+    call.age += dt;
+    const skip = call.age > 0.45 && (this.press.anyJustPressed(CONFIRM) || this.press.pointerJustPressed());
+    if (call.age < call.duration && !skip) return;
 
-    this.scoreSystem.reset();
-    this.totalStrikes = 0;
-    this.totalSpares = 0;
-    this.gutterBalls = 0;
-    this.maxConsecutiveStrikes = 0;
-    this.score = 0;
-    this.pickups = 0;
-    this.phase = 'setup';
-    this.messageTimer = 0;
-    this.celebrationTimer = 0;
-    this.particles.clear();
-    this.keysPressed.clear();
+    if (this.mode === 'trick') {
+      if (this.stars > 0 || this.attempt >= ATTEMPTS) {
+        this.phase = 'trickResult';
+        this.stateTime = 0;
+        this.focus = this.stars > 0 && this.hasNextTrick() ? 'next' : 'retry';
+        if (this.stars > 0) this.sound('star');
+      } else {
+        this.attempt++;
+        this.deck.startSweep(TRICKS[this.trick].pins);
+        this.toSweep();
+      }
+      return;
+    }
+    const outcome = call.next!.outcome;
+    this.deck.startSweep(outcome.rerack && !outcome.gameOver ? ALL_PINS : null);
+    this.toSweep();
+  }
 
-    // Reset slow-motion state
-    this.slowMotionTimer = 0;
-    this.slowMotionScale = 1;
-    this.pinsKnockedThisRoll = 0;
-    this.firstPinHitThisRoll = false;
+  private toSweep(): void {
+    this.phase = 'sweep';
+    this.stateTime = 0;
+    this.sound('sweep', 0.7);
+  }
 
-    // Reset visual effects
-    this.screenShake = { x: 0, y: 0, intensity: 0, angle: 0 };
-    this.phaseTimer = 0;
+  private afterSweep(): void {
+    if (this.mode !== 'trick') {
+      const outcome = this.call!.next!.outcome;
+      if (this.mode === 'league' && outcome.frameOver) {
+        this.rivalBalls = rivalFrame(this.match, RIVALS[this.rung], this.rng);
+        this.rivalShown = 0;
+        this.phase = 'rival';
+        this.stateTime = 0;
+        this.call = null;
+        return;
+      }
+      if (this.match.state.frame >= 10) {
+        this.finishMatch();
+        return;
+      }
+    }
+    this.beginSetup();
+  }
 
-    this.setupFrame();
-    this.showMessage('Frame 1 - Good Luck!', 2);
+  private updateRival(): void {
+    const due = Math.min(this.rivalBalls.length, Math.floor((this.stateTime - 0.35) / 0.55) + 1);
+    if (due > this.rivalShown) {
+      this.rivalShown = due;
+      const pins = this.rivalBalls[due - 1];
+      this.sound(pins >= 9 ? 'crash' : pins > 0 ? 'pin' : 'gutter', 0.4);
+    }
+    const done = this.rivalShown === this.rivalBalls.length;
+    const skip = this.stateTime > 0.4 && (this.press.anyJustPressed(CONFIRM) || this.press.pointerJustPressed());
+    if (!skip && !(done && this.stateTime > 1.35 + this.rivalBalls.length * 0.55)) return;
+    this.rivalShown = this.rivalBalls.length;
+    if (this.match.state.frame >= 10) this.finishMatch();
+    else this.beginSetup();
+  }
+
+  private finishMatch(): void {
+    const score = finalScore(this.match.rolls);
+    const league = this.mode === 'league';
+    const rivalScore = league ? finalScore(this.match.rivalRolls) : 0;
+    const news: string[] = [];
+    let extra = scoreBonus(score);
+    const save = this.save;
+    save.games++;
+    if (score > save.bestGame) {
+      if (save.bestGame) news.push('New personal best');
+      save.bestGame = score;
+    }
+    if (league) {
+      save.bestByRival[this.rung] = Math.max(save.bestByRival[this.rung], score);
+      if (score > rivalScore && this.rung === save.beaten) {
+        save.beaten++;
+        const rival = RIVALS[this.rung];
+        extra += save.beaten === RIVALS.length ? 50 : 15;
+        if (rival.reward) news.unshift(`${BALLS[rival.reward].name} ball is yours`);
+        news.unshift(save.beaten === RIVALS.length ? 'LEAGUE CHAMPION' : `${RIVALS[this.rung + 1].nickname} will see you now`);
+      }
+    }
+    bowlSave.store(save);
+    this.score = score;
+    this.pickups += extra;
+    this.updatePayload(true);
+
+    const tally = this.match.tally;
+    this.result = {
+      score,
+      rivalScore,
+      stats: [
+        ['Strikes', tally.strikes],
+        ['Spares', tally.spares],
+        ['Best run', tally.maxStreak],
+        ['Gutters', tally.gutterBalls],
+      ],
+      news,
+      coins: this.pickups * 10 + Math.floor(score / 100),
+    };
+    this.phase = 'result';
+    this.stateTime = 0;
+    this.focus = 'continue';
+    this.call = null;
+    const won = !league || score > rivalScore;
+    this.sound(won ? 'win' : 'lose');
+    if (won) this.sound('cheer', 0.8);
+  }
+
+  /** Kept current after every ball, so leaving early still counts what was done. */
+  private updatePayload(completed: boolean): void {
+    const tally = this.match.tally;
+    const score = finalScore(this.match.rolls);
+    this.extendedGameData = {
+      ...(completed ? { totalScore: score, isPerfectGame: score === 300 } : {}),
+      strikes: tally.strikes,
+      spares: tally.spares,
+      gutterBalls: tally.gutterBalls,
+      maxConsecutiveStrikes: tally.maxStreak,
+      cleanFrames: tally.cleanFrames,
+      splitsConverted: tally.splitsConverted,
+      rivalsBeaten: this.save.beaten,
+      leagueChampion: this.save.beaten >= RIVALS.length ? 1 : 0,
+      trickStars: totalStars(this.save),
+      trickCleared: tricksCleared(this.save),
+    };
+  }
+
+  // ---------------------------------------------------------------- render --
+
+  protected onRender(ctx: CanvasRenderingContext2D): void {
+    const t = this.clock;
+    const buttons = this.buttons();
+    switch (this.screen) {
+      case 'title': {
+        const lanes = this.lanes();
+        const lane = lanes[this.lane % lanes.length];
+        menus.drawTitle(ctx, { time: t, focus: this.focus, buttons, save: this.save, lane: `${PATTERNS[lane.pattern].name} oil`, touch: this.touchUi });
+        break;
+      }
+      case 'ladder':
+        menus.drawLadder(ctx, t, this.focus, buttons, this.save);
+        break;
+      case 'intro':
+        menus.drawIntro(ctx, t, this.focus, buttons, RIVALS[this.rung], this.save, this.rung);
+        break;
+      case 'tricks':
+        menus.drawTricks(ctx, t, this.focus, buttons, this.save, this.runStars);
+        break;
+      case 'rack':
+        menus.drawRack(ctx, t, this.focus, buttons, this.save);
+        break;
+      case 'play':
+        this.renderPlay(ctx, buttons);
+        break;
+    }
+  }
+
+  private renderPlay(ctx: CanvasRenderingContext2D, buttons: Button[]): void {
+    const lining = this.phase === 'setup' || this.phase === 'meter';
+    const c = this.controls;
+    ctx.save();
+    this.shake.apply(ctx);
+    pinCamera(ctx, this.zoom);
+    drawScene(ctx, { venue: this.venue(), time: this.clock, mood: this.mood, deck: this.deck, zoom: this.zoom });
+    if (lining) {
+      drawTrace(ctx, this.deck.trace);
+      drawAim(ctx, c.stance, c.target, c.hook, this.clock);
+      const back = this.phase === 'meter' ? (c.meter ?? 0) * 9 : 0;
+      drawHeldBall(ctx, this.save.ball, c.stance, back, this.clock);
+    }
+    this.particles.forEach((p, life) => {
+      if (p.kind !== 0) return;
+      ctx.globalAlpha = Math.min(1, life * 2);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, p.size, p.size);
+    });
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    this.renderBoard(ctx);
+    if (lining) {
+      drawSetup(ctx, {
+        buttons,
+        stance: c.stance,
+        target: c.target,
+        hook: c.hook,
+        ball: this.save.ball,
+        selected: c.selected,
+        meter: c.meter,
+        lastPower: this.lastPower,
+        touch: this.touchUi,
+        time: this.clock,
+      });
+      this.renderCorners(ctx);
+      this.renderHints(ctx);
+    }
+    this.particles.forEach((p, life) => {
+      if (p.kind !== 1) return;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, life * 2);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rotation);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+    });
+    if (this.phase === 'call' && this.call) {
+      drawCall(ctx, this.call);
+      if (this.call.detail === 'TURKEY') drawTurkey(ctx, this.call.age);
+    }
+    if (this.phase === 'rival') this.renderRival(ctx);
+    if (this.phase === 'result') {
+      menus.drawResult(ctx, {
+        ...this.result,
+        time: this.clock,
+        focus: this.focus,
+        buttons,
+        rival: this.mode === 'league' ? RIVALS[this.rung] : null,
+      });
+    }
+    if (this.phase === 'trickResult') {
+      menus.drawTrickResult(ctx, this.focus, buttons, TRICKS[this.trick].name, this.stars, this.clock);
+    }
+  }
+
+  /** A touch screen gets touch wording from the first frame, before any tap. */
+  private get touchUi(): boolean {
+    return this.coarse || this.press.isTouch();
+  }
+
+  private renderBoard(ctx: CanvasRenderingContext2D): void {
+    if (this.mode === 'trick') {
+      drawTrickBoard(ctx, {
+        number: this.trick + 1,
+        name: TRICKS[this.trick].name,
+        hint: TRICKS[this.trick].hint,
+        used: this.phase === 'setup' || this.phase === 'meter' ? this.attempt - 1 : this.attempt,
+        attempts: ATTEMPTS,
+        stars: this.save.trickStars[this.trick],
+      });
+      return;
+    }
+    const live = this.phase === 'setup' || this.phase === 'meter' || this.phase === 'rolling';
+    const you: BoardRow = { name: 'YOU', rolls: this.match.rolls, frame: live ? Math.min(9, this.match.state.frame) : -1 };
+    const rows = [you];
+    if (this.mode === 'league') {
+      const hidden = this.phase === 'rival' ? this.rivalBalls.length - this.rivalShown : 0;
+      rows.push({
+        name: RIVALS[this.rung].short,
+        rolls: this.match.rivalRolls.slice(0, this.match.rivalRolls.length - hidden),
+        frame: this.phase === 'rival' ? Math.min(9, Math.max(0, this.match.rivalState.frame - 1)) : -1,
+      });
+    }
+    const lanes = this.lanes();
+    const pattern = PATTERNS[lanes[this.lane % lanes.length].pattern];
+    drawScoreboard(ctx, { rows, note: `${pattern.name} oil, ${pattern.feet} ft. ${pattern.tip}`, time: this.clock });
+  }
+
+  private renderCorners(ctx: CanvasRenderingContext2D): void {
+    if (this.mode !== 'league') return;
+    const rival = RIVALS[this.rung];
+    plate(ctx, 8, 214, 132, 170, 'rgba(36,17,9,0.92)', '#e8a93c', 14);
+    drawPortrait(ctx, rival.portrait, 74, 344, 112, 'calm');
+    text(ctx, rival.nickname, 74, 364, 16, '#fdf1d4', 'center', 122);
+  }
+
+  private renderHints(ctx: CanvasRenderingContext2D): void {
+    const touch = this.touchUi;
+    if (this.save.games > 0 || this.mode === 'trick') return;
+    let hint = '';
+    if (this.throws === 0) hint = touch ? 'Press BOWL to swing, tap to throw' : 'Space to swing, Space again to throw';
+    else if (this.throws === 1) hint = 'The red line is your last ball';
+    else if (this.throws === 2) hint = touch ? 'Drag the lane to move your aim' : 'Arrows change stance, aim and hook';
+    if (hint && this.phase === 'setup') drawBanner(ctx, hint);
+  }
+
+  private renderRival(ctx: CanvasRenderingContext2D): void {
+    const rival = RIVALS[this.rung];
+    const shown = this.rivalBalls.slice(0, this.rivalShown);
+    const all = this.rivalShown === this.rivalBalls.length;
+    const total = shown.reduce((a, b) => a + b, 0);
+    const great = shown[0] === 10 || (all && shown.length > 1 && shown[0] + shown[1] === 10);
+    const mood: Mood = great ? 'happy' : all && total < 8 ? 'sad' : 'calm';
+    plate(ctx, 150, 214, 500, 160, 'rgba(36,17,9,0.95)', '#e8a93c', 20);
+    drawPortrait(ctx, rival.portrait, 232, 366, 148, mood);
+    let line = '';
+    if (shown.length) {
+      if (shown[0] === 10) line = shown.length > 1 ? shown.map(p => (p === 10 ? 'X' : String(p))).join('  ') : 'STRIKE';
+      else if (shown.length === 1) line = `${shown[0]} down`;
+      else if (shown[0] + shown[1] === 10) line = `${shown[0]}, then a spare`;
+      else line = `${shown[0]}, then ${shown[1]}`;
+    }
+    text(ctx, `${rival.nickname} bowls`, 470, 244, 20, '#d5bb92');
+    text(ctx, line, 470, 280, 32, great ? '#ffd27a' : '#fdf1d4', 'center', 320);
+    if (all && (great || total < 8)) wrap(ctx, `"${great ? rival.cheer : rival.groan}"`, 470, 322, 320, 19);
   }
 
   protected onDestroy(): void {
-    this.canvas.removeEventListener('mousedown', this.handleClick.bind(this));
-    this.canvas.removeEventListener('touchstart', this.handleTouchStart.bind(this));
-    window.removeEventListener('keydown', this.handleKeyDown.bind(this));
-    window.removeEventListener('keyup', this.handleKeyUp.bind(this));
+    this.particles.clear();
+    this.controls.rest();
+  }
+
+  /** For tests and tools: where the game is. */
+  get view(): { screen: Screen; phase: Phase; mode: Mode; focus: string } {
+    return { screen: this.screen, phase: this.phase, mode: this.mode, focus: this.focus };
   }
 }

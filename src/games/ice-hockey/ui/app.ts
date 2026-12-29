@@ -51,8 +51,10 @@ export interface App {
   readonly backdrop: Backdrop;
   /** A touch screen: prompts name buttons, not keys. */
   readonly touch: boolean;
-  /** The picture is small on screen, so the camera comes in. */
+  /** The picture is small on screen, so print and camera get bigger. */
   readonly small: boolean;
+  /** How big the rink is drawn during play; 1 is the whole sheet. */
+  readonly zoom: number;
   time: number;
   save(): void;
   go(screen: Screen): void;

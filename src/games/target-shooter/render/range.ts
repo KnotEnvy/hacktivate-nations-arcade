@@ -4,6 +4,7 @@
 import type { DrillRun } from '../core/drill';
 import { poseOf } from '../core/pose';
 import type { Depth, Pose, Target } from '../core/types';
+import { DEPTH_SIZE, RADIUS } from '../content/rules';
 import type { Stream } from '../content/streams';
 import {
   COUNTER_Y,
@@ -28,6 +29,8 @@ import {
   WOOD_LO,
   type Ctx,
 } from './kit';
+import type { MachineShow } from './machines/wreck';
+import { placeOf } from './places';
 import { sprite, SPRITE_BOX, SPRITE_R } from './sprites';
 
 /** How far below its centre a rail target stands. */
@@ -41,6 +44,8 @@ export interface RangeView {
   still: boolean;
   /** Lamps lit by a warning, keyed by "x,y", with time left. */
   lamps: ReadonlyMap<string, number>;
+  /** The contraption, in a boss fight. */
+  machine: MachineShow | null;
 }
 
 /** Draw a target's sprite at `pose`, `scale` times its hit radius. */
@@ -73,18 +78,21 @@ export function drawSprite(
 function supports(ctx: Ctx, view: RangeView): void {
   const { run } = view;
   const streams = run.def.phases[run.phase].streams;
+  const boss = Boolean(view.machine);
   const needsBeam = streams.some(
-    s => s.type === 'swing' || hasRopes(s) || (s.type === 'orbit' && s.cy < 280)
+    s =>
+      s.type === 'swing' ||
+      hasRopes(s) ||
+      (!boss && s.type === 'orbit' && s.cy < 280)
   );
   if (needsBeam) drawBeam(ctx);
 
   for (const stream of streams) {
-    if (stream.type === 'orbit') wheel(ctx, view, stream);
     if (stream.type === 'popup') planks(ctx, stream);
-    if (stream.type === 'fixed') {
-      cabinet(ctx, stream, run.def.id === 'steam-organ');
-      shelves(ctx, view, stream);
-    }
+    // A contraption holds its own parts up.
+    if (boss) continue;
+    if (stream.type === 'orbit') wheel(ctx, view, stream);
+    if (stream.type === 'fixed') shelves(ctx, view, stream);
   }
 }
 
@@ -117,80 +125,6 @@ function planks(ctx: Ctx, stream: Extract<Stream, { type: 'popup' }>): void {
   }
 }
 
-/** The casework behind a bank of little doors. */
-function cabinet(
-  ctx: Ctx,
-  stream: Extract<Stream, { type: 'fixed' }>,
-  organ: boolean
-): void {
-  const doors = stream.items.filter(i => i.shutter);
-  if (doors.length < 2) return;
-  const xs = doors.map(i => i.x);
-  const ys = doors.map(i => i.y);
-  const left = Math.min(...xs) - 54;
-  const right = Math.max(...xs) + 54;
-  const top = Math.min(...ys) - 50;
-  const foot = Math.min(COUNTER_Y, Math.max(...ys) + 58);
-  const mid = (left + right) / 2;
-  post(ctx, left + 18, foot, 14);
-  post(ctx, right - 18, foot, 14);
-  if (organ) {
-    // Pipes standing over the case, tallest at the ends.
-    const n = 15;
-    for (let i = 0; i < n; i++) {
-      const x = left + 14 + (i * (right - left - 40)) / (n - 1);
-      const tall = 28 + Math.abs(i - (n - 1) / 2) * 6;
-      bar(
-        ctx,
-        x,
-        top - tall,
-        12,
-        tall + 6,
-        ['#a9853f', '#6e4a1c', '#33200c'],
-        5
-      );
-      ctx.fillStyle = INK;
-      ctx.fillRect(x + 2, top - 16, 8, 4);
-    }
-  } else {
-    ctx.fillStyle = '#35191f';
-    ctx.beginPath();
-    ctx.moveTo(left - 14, top + 4);
-    ctx.lineTo(mid, top - 58);
-    ctx.lineTo(right + 14, top + 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = BRASS_LO;
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    // A clock face in the gable.
-    ctx.fillStyle = '#c9b494';
-    ctx.beginPath();
-    ctx.arc(mid, top - 18, 15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(mid, top - 29);
-    ctx.lineTo(mid, top - 18);
-    ctx.lineTo(mid + 8, top - 14);
-    ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(48, 24, 28, 0.94)';
-  ctx.fillRect(left, top, right - left, foot - top);
-  ctx.strokeStyle = 'rgba(12, 4, 8, 0.55)';
-  ctx.lineWidth = 2;
-  for (let x = left + 34; x < right - 8; x += 34) {
-    ctx.beginPath();
-    ctx.moveTo(x, top);
-    ctx.lineTo(x, foot);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = BRASS_LO;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(left, top, right - left, foot - top);
-}
-
 const hasRopes = (s: Stream): boolean =>
   s.type === 'fixed' && s.items.some(i => i.kind === 'rope');
 
@@ -212,27 +146,6 @@ function trestle(ctx: Ctx, cx: number, cy: number, spread: number): void {
   }
 }
 
-function tower(ctx: Ctx, cx: number, cy: number): void {
-  ctx.fillStyle = '#35191f';
-  ctx.beginPath();
-  ctx.moveTo(cx - 34, cy);
-  ctx.lineTo(cx - 92, COUNTER_Y);
-  ctx.lineTo(cx + 92, COUNTER_Y);
-  ctx.lineTo(cx + 34, cy);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = TIMBER[0];
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  for (let y = cy + 30; y < COUNTER_Y; y += 30) {
-    const w = 34 + (58 * (y - cy)) / (COUNTER_Y - cy);
-    ctx.beginPath();
-    ctx.moveTo(cx - w, y);
-    ctx.lineTo(cx + w, y);
-    ctx.stroke();
-  }
-}
-
 /** Spokes and a hub for anything that goes round. */
 function wheel(
   ctx: Ctx,
@@ -244,18 +157,16 @@ function wheel(
     t => !t.gone && t.motion.type === 'orbit' && t.motion.r === stream.r
   );
   if (!live.length) return;
-  const boss = run.def.boss;
   const { cx, cy, r } = stream;
-  if (cy < 280 && !boss) drawChain(ctx, cx, 93, cx, cy, 1);
-  else if (run.def.id === 'windmill') tower(ctx, cx, cy);
-  else trestle(ctx, cx, cy, boss ? r * 0.62 : r * 0.45);
+  if (cy < 280) drawChain(ctx, cx, 93, cx, cy, 1);
+  else trestle(ctx, cx, cy, r * 0.45);
   ctx.strokeStyle = BRASS_LO;
-  ctx.lineWidth = boss ? 5 : 3;
+  ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
   ctx.strokeStyle = BRASS;
-  ctx.lineWidth = boss ? 6 : 3.5;
+  ctx.lineWidth = 3.5;
   for (const t of live) {
     const p = poseOf(t, run.movers, run.time);
     ctx.beginPath();
@@ -267,7 +178,7 @@ function wheel(
     live[0].motion.type === 'orbit'
       ? run.movers.spinners[live[0].motion.spinner]
       : null;
-  const hub = boss ? 26 : 14;
+  const hub = 14;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(spinner?.angle ?? 0);
@@ -359,45 +270,21 @@ function shelves(
   }
 }
 
-/** Boards with doors behind anything that hides behind a shutter. */
-function shutterBox(ctx: Ctx, target: Target, open: number): void {
-  if (target.motion.type !== 'fixed') return;
-  const { x, y } = target.motion;
-  const s = target.r * 1.45;
-  if (target.kind === 'hub') {
-    ctx.strokeStyle = BRASS_LO;
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(x, y, s * 0.92, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  bar(ctx, x - s, y - s, s * 2, s * 2, [WOOD_HI, WOOD, WOOD_LO], 8);
-  ctx.fillStyle = '#160a12';
-  ctx.fillRect(x - s + 7, y - s + 7, s * 2 - 14, s * 2 - 14);
-  ctx.strokeStyle = open > 0 ? BRASS_HI : BRASS_LO;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x - s + 5, y - s + 5, s * 2 - 10, s * 2 - 10);
-}
-
-function shutterDoors(ctx: Ctx, target: Target, open: number): void {
-  if (target.motion.type !== 'fixed') return;
-  const { x, y } = target.motion;
-  const s = target.r * 1.45 - 7;
-  const w = s * (1 - open);
-  if (w < 1) return;
-  for (const side of [-1, 1]) {
-    const left = side < 0 ? x - s : x + s - w;
-    bar(ctx, left, y - s, w, s * 2, [WOOD_HI, WOOD, WOOD_LO], 2);
-    ctx.strokeStyle = WOOD_LO;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(left + 2, y - s + 4, Math.max(0, w - 4), s * 2 - 8);
-    if (w > 9) {
-      ctx.fillStyle = BRASS_HI;
-      ctx.beginPath();
-      ctx.arc(side < 0 ? x - s + w - 6 : x + s - w + 6, y, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
+/** The wheels under a target riding a rail, drawn before the painted flat. */
+function trolley(ctx: Ctx, view: RangeView, t: Target): void {
+  if (t.motion.type !== 'rail') return;
+  const pose = poseOf(t, view.run.movers, view.run.time);
+  if (!pose.visible) return;
+  const rail = view.run.movers.rails[t.motion.rail];
+  const k = t.r / RADIUS.plate;
+  drawTrolley(
+    ctx,
+    pose.x,
+    pose.y + t.r * 0.7,
+    pose.y + t.r + STEM * k,
+    (rail.travelled / 9) * Math.sign(rail.speed),
+    k
+  );
 }
 
 function drawTarget(ctx: Ctx, view: RangeView, t: Target): void {
@@ -417,16 +304,6 @@ function drawTarget(ctx: Ctx, view: RangeView, t: Target): void {
   let squash = 1;
 
   if (t.motion.type === 'rail') {
-    const rail = run.movers.rails[t.motion.rail];
-    const railY = pose.y + t.r + STEM * (t.r / 31);
-    drawTrolley(
-      ctx,
-      pose.x,
-      pose.y + t.r * 0.7,
-      railY,
-      (rail.travelled / 9) * Math.sign(rail.speed),
-      t.r / 31
-    );
     tilt += still ? 0 : Math.sin(time * 5 + t.id) * 0.03;
   } else if (t.motion.type === 'swing') {
     const { px, py } = t.motion;
@@ -460,12 +337,17 @@ function drawTarget(ctx: Ctx, view: RangeView, t: Target): void {
   }
   if (t.kind === 'deflector') tilt = t.angle;
 
-  if (shut) {
-    shutterBox(ctx, t, pose.visible ? pose.up : 0);
-    if (!pose.visible) {
-      shutterDoors(ctx, t, 0);
-      return;
-    }
+  // A cover is drawn twice: the recess behind, then what closes over.
+  const cover = (front: boolean) => {
+    if (!shut || t.motion.type !== 'fixed') return;
+    const { x, y } = t.motion;
+    const open = pose.visible ? pose.up : 0;
+    view.machine?.machine.shutter(ctx, t, x, y, open, front);
+  };
+  cover(false);
+  if (!pose.visible) {
+    cover(true);
+    return;
   }
 
   if (highContrast) {
@@ -480,7 +362,7 @@ function drawTarget(ctx: Ctx, view: RangeView, t: Target): void {
 
   if (t.order >= 0) bellNumber(ctx, view, t, pose);
   if (t.maxHp > 1) health(ctx, t, pose);
-  if (shut) shutterDoors(ctx, t, pose.up);
+  cover(true);
   if (since < 0.09) {
     ctx.fillStyle = `rgba(255, 248, 220, ${0.65 * (1 - since / 0.09)})`;
     ctx.beginPath();
@@ -534,18 +416,31 @@ function health(ctx: Ctx, t: Target, pose: Pose): void {
 export function drawRange(ctx: Ctx, view: RangeView): void {
   const { run } = view;
   const streams = run.def.phases[run.phase].streams;
+  const place = placeOf(run.def.booth);
+  const t0 = view.still ? 0 : view.time;
 
+  view.machine?.draw(ctx, view.still);
   supports(ctx, view);
 
   for (const depth of DEPTHS) {
+    const rails: number[] = [];
     for (const rail of run.movers.rails) {
       if (rail.depth !== depth) continue;
       const stream = streams.find(
         s => s.type === 'rail' && s.y === rail.y && s.depth === depth
       );
       const size = stream?.type === 'rail' ? (stream.size ?? 1) : 1;
-      const r = 31 * (depth === 1 ? 1 : depth === 2 ? 0.82 : 0.68) * size;
-      drawRail(ctx, rail.y + r + STEM * (r / 31) + 3, depth);
+      const r = RADIUS.plate * DEPTH_SIZE[depth] * size;
+      const y = rail.y + r + STEM * (r / RADIUS.plate) + 3;
+      drawRail(ctx, y, depth);
+      rails.push(y);
+    }
+    for (const t of run.targets) {
+      if (!t.gone && t.depth === depth) trolley(ctx, view, t);
+    }
+    // The painted flat in front of a far rail: the counter does for the near.
+    if (depth > 1) {
+      for (const y of rails) place.flat(ctx, y - 9, depth, t0);
     }
     for (const t of run.targets) {
       if (t.gone || t.depth !== depth) continue;
@@ -556,7 +451,7 @@ export function drawRange(ctx: Ctx, view: RangeView): void {
       if (s.type !== 'popup') continue;
       for (const [x, y, d] of s.slots) {
         if (d !== depth) continue;
-        const scale = depth === 1 ? 1 : depth === 2 ? 0.82 : 0.68;
+        const scale = DEPTH_SIZE[depth];
         const busy = run.targets.some(
           t =>
             !t.gone &&

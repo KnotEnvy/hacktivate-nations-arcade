@@ -1,6 +1,6 @@
 // Flying: thrust with no friction, the guns, and the panic warp.
 import { GUN, MINE, SHIP, VIEW, WARP, WELL } from '../data/constants';
-import { loopOf } from '../data/waves';
+import { threatFor } from '../data/threat';
 import { pull } from './hazards';
 import { limit, wrap } from './space';
 import type { Controls, Ship } from './types';
@@ -26,7 +26,7 @@ export const freshShip = (): Ship => ({
 
 /** The drive runs hotter on every lap. */
 export const warpCooldown = (w: World): number =>
-  WARP.cooldown + loopOf(w.wave) * 1.5 - w.upgrades.cooler * 1.2;
+  threatFor(w.wave).warpCooldown - w.upgrades.cooler * 1.2;
 
 export function updateShip(w: World, dt: number, c: Controls): void {
   const p = w.ship;
@@ -61,7 +61,7 @@ export function updateShip(w: World, dt: number, c: Controls): void {
   wrap(p, SHIP.radius);
 
   if (c.warp && p.warpClock <= 0) warp(w);
-  if (c.fire && p.fireClock <= 0) fire(w);
+  if (c.fire && p.fireClock <= 0 && !w.jammed) fire(w);
 }
 
 function launch(w: World, angle: number, side: number): void {
@@ -107,6 +107,7 @@ export function clearance(w: World, x: number, y: number): number {
   for (const s of w.saucers) check(s.x, s.y, s.r + 20);
   for (const s of w.foeShots) check(s.x + s.vx * 0.3, s.y + s.vy * 0.3, 6);
   for (const m of w.mines) check(m.x, m.y, MINE.blast);
+  for (const i of w.incoming) check(i.left ? 0 : VIEW.w, i.y, 90);
   if (w.mothership) check(w.mothership.x, w.mothership.y, 130);
   if (w.well) check(w.well.x, w.well.y, WELL.core + 90);
   return best;

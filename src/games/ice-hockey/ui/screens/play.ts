@@ -70,7 +70,8 @@ export class PlayScreen implements Screen {
   private readonly replay = new Replay();
   private readonly popups: Popup[] = [];
   private call: Call | null = null;
-  private queued: Call | null = null;
+  /** Calls held back until the goal and its replay are over. */
+  private readonly queue: Call[] = [];
   /** Frame index while the clip plays; -1 when live. */
   private replayAt = -1;
   private replayed = false;
@@ -214,6 +215,16 @@ export class PlayScreen implements Screen {
       case 'goal':
         this.scored(e);
         break;
+      case 'roused':
+        this.queue.push({
+          title: 'THEY WAKE UP',
+          sub: `${m.teams[1].team.short} find another gear`,
+          accent: m.teams[1].team.primary,
+          big: false,
+          age: 0,
+          life: 2.2,
+        });
+        break;
       case 'periodEnd':
         this.show(
           e.period >= 3 && m.score[0] === m.score[1]
@@ -261,14 +272,14 @@ export class PlayScreen implements Screen {
       2.6
     );
     if (m.score[goal.side] === PULLED_AFTER) {
-      this.queued = {
+      this.queue.push({
         title: 'NEW KEEPER',
         sub: `${m.teams[other(goal.side)].team.short} send in a sharp backup`,
         accent: INK.cream,
         big: false,
         age: 0,
         life: 2.2,
-      };
+      });
     }
     if (goal.side === 0) {
       this.paidGoals++;
@@ -295,18 +306,16 @@ export class PlayScreen implements Screen {
         this.replayAge > 0.35 &&
         (intent.confirm || intent.command.passPressed || !!intent.tap);
       if (skip || this.replayAt >= this.replay.length + 6) this.replayAt = -1;
-      this.scene.update(
-        dt * REPLAY_SPEED,
-        this.replay.at(m, this.replayAt),
-        this.app.small,
-        true
-      );
+      this.scene.update(dt * REPLAY_SPEED, this.replay.at(m, this.replayAt), {
+        zoom: this.app.zoom,
+        replay: true,
+      });
       return;
     }
 
     if (this.summary && m.phase === 'over') {
       this.overFor += dt;
-      this.scene.update(dt, m, this.app.small);
+      this.scene.update(dt, m, { zoom: this.app.zoom });
       if (this.overFor > 2.2) {
         this.app.go(new ResultScreen(this.app, this.summary, this.scene, m));
       }
@@ -344,7 +353,7 @@ export class PlayScreen implements Screen {
       this.app.sound.play('tick', 0.8);
     }
 
-    this.scene.update(dt, m, this.app.small);
+    this.scene.update(dt, m, { zoom: this.app.zoom });
     this.app.sound.update(dt, m, this.scene.buzz);
   }
 
@@ -357,10 +366,10 @@ export class PlayScreen implements Screen {
   private tickCalls(dt: number): void {
     if (this.call) {
       this.call.age += dt;
-      if (this.call.age > this.call.life) {
-        this.call = this.queued;
-        this.queued = null;
-      }
+      if (this.call.age > this.call.life) this.call = null;
+    }
+    if (!this.call && this.replayAt < 0 && this.match.phase !== 'goal') {
+      this.call = this.queue.shift() ?? null;
     }
     for (let i = this.popups.length - 1; i >= 0; i--) {
       this.popups[i].age += dt;
@@ -399,16 +408,17 @@ export class PlayScreen implements Screen {
     for (const p of this.popups) {
       ctx.globalAlpha = Math.min(1, (0.9 - p.age) * 4);
       text(ctx, p.text, p.x, p.y - p.age * 26, {
-        font: displayFont(17, 800),
-        halo: 5,
+        // The same size on screen whatever the camera is doing.
+        font: displayFont((this.app.small ? 22 : 18) / view.zoom, 800),
+        halo: 5 / view.zoom,
       });
     }
     ctx.globalAlpha = 1;
     ctx.restore();
 
     scene.effects.drawFlash(ctx);
-    drawOffscreen(ctx, shown, view);
-    const compact = view.zoom > 1;
+    if (!replaying) drawOffscreen(ctx, shown, view);
+    const compact = this.app.small;
     drawScoreboard(ctx, m, compact);
     if (!compact && !replaying) drawPlayerCard(ctx, m);
 
@@ -418,14 +428,15 @@ export class PlayScreen implements Screen {
       const hint = this.call?.big
         ? null
         : hintFor(m, this.app.profile, this.app.touch);
-      if (hint) drawHint(ctx, hint, compact);
+      if (hint) drawHint(ctx, hint, compact, m.penalties.length > 0);
     }
     if (this.call) {
       const c = this.call;
-      drawCall(ctx, c.title, c.sub, c.age, c.accent, c.big);
+      const corner = drawCall(ctx, c.title, c.sub, c.age, c.accent, c.big);
       if (c.big && m.phase === 'goal') {
         const goal = m.goals[m.goals.length - 1];
-        if (goal) drawCrest(ctx, m.teams[goal.side].team, 400, 158, 40);
+        const team = goal && m.teams[goal.side].team;
+        if (team) drawCrest(ctx, team, corner.x + 6, corner.y + 10, 32);
       }
     }
   }

@@ -66,6 +66,8 @@ export interface HudState {
   hover: 'peek' | 'hint' | null;
   /** Monotonic seconds for flicker; read only. */
   time: number;
+  /** False holds the low-clock vignette and streak flame steady. */
+  flashes: boolean;
 }
 
 export interface Placard {
@@ -81,8 +83,14 @@ export interface Placard {
 }
 
 const LABEL = P.textMuted;
+/** The phone mode card. */
+const CARD_W = 712;
+const CARD_H = 430;
 
 export class HudRenderer {
+  /** Phone layout: the same rails and cards, set in type of 20px and up. */
+  compact = false;
+
   constructor(
     private width: number,
     private height: number
@@ -95,6 +103,14 @@ export class HudRenderer {
 
   /** Where the two power-up plates sit (also their touch targets). */
   plates(): { peek: Rect; hint: Rect } {
+    if (this.compact) {
+      const top = this.height - BOTTOM_BAND + 4;
+      const size = { y: top, w: 250, h: 52 };
+      return {
+        peek: { x: this.width / 2 - 258, ...size },
+        hint: { x: this.width / 2 + 8, ...size },
+      };
+    }
     const y = this.height - BOTTOM_BAND + 13;
     const w = 140;
     const h = 38;
@@ -110,12 +126,114 @@ export class HudRenderer {
   renderRails(ctx: CanvasRenderingContext2D, s: HudState): void {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
-    this.renderTop(ctx, s);
-    this.renderBottom(ctx, s);
+    if (this.compact) {
+      this.renderCompactRails(ctx, s);
+    } else {
+      this.renderTop(ctx, s);
+      this.renderBottom(ctx, s);
+    }
     if (s.mode === 'timed' && s.seconds < 10 && s.seconds > 0) {
-      const pulse = 0.5 + 0.5 * Math.sin(s.time * 7);
+      const pulse = s.flashes ? 0.5 + 0.5 * Math.sin(s.time * 7) : 0.3;
       edgeVignette(ctx, this.width, this.height, P.bad, 0.5 + pulse * 0.35);
     }
+    ctx.restore();
+  }
+
+  /**
+   * Phone rails: score, table, moves, clock, pairs and streak across the
+   * top; PEEK and HINT as two large plates below. The best and the dealer's
+   * line are left off: neither can be read at that size alongside these.
+   */
+  private renderCompactRails(
+    ctx: CanvasRenderingContext2D,
+    s: HudState
+  ): void {
+    const label = (
+      text: string,
+      x: number,
+      align: 'left' | 'center' | 'right' = 'center'
+    ): void => {
+      ctx.font = sansFont(20, 700);
+      ctx.fillStyle = LABEL;
+      ctx.textAlign = align;
+      ctx.fillText(text, x, 22);
+    };
+    const figure = (
+      text: string,
+      x: number,
+      color: string = P.text,
+      align: 'left' | 'center' | 'right' = 'center'
+    ): void => {
+      ctx.font = monoFont(27, 700);
+      ctx.fillStyle = color;
+      ctx.textAlign = align;
+      ctx.fillText(text, x, 50);
+    };
+    label('SCORE', 18, 'left');
+    figure(s.score.toLocaleString('en-US'), 18, P.text, 'left');
+    label('TABLE', 212);
+    figure(`${s.table}/${s.tables}`, 212);
+    label('MOVES', 330);
+    figure(`${s.moves}/${s.par}`, 330, s.moves > s.par ? P.textMuted : P.text);
+    const low = s.mode === 'timed' && s.seconds < 10;
+    label(s.mode === 'timed' ? 'CLOCK' : 'TIME', 472);
+    figure(clockText(s.seconds), 472, low ? P.bad : P.text);
+    label('PAIRS', 614);
+    figure(`${s.pairsFound}/${s.pairsTotal}`, 614);
+    label('STREAK', this.width - 16, 'right');
+    figure(
+      s.streak >= 2 ? `\u00d7${s.streak}` : '\u2014',
+      this.width - 16,
+      s.streak >= 2 ? P.rose : P.textFaint,
+      'right'
+    );
+
+    const { peek, hint } = this.plates();
+    const cooling = s.hintCooldown > 0;
+    this.compactPlate(ctx, peek, {
+      title: 'PEEK',
+      sub: s.peekUsed ? 'used' : '\u221230, once',
+      ready: !s.peekUsed && s.powersOpen,
+      icon: (x, y, c) => eye(ctx, x, y, 28, c),
+    });
+    this.compactPlate(ctx, hint, {
+      title: 'HINT',
+      sub: cooling
+        ? `ready in ${Math.ceil(s.hintCooldown)}s`
+        : '\u221215, a pair',
+      ready: !cooling && s.powersOpen,
+      icon: (x, y, c) => lamp(ctx, x, y + 1, 28, c, !cooling),
+    });
+  }
+
+  private compactPlate(
+    ctx: CanvasRenderingContext2D,
+    r: Rect,
+    o: {
+      title: string;
+      sub: string;
+      ready: boolean;
+      icon: (x: number, y: number, color: string) => void;
+    }
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = o.ready ? 1 : 0.6;
+    roundRectPath(ctx, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 10);
+    ctx.fillStyle = 'rgba(10, 4, 8, 0.45)';
+    ctx.fill();
+    ctx.strokeStyle = o.ready
+      ? withAlpha(P.rose, 0.6)
+      : 'rgba(244, 234, 216, 0.2)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    o.icon(r.x + 34, r.y + r.h / 2, o.ready ? P.rose : P.textMuted);
+    ctx.textAlign = 'left';
+    ctx.font = sansFont(23, 800);
+    ctx.fillStyle = o.ready ? P.text : P.textMuted;
+    ctx.fillText(o.title, r.x + 66, r.y + 23);
+    ctx.font = sansFont(20, 500);
+    ctx.fillStyle = P.textMuted;
+    ctx.fillText(o.sub, r.x + 66, r.y + 45);
     ctx.restore();
   }
 
@@ -214,7 +332,9 @@ export class HudRenderer {
       ctx.fillStyle = P.rose;
       const x2 = rx - w2 - 5;
       ctx.fillText('\u00d7', x2, 45);
-      const flicker = Math.sin(s.time * 13) * 0.6 + Math.sin(s.time * 29) * 0.4;
+      const flicker = s.flashes
+        ? Math.sin(s.time * 13) * 0.6 + Math.sin(s.time * 29) * 0.4
+        : 0;
       flameMark(
         ctx,
         x2 - 18,
@@ -413,16 +533,44 @@ export class HudRenderer {
     ctx.globalAlpha = Math.min(1, p.alpha);
     ctx.textBaseline = 'alphabetic';
 
-    ctx.font = displayFont(20);
+    // Type and spacing, at desk size or phone size.
+    const z = this.compact
+      ? {
+          title: 34,
+          line: 22,
+          eyebrow: 20,
+          step: 30,
+          base: 100,
+          first: 108,
+          bonus: 34,
+          tag: 40,
+          min: 440,
+        }
+      : {
+          title: 20,
+          line: 12,
+          eyebrow: 9,
+          step: 19,
+          base: 70,
+          first: 76,
+          bonus: 22,
+          tag: 28,
+          min: 260,
+        };
+    ctx.font = displayFont(z.title);
     let w = ctx.measureText(p.title).width;
-    ctx.font = sansFont(12, 600);
+    ctx.font = sansFont(z.line, 600);
     for (const l of p.lines) w = Math.max(w, ctx.measureText(l).width);
     if (p.bonus) {
-      ctx.font = monoFont(12, 700);
+      ctx.font = monoFont(z.line, 700);
       w = Math.max(w, ctx.measureText(p.bonus).width);
     }
-    w = Math.max(260, w + 64);
-    const h = 70 + p.lines.length * 19 + (p.bonus ? 22 : 0) + (p.tag ? 28 : 0);
+    w = Math.min(this.width - 16, Math.max(z.min, w + 64));
+    const h =
+      z.base +
+      p.lines.length * z.step +
+      (p.bonus ? z.bonus : 0) +
+      (p.tag ? z.tag : 0);
     const x = Math.round(this.width / 2 - w / 2);
     const midY = cy ?? TOP_BAND + (this.height - TOP_BAND - BOTTOM_BAND) / 2;
     const y = Math.round(midY - h / 2);
@@ -432,42 +580,51 @@ export class HudRenderer {
     const rule = p.problem ? P.bad : P.roseDeep;
     ctx.fillStyle = rule;
     ctx.fillRect(x + 22, y + 22, w - 44, 1);
-    ctx.font = sansFont(9, 800);
+    ctx.font = sansFont(z.eyebrow, 800);
     const ew = trackedWidth(ctx, p.eyebrow, 2);
+    const eh = z.eyebrow + 3;
     ctx.fillStyle = P.ivory;
-    ctx.fillRect(this.width / 2 - ew / 2 - 10, y + 16, ew + 20, 12);
+    ctx.fillRect(this.width / 2 - ew / 2 - 10, y + 22 - eh / 2, ew + 20, eh);
     ctx.fillStyle = rule;
     ctx.textAlign = 'left';
-    tracked(ctx, p.eyebrow, this.width / 2 - ew / 2, y + 26, 2);
+    tracked(
+      ctx,
+      p.eyebrow,
+      this.width / 2 - ew / 2,
+      y + 22 + z.eyebrow * 0.4,
+      2
+    );
 
     ctx.textAlign = 'center';
     ctx.fillStyle = P.ink;
-    ctx.font = displayFont(20);
-    ctx.fillText(p.title, this.width / 2, y + 54);
+    ctx.font = displayFont(z.title);
+    ctx.fillText(p.title, this.width / 2, y + (this.compact ? 70 : 54));
 
-    let ly = y + 76;
-    ctx.font = sansFont(12, 600);
+    let ly = y + z.first;
+    ctx.font = sansFont(z.line, 600);
     ctx.fillStyle = P.inkSoft;
     for (const l of p.lines) {
       ctx.fillText(l, this.width / 2, ly);
-      ly += 19;
+      ly += z.step;
     }
     if (p.bonus) {
-      ctx.font = monoFont(12, 700);
+      ctx.font = monoFont(z.line, 700);
       ctx.fillStyle = P.goodDim;
-      ctx.fillText(p.bonus, this.width / 2, ly + 3);
+      ctx.fillText(p.bonus, this.width / 2, ly + (this.compact ? 4 : 3));
     }
     if (p.tag) {
-      ctx.font = sansFont(9, 800);
+      const size = this.compact ? 20 : 9;
+      const th = size + 7;
+      ctx.font = sansFont(size, 800);
       const tw = trackedWidth(ctx, p.tag, 1.6) + 16;
       const tx = this.width / 2 - tw / 2;
-      const ty = y + h - 34;
-      roundRectPath(ctx, tx, ty, tw, 16, 8);
+      const ty = y + h - th - 18;
+      roundRectPath(ctx, tx, ty, tw, th, th / 2);
       ctx.fillStyle = P.roseDeep;
       ctx.fill();
       ctx.fillStyle = P.ivory;
       ctx.textAlign = 'left';
-      tracked(ctx, p.tag, tx + 8, ty + 11.5, 1.6);
+      tracked(ctx, p.tag, tx + 8, ty + th / 2 + size * 0.36, 1.6);
     }
     ctx.restore();
   }
@@ -501,6 +658,13 @@ export class HudRenderer {
 
   /** Mode tickets, as touch targets. */
   modeTickets(): { classic: Rect; timed: Rect } {
+    if (this.compact) {
+      const size = { y: this.compactCardY() + 126, w: 330, h: 180 };
+      return {
+        classic: { x: this.width / 2 - 340, ...size },
+        timed: { x: this.width / 2 + 10, ...size },
+      };
+    }
     const w = 190;
     const h = 100;
     const y = this.height / 2 - 52;
@@ -520,6 +684,11 @@ export class HudRenderer {
     ctx.save();
     ctx.fillStyle = 'rgba(8, 3, 7, 0.45)';
     ctx.fillRect(0, TOP_BAND, this.width, this.height - TOP_BAND - BOTTOM_BAND);
+    if (this.compact) {
+      this.compactModeCard(ctx, selected, touch, bests);
+      ctx.restore();
+      return;
+    }
 
     const w = 452;
     const h = 330;
@@ -605,6 +774,77 @@ export class HudRenderer {
       ly + 22
     );
     ctx.restore();
+  }
+
+  private compactCardY(): number {
+    return TOP_BAND + (this.height - TOP_BAND - BOTTOM_BAND - CARD_H) / 2;
+  }
+
+  private compactModeCard(
+    ctx: CanvasRenderingContext2D,
+    selected: Mode,
+    touch: boolean,
+    bests: { classic: string; timed: string }
+  ): void {
+    const cx = this.width / 2;
+    const y = this.compactCardY();
+    this.paper(ctx, cx - CARD_W / 2, y, CARD_W, CARD_H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = P.ink;
+    ctx.font = displayFont(40);
+    ctx.fillText('MEMORY MATCH', cx, y + 62);
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = sansFont(22, 500);
+    ctx.fillText('Five tables, each one bigger.', cx, y + 98);
+
+    const t = this.modeTickets();
+    for (const mode of ['classic', 'timed'] as const) {
+      const r = t[mode];
+      const on = selected === mode;
+      ctx.save();
+      roundRectPath(ctx, r.x, r.y, r.w, r.h, 12);
+      ctx.fillStyle = on ? P.felt : 'rgba(42, 20, 38, 0.05)';
+      ctx.fill();
+      ctx.strokeStyle = on ? P.rose : withAlpha(P.ink, 0.35);
+      ctx.lineWidth = on ? 3 : 2;
+      ctx.stroke();
+      const mx = r.x + r.w / 2;
+      ctx.fillStyle = on ? P.text : P.ink;
+      ctx.font = displayFont(32);
+      ctx.fillText(mode === 'classic' ? 'CLASSIC' : 'TIMED', mx, r.y + 52);
+      ctx.fillStyle = on ? P.textMuted : P.inkSoft;
+      ctx.font = sansFont(22, 600);
+      ctx.fillText(
+        mode === 'classic' ? 'No clock.' : 'A clock on every table.',
+        mx,
+        r.y + 94
+      );
+      ctx.fillText(
+        mode === 'classic' ? 'Fewest moves wins.' : 'Run out and it ends.',
+        mx,
+        r.y + 122
+      );
+      ctx.fillStyle = on ? P.rose : P.roseDeep;
+      ctx.font = monoFont(20, 700);
+      ctx.fillText(bests[mode], mx, r.y + 162);
+      ctx.restore();
+    }
+
+    ctx.fillStyle = P.ink;
+    ctx.font = sansFont(26, 700);
+    ctx.fillText(
+      touch ? 'Tap a mode to deal.' : 'Click a mode to deal.',
+      cx,
+      y + 356
+    );
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = sansFont(22, 500);
+    ctx.fillText(
+      touch ? 'Tap cards to find the pairs.' : 'Find every pair of cards.',
+      cx,
+      y + 394
+    );
   }
 
   private ticket(

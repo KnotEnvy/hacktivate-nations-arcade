@@ -57,9 +57,20 @@ export interface Skater {
   plan: Plan;
 }
 
+/** What a side with the puck is trying to do. */
+export interface SidePlay {
+  kind: import('./plays').PlayId;
+  /** Seconds before the side thinks of something else. */
+  ttl: number;
+  /** The half of the ice it runs on: -1 the top, 1 the bottom. */
+  wing: 1 | -1;
+}
+
 export type PlanKind =
   | 'idle'
   | 'move'
+  /** Waiting, stick back, for the pass to fire first time. */
+  | 'set'
   | 'carry'
   | 'chase'
   | 'press'
@@ -184,6 +195,7 @@ export type MatchEvent =
   | { type: 'goal'; goal: GoalRecord }
   | { type: 'change'; side: Side }
   | { type: 'periodEnd'; period: number }
+  | { type: 'roused' }
   | { type: 'end' };
 
 export interface SideStats {
@@ -233,6 +245,11 @@ export interface MatchConfig {
 
 export interface Match {
   config: MatchConfig;
+  /** 0 to 1: how far the computer has raised its game to the person's lead. */
+  surge: number;
+  plays: [SidePlay | null, SidePlay | null];
+  /** The difficulty as it is being played right now. */
+  tuning: Difficulty;
   teams: [TeamSide, TeamSide];
   skaters: Skater[];
   goalies: [Goalie, Goalie];

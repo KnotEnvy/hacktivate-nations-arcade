@@ -159,7 +159,6 @@ export class TitleScreen implements Screen {
     const { host } = this;
     const scene: Scene = {
       booth: 0,
-      night: host.night,
       time: host.time,
       still: host.still,
       excite: this.rung >= 0 ? 1 : 0,

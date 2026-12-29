@@ -6,6 +6,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { createRng } from '@/games/shared/fx/juice';
 import type { GameManifest } from '@/lib/types';
 import { Soundscape } from './audio/soundscape';
+import { zoomFor } from './render/view';
 import { profileStore, type Profile } from './season/save';
 import { noMetrics, type App, type Metrics, type Screen } from './ui/app';
 import { Controls } from './ui/input';
@@ -25,7 +26,7 @@ export class IceHockeyGame extends BaseGame {
     id: 'ice-hockey',
     title: 'Ice Hockey',
     thumbnail: '/games/ice-hockey/ice-hockey-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 200,
     tier: 3,
     description: 'Fast breaks on thin ice',
@@ -66,6 +67,7 @@ export class IceHockeyGame extends BaseGame {
       metrics: () => this.metrics,
       touch: () => this.touch,
       small: () => this.small,
+      zoom: () => zoomFor(this.profile.settings.camera, this.small),
     };
     const seed = () => Math.floor(this.rng() * 1e9);
     return {
@@ -83,6 +85,9 @@ export class IceHockeyGame extends BaseGame {
       },
       get small() {
         return live.small();
+      },
+      get zoom() {
+        return live.zoom();
       },
       save: () => {
         profileStore.store(this.profile);
@@ -104,11 +109,8 @@ export class IceHockeyGame extends BaseGame {
   }
 
   private measure(): void {
-    const camera = this.profile.settings.camera;
     const width = this.canvas.clientWidth ?? 0;
-    this.small =
-      camera === 'close' ||
-      (camera === 'auto' && width > 0 && width < SMALL_PICTURE);
+    this.small = width > 0 && width < SMALL_PICTURE;
   }
 
   protected onUpdate(dt: number): void {

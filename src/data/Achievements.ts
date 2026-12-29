@@ -155,11 +155,11 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speed_freak',
         title: 'Speed Freak',
-        description: 'Reach 3x speed',
+        description: 'Reach 2.75x speed',
         icon: '💨',
         gameId: 'runner',
         category: 'skill',
-        requirement: { type: 'max_speed', value: 3 },
+        requirement: { type: 'max_speed', value: 2.75 },
         reward: 300,
         unlocked: false
       },
@@ -399,7 +399,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'memory_perfect_level',
         title: 'Perfect Memory',
-        description: 'Complete a level without mistakes',
+        description: 'Clear a table at par or better',
         icon: '💫',
         gameId: 'memory',
         category: 'skill',

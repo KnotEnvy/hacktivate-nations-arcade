@@ -86,7 +86,6 @@ export class BoothScreen implements Screen {
     const { host, booth } = this;
     drawMenuBack(ctx, {
       booth,
-      night: host.night,
       time: host.time,
       still: host.still,
       excite: 0,

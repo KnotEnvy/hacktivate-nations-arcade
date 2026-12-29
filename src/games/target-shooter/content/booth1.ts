@@ -21,6 +21,14 @@ export const TIN_ALLEY: readonly DrillDef[] = [
         streams: [
           {
             type: 'rail',
+            y: 205,
+            depth: 3,
+            speed: -62,
+            gap: 160,
+            kinds: ['plate', 'disc'],
+          },
+          {
+            type: 'rail',
             y: 325,
             depth: 1,
             speed: 78,
@@ -44,6 +52,14 @@ export const TIN_ALLEY: readonly DrillDef[] = [
       {
         banner: '',
         streams: [
+          {
+            type: 'rail',
+            y: 195,
+            depth: 3,
+            speed: 56,
+            gap: 150,
+            kinds: ['duck'],
+          },
           {
             type: 'rail',
             y: 405,
@@ -77,6 +93,15 @@ export const TIN_ALLEY: readonly DrillDef[] = [
       {
         banner: '',
         streams: [
+          {
+            type: 'rail',
+            y: 195,
+            depth: 3,
+            speed: 60,
+            gap: 140,
+            kinds: ['plate', 'duck'],
+            decoys: 0.2,
+          },
           {
             type: 'rail',
             y: 400,
@@ -153,6 +178,15 @@ export const TIN_ALLEY: readonly DrillDef[] = [
       {
         banner: '',
         streams: [
+          {
+            type: 'rail',
+            y: 195,
+            depth: 3,
+            speed: 95,
+            gap: 135,
+            kinds: ['bottle', 'plate'],
+            decoys: 0.1,
+          },
           {
             type: 'rail',
             y: 400,

@@ -15,7 +15,9 @@ import {
   RINK_W,
 } from '../sim/rink';
 import { drawCrest } from './crests';
+import { drawHarbour } from './harbour';
 import { INK, makeLayer, roundRect, sansFont, text, type Ctx } from './kit';
+import { SCENERY } from './view';
 
 /** The board thickness around the ice. */
 export const BOARD = 14;
@@ -228,6 +230,77 @@ function boards(ctx: Ctx): void {
   }
 }
 
+/** Where the four banks of lamps pool their light. */
+const POOLS: ReadonlyArray<readonly [number, number]> = [
+  [160, 108],
+  [580, 108],
+  [160, 316],
+  [580, 316],
+];
+
+/** Pale in the middle, deep blue out by the boards, with light lying on it. */
+function surface(ctx: Ctx): void {
+  ctx.save();
+  ctx.translate(CX, CY);
+  ctx.scale(1, 0.64);
+  const base = ctx.createRadialGradient(0, 0, 40, 0, 0, 420);
+  base.addColorStop(0, '#abcaea');
+  base.addColorStop(0.45, '#8fb3dc');
+  base.addColorStop(0.76, '#678cbe');
+  base.addColorStop(1, '#2f4d80');
+  ctx.fillStyle = base;
+  ctx.fillRect(-CX, -CY / 0.64, RINK_W, RINK_H / 0.64);
+  ctx.restore();
+
+  for (const [x, y] of POOLS) {
+    const pool = ctx.createRadialGradient(x, y, 6, x, y, 150);
+    pool.addColorStop(0, 'rgba(255, 253, 244, 0.96)');
+    pool.addColorStop(0.36, 'rgba(240, 249, 255, 0.62)');
+    pool.addColorStop(0.72, 'rgba(225, 240, 255, 0.16)');
+    pool.addColorStop(1, 'rgba(225, 240, 255, 0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(x - 150, y - 150, 300, 300);
+  }
+
+  // Shade gathering under the boards.
+  ctx.strokeStyle = 'rgba(12, 34, 74, 0.085)';
+  for (const width of [74, 50, 30, 14]) {
+    rinkPath(ctx, 0);
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+}
+
+/** The stand's lamps and the far lights, lying long on the wet surface. */
+function reflections(ctx: Ctx, rng: () => number): void {
+  for (let i = 0; i < 46; i++) {
+    const x = 20 + rng() * (RINK_W - 40);
+    const h = 18 + rng() * 52;
+    const warm = rng() < 0.6 ? '255, 226, 170' : '210, 232, 255';
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, `rgba(${warm}, 0.34)`);
+    g.addColorStop(1, `rgba(${warm}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 2, 1.6 + rng() * 2.6, h);
+  }
+  for (const [x, y] of [
+    [74, 70],
+    [RINK_W - 74, 70],
+    [74, RINK_H - 70],
+    [RINK_W - 74, RINK_H - 70],
+  ]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(0.28, 1);
+    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 52);
+    g.addColorStop(0, 'rgba(255, 250, 230, 0.75)');
+    g.addColorStop(1, 'rgba(255, 250, 230, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-52, -52, 104, 104);
+    ctx.restore();
+  }
+}
+
 export function paintIce(home: Team): HTMLCanvasElement | null {
   return makeLayer(RINK_W + ICE_PAD * 2, RINK_H + ICE_PAD * 2, 2, ctx => {
     ctx.translate(ICE_PAD, ICE_PAD);
@@ -240,34 +313,19 @@ export function paintIce(home: Team): HTMLCanvasElement | null {
     ctx.save();
     rinkPath(ctx, 0);
     ctx.clip();
-    const base = ctx.createRadialGradient(CX, CY, 40, CX, CY, 440);
-    base.addColorStop(0, '#e9f4fb');
-    base.addColorStop(0.6, '#d3e6f4');
-    base.addColorStop(1, '#a9c4de');
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, RINK_W, RINK_H);
-
-    // Pools from the four towers.
-    for (const x of [110, RINK_W - 110]) {
-      for (const y of [70, RINK_H - 70]) {
-        const pool = ctx.createRadialGradient(x, y, 8, x, y, 190);
-        pool.addColorStop(0, 'rgba(255, 255, 255, 0.6)');
-        pool.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = pool;
-        ctx.fillRect(x - 190, y - 190, 380, 380);
-      }
-    }
+    surface(ctx);
+    const rng = createRng(1903);
+    reflections(ctx, rng);
 
     // Grain and old cuts.
-    const rng = createRng(1903);
-    for (let i = 0; i < 1400; i++) {
+    for (let i = 0; i < 900; i++) {
       ctx.fillStyle =
-        rng() < 0.5 ? 'rgba(90,130,175,0.22)' : 'rgba(255,255,255,0.7)';
-      ctx.fillRect(rng() * RINK_W, rng() * RINK_H, 1.3, 1.3);
+        rng() < 0.6 ? 'rgba(40,78,130,0.2)' : 'rgba(255,255,255,0.45)';
+      ctx.fillRect(rng() * RINK_W, rng() * RINK_H, 1.2, 1.2);
     }
-    ctx.strokeStyle = 'rgba(100, 145, 190, 0.13)';
-    ctx.lineWidth = 0.9;
-    for (let i = 0; i < 90; i++) {
+    ctx.strokeStyle = 'rgba(52, 96, 150, 0.14)';
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 70; i++) {
       const x = rng() * RINK_W;
       const y = rng() * RINK_H;
       const r = 20 + rng() * 70;
@@ -283,14 +341,34 @@ export function paintIce(home: Team): HTMLCanvasElement | null {
   });
 }
 
-/** Skate cuts accumulate on their own sheet for the whole match. */
-export class Scratches {
+/**
+ * Harbour and ice baked into one sheet, which is then cut up as the match goes
+ * on. One big picture a frame costs far less than a stack of them.
+ */
+export class Ground {
   private readonly layer: HTMLCanvasElement | null;
   private readonly ctx: Ctx | null;
 
-  constructor() {
-    this.layer = makeLayer(RINK_W, RINK_H, 1.5, () => {});
+  constructor(
+    harbour: HTMLCanvasElement | null,
+    private readonly ice: HTMLCanvasElement | null
+  ) {
+    this.layer = makeLayer(SCENERY.w, SCENERY.h, 2, ctx => {
+      ctx.translate(-SCENERY.x, -SCENERY.y);
+      drawHarbour(ctx, harbour);
+      this.lay(ctx, 1);
+    });
     this.ctx = this.layer?.getContext('2d') ?? null;
+  }
+
+  /** Fresh ice over whatever is there, as strong as `alpha`. */
+  private lay(ctx: Ctx, alpha: number): void {
+    const { ice } = this;
+    if (!ice) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(ice, -ICE_PAD, -ICE_PAD, ice.width / 2, ice.height / 2);
+    ctx.restore();
   }
 
   /** One stride's worth of blade, from where the skater was to where they are. */
@@ -311,8 +389,8 @@ export class Scratches {
     const off = hard ? 6 : 4.5 * foot;
     ctx.lineCap = 'round';
     ctx.strokeStyle = hard
-      ? 'rgba(74, 122, 172, 0.14)'
-      : 'rgba(64, 112, 164, 0.085)';
+      ? 'rgba(52, 96, 150, 0.1)'
+      : 'rgba(44, 88, 142, 0.055)';
     ctx.lineWidth = hard ? 2.4 : 0.9;
     ctx.beginPath();
     ctx.moveTo(x0 + nx * off, y0 + ny * off);
@@ -322,7 +400,7 @@ export class Scratches {
       ctx.lineTo(x1 - nx * off, y1 - ny * off);
     }
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
     ctx.lineWidth = 0.7;
     ctx.beginPath();
     ctx.moveTo(x0 + nx * (off + 1.2), y0 + ny * (off + 1.2));
@@ -330,22 +408,32 @@ export class Scratches {
     ctx.stroke();
   }
 
+  /** A new sheet: all the cuts gone. */
   clear(): void {
-    this.ctx?.clearRect(0, 0, RINK_W, RINK_H);
+    this.resurface(1);
   }
 
   /** The flood between periods: old cuts sink in but never quite go. */
   flood(): void {
+    this.resurface(0.85);
+  }
+
+  /** Now and then the oldest cuts fade, so a long period never turns to fur. */
+  settle(): void {
+    this.resurface(0.1);
+  }
+
+  private resurface(alpha: number): void {
     const ctx = this.ctx;
     if (!ctx) return;
     ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.fillRect(0, 0, RINK_W, RINK_H);
+    rinkPath(ctx, 0);
+    ctx.clip();
+    this.lay(ctx, alpha);
     ctx.restore();
   }
 
   draw(ctx: Ctx): void {
-    if (this.layer) ctx.drawImage(this.layer, 0, 0, RINK_W, RINK_H);
+    drawHarbour(ctx, this.layer);
   }
 }

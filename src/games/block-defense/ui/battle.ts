@@ -22,6 +22,7 @@ import {
   canLay,
   checkCells,
   chooseCrest,
+  findPiece,
   footprint,
   hammer,
   layPiece,
@@ -29,6 +30,7 @@ import {
   rotatePiece,
   sellTower,
   setTargetMode,
+  shelve,
   towerAt,
   undo,
   upgradeTower,
@@ -106,9 +108,7 @@ export class Battle {
 
   heldPiece(): Piece | undefined {
     const s = this.selection;
-    return s.kind === 'piece'
-      ? this.world.hand.find(p => p.uid === s.uid)
-      : undefined;
+    return s.kind === 'piece' ? findPiece(this.world, s.uid) : undefined;
   }
 
   tower(): Tower | undefined {
@@ -124,7 +124,11 @@ export class Battle {
 
   pick(index: number): void {
     const piece = this.world.hand[index];
-    if (!piece) return;
+    if (piece) this.take(piece);
+  }
+
+  /** Pick a block up; pressing the one already held turns it. */
+  private take(piece: Piece): void {
     const allowed = canLay(this.world);
     if (!allowed.ok) return this.refuse(allowed.why);
     this.hammering = false;
@@ -133,6 +137,30 @@ export class Battle {
     }
     this.selection = { kind: 'piece', uid: piece.uid };
     this.hooks.sound('pick');
+  }
+
+  /** The shelf: swaps in the held block, or hands back the one set aside. */
+  pressShelf(): void {
+    const held = this.heldPiece();
+    const shelved = this.world.shelf;
+    if (held && held !== shelved) this.setAside();
+    else if (shelved) this.take(shelved);
+    else this.say('Hold a block, then set it here');
+  }
+
+  setAside(): void {
+    const held = this.heldPiece();
+    if (!held || held === this.world.shelf) return;
+    if (this.run(shelve(this.world, held.uid), 'turn')) this.clear();
+  }
+
+  /** Step through the drawer and the shelf, for pads and keys. */
+  nextPiece(): void {
+    const { hand, shelf } = this.world;
+    const all = shelf ? [...hand, shelf] : hand;
+    const held = this.heldPiece();
+    const next = all[(held ? all.indexOf(held) + 1 : 0) % all.length];
+    if (next) this.take(next);
   }
 
   rotate(): void {

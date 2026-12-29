@@ -24,12 +24,14 @@ import {
   branchUnlocked,
   buildTower,
   checkCells,
+  findPiece,
   chooseCrest,
   createWorld,
   footprint,
   layPiece,
   rotatePiece,
   routes,
+  shelve,
   towerAt,
   towerCost,
   towerUnlocked,
@@ -45,6 +47,8 @@ export interface Bot {
   name: string;
   maze: MazeStyle;
   towers: TowerStyle;
+  /** Towers this player never builds, to measure what they are worth. */
+  without?: TowerKind[];
 }
 
 export const BOTS = {
@@ -119,7 +123,8 @@ function coverage(
 
 function legalMoves(world: World): Move[] {
   const moves: Move[] = [];
-  for (const piece of world.hand) {
+  const pieces = world.shelf ? [...world.hand, world.shelf] : world.hand;
+  for (const piece of pieces) {
     for (const rot of distinctRotations(piece.shape)) {
       for (let row = 0; row < ROWS; row++) {
         for (let col = 0; col < COLS; col++) {
@@ -133,8 +138,7 @@ function legalMoves(world: World): Move[] {
   return moves;
 }
 
-const pieceOf = (world: World, uid: number) =>
-  world.hand.find(p => p.uid === uid)!;
+const pieceOf = (world: World, uid: number) => findPiece(world, uid)!;
 
 /** How good a block looks: a longer walk, mounts beside it, bastions. */
 function rate(world: World, move: Move, style: MazeStyle): number | null {
@@ -281,6 +285,8 @@ export type Shopping =
     };
 
 interface Threat {
+  /** Toys that sprint, hop or dig: glue stops all three. */
+  tricky: number;
   armour: number;
   shield: number;
   flying: number;
@@ -293,6 +299,7 @@ interface Threat {
 /** Shares of the next two waves' health with each awkward trait. */
 export function threatMix(world: World): Threat {
   const mix: Threat = {
+    tricky: 0,
     armour: 0,
     shield: 0,
     flying: 0,
@@ -312,6 +319,9 @@ export function threatMix(world: World): Threat {
       if (def.flying) mix.flying += weight;
       if (g.kind === 'marbles' || g.kind === 'mouse') mix.swarm += weight;
       if (g.kind === 'hare') mix.sprint += weight;
+      if (g.kind === 'hare' || g.kind === 'frog' || g.kind === 'mole') {
+        mix.tricky += weight;
+      }
       if (g.kind === 'bunny') mix.stealth += weight;
       if (def.boss) mix.boss += weight;
     }
@@ -365,16 +375,17 @@ function power(
       break;
     case 'glue': {
       // Support is worth a share of the damage it helps along.
-      const help = (stats.slow ?? 0) * 0.55 + (stats.freezeEvery ? 0.12 : 0);
+      const help = (stats.slow ?? 0) * 0.8 + (stats.freezeEvery ? 0.12 : 0);
       value =
-        ((stats.dot ?? 0) + backing * help * (1 + mix.sprint)) *
+        ((stats.dot ?? 0) + backing * help * (1 + mix.tricky * 1.5)) *
         (1 - mix.flying);
-      value /= 1 + counts.glue * 1.2;
+      value /= 1 + counts.glue * 1.1;
       break;
     }
     case 'chalk':
-      value = backing * (stats.mark ?? 0) * 0.55 * (1 + mix.stealth * 2);
-      value /= 1 + counts.chalk * 1.8;
+      value =
+        backing * (stats.mark ?? 0) * 0.7 * (1 + mix.stealth * 2 + mix.armour);
+      value /= 1 + counts.chalk * 1.4;
       break;
   }
   return value * cover ** COVER_WEIGHT;
@@ -382,7 +393,8 @@ function power(
 
 function options(
   world: World,
-  style: TowerStyle
+  style: TowerStyle,
+  without: TowerKind[]
 ): Array<Shopping & { value: number }> {
   const mix = threatMix(world);
   const threat = threatCells(world);
@@ -402,7 +414,8 @@ function options(
     ? (style as TowerKind)
     : null;
   const kinds = TOWER_KINDS.filter(
-    k => towerUnlocked(world, k) && (!only || k === only)
+    k =>
+      towerUnlocked(world, k) && (!only || k === only) && !without.includes(k)
   );
   const free = world.blocks.flatMap((b, cell) =>
     b && !towerAt(world, cell) ? [cell] : []
@@ -478,7 +491,8 @@ function options(
 export function chooseSpend(
   world: World,
   style: TowerStyle,
-  rand: Rand
+  rand: Rand,
+  without: TowerKind[] = []
 ): Shopping | null {
   if (style === 'random') {
     const kinds = TOWER_KINDS.filter(k => towerUnlocked(world, k));
@@ -502,7 +516,7 @@ export function chooseSpend(
     const cost = towerCost(world, tower, cell);
     return cost <= world.cogs ? { kind: 'build', tower, cell, cost } : null;
   }
-  const all = options(world, style).sort(
+  const all = options(world, style, without).sort(
     (a, b) => b.value / b.cost - a.value / a.cost
   );
   if (!all.length) return null;
@@ -528,7 +542,26 @@ export function spend(world: World, buy: Shopping): boolean {
     : upgradeTower(world, buy.id, buy.branch).ok;
 }
 
+/** The drawer block with the poorest best square, if the shelf is free. */
+export function chooseShelved(world: World, style: MazeStyle): number | null {
+  if (style !== 'expert' || world.shelf || world.phase !== 'build') return null;
+  const moves = legalMoves(world);
+  const best = new Map<number, number>();
+  for (const move of moves) {
+    const score = rate(world, move, style);
+    if (score === null) continue;
+    best.set(move.uid, Math.max(best.get(move.uid) ?? -Infinity, score));
+  }
+  const ranked = [...best].sort((a, b) => a[1] - b[1]);
+  // Only a clearly poor block is worth a turn on the shelf.
+  return ranked.length > 1 && ranked[0][1] < ranked[ranked.length - 1][1] - 4
+    ? ranked[0][0]
+    : null;
+}
+
 export function buildPhase(world: World, bot: Bot, rand: Rand): void {
+  const poor = world.pending ? null : chooseShelved(world, bot.maze);
+  if (poor !== null) shelve(world, poor);
   let guard = 0;
   while (world.lays > 0 && guard++ < 12) {
     const move = chooseMove(world, bot.maze, rand);
@@ -536,7 +569,7 @@ export function buildPhase(world: World, bot: Bot, rand: Rand): void {
     if (world.pending) chooseCrest(world, pickCrest(world, rand, bot.maze));
   }
   for (let i = 0; i < 40; i++) {
-    const buy = chooseSpend(world, bot.towers, rand);
+    const buy = chooseSpend(world, bot.towers, rand, bot.without);
     if (!buy || !spend(world, buy)) break;
   }
   if (bot.towers === 'expert') setModes(world);

@@ -5,6 +5,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { GameSave } from '@/games/shared/save/GameSave';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest } from '@/lib/types';
+import { Band, FAIR } from './audio/band';
 import { GalleryAudio } from './audio/sfx';
 import { dailyPlan, dateKey } from './content/gauntlet';
 import { buildLoadout } from './content/rifles';
@@ -48,6 +49,7 @@ export class TargetShooterGame extends BaseGame implements Host {
   private readonly store = new GameSave<SaveData>(definition.id, parseSave);
   save: SaveData = parseSave(null);
   audio!: GalleryAudio;
+  private band!: Band;
   readonly effects = new Effects();
   screen!: Screen;
   time = 0;
@@ -56,9 +58,6 @@ export class TargetShooterGame extends BaseGame implements Host {
   contrast = false;
   private controls: Controls | null = null;
   private lastTouch = -10;
-  /** Shows finished this arcade run: the sky darkens as they add up. */
-  private shows = 0;
-
   /** Which screen is up, for scripted checks. */
   get gameState(): string {
     return this.screen?.name ?? 'title';
@@ -67,6 +66,7 @@ export class TargetShooterGame extends BaseGame implements Host {
   protected onInit(): void {
     this.renderBaseHud = false;
     this.audio = new GalleryAudio(() => this.services?.audio);
+    this.band = new Band(() => this.services?.audio, definition.id);
     this.save = this.store.load();
     this.controls = new Controls(this.canvas, () => this.services?.input);
     this.reset();
@@ -74,7 +74,6 @@ export class TargetShooterGame extends BaseGame implements Host {
 
   private reset(): void {
     this.time = 0;
-    this.shows = 0;
     this.lastTouch = -10;
     this.kind =
       typeof window !== 'undefined' &&
@@ -88,6 +87,7 @@ export class TargetShooterGame extends BaseGame implements Host {
   }
 
   protected onRestart(): void {
+    this.band.stop();
     this.save = this.store.load();
     this.reset();
   }
@@ -100,6 +100,7 @@ export class TargetShooterGame extends BaseGame implements Host {
     const frame = this.controls!.poll(dt);
     this.follow(frame);
     this.screen.update(dt, frame);
+    this.band.update(this.screen.tune?.() ?? FAIR);
   }
 
   /** Whatever the player touched last is what the game speaks to. */
@@ -132,6 +133,7 @@ export class TargetShooterGame extends BaseGame implements Host {
 
   protected onPause(): void {
     this.controls?.reset();
+    this.band.stop();
   }
 
   protected onResume(): void {
@@ -139,16 +141,13 @@ export class TargetShooterGame extends BaseGame implements Host {
   }
 
   protected onDestroy(): void {
+    this.band?.destroy();
     this.controls?.destroy();
     this.controls = null;
     this.effects.clear();
   }
 
   // ----------------------------------------------------------------- host --
-
-  get night(): number {
-    return Math.min(1, 0.12 + this.shows * 0.11);
-  }
 
   today(): string {
     return dateKey(new Date());
@@ -211,7 +210,6 @@ export class TargetShooterGame extends BaseGame implements Host {
     const result = show.result();
     const earned = award(this.save, result, this.today());
     this.persist();
-    this.shows += 1;
     this.score += earned.banked;
     this.pickups += earned.newMedals;
     this.extendedGameData = this.metrics();
@@ -227,6 +225,7 @@ export class TargetShooterGame extends BaseGame implements Host {
 
   closeUp(): void {
     this.persist();
+    this.band.stop();
     this.endGameSound = null;
     this.endGameOutcome = 'completed';
     this.endGame();

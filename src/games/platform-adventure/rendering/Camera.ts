@@ -1,5 +1,6 @@
 // ===== src/games/platform-adventure/rendering/Camera.ts =====
 // Smooth camera with look-ahead, vertical offset, and screen shake effects
+import { getPlayerSettings } from '@/lib/playerSettings';
 
 export interface CameraTarget {
     centerX: number;
@@ -136,7 +137,9 @@ export class Camera {
     /**
      * Trigger screen shake effect
      */
-    shake(intensity: number, duration: number, frequency: number = 60): void {
+    shake(wanted: number, duration: number, frequency: number = 60): void {
+        const intensity = wanted * getPlayerSettings().screenShake;
+        if (intensity <= 0) return;
         // Allow stronger shakes to override weaker ones
         if (intensity >= this.shakeIntensity || this.shakeTimer <= 0) {
             this.shakeIntensity = intensity;

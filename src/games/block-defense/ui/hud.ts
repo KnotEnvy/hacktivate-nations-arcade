@@ -23,7 +23,7 @@ import {
 } from '../render/kit';
 import { effectiveStats, type Effective } from '../sim/effective';
 import { schedule, waveGroups } from '../sim/waves';
-import type { Branch, Enemy, EnemyKind, Tower } from '../sim/types';
+import type { Branch, Enemy, EnemyKind, Piece, Tower } from '../sim/types';
 import {
   HAMMER_COST,
   REROLL_COST,
@@ -37,6 +37,7 @@ import {
 } from '../sim/world';
 import type { Battle } from './battle';
 import { miniPiece, panel } from './common';
+import { screenX, screenY, type Layout } from './layout';
 import { button, type Info, type Widget } from './widgets';
 
 export interface HudEnv {
@@ -44,11 +45,12 @@ export interface HudEnv {
   art: BoardArt;
   time: number;
   touch: boolean;
+  layout: Layout;
   toTable(): void;
   help(): void;
 }
 
-const passive = (
+export const passive = (
   id: string,
   x: number,
   y: number,
@@ -70,9 +72,9 @@ export function enemyInfo(kind: EnemyKind, live?: Enemy): Info {
   };
 }
 
-const rate = (s: { rate: number }) => s.rate.toFixed(s.rate < 1 ? 2 : 1);
+export const rate = (s: { rate: number }) => s.rate.toFixed(s.rate < 1 ? 2 : 1);
 
-function statLine(s: Effective): string {
+export function statLine(s: Effective): string {
   return `Hits ${Math.round(s.damage)}, ${rate(s)} a second, reach ${s.range.toFixed(1)}`;
 }
 
@@ -136,6 +138,95 @@ function topBar(env: HudEnv): Widget[] {
 
 // ---- The drawer along the bottom -----------------------------------------
 
+/** One block waiting in the drawer or on the shelf. */
+export function slot(
+  env: HudEnv,
+  id: string,
+  piece: Piece | null,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): Widget {
+  const { battle } = env;
+  const world = battle.world;
+  const shelf = id === 'shelf';
+  const chosen =
+    !!piece &&
+    battle.selection.kind === 'piece' &&
+    battle.selection.uid === piece.uid;
+  const paint = piece && PAINT_INFO[piece.paint];
+  return {
+    id,
+    x,
+    y,
+    w,
+    h,
+    off: world.lays <= 0,
+    press: () =>
+      shelf ? battle.pressShelf() : battle.pick(Number(id.slice(4))),
+    info: {
+      title: shelf
+        ? paint
+          ? `Set aside: ${paint.name} block`
+          : 'Set a block aside'
+        : `${paint!.name} block`,
+      lines: paint
+        ? [`${paint.bonus}.`, 'Six in a straight line make a bastion.']
+        : ['Hold a block and press here to keep it for later.'],
+    },
+    draw(ctx, hot) {
+      box(ctx, x, y, w, h, 7, chosen ? '#7a5537' : hot ? '#5c4230' : C.panel);
+      if (chosen) frame(ctx, x + 1, y + 1, w - 2, h - 2, 6, C.brass, 2.5);
+      else if (shelf) {
+        ctx.setLineDash([5, 4]);
+        frame(ctx, x + 2, y + 2, w - 4, h - 4, 6, C.panelEdge, 1.5);
+        ctx.setLineDash([]);
+      }
+      const big = env.touch;
+      if (piece) {
+        ctx.globalAlpha = world.lays > 0 ? 1 : 0.35;
+        const cells = orient(piece.shape, piece.rot);
+        const wide = Math.max(...cells.map(c => c[0])) + 1;
+        const tall = Math.max(...cells.map(c => c[1])) + 1;
+        // As large as the slot allows, so it can be told apart on a phone.
+        const square = Math.floor(
+          Math.min(big ? 26 : 17, (w - 10) / wide, (h - (big ? 14 : 7)) / tall)
+        );
+        miniPiece(
+          ctx,
+          piece.shape,
+          piece.rot,
+          piece.paint,
+          x + w / 2,
+          y + h / 2 + 2,
+          square
+        );
+        ctx.globalAlpha = 1;
+      } else {
+        text(ctx, 'Aside', x + w / 2, y + h / 2, {
+          size: big ? 20 : 16,
+          color: C.creamDim,
+          align: 'center',
+        });
+      }
+      if (!env.touch) {
+        text(ctx, shelf ? 'T' : String(Number(id.slice(4)) + 1), x + 5, y + 9, {
+          size: 13,
+          color: C.creamDim,
+        });
+      }
+    },
+  };
+}
+
+export function undoInfo(): Info {
+  return {
+    title: 'Undo',
+    lines: ['Take back a block or a tower before the wave starts.'],
+  };
+}
+
 function drawer(env: HudEnv): Widget[] {
   const { battle } = env;
   const world = battle.world;
@@ -149,68 +240,20 @@ function drawer(env: HudEnv): Widget[] {
   for (let i = 0; i < handSize(world); i++) {
     const piece = world.hand[i];
     if (!piece) continue;
-    const x = 8 + i * 72;
-    const chosen =
-      battle.selection.kind === 'piece' && battle.selection.uid === piece.uid;
-    const paint = PAINT_INFO[piece.paint];
-    widgets.push({
-      id: `hand${i}`,
-      x,
-      y,
-      w: 68,
-      h: 47,
-      off: world.lays <= 0,
-      press: () => battle.pick(i),
-      info: {
-        title: `${paint.name} block`,
-        lines: [`${paint.bonus}.`, 'Six in a straight line make a bastion.'],
-      },
-      draw(ctx, hot) {
-        box(
-          ctx,
-          x,
-          y,
-          68,
-          47,
-          7,
-          chosen ? '#7a5537' : hot ? '#5c4230' : C.panel
-        );
-        if (chosen) frame(ctx, x + 1, y + 1, 66, 45, 6, C.brass, 2.5);
-        ctx.globalAlpha = world.lays > 0 ? 1 : 0.35;
-        const cells = orient(piece.shape, piece.rot);
-        const wide = Math.max(...cells.map(c => c[0])) + 1;
-        const tall = Math.max(...cells.map(c => c[1])) + 1;
-        // As large as the slot allows, so it can be told apart on a phone.
-        const big = Math.min(17, Math.floor(Math.min(58 / wide, 40 / tall)));
-        miniPiece(
-          ctx,
-          piece.shape,
-          piece.rot,
-          piece.paint,
-          x + 34,
-          y + 25,
-          big
-        );
-        ctx.globalAlpha = 1;
-        if (!env.touch) {
-          text(ctx, String(i + 1), x + 5, y + 9, {
-            size: 13,
-            color: C.creamDim,
-          });
-        }
-      },
-    });
+    widgets.push(slot(env, `hand${i}`, piece, 6 + i * 66, y, 62, 47));
   }
   widgets.push(
-    passive('lays', 296, y, 52, 47, ctx => {
-      text(ctx, String(world.lays), 322, y + 17, {
+    // Just past the drawer, so a fourth slot pushes it along.
+    slot(env, 'shelf', world.shelf, 12 + handSize(world) * 66, y, 62, 47),
+    passive('lays', 342, y, 46, 47, ctx => {
+      text(ctx, String(world.lays), 365, y + 17, {
         size: 26,
         weight: 800,
         align: 'center',
         color: world.lays > 0 ? C.cream : C.creamDim,
       });
-      text(ctx, 'to lay', 322, y + 37, {
-        size: 16,
+      text(ctx, 'to lay', 365, y + 37, {
+        size: 15,
         color: C.creamDim,
         align: 'center',
       });
@@ -218,26 +261,17 @@ function drawer(env: HudEnv): Widget[] {
   );
   const building = world.phase === 'build';
   widgets.push(
-    button('undo', 354, y, 54, 47, {
+    button('undo', 390, y, 52, 47, {
       icon: 'undo',
       tone: 'quiet',
       off: !building || !world.history.length,
       press: () => battle.undo(),
-      info: {
-        title: 'Undo',
-        lines: ['Take back a block or a tower before the wave starts.'],
-      },
-    }),
-    button('turn', 412, y, 54, 47, {
-      icon: 'turn',
-      tone: 'quiet',
-      off: battle.selection.kind !== 'piece',
-      press: () => battle.rotate(),
+      info: undoInfo(),
     })
   );
   ([1, 2, 3] as const).forEach((speed, i) =>
     widgets.push(
-      button(`speed${speed}`, 474 + i * 40, y, 38, 47, {
+      button(`speed${speed}`, 448 + i * 42, y, 40, 47, {
         label: `${speed}x`,
         size: 19,
         tone: 'quiet',
@@ -247,34 +281,28 @@ function drawer(env: HudEnv): Widget[] {
     )
   );
   widgets.push(
-    button('hold', 596, y, 46, 47, {
+    button('hold', 576, y, 48, 47, {
       icon: 'hold',
       tone: 'quiet',
       active: battle.held,
       press: () => battle.hold(),
-      info: {
-        title: 'Hold the clock',
-        lines: ['Freeze the march and keep building.'],
-      },
+      info: holdInfo(),
     })
   );
   const left = world.queue.length + world.enemies.length;
   widgets.push(
     building
-      ? button('march', 648, y, 144, 47, {
+      ? button('march', 632, y, 162, 47, {
           icon: 'march',
           label: 'March',
           size: 22,
           tone: 'go',
           press: () => battle.march(),
-          info: {
-            title: 'Start the wave',
-            lines: ['Once they march, blocks can no longer be undone.'],
-          },
+          info: marchInfo(),
         })
-      : passive('marching', 648, y, 144, 47, ctx => {
-          box(ctx, 648, y, 144, 47, 7, C.panel);
-          text(ctx, battle.held ? 'Held' : `${left} left`, 720, y + 24, {
+      : passive('marching', 632, y, 162, 47, ctx => {
+          box(ctx, 632, y, 162, 47, 7, C.panel);
+          text(ctx, battle.held ? 'Held' : `${left} left`, 713, y + 24, {
             size: 21,
             align: 'center',
             color: C.creamDim,
@@ -283,6 +311,16 @@ function drawer(env: HudEnv): Widget[] {
   );
   return widgets;
 }
+
+export const holdInfo = (): Info => ({
+  title: 'Hold the clock',
+  lines: ['Freeze the march and keep building.'],
+});
+
+export const marchInfo = (): Info => ({
+  title: 'Start the wave',
+  lines: ['Once they march, blocks can no longer be undone.'],
+});
 
 // ---- The bench on the right ----------------------------------------------
 
@@ -746,39 +784,46 @@ function outlook(env: HudEnv): Widget[] {
 
 // ---- The crest of a new bastion -------------------------------------------
 
-function crestChoice(env: HudEnv): Widget[] {
-  const { battle } = env;
+export function crestChoice(env: HudEnv): Widget[] {
+  const { battle, layout } = env;
   const pending = battle.world.pending;
   if (!pending) return [];
+  // Centred over the sheet, wherever this layout puts it.
+  const vx = screenX(layout, BOARD.x);
+  const vy = screenY(layout, BOARD.y);
+  const vw = BOARD.w * layout.scale;
+  const vh = BOARD.h * layout.scale;
+  const mid = vx + vw / 2;
+  const note = layout.touch ? 20 : 18;
   const widgets: Widget[] = [
-    passive('veil', BOARD.x, BOARD.y, BOARD.w, BOARD.h, ctx => {
+    passive('veil', vx, vy, vw, vh, ctx => {
       ctx.fillStyle = 'rgba(8,14,30,0.6)';
-      ctx.fillRect(BOARD.x, BOARD.y, BOARD.w, BOARD.h);
-      panel(ctx, BOARD.x + 70, 176, BOARD.w - 140, 250, 14);
-      text(ctx, 'A bastion! Choose its crest', BOARD.x + BOARD.w / 2, 204, {
+      ctx.fillRect(vx, vy, vw, vh);
+      panel(ctx, mid - 238, 160, 476, 270, 14);
+      text(ctx, 'A bastion! Choose its crest', mid, 190, {
         size: 24,
         weight: 800,
         face: 'display',
         align: 'center',
-        max: BOARD.w - 170,
+        max: 446,
       });
     }),
   ];
   pending.offers.forEach((crest, i) => {
-    const x = BOARD.x + 92 + i * 220;
-    const y = 232;
+    const x = mid - 216 + i * 220;
+    const y = 220;
     const def = CRESTS[crest];
     widgets.push({
       id: `crest${i}`,
       x,
       y,
       w: 212,
-      h: 176,
+      h: 196,
       press: () => battle.crest(crest),
       draw(ctx, hot) {
-        box(ctx, x, y + 4, 212, 172, 10, '#2a1b10');
-        box(ctx, x, y, 212, 172, 10, hot ? '#7a5537' : '#5c3f2b');
-        frame(ctx, x + 2, y + 2, 208, 168, 9, def.color, 3);
+        box(ctx, x, y + 4, 212, 192, 10, '#2a1b10');
+        box(ctx, x, y, 212, 192, 10, hot ? '#7a5537' : '#5c3f2b');
+        frame(ctx, x + 2, y + 2, 208, 188, 9, def.color, 3);
         crestMark(ctx, crest, x + 106, y + 42, 26);
         text(ctx, def.name, x + 106, y + 92, {
           size: 22,
@@ -786,9 +831,9 @@ function crestChoice(env: HudEnv): Widget[] {
           align: 'center',
           max: 196,
         });
-        wrap(ctx, def.note, 190, 18, 600).forEach((line, n) =>
-          text(ctx, line, x + 106, y + 122 + n * 22, {
-            size: 18,
+        wrap(ctx, def.note, 196, note, 600).forEach((line, n) =>
+          text(ctx, line, x + 106, y + 122 + n * (note + 4), {
+            size: note,
             weight: 600,
             align: 'center',
           })
@@ -799,7 +844,7 @@ function crestChoice(env: HudEnv): Widget[] {
   return widgets;
 }
 
-export function battleWidgets(env: HudEnv): Widget[] {
+export function deskWidgets(env: HudEnv): Widget[] {
   const { battle } = env;
   const world = battle.world;
   const selection = battle.selection;

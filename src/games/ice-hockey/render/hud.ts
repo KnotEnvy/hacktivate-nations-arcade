@@ -3,6 +3,7 @@
 
 import {
   inShootingZone,
+  laneClear,
   pickReceiver,
   shotTargetY,
   CHARGE_TIME,
@@ -46,7 +47,7 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
     const at = (d: number) => (side === 0 ? x + d : x + w - d);
     drawCrest(ctx, team, at(32), mid, compact ? 20 : 24);
     text(ctx, team.short, at(92), compact ? mid : mid - 9, {
-      font: displayFont(compact ? 26 : 22, 700),
+      font: displayFont(compact ? 27 : 22, 700),
     });
     if (!compact) {
       text(ctx, `SHOTS ${m.stats[side].shots}`, at(92), mid + 17, {
@@ -67,7 +68,7 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
     color: m.clock < 10 && m.phase === 'play' ? INK.bad : INK.cream,
   });
   text(ctx, periodName(m.period), 400, compact ? mid + 15 : mid + 18, {
-    font: displayFont(compact ? 18 : 16, 700),
+    font: displayFont(compact ? 21 : 16, 700),
     color: INK.creamDim,
   });
 
@@ -82,7 +83,7 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
       px + 75,
       h + 19.5,
       {
-        font: monoFont(18, 700),
+        font: monoFont(compact ? 21 : 18, 700),
       }
     );
   }
@@ -127,6 +128,7 @@ export function drawIceMarks(
     if (s.charge >= 0 && inShootingZone(s)) {
       aimLine(ctx, m, s, cmd);
     } else {
+      setMark(ctx, m, s, time);
       const mate = pickReceiver(
         m,
         s,
@@ -163,6 +165,29 @@ export function drawIceMarks(
     ctx.fillStyle =
       power >= 1 ? '#ff5d5d' : power > 0.65 ? '#ffffff' : '#7fe3ff';
     ctx.fillRect(s.x - 21, y - 20, 42 * power, 5);
+  }
+}
+
+/** A team-mate waiting with his stick back, and the lane to him open. */
+function setMark(ctx: Ctx, m: Match, carrier: Skater, time: number): void {
+  for (const s of m.skaters) {
+    if (s.side !== carrier.side || s === carrier || !s.active) continue;
+    if (s.plan.kind !== 'set') continue;
+    if (Math.hypot(s.x - s.plan.x, s.y - s.plan.y) > 62) continue;
+    if (laneClear(m, s.side, carrier.x, carrier.y, s.x, s.y) < 0.45) continue;
+    const r = 27 + Math.sin(time * 10) * 3;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = INK.outline;
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    text(ctx, 'OPEN', s.x, s.y + r + 11, {
+      font: displayFont(16, 800),
+      halo: 4,
+    });
   }
 }
 
@@ -214,37 +239,63 @@ function aimLine(ctx: Ctx, m: Match, s: Skater, cmd: Command): void {
   ctx.stroke();
 }
 
-/** Arrows at the edge for team-mates and the puck outside the close camera. */
+/** Where arrows sit: inside the picture, below the score. */
+const EDGE = { left: 24, right: 776, top: 96, bottom: 560 };
+
+/** Arrows at the edge for team-mates and the puck the camera has left out. */
 export function drawOffscreen(ctx: Ctx, m: Match, view: View): void {
   if (view.zoom === 1) return;
   const mark = (wx: number, wy: number, color: string, label: string) => {
     const x = toScreenX(view, wx);
-    if (x > -4 && x < 804) return;
-    const y = Math.max(80, Math.min(570, toScreenY(view, wy)));
-    const dir = x < 0 ? -1 : 1;
-    const ex = dir < 0 ? 26 : 774;
+    const y = toScreenY(view, wy);
+    if (x > -6 && x < 806 && y > 20 && y < 606) return;
+    // Pin to the edge, on the line from the middle of the picture.
+    const ex = Math.max(EDGE.left, Math.min(EDGE.right, x));
+    const ey = Math.max(EDGE.top, Math.min(EDGE.bottom, y));
+    const a = Math.atan2(y - ey, x - ex);
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(a);
     ctx.beginPath();
-    ctx.moveTo(ex + dir * 20, y);
-    ctx.lineTo(ex - dir * 6, y - 18);
-    ctx.lineTo(ex - dir * 6, y + 18);
+    ctx.moveTo(22, 0);
+    ctx.lineTo(-2, -17);
+    ctx.lineTo(-2, 17);
     ctx.closePath();
-    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4.5;
     ctx.strokeStyle = INK.outline;
     ctx.stroke();
     ctx.fillStyle = color;
     ctx.fill();
-    text(ctx, label, ex - dir * 22, y, { font: displayFont(20, 800), halo: 5 });
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    ctx.restore();
+    if (label) {
+      text(ctx, label, ex - Math.cos(a) * 20, ey - Math.sin(a) * 20, {
+        font: displayFont(22, 800),
+        halo: 5,
+      });
+    }
   };
   for (const s of m.skaters) {
     if (s.side === 0 && s.active && s.id !== m.controlled) {
       mark(s.x, s.y, m.teams[0].team.primary, String(s.profile.number));
     }
   }
+  const mine = m.skaters[m.controlled];
+  if (mine?.active) mark(mine.x, mine.y, INK.you, 'YOU');
   mark(m.puck.x, m.puck.y, '#05070d', '');
 }
 
-export function drawHint(ctx: Ctx, value: string, compact: boolean): void {
-  const y = compact ? 84 : 583;
+export function drawHint(
+  ctx: Ctx,
+  value: string,
+  compact: boolean,
+  /** A penalty clock is showing under the score. */
+  boxed = false
+): void {
+  const y = compact ? (boxed ? 108 : 84) : 583;
   ctx.font = sansFont(compact ? 22 : 19, 800);
   const w = Math.min(584, ctx.measureText(value).width + 36);
   sign(ctx, 400 - w / 2, y - 17, w, 34, { r: 8 });
@@ -254,7 +305,11 @@ export function drawHint(ctx: Ctx, value: string, compact: boolean): void {
   });
 }
 
-/** A centred call over the ice: title, and a line under it. */
+/**
+ * A centred call over the ice: title, and a line under it. The goal call sits
+ * high, clear of the celebration the camera has in the middle. Returns the
+ * sign's top left corner, for a badge.
+ */
 export function drawCall(
   ctx: Ctx,
   title: string,
@@ -262,10 +317,10 @@ export function drawCall(
   age: number,
   accent: string,
   big: boolean
-): void {
+): { x: number; y: number } {
   const grow = Math.min(1, age * 7);
   const size = big ? 74 : 38;
-  const y = big ? 244 : 130;
+  const y = big ? 146 : 130;
   ctx.save();
   ctx.translate(400, y);
   ctx.scale(0.6 + grow * 0.4, 0.6 + grow * 0.4);
@@ -286,4 +341,5 @@ export function drawCall(
   }
   ctx.restore();
   ctx.globalAlpha = 1;
+  return { x: 400 - w / 2, y: y - size / 2 - 9 };
 }

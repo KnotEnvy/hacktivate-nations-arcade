@@ -40,6 +40,8 @@ export interface GameDefinition {
   scoring?: ScoringLimits;
   /** New games list achievements here; older ones are in data/Achievements. */
   achievements?: Achievement[];
+  /** True when the game fills an upright phone, so no hint to turn it. */
+  upright?: boolean;
   /** True when the game stores progress through GameSave. */
   save?: boolean;
 }

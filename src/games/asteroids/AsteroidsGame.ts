@@ -15,7 +15,6 @@ import { cardRects, inside } from './ui/layout';
 /** Refit cards ignore presses briefly, so a held trigger cannot pick one. */
 const REFIT_LOCK = 0.6;
 const WARP_BUFFER = 0.1;
-const HINT_SECONDS = 9;
 
 export interface AsteroidsOptions {
   seed?: number;
@@ -198,8 +197,9 @@ export class AsteroidsGame extends BaseGame {
         }
         drawHud(beam, world, this.touch);
         drawBanner(beam, world);
+        // only while the first sector is being announced: nothing to hit yet
         if (world.wave === 1) {
-          drawHint(beam, this.touch, Math.min(1, HINT_SECONDS - this.time));
+          drawHint(beam, this.touch, Math.min(1, world.briefing * 2));
         }
       }
     );

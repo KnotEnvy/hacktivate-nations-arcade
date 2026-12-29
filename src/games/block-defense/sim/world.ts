@@ -4,7 +4,13 @@
 import { BRANCH_B, type BlueprintId } from '../content/blueprints';
 import { STARTING_CRESTS } from '../content/crests';
 import { MAPS } from '../content/maps';
-import { BASIC_BAG, OFFCUT_BAG, PAINTS, orient } from '../content/pieces';
+import {
+  BASIC_BAG,
+  OFFCUT_BAG,
+  PAINTS,
+  WALL_SHAPES,
+  orient,
+} from '../content/pieces';
 import { TOWERS } from '../content/towers';
 import {
   blockRuns,
@@ -41,17 +47,29 @@ import {
 
 export interface DifficultyDef {
   name: string;
+  /** Enemy health from wave eight on, and in the first three. */
   hp: number;
+  opening: number;
   keep: number;
   cogs: number;
   /** Multiplier on the arcade score for this sheet. */
   score: number;
 }
 
+/**
+ * The first three waves are near enough the same on every difficulty, so an
+ * opening is lost by how it is played and not by the order of the drawer. The
+ * rest of the difficulty comes on over the next five.
+ */
+export function difficultyHp(difficulty: Difficulty, wave: number): number {
+  const { hp, opening } = DIFFICULTIES[difficulty];
+  return opening + (hp - opening) * Math.max(0, Math.min(1, (wave - 2) / 5));
+}
+
 export const DIFFICULTIES: readonly DifficultyDef[] = [
-  { name: 'Apprentice', hp: 0.7, keep: 25, cogs: 40, score: 1 },
-  { name: 'Joiner', hp: 1, keep: 20, cogs: 0, score: 1.5 },
-  { name: 'Master', hp: 1.25, keep: 15, cogs: 30, score: 2.2 },
+  { name: 'Apprentice', hp: 0.7, opening: 0.7, keep: 25, cogs: 40, score: 1 },
+  { name: 'Joiner', hp: 1.3, opening: 0.95, keep: 20, cogs: 0, score: 1.5 },
+  { name: 'Master', hp: 1.95, opening: 1.05, keep: 15, cogs: 30, score: 2.2 },
 ];
 
 export const START_COGS = 140;
@@ -79,6 +97,8 @@ export interface World {
   /** A fresh bastion waiting for its crest. */
   pending: { id: number; offers: Crest[] } | null;
   hand: Piece[];
+  /** One block set aside for later. */
+  shelf: Piece | null;
   bag: string[];
   paints: Paint[];
   lays: number;
@@ -131,13 +151,15 @@ export function handSize(world: World): number {
   return world.blueprints.has('drawer') ? 4 : 3;
 }
 
+function freshBag(world: World): string[] {
+  const offcuts = mapOf(world).rule === 'offcuts';
+  const set = offcuts ? [...OFFCUT_BAG] : [...BASIC_BAG];
+  if (world.blueprints.has('dowel')) set.push('dowel');
+  return shuffled(world, set);
+}
+
 function drawPiece(world: World): Piece {
-  if (world.bag.length === 0) {
-    const offcuts = mapOf(world).rule === 'offcuts';
-    const set = offcuts ? [...OFFCUT_BAG] : [...BASIC_BAG];
-    if (world.blueprints.has('dowel')) set.push('dowel');
-    world.bag = shuffled(world, set);
-  }
+  if (world.bag.length === 0) world.bag = freshBag(world);
   if (world.paints.length === 0) {
     world.paints = shuffled(world, [...PAINTS, ...PAINTS]);
   }
@@ -149,8 +171,40 @@ function drawPiece(world: World): Piece {
   };
 }
 
+/**
+ * Tops the drawer up. It always holds at least one shape a wall can grow from,
+ * so a bad run of the bag never leaves only squares and zigzags.
+ */
 export function refillHand(world: World): void {
   while (world.hand.length < handSize(world)) world.hand.push(drawPiece(world));
+  if (world.hand.some(p => WALL_SHAPES.has(p.shape))) return;
+  let at = world.bag.findIndex(shape => WALL_SHAPES.has(shape));
+  if (at < 0) {
+    // The bag is drawn from the end, so the next one goes underneath.
+    const next = freshBag(world);
+    world.bag = [...next, ...world.bag];
+    at = next.findIndex(shape => WALL_SHAPES.has(shape));
+  }
+  const last = world.hand[world.hand.length - 1];
+  [last.shape, world.bag[at]] = [world.bag[at], last.shape];
+}
+
+/**
+ * Set a drawer block aside. Whatever was on the shelf takes its place; an
+ * empty shelf means a fresh block is drawn instead.
+ */
+export function shelve(world: World, uid: number): Outcome {
+  if (world.phase !== 'build') return no('Between waves only');
+  if (world.pending) return no('Choose a crest first');
+  const index = world.hand.findIndex(p => p.uid === uid);
+  if (index < 0) return no('No such block');
+  remember(world);
+  const piece = world.hand[index];
+  if (world.shelf) world.hand[index] = world.shelf;
+  else world.hand.splice(index, 1);
+  world.shelf = piece;
+  refillHand(world);
+  return YES;
 }
 
 export function laysFor(world: World, wave: number): number {
@@ -205,6 +259,7 @@ export function createWorld(opts: NewWorld): World {
     bastions: [],
     pending: null,
     hand: [],
+    shelf: null,
     bag: [],
     paints: [],
     lays: 0,
@@ -245,6 +300,7 @@ export function snapshotBuild(world: World): string {
     bastions: world.bastions,
     pending: world.pending,
     hand: world.hand,
+    shelf: world.shelf,
     bag: world.bag,
     paints: world.paints,
     lays: world.lays,
@@ -371,9 +427,8 @@ export function layPiece(
 ): Outcome {
   const allowed = canLay(world);
   if (!allowed.ok) return allowed;
-  const index = world.hand.findIndex(p => p.uid === uid);
-  if (index < 0) return no('No such block');
-  const piece = world.hand[index];
+  const piece = findPiece(world, uid);
+  if (!piece) return no('No such block');
   const cells = footprint(piece.shape, piece.rot, col, row);
   if (!cells) return no('Off the sheet');
   const check = checkCells(world, cells);
@@ -383,8 +438,10 @@ export function layPiece(
   for (const cell of cells) {
     world.blocks[cell] = { piece: piece.uid, paint: piece.paint, h: 0, v: 0 };
   }
-  world.hand.splice(index, 1);
+  if (world.shelf === piece) world.shelf = null;
+  else world.hand.splice(world.hand.indexOf(piece), 1);
   world.lays--;
+  refillHand(world);
   fuse(world);
   refreshField(world);
   return YES;
@@ -437,8 +494,12 @@ export function chooseCrest(world: World, crest: Crest): Outcome {
   return YES;
 }
 
+/** A block in the drawer or on the shelf. */
+export const findPiece = (world: World, uid: number): Piece | undefined =>
+  world.shelf?.uid === uid ? world.shelf : world.hand.find(p => p.uid === uid);
+
 export function rotatePiece(world: World, uid: number, turns = 1): void {
-  const piece = world.hand.find(p => p.uid === uid);
+  const piece = findPiece(world, uid);
   if (piece) piece.rot = (((piece.rot + turns) % 4) + 4) % 4;
 }
 

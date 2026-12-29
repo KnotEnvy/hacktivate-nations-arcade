@@ -9,6 +9,8 @@ import { TargetShooterGame } from '../TargetShooterGame';
 import { Bot, SKILLS } from '../testing/bots';
 
 const DT = 1 / 60;
+/** Minutes of play: `PROOF=1` runs it, the everyday suite does not. */
+const proof = process.env.PROOF === '1' ? it : it.skip;
 
 /**
  * Thousands of frames: draw only now and then, and forget what the mocks
@@ -131,38 +133,41 @@ it('rings a newcomer into the warm-up, then ends and restarts the run', () => {
   game.destroy();
 });
 
-it('clears every drill and boss, then the daily and the Midnight Run', () => {
-  const { game, h, hands } = start();
-  for (const def of ALL_DRILLS) {
-    game.play({ mode: 'drill', def });
+proof(
+  'clears every drill and boss, then the daily and the Midnight Run',
+  () => {
+    const { game, h, hands } = start();
+    for (const def of ALL_DRILLS) {
+      game.play({ mode: 'drill', def });
+      step(h, 2);
+      shootOut(game, h, hands);
+      expect([def.id, game.gameState]).toEqual([def.id, 'results']);
+      expect([def.id, (game.save.drills[def.id]?.medal ?? 0) > 0]).toEqual([
+        def.id,
+        true,
+      ]);
+    }
+    // No single run can outscore what the server will take.
+    const { score, timePlayedMs } = game.getScore();
+    const { maxScore, maxScorePerSecond, scoreGrace } = definition.scoring!;
+    expect(score).toBeLessThan(maxScore!);
+    expect(score).toBeLessThan(
+      scoreGrace! + (maxScorePerSecond! * timePlayedMs) / 1000
+    );
+
+    game.play({ mode: 'daily' });
     step(h, 2);
     shootOut(game, h, hands);
-    expect([def.id, game.gameState]).toEqual([def.id, 'results']);
-    expect([def.id, (game.save.drills[def.id]?.medal ?? 0) > 0]).toEqual([
-      def.id,
-      true,
-    ]);
+    expect(game.gameState).toBe('results');
+    expect(game.save.life.dailies).toBe(1);
+
+    game.play({ mode: 'endless' });
+    step(h, 2);
+    // Stop shooting after a few waves and let the clock run out.
+    shootOut(game, h, hands, show => show.result().wave >= 3);
+    expect(game.gameState).toBe('results');
+    expect(game.save.endless.wave).toBeGreaterThanOrEqual(3);
+    withinLimits(game.getScore() as unknown as Record<string, unknown>);
+    game.destroy();
   }
-  // No single run can outscore what the server will take.
-  const { score, timePlayedMs } = game.getScore();
-  const { maxScore, maxScorePerSecond, scoreGrace } = definition.scoring!;
-  expect(score).toBeLessThan(maxScore!);
-  expect(score).toBeLessThan(
-    scoreGrace! + (maxScorePerSecond! * timePlayedMs) / 1000
-  );
-
-  game.play({ mode: 'daily' });
-  step(h, 2);
-  shootOut(game, h, hands);
-  expect(game.gameState).toBe('results');
-  expect(game.save.life.dailies).toBe(1);
-
-  game.play({ mode: 'endless' });
-  step(h, 2);
-  // Stop shooting after a few waves and let the clock run out.
-  shootOut(game, h, hands, show => show.result().wave >= 3);
-  expect(game.gameState).toBe('results');
-  expect(game.save.endless.wave).toBeGreaterThanOrEqual(3);
-  withinLimits(game.getScore() as unknown as Record<string, unknown>);
-  game.destroy();
-});
+);

@@ -73,7 +73,8 @@ export function ReadyOverlay({
   startRef: Ref<HTMLButtonElement>;
   onStart: () => void;
 }) {
-  const controls = getGameDefinition(manifest.id)?.controls ?? [];
+  const definition = getGameDefinition(manifest.id);
+  const controls = definition?.controls ?? [];
   return (
     <div className={`${BACKDROP} items-center bg-canvas-deep/55`}>
       <div
@@ -104,9 +105,11 @@ export function ReadyOverlay({
             <ControlsList controls={controls} />
           </div>
         )}
-        <p className="mt-4 hidden text-xs text-ink-faint [@media(orientation:portrait)_and_(pointer:coarse)]:block">
-          Turn your phone sideways for a bigger picture.
-        </p>
+        {!definition?.upright && (
+          <p className="mt-4 hidden text-xs text-ink-faint [@media(orientation:portrait)_and_(pointer:coarse)]:block">
+            Turn your phone sideways for a bigger picture.
+          </p>
+        )}
       </div>
     </div>
   );

@@ -151,8 +151,11 @@ export class Effects {
         ctx.restore();
       } else {
         ctx.globalAlpha = Math.min(1, t * 1.6);
+        // Round grains: squares read as broken pixels this close up.
         ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 0.58, 0, Math.PI * 2);
+        ctx.fill();
       }
     });
     ctx.globalAlpha = 1;

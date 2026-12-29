@@ -60,6 +60,8 @@ export class Effects {
   private sparks: Spark[] = [];
   private paper: Paper[] = [];
   private slips: Slip[] = [];
+  /** Score slips are enlarged on a phone screen. */
+  slipScale = 1;
 
   clear(): void {
     this.rings = [];
@@ -197,8 +199,10 @@ export class Effects {
     const k = s.t / s.life;
     const rise = 1 - Math.pow(1 - Math.min(1, k * 2.2), 3);
     const alpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
-    const y = s.y - rise * 26;
     ctx.save();
+    ctx.translate(s.x, s.y - rise * 26);
+    ctx.scale(this.slipScale, this.slipScale);
+    const y = 0;
     ctx.globalAlpha = alpha;
     ctx.textBaseline = 'middle';
     ctx.font = displayFont(15);
@@ -206,7 +210,7 @@ export class Effects {
     ctx.font = sansFont(10, 700);
     const gw = s.tag ? ctx.measureText(s.tag).width + 12 : 0;
     const w = tw + gw + 20;
-    const x = s.x - w / 2;
+    const x = -w / 2;
     ctx.fillStyle = 'rgba(18, 9, 15, 0.88)';
     ctx.beginPath();
     ctx.moveTo(x + 6, y - 13);

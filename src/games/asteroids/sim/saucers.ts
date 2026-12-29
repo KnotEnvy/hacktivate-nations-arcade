@@ -1,21 +1,44 @@
 // Three characters: the drifter wanders and sprays, the hunter leads its
 // shots and jinks, the thief wants your power-ups.
 import { DROP, SAUCERS, VIEW, type SaucerKind } from '../data/constants';
+import { threatFor } from '../data/threat';
 import { loopOf } from '../data/waves';
 import { clamp, near } from './space';
 import type { Saucer } from './types';
 import type { World } from './world';
 
 const VISIT_SECONDS = 15;
+export const WARNING_SECONDS = 1.1;
+const VOLLEY_GAP = 0.14;
+/** The fan a stalker throws: no standing still or circling slips through. */
+const STALKER_FAN = [-0.36, -0.18, 0, 0.18, 0.36];
 
-export function spawnSaucer(w: World, kind: SaucerKind): Saucer {
+/** Announces a saucer at the side it will enter from. */
+export function callSaucer(w: World, kind: SaucerKind, stalker = false): void {
+  const left = w.rng() < 0.5;
+  const y = 70 + w.rng() * (VIEW.h - 140);
+  w.incoming.push({
+    what: kind,
+    left,
+    y,
+    clock: WARNING_SECONDS,
+    stalker,
+  });
+  w.emit({ type: 'incoming', x: left ? 0 : VIEW.w });
+}
+
+export function spawnSaucer(
+  w: World,
+  kind: SaucerKind,
+  fromLeft = w.rng() < 0.5,
+  y = 70 + w.rng() * (VIEW.h - 140)
+): Saucer {
   const spec = SAUCERS[kind];
-  const fromLeft = w.rng() < 0.5;
   const saucer: Saucer = {
     id: w.nextId(),
     kind,
     x: fromLeft ? -spec.r : VIEW.w + spec.r,
-    y: 70 + w.rng() * (VIEW.h - 140),
+    y,
     vx: (fromLeft ? 1 : -1) * spec.speed,
     vy: 0,
     r: spec.r,
@@ -27,14 +50,16 @@ export function spawnSaucer(w: World, kind: SaucerKind): Saucer {
     t: 0,
     loot: null,
     dodge: 0,
+    stalker: false,
+    volley: 0,
+    volleyClock: 0,
   };
   w.saucers.push(saucer);
-  w.emit({ type: 'saucerIn', kind });
   return saucer;
 }
 
 function shoot(w: World, x: number, y: number, angle: number): void {
-  const speed = 200 + Math.min(w.wave, 40) * 5;
+  const speed = threatFor(w.wave).foeSpeed;
   w.foeShots.push({
     x,
     y,
@@ -44,8 +69,17 @@ function shoot(w: World, x: number, y: number, angle: number): void {
   });
 }
 
+/** Where to shoot so the shot and a ship that holds course meet. */
+function lead(w: World, x: number, y: number): number {
+  const p = w.ship;
+  const speed = threatFor(w.wave).foeSpeed;
+  let t = Math.hypot(p.x - x, p.y - y) / speed;
+  t = Math.hypot(p.x + p.vx * t - x, p.y + p.vy * t - y) / speed;
+  return Math.atan2(p.y + p.vy * t - y, p.x + p.vx * t - x);
+}
+
 function reload(w: World, s: Saucer, every: number, dt: number): boolean {
-  s.clock -= dt * (1 + loopOf(w.wave) * 0.4);
+  s.clock -= dt / threatFor(w.wave).reload;
   const onScreen = s.x > 10 && s.x < VIEW.w - 10;
   s.telegraph = onScreen && s.clock < 0.6 ? 1 - Math.max(0, s.clock) / 0.6 : 0;
   if (s.clock > 0) return false;
@@ -60,8 +94,12 @@ function drifter(w: World, s: Saucer, dt: number): void {
     s.vy = (w.rng() - 0.5) * SAUCERS.drifter.speed * 1.4;
   }
   if (reload(w, s, 2.6, dt)) {
-    const aim = Math.atan2(w.ship.y - s.y, w.ship.x - s.x);
-    const off = (w.rng() - 0.5) * 0.9;
+    // from the third lap even the drifters lead their fire
+    const aim =
+      loopOf(w.wave) > 1
+        ? lead(w, s.x, s.y)
+        : Math.atan2(w.ship.y - s.y, w.ship.x - s.x);
+    const off = (w.rng() - 0.5) * (s.stalker ? 0.1 : 0.9);
     for (const k of [-0.28, 0, 0.28]) shoot(w, s.x, s.y, aim + off + k);
     w.emit({ type: 'foeFire', x: s.x });
   }
@@ -84,11 +122,20 @@ function hunter(w: World, s: Saucer, dt: number): void {
       s.vy += (clamp(p.y - s.y, -90, 90) - s.vy) * Math.min(1, dt * 2);
     }
   }
-  if (reload(w, s, 1.7, dt)) {
+  if (reload(w, s, 1.9, dt)) s.volley = threatFor(w.wave).burst;
+  s.volleyClock -= dt;
+  if (s.volley > 0 && s.volleyClock <= 0 && p.alive) {
+    s.volley--;
+    s.volleyClock = VOLLEY_GAP;
     // aim where the ship is heading, not where it is
-    const lead = Math.hypot(p.x - s.x, p.y - s.y) / 260;
-    const aim = Math.atan2(p.y + p.vy * lead - s.y, p.x + p.vx * lead - s.x);
-    shoot(w, s.x, s.y, aim + (w.rng() - 0.5) * 0.14);
+    if (s.stalker) {
+      const aim = lead(w, s.x, s.y);
+      for (const k of STALKER_FAN) shoot(w, s.x, s.y, aim + k);
+      s.volley = 0;
+    } else {
+      const error = threatFor(w.wave).aimError;
+      shoot(w, s.x, s.y, lead(w, s.x, s.y) + (w.rng() - 0.5) * error * 2);
+    }
     w.emit({ type: 'foeFire', x: s.x });
   }
 }
@@ -119,6 +166,28 @@ function thief(w: World, s: Saucer, dt: number): void {
 }
 
 const SCRIPTS = { drifter, hunter, thief };
+
+/** Counts down the warnings; meteors are launched by whoever queued them. */
+export function updateIncoming(
+  w: World,
+  dt: number,
+  meteor: (left: boolean, y: number) => void
+): void {
+  for (let i = w.incoming.length - 1; i >= 0; i--) {
+    const next = w.incoming[i];
+    next.clock -= dt;
+    if (next.clock > 0) continue;
+    w.incoming.splice(i, 1);
+    if (next.what === 'meteor') meteor(next.left, next.y);
+    else {
+      const saucer = spawnSaucer(w, next.what, next.left, next.y);
+      saucer.stalker = next.stalker;
+      // it will not fall to the first stray shot
+      if (next.stalker) saucer.hp += 3;
+      w.emit({ type: 'saucerIn', kind: next.what });
+    }
+  }
+}
 
 export function updateSaucers(w: World, dt: number): void {
   for (let i = w.saucers.length - 1; i >= 0; i--) {

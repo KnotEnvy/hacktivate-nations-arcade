@@ -25,18 +25,13 @@ import {
   StageFeature,
   StageFeatureKind,
   FEATURE_FOR_THEME,
+  FEATURE_HINTS,
 } from './entities/StageFeature';
-
-/**
- * Said once, the first time a run meets each stage feature. After that the
- * shape of the thing is the instruction.
- */
-const FEATURE_HINTS: Record<StageFeatureKind, { title: string; body: string }> = {
-  geyser: { title: 'EMBER VENT', body: 'It flares on a cycle. Cross it while it sleeps.' },
-  updraft: { title: 'UPDRAFT', body: 'Ride the column to the high route.' },
-  gust: { title: 'SAND GUST', body: 'Hold RIGHT to keep your ground.' },
-  bounce: { title: 'SPORE PAD', body: 'Land on it for a launch no jump can match.' },
-};
+import { SFX } from './systems/sfx';
+import { gradeRun } from './systems/recap';
+import { isSmallScreen, isTouchScreen } from './systems/device';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import type { SfxOptions } from '@/services/sfxSynth';
 
 /** How long a first-encounter hint stays up, in seconds. */
 const HINT_DURATION = 3.4;
@@ -117,7 +112,13 @@ interface TutorialProgress {
   currentStep: number;
 }
 
+/** Coin shower: coins per second (what the old 0.3-a-frame gave at 60Hz). */
+const SHOWER_COINS_PER_SECOND = 18;
+
 export class RunnerGame extends BaseGame implements SpawnApi {
+  /** The run plays its own sign-off (see onGameEnd). */
+  protected endGameSound = null;
+
   manifest: GameManifest = {
     id: 'runner',
     title: 'Endless Runner',
@@ -160,6 +161,14 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private menuSelection: 'play' | 'tutorial' = 'play';
   private inputCooldown: number = 0;
   private inputCooldownDuration: number = 0.2; // seconds
+  /** False until every key and finger is up, so a held Start does nothing. */
+  private menuArmed = false;
+  /** The press that picked a menu item must be let go before it can jump. */
+  private swallowJump = false;
+  private recapTimer = 0;
+  private recapArmed = false;
+  private tutorialDoneTimer = 0;
+  private showerTimer = 0;
 
   // Tutorial system
   private tutorialProgress: TutorialProgress = {
@@ -277,6 +286,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.hud = new HudRenderer(this.canvas.width, this.canvas.height);
     this.popups = new ScorePopups();
     this.popups.setViewport(this.canvas.width, this.canvas.height);
+    this.applyScreen();
     this.camera = new GameCamera(this.canvas.width, this.canvas.height);
     this.world = new WorldRenderer(
       this.canvas.width,
@@ -303,7 +313,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   }
 
   protected onUpdate(dt: number): void {
-    const jumpPressed = this.services.input.isActionPressed();
+    let jumpPressed = this.services.input.isActionPressed();
     const leftPressed = this.services.input.isLeftPressed();
     const rightPressed = this.services.input.isRightPressed();
     const downPressed = this.services.input.isDownPressed();
@@ -321,7 +331,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= dt;
       this.screenShake.update(dt);
-      this.cameraOffset = this.screenShake.getOffset();
+      this.cameraOffset = this.shakeOffset();
       return;
     }
 
@@ -345,11 +355,16 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
     // Handle stats recap state
     if (this.gameState === 'stats-recap') {
-      // Just wait for input to proceed to game over
-      if (jumpPressed) {
-        this.endGame();
-      }
+      // A fresh press moves on; a jump still held from the run does not.
+      this.recapTimer += dt;
+      if (!jumpPressed) this.recapArmed = true;
+      else if (this.recapArmed && this.recapTimer > 0.4) this.endGame();
       return;
+    }
+
+    if (this.swallowJump) {
+      if (!jumpPressed) this.swallowJump = false;
+      jumpPressed = false;
     }
 
     // Check state before update
@@ -374,12 +389,12 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     const slideStarted = !wasSliding && isSliding;
 
     if (jumpStarted) {
-      this.services.audio.playSound('jump');
+      this.sfx('jump');
       this.jumpInProgress = true;
     }
 
     if (landing && this.jumpInProgress) {
-      this.services.audio.playSound('land', { volume: 0.5 });
+      this.sfx('land', { volume: 0.6 });
       this.jumps++;
       this.jumpInProgress = false;
 
@@ -390,7 +405,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
 
     if (slideStarted) {
-      this.services.audio.playSound('whoosh');
+      this.sfx('slide');
 
       // Tutorial tracking
       if (this.gameState === 'tutorial' && this.tutorialProgress.currentStep === 1) {
@@ -443,7 +458,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
           `CLEAN ${due * CLEAN_STEP}m  +${CLEAN_BONUS}`,
           'bonus'
         );
-        this.services.audio.playSound('success', { volume: 0.4 });
+        this.sfx('clean', { volume: 0.7 });
       }
     }
 
@@ -456,14 +471,14 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.player.setAccent(this.environmentSystem.getAccentColor());
     
     // Handle spawning
-    this.handleSpawning();
+    this.handleSpawning(dt);
     
     // Handle collisions
     this.checkCollisions();
 
     // Check tutorial progress
     if (this.gameState === 'tutorial') {
-      this.checkTutorialProgress();
+      this.checkTutorialProgress(dt);
     }
 
     // Update score. Distance is the spine; everything the player actively
@@ -480,20 +495,30 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       timePlayedMs: Math.round(this.gameTime * 1000),
       coinsEarned: 0,
     };
+    return { ...baseScore, ...this.runMetrics() };
+  }
+
+  /**
+   * The numbers achievements and daily challenges read, by name. `combo` is
+   * the run's BEST chain: the live one is zero after the hit that ends a run.
+   */
+  private runMetrics() {
+    const maxCombo = this.comboSystem?.getMaxCombo() ?? 0;
     return {
-      ...baseScore,
       distance: Math.floor(this.distance),
       jumps: this.jumps,
       powerupsUsed: this.powerupsUsed,
       powerupTypesUsed: Array.from(this.powerupTypesUsed),
-      speed: this.gameSpeed,
-      combo: this.comboSystem?.getCombo?.() ?? 0,
+      powerup_types: this.powerupTypesUsed.size,
+      speed: this.maxSpeedReached,
+      max_speed: this.maxSpeedReached,
+      combo: maxCombo,
+      max_combo: maxCombo,
       bossesDefeated: this.bossesDefeated,
       enemiesStomped: this.enemiesStomped,
-      nearMisses: this.grazes.getTotal(),
+      nearMisses: this.grazes?.getTotal() ?? 0,
     };
   }
-
 
   private handlePlayerEffects(jumpStarted: boolean, landing: boolean, slideStarted: boolean = false): void {
     if (jumpStarted) {
@@ -605,6 +630,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         this.bossDefeatedForTheme = true; // Mark boss as defeated for this theme
         this.gameState = 'boss-victory';
         this.bossVictoryTimer = 0;
+        // The victory card says it all; popups would show through its text.
+        this.popups.clear();
 
         // Spawn victory coins at boss death location
         const bossX = this.boss.position.x + this.boss.size.x / 2;
@@ -617,7 +644,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         this.boss = null;
         this.groundPounds = []; // Clear any remaining ground pounds
         this.screenShake.shake(20, 0.6);
-        this.services.audio.playSound('success');
+        this.sfx('bossDown');
       }
     }
 
@@ -721,7 +748,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
 
     // The camera folds the shake in, so the render path has one transform.
-    this.cameraOffset = this.screenShake.getOffset();
+    this.cameraOffset = this.shakeOffset();
     this.camera.update(
       dt,
       {
@@ -733,7 +760,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     );
   }
 
-  private handleSpawning(): void {
+  private handleSpawning(dt: number): void {
     if (this.gameState !== 'playing' && this.gameState !== 'tutorial') return;
 
     // Boss spawning: based on themeProgress, not distance
@@ -762,8 +789,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       this.triggerSpecialEvent();
     }
 
-    if (this.activeEvent === 'coin-shower' && Math.random() < 0.3) {
-      this.spawnCoin(Math.random() * 100);
+    // Per second, not per frame: a 144Hz screen used to get 2.4x the coins.
+    if (this.activeEvent === 'coin-shower') {
+      this.showerTimer -= dt;
+      while (this.showerTimer <= 0) {
+        this.spawnCoin(Math.random() * 100);
+        this.showerTimer += 1 / SHOWER_COINS_PER_SECOND;
+      }
     }
 
     // Everything else is the director's call.
@@ -838,7 +870,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.eventTimer = 0;
     this.specialEventMeter = 0; // Reset meter
     this.screenShake.shake(6, 0.2);
-    this.services.audio.playSound('achievement');
+    this.sfx('event');
   }
 
   private handleMenuUpdate(
@@ -850,6 +882,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // The menu keeps its own scroll running so the title screen is alive.
     this.parallaxSystem.update(28 * dt, dt);
 
+    // Whatever was held on the way in (the Start button's key or tap) has to
+    // be let go before the menu listens.
+    if (!this.menuArmed) {
+      if (!upPressed && !downPressed && !selectPressed) this.menuArmed = true;
+      return;
+    }
+
     if (this.inputCooldown > 0) {
       this.inputCooldown -= dt;
       return;
@@ -858,12 +897,24 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Toggle selection with up/down
     if (upPressed || downPressed) {
       this.menuSelection = this.menuSelection === 'play' ? 'tutorial' : 'play';
-      this.services.audio.playSound('coin');
+      this.sfx('menuMove');
       this.inputCooldown = this.inputCooldownDuration;
     }
 
     // Start game with space/enter
     if (selectPressed) {
+      // A tap or click on a button picks that one.
+      const at = this.pointer();
+      const item =
+        at &&
+        this.hud
+          .menuRects()
+          .find(
+            r => at.x >= r.x && at.x <= r.x + r.w && at.y >= r.y && at.y <= r.y + r.h
+          );
+      if (item) this.menuSelection = item.id;
+      this.swallowJump = true;
+
       if (this.menuSelection === 'play') {
         this.gameState = 'playing';
         this.stageBannerTimer = STAGE_BANNER_DURATION;
@@ -871,9 +922,36 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         this.gameState = 'tutorial';
         this.resetTutorialProgress();
       }
-      this.services.audio.playSound('powerup');
+      this.sfx('start');
       this.inputCooldown = this.inputCooldownDuration;
     }
+  }
+
+  /** The finger or held mouse button, in canvas coordinates. */
+  private pointer(): { x: number; y: number } | null {
+    const input = this.services.input;
+    const touch = input.getTouches?.()[0];
+    if (touch) return touch;
+    return input.isMousePressed?.(0) ? input.getMousePosition() : null;
+  }
+
+  private sfx(name: keyof typeof SFX, options?: SfxOptions): void {
+    this.services.audio.playSfx?.(SFX[name], options);
+  }
+
+  private shakeOffset(): { x: number; y: number } {
+    const offset = this.screenShake.getOffset();
+    const scale = getPlayerSettings().screenShake;
+    return { x: offset.x * scale, y: offset.y * scale };
+  }
+
+  /** Type size and prompt wording follow the screen, which can rotate. */
+  private applyScreen(): void {
+    const compact = isSmallScreen();
+    this.hud.compact = compact;
+    this.hud.touch = isTouchScreen();
+    this.popups.textScale = compact ? 1.5 : 1;
+    if (this.boss) this.boss.compact = compact;
   }
 
   private handleBossVictoryUpdate(dt: number): void {
@@ -918,30 +996,34 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     };
   }
 
-  private checkTutorialProgress(): void {
+  private checkTutorialProgress(dt: number): void {
     const progress = this.tutorialProgress;
 
     switch (progress.currentStep) {
       case 0: // Jump step
         if (progress.jumpsCompleted >= progress.requiredJumps) {
           progress.currentStep = 1;
-          this.services.audio.playSound('success');
+          this.sfx('lesson');
         }
         break;
       case 1: // Slide step
         if (progress.slidesCompleted >= progress.requiredSlides) {
           progress.currentStep = 2;
-          this.services.audio.playSound('success');
+          this.sfx('lesson');
         }
         break;
       case 2: // Coin collection step
         if (progress.coinsCollected >= progress.requiredCoins) {
           progress.currentStep = 3;
-          this.services.audio.playSound('unlock');
-          // Transition to playing mode
-          setTimeout(() => {
-            this.gameState = 'playing';
-          }, 1000);
+          this.sfx('lesson');
+          this.tutorialDoneTimer = 1;
+        }
+        break;
+      case 3: // "Good luck", then the run begins. Game time, so pause holds it.
+        this.tutorialDoneTimer -= dt;
+        if (this.tutorialDoneTimer <= 0) {
+          this.gameState = 'playing';
+          this.stageBannerTimer = STAGE_BANNER_DURATION;
         }
         break;
     }
@@ -949,8 +1031,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
   private takeDamage(): void {
     this.lives--;
-    this.services.audio.playSound('collision');
-    this.services.audio.playSound('hurt_grunt');
+    this.sfx('hurt');
     this.screenShake.shake(12, 0.35);
 
     // Freeze the sim for a beat. Hit-stop is the cheapest way to make a hit
@@ -974,7 +1055,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       this.gameState = 'death-animation';
       this.deathAnimationTimer = 0;
       this.deathAnimationScale = 1;
-      this.services.audio.playSound('death_cry');
+      this.sfx('death');
       this.screenShake.shake(22, 0.6);
       return;
     }
@@ -1008,11 +1089,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.deathAnimationScale = 1 - progress;
 
     // Also rotate for effect
-    this.player.velocity.y += 0.5; // Continue falling
-    this.player.position.y += this.player.velocity.y;
+    this.player.velocity.y += 0.5 * dt * 60; // Continue falling
+    this.player.position.y += this.player.velocity.y * dt * 60;
 
     if (this.deathAnimationTimer >= this.deathAnimationDuration) {
       this.gameState = 'stats-recap';
+      this.recapTimer = 0;
+      this.recapArmed = false;
       this.sessionBest = Math.max(this.sessionBest, this.score);
     }
   }
@@ -1066,10 +1149,11 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       const hasInvincibilityPowerUp = this.hasPowerUp('invincibility');
       const isBlinking = this.isInvulnerable;
 
-      // Blinking effect when invulnerable
+      // Blinking effect when invulnerable: a steady fade with flashes off.
       if (isBlinking) {
-        const flash = Math.sin(Date.now() * 0.03) > 0;
-        if (!flash) {
+        if (!getPlayerSettings().flashes) {
+          ctx.globalAlpha = 0.55;
+        } else if (Math.sin(this.invulnerabilityTimer * 30) <= 0) {
           ctx.globalAlpha = 0.4;
         }
       }
@@ -1109,19 +1193,35 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // frame rather than the overscanned world rectangle.
     ctx.restore();
 
+    const settings = getPlayerSettings();
     this.world.renderAmbientLight(ctx, this.environmentSystem.getPalette());
     this.world.renderVignettes(ctx, {
-      hurt: this.hurtFlashTimer / HURT_FLASH_DURATION,
+      hurt:
+        (this.hurtFlashTimer / HURT_FLASH_DURATION) *
+        (settings.flashes ? 1 : 0.35),
       lastLife: this.lives === 1 && this.gameState === 'playing',
-      time: this.gameTime,
+      time: settings.flashes ? this.gameTime : 0,
     });
-    this.world.renderSpeedLines(ctx, this.speedHeat(), this.distance);
+    if (!settings.reducedMotion) {
+      this.world.renderSpeedLines(ctx, this.speedHeat(), this.distance);
+    }
 
     // Render combo flash overlay (on top of everything in game layer)
+    ctx.save();
+    if (!settings.flashes) ctx.globalAlpha = 0.25;
     this.comboFlash.render(ctx, this.canvas.width, this.canvas.height);
+    ctx.restore();
+  }
+
+  /** Behind the run summary: the world where the run stopped, dimmed. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+    ctx.fillStyle = 'rgba(6, 7, 10, 0.35)';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
   }
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
+    this.applyScreen();
     switch (this.gameState) {
       case 'menu':
         this.hud.renderMenu(ctx, this.menuSelection, this.sessionBest);
@@ -1145,7 +1245,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
           ctx,
           this.buildRecapStats(),
           this.score,
-          this.buildGrade(),
+          gradeRun({
+            distance: this.distance,
+            bossesDefeated: this.bossesDefeated,
+            pickups: this.pickups,
+            nearMisses: this.grazes.getTotal(),
+            enemiesStomped: this.enemiesStomped,
+          }),
           this.score > 0 && this.score >= this.sessionBest
         );
         return;
@@ -1274,27 +1380,6 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     ];
   }
 
-  /**
-   * A letter for the run. Distance is the spine of the score, so the bands are
-   * set on it, and the boss kills a player earned move them up.
-   */
-  private buildGrade(): { letter: string; color: string; caption: string } {
-    // Skill counts, not just endurance: near misses and stomps are weighted
-    // heavily enough that a short, sharp run can outgrade a long careful one.
-    const rating =
-      this.distance +
-      this.bossesDefeated * 1500 +
-      this.pickups * 8 +
-      this.grazes.getTotal() * 40 +
-      this.enemiesStomped * 60;
-    if (rating >= 12000) return { letter: 'S', color: '#f0b429', caption: 'Untouchable' };
-    if (rating >= 8000) return { letter: 'A', color: '#34d399', caption: 'Excellent' };
-    if (rating >= 5000) return { letter: 'B', color: '#7c6bff', caption: 'Strong run' };
-    if (rating >= 2500) return { letter: 'C', color: '#9182ff', caption: 'Getting there' };
-    if (rating >= 1000) return { letter: 'D', color: '#a2a9b8', caption: 'Keep at it' };
-    return { letter: 'E', color: '#6d7484', caption: 'Warming up' };
-  }
-
   /** How fast the run FEELS, for the speed lines. 0 = still, 1 = flat out. */
   private speedHeat(): number {
     return Math.min(
@@ -1340,8 +1425,9 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
   private spawnBoss(): void {
     this.boss = new Boss(this.canvas.width + 100, this.groundY, this.themeLevel);
+    this.boss.compact = this.hud.compact;
     this.screenShake.shake(20, 0.8);
-    this.services.audio.playSound('unlock');
+    this.sfx('bossArrive');
 
     // Clear enemies for boss fight
     this.flyingEnemies = [];
@@ -1354,7 +1440,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         this.bossProjectiles.push(
           new BossProjectile(x, y, this.groundY - 32)
         );
-        this.services.audio.playSound('powerup');
+        this.sfx('fireball');
         break;
 
       case 'groundPound':
@@ -1362,7 +1448,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         // Ground pound dust effect
         this.particles.createGroundPoundDust(x, this.groundY);
         this.screenShake.shake(10, 0.3);
-        this.services.audio.playSound('hit');
+        this.sfx('pound');
         break;
 
       case 'summon':
@@ -1372,10 +1458,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         );
         // Summon effect particles
         this.particles.createSummonEffect(x, y);
-        this.services.audio.playSound('powerup');
+        this.sfx('summon');
         break;
 
-      // Charge is handled internally by Boss
+      case 'charge':
+        // The boss moves itself; this is only the sound of it going.
+        this.sfx('charge');
+        break;
     }
   }
 
@@ -1557,7 +1646,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
           this.player.velocity.y = -6;
           this.bossHitCooldown = 0.35;
           this.screenShake.shake(3, 0.1);
-          this.services.audio.playSound('bounce', { volume: 0.5 });
+          this.sfx('guarded');
           this.popups.add(
             this.boss.position.x + this.boss.size.x / 2,
             this.boss.position.y - 10,
@@ -1601,12 +1690,10 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         // Trigger combo flash on milestones
         this.comboFlash.trigger(this.comboSystem.getCombo());
 
-        // Screen shake for coin pickup. The pitch of the pickup rises with
-        // the combo via volume, since the engine has no pitch parameter —
-        // louder as the chain grows is the closest honest equivalent.
+        // The pickup's pitch climbs with the chain.
         this.screenShake.shake(2, 0.1);
-        this.services.audio.playSound('coin', {
-          volume: Math.min(1, 0.55 + this.comboSystem.getCombo() * 0.03),
+        this.sfx('coin', {
+          rate: 1 + Math.min(20, this.comboSystem.getCombo()) * 0.025,
         });
 
         // Tutorial tracking
@@ -1646,7 +1733,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         
         this.screenShake.shake(4, 0.15);
         this.powerupsUsed++;
-        this.services.audio.playSound('powerup');
+        this.sfx('powerup');
       }
     }
   }
@@ -1696,7 +1783,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         feature.compress();
         this.player.launch(-18);
         this.screenShake.shake(5, 0.14);
-        this.services.audio.playSound('bounce');
+        this.sfx('bounce');
         this.particles.createLandingDust(
           feature.position.x,
           feature.position.y - 10
@@ -1759,7 +1846,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       this.particles.createImpactRing(hit.x, hit.y, 'coin');
     }
 
-    this.services.audio.playSound('click', { volume: 0.35 });
+    this.sfx('graze');
   }
 
   /** A landed stomp on an open boss. */
@@ -1782,7 +1869,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
     this.screenShake.shake(6, 0.16);
     this.hitStopTimer = 0.05;
-    this.services.audio.playSound('hit');
+    this.sfx('bossHit');
     this.pickups += 2;
     this.bonusScore += BOSS_HIT_SCORE;
     this.popups.add(cx, this.boss.position.y - 10, `+${BOSS_HIT_SCORE}`, 'boss');
@@ -1798,7 +1885,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.particles.createImpactRing(cx, cy, 'boss');
     this.particles.createPowerUpPickup(cx, cy);
     this.screenShake.shake(5, 0.14);
-    this.services.audio.playSound('explosion');
+    this.sfx('stomp');
 
     // A stomp pays out, and feeds the combo like a coin would.
     const multiplier = this.comboSystem.addCoin();
@@ -1849,40 +1936,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
   }
 
-  private getPowerUpColor(type: PowerUpType): string {
-    switch (type) {
-      case 'double-jump': return '#3B82F6';
-      case 'coin-magnet': return '#DC2626';
-      case 'invincibility': return '#10B981';
-      case 'speed-boost': return '#F59E0B';
-      default: return '#FFFFFF';
-    }
-  }
-
   protected onGameEnd(finalScore: GameScore): void {
-    // Store extended achievement data that will be picked up by getScore()
-    this.extendedGameData = {
-      distance: Math.floor(this.distance),
-      speed: this.gameSpeed,
-      jumps: this.jumps,
-      combo: this.comboSystem.getMaxCombo(),
-      powerupsUsed: this.powerupsUsed,
-      powerupTypesUsed: this.powerupTypesUsed.size,
-      bossesDefeated: this.bossesDefeated,
-      enemiesStomped: this.enemiesStomped,
-      nearMisses: this.grazes.getTotal()
-    };
-
-    // Track analytics for game-specific achievements
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'distance', Math.floor(this.distance));
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'max_speed', this.gameSpeed);
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'jumps', this.jumps);
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'max_combo', this.comboSystem.getMaxCombo());
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'powerups_total', this.powerupsUsed);
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'powerup_types', this.powerupTypesUsed.size);
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'bosses_defeated', this.bossesDefeated);
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'enemies_stomped', this.enemiesStomped);
-    this.services.analytics.trackGameSpecificStat(this.manifest.id, 'near_misses', this.grazes.getTotal());
+    // Leaving the cabinet (destroy) is not a defeat: no sting.
+    if (this.endGameOutcome !== 'abandoned') this.sfx('runOver');
+    // Nothing mid-flash or mid-sentence behind the summary.
+    this.hurtFlashTimer = 0;
+    this.comboFlash = new ComboFlash();
+    this.popups.clear();
 
     // Call parent which will handle the final scoring and Hub callback
     super.onGameEnd?.(finalScore);
@@ -1935,6 +1995,12 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.gameState = 'menu';
     this.menuSelection = 'play';
     this.inputCooldown = 0;
+    this.menuArmed = false;
+    this.swallowJump = false;
+    this.recapTimer = 0;
+    this.recapArmed = false;
+    this.tutorialDoneTimer = 0;
+    this.showerTimer = 0;
     this.lives = this.maxLives;
     this.isInvulnerable = false;
     this.invulnerabilityTimer = 0;

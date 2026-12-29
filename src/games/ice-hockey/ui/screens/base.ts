@@ -48,7 +48,7 @@ export abstract class MenuScreen implements Screen {
           w: 108,
           h: 40,
           label: 'BACK',
-          size: 16,
+          size: 20,
           act: () => this.app.go(this.back()!),
         });
       }
@@ -77,7 +77,7 @@ export function heading(ctx: Ctx, title: string, sub?: string): void {
   text(ctx, title, 400, 36, { font: displayFont(30, 800), halo: 6 });
   if (sub) {
     text(ctx, sub, 400, 66, {
-      font: sansFont(17, 700),
+      font: sansFont(20, 700),
       color: INK.creamDim,
       halo: 4,
     });

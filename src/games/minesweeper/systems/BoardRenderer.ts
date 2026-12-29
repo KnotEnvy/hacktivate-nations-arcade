@@ -212,7 +212,7 @@ export class BoardRenderer {
   // ------------------------------------------------------- the housing ----
 
   renderHousing(ctx: CanvasRenderingContext2D, layout: FieldLayout): void {
-    const key = `${layout.cols}x${layout.rows}@${layout.cell}`;
+    const key = `${layout.cols}x${layout.rows}@${layout.cell}:${layout.header.h}`;
     if (this.cacheEnabled && (this.housingKey !== key || !this.housing)) {
       this.housing = makeLayer(this.width, this.height);
       this.housingKey = key;

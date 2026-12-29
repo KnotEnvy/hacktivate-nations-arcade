@@ -132,6 +132,11 @@ export class Backdrop {
     return blend(hex, RUSH_HOT, rushBlend * (0.75 + 0.25 * pulse));
   }
 
+  /** A phone screen: the small line under the road paint is bigger. */
+  bigType = false;
+  /** No flashing wanted: the RUSH rails glow steadily instead of pulsing. */
+  steady = false;
+
   /** Paint text across the lanes at the far end of the road. */
   paint(text: string, color: string, sub = '', chevrons = false): void {
     this.paints.push({ text, sub, color, y: GANTRY_H - 70, chevrons });
@@ -161,7 +166,8 @@ export class Backdrop {
 
     this.drawDividers(ctx);
     this.drawPaint(ctx);
-    const pulse = rushBlend > 0 ? 0.5 + 0.5 * Math.sin(time * 9) : 0;
+    const beat = this.steady ? 0.5 : 0.5 + 0.5 * Math.sin(time * 9);
+    const pulse = rushBlend > 0 ? beat : 0;
     this.drawRails(ctx, this.accentRgb(rushBlend, pulse), rushBlend, pulse);
   }
 
@@ -253,7 +259,7 @@ export class Backdrop {
       ctx.font = displayFont(44, 800);
       ctx.fillText(p.text, cx, p.y);
       if (p.sub) {
-        ctx.font = displayFont(16, 700);
+        ctx.font = displayFont(this.bigType ? 26 : 16, 700);
         ctx.fillText(p.sub, cx, p.y - 40);
       }
       if (p.chevrons) {

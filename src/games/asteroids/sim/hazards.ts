@@ -1,5 +1,6 @@
 // The set pieces: mines, the gravity well and the mothership.
 import { MINE, MOTHERSHIP, VIEW, WELL } from '../data/constants';
+import { threatFor } from '../data/threat';
 import { loopOf } from '../data/waves';
 import { damageRock } from './rocks';
 import { spawnSaucer } from './saucers';
@@ -76,7 +77,7 @@ export function pull(w: World, b: Body, dt: number, weight: number): void {
   const dy = well.y - b.y;
   const d = Math.hypot(dx, dy);
   if (d < 1 || d > WELL.reach) return;
-  const force = WELL.pull * weight * (1 - d / WELL.reach) * dt;
+  const force = threatFor(w.wave).wellPull * weight * (1 - d / WELL.reach) * dt;
   b.vx += (dx / d) * force;
   b.vy += (dy / d) * force;
 }
@@ -158,14 +159,16 @@ export function updateMothership(w: World, dt: number): void {
   m.telegraph = m.fireClock < 0.7 ? 1 - Math.max(0, m.fireClock) / 0.7 : 0;
   if (m.fireClock <= 0) {
     const open = m.nodes.length === 0;
-    m.fireClock = open ? 1.8 : 3.2;
-    volley(w, m, open ? 14 : 9, m.angle * 1.7);
+    // the first one fires a little thinner and slower
+    const lap = loopOf(w.wave);
+    m.fireClock = (open ? 1.8 : 3.2) * (lap ? 1 : 1.2);
+    volley(w, m, (open ? 12 : 7) + lap * 4, m.angle * 1.7);
   }
   m.launchClock -= dt * rage;
   if (m.launchClock <= 0) {
     m.launchClock = 9;
     if (w.saucers.length < 2) {
-      const s = spawnSaucer(w, 'drifter');
+      const s = spawnSaucer(w, loopOf(w.wave) ? 'hunter' : 'drifter');
       s.x = m.x;
       s.y = m.y;
     }
@@ -199,6 +202,7 @@ export function damageMothership(
   w.foeShots.length = 0;
   w.kill(m.x, m.y, MOTHERSHIP.score, MOTHERSHIP.pickups);
   w.emit({ type: 'mothershipDown', x: m.x, y: m.y });
-  w.addLife();
+  // the spare ship comes with the first mothership only
+  if (!loopOf(w.wave)) w.addLife();
   w.drop(m.x, m.y, 'rapid');
 }

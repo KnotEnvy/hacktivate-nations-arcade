@@ -47,7 +47,17 @@ import {
 import { towerAt, type World } from './sim/world';
 import { Battle, type BattleHooks } from './ui/battle';
 import { infoCard, panel } from './ui/common';
-import { battleWidgets, enemyInfo } from './ui/hud';
+import { deskWidgets, enemyInfo, type HudEnv } from './ui/hud';
+import {
+  DESK,
+  PHONE,
+  screenX,
+  screenY,
+  sheetX,
+  sheetY,
+  type Layout,
+} from './ui/layout';
+import { phoneWidgets } from './ui/phone';
 import { shopWidgets, tableWidgets, type TableState } from './ui/table';
 import {
   button,
@@ -89,6 +99,8 @@ const KEYS = [
   'KeyI',
   'KeyC',
   'KeyV',
+  'KeyE',
+  'KeyT',
   'Digit1',
   'Digit2',
   'Digit3',
@@ -153,6 +165,8 @@ export class BlockDefenseGame extends BaseGame {
   private pointer = { x: -1, y: -1 };
   private keyboard = false;
   private touch = false;
+  /** A phone says so before the first touch, so nothing jumps under a finger. */
+  private coarse = false;
   private primed = false;
   /** Seconds the pointer has rested on the same thing. */
   private dwell = 0;
@@ -168,6 +182,9 @@ export class BlockDefenseGame extends BaseGame {
   private desk: Layer | null = null;
 
   protected onInit(): void {
+    this.coarse =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(pointer: coarse)')?.matches === true;
     this.campaign = new Campaign(
       new GameSave<SaveData>('block-defense', parseSave)
     );
@@ -359,6 +376,14 @@ export class BlockDefenseGame extends BaseGame {
 
   // ---- Widgets -------------------------------------------------------------
 
+  private get fingers(): boolean {
+    return this.coarse || this.touch;
+  }
+
+  private get arrangement(): Layout {
+    return this.fingers ? PHONE : DESK;
+  }
+
   private layout(): void {
     const env = {
       campaign: this.campaign,
@@ -388,16 +413,19 @@ export class BlockDefenseGame extends BaseGame {
       },
       buy: (id: BlueprintId) => this.buy(id),
       help: () => this.toggleHelp(),
+      touch: this.fingers,
     };
     if (this.screen === 'battle' && this.battle) {
-      this.widgets = battleWidgets({
+      const hud: HudEnv = {
         battle: this.battle,
         art: this.art,
         time: this.time,
-        touch: this.touch,
+        touch: this.fingers,
+        layout: this.arrangement,
         toTable: () => this.toTable(),
         help: () => this.toggleHelp(),
-      });
+      };
+      this.widgets = this.fingers ? phoneWidgets(hud) : deskWidgets(hud);
     } else if (this.screen === 'shop') {
       this.widgets = shopWidgets(env);
     } else {
@@ -425,16 +453,18 @@ export class BlockDefenseGame extends BaseGame {
   }
 
   private helpWidgets(): Widget[] {
-    const rows: Array<[string, string]> = this.touch
+    const rows: Array<[string, string]> = this.fingers
       ? [
           ['Lay', 'Drag a block on, then tap Lay it'],
-          ['Turn', 'Tap the turn arrow'],
+          ['Turn', 'Tap Turn, or tap the block again'],
+          ['Aside', 'Hold a block, tap the dashed slot'],
           ['Towers', 'Tap a block you laid'],
           ['Study', 'Hold anything to read about it'],
         ]
       : [
-          ['Lay', '1-4 picks, arrows or mouse aim, click or Space'],
+          ['Lay', '1-4 picks (E steps), aim, click or Space'],
           ['Turn', 'R or right click'],
+          ['Aside', 'T, or click the dashed slot'],
           ['Towers', 'Click a block, then 1-6. U I upgrade, C sell, V aim'],
           ['Clock', 'G march, F speed, H hold, Z undo, X back'],
         ];
@@ -467,7 +497,7 @@ export class BlockDefenseGame extends BaseGame {
           })
         );
         rows.forEach(([name, value], i) => {
-          const y = 262 + i * 48;
+          const y = 252 + i * 41;
           text(ctx, name, 80, y, { size: 21, weight: 800 });
           text(ctx, value, 200, y, { size: 20, weight: 600, max: 530 });
         });
@@ -475,7 +505,7 @@ export class BlockDefenseGame extends BaseGame {
     };
     return [
       panelWidget,
-      button('help-close', 320, 466, 160, 56, {
+      button('help-close', 310, 444, 180, 92, {
         label: 'Got it',
         size: 24,
         tone: 'go',
@@ -487,8 +517,9 @@ export class BlockDefenseGame extends BaseGame {
   // ---- Input ---------------------------------------------------------------
 
   private onSheet(x: number, y: number): [number, number] | null {
-    const col = Math.floor((x - BOARD.x) / CELL);
-    const row = Math.floor((y - BOARD.y) / CELL);
+    const layout = this.arrangement;
+    const col = Math.floor((sheetX(layout, x) - BOARD.x) / CELL);
+    const row = Math.floor((sheetY(layout, y) - BOARD.y) / CELL);
     return col >= 0 && col < COLS && row >= 0 && row < ROWS ? [col, row] : null;
   }
 
@@ -562,12 +593,11 @@ export class BlockDefenseGame extends BaseGame {
     if (tracker.pointerJustPressed()) {
       this.pressed = null;
       this.longInfo = false;
-      if (under?.press && under.id.startsWith('hand')) {
+      const slot = under?.press ? this.slotPiece(under.id) : null;
+      if (under && slot !== null) {
         // Picking up happens at once, so the block can be dragged out.
         const already =
-          battle?.selection.kind === 'piece' &&
-          battle.world.hand[Number(under.id.slice(4))]?.uid ===
-            battle.selection.uid;
+          battle?.selection.kind === 'piece' && slot === battle.selection.uid;
         this.pressed = already ? under.id : null;
         if (!already) this.press(under);
         this.drag = { out: false };
@@ -581,8 +611,10 @@ export class BlockDefenseGame extends BaseGame {
     // Holding a block and moving: it follows.
     if (battle && battle.selection.kind === 'piece' && !battle.world.pending) {
       if (this.drag && tracker.pointerDown()) {
+        // Nothing moves until the block is pulled out of the drawer.
+        const pulled = at.y < this.arrangement.footY;
         const lifted = this.touch ? at.y - FINGER_LIFT : at.y;
-        const target = this.onSheet(at.x, lifted);
+        const target = pulled ? this.onSheet(at.x, lifted) : null;
         if (target) {
           battle.aimAt(...target);
           this.drag.out = true;
@@ -616,6 +648,21 @@ export class BlockDefenseGame extends BaseGame {
       // What was held to be read stays up until the next touch.
       if (this.touch && !this.longInfo) this.hover = null;
     }
+  }
+
+  /**
+   * The block a press on this widget would pick up. The shelf only picks up
+   * when nothing from the drawer is waiting to be set on it.
+   */
+  private slotPiece(id: string): number | null {
+    const battle = this.battle;
+    if (!battle) return null;
+    const { hand, shelf } = battle.world;
+    if (id.startsWith('hand')) return hand[Number(id.slice(4))]?.uid ?? null;
+    const held = battle.heldPiece();
+    return id === 'shelf' && shelf && (!held || held === shelf)
+      ? shelf.uid
+      : null;
   }
 
   private pressSheet([col, row]: [number, number]): void {
@@ -681,7 +728,13 @@ export class BlockDefenseGame extends BaseGame {
     if (tracker.justPressed('KeyH')) battle.hold();
     if (tracker.justPressed('KeyZ')) battle.undo();
     if (tracker.anyJustPressed(['KeyR', 'KeyQ'])) battle.rotate();
-    if (tracker.justPressed('KeyU')) battle.improve(false);
+    if (tracker.justPressed('KeyE')) battle.nextPiece();
+    if (tracker.justPressed('KeyT')) battle.setAside();
+    if (tracker.justPressed('KeyU')) {
+      // With a block in hand there is nothing to upgrade: it is set aside.
+      if (battle.heldPiece()) battle.setAside();
+      else battle.improve(false);
+    }
     if (tracker.justPressed('KeyI')) battle.improve(true);
     if (tracker.justPressed('KeyC')) battle.sell();
     if (tracker.justPressed('KeyV')) battle.cycleAim();
@@ -843,11 +896,16 @@ export class BlockDefenseGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const battle = this.screen === 'battle' ? this.battle : null;
+    const layout = this.arrangement;
     let toy: Enemy | null = null;
     if (battle) {
       const view = this.view(battle);
       toy = view.hovered;
+      // The sheet's own layer covers the canvas until it is moved aside.
+      if (layout !== DESK) blit(ctx, this.deskLayer(), 0, 0);
       ctx.save();
+      ctx.translate(layout.dx, layout.dy);
+      ctx.scale(layout.scale, layout.scale);
       this.fx.shake.apply(ctx);
       this.art.draw(ctx, battle.world, view, this.fx);
       ctx.restore();
@@ -863,7 +921,11 @@ export class BlockDefenseGame extends BaseGame {
       if (w) frame(ctx, w.x - 3, w.y - 3, w.w + 6, w.h + 6, 9, '#ffffff', 3);
     }
     if (battle) {
+      ctx.save();
+      ctx.translate(layout.dx, layout.dy);
+      ctx.scale(layout.scale, layout.scale);
       this.art.drawHurt(ctx, this.keepHurt);
+      ctx.restore();
       this.drawCoach(ctx, battle);
       this.drawMessage(ctx, battle);
     }
@@ -877,8 +939,9 @@ export class BlockDefenseGame extends BaseGame {
     const id = this.keyboard ? this.focus : this.hover;
     const widget = this.widgets.find(w => w.id === id);
     const patient = this.keyboard || this.longInfo || this.dwell > 0.3;
+    const layout = this.arrangement;
     if (widget?.info && patient && !(this.touch && !this.longInfo)) {
-      infoCard(ctx, widget.info, widget);
+      infoCard(ctx, widget.info, widget, layout);
       return;
     }
     const battle = this.battle;
@@ -886,12 +949,13 @@ export class BlockDefenseGame extends BaseGame {
       !!widget?.press && contains(widget, this.pointer.x, this.pointer.y);
     if (!toy || !battle || onButton) return;
     const r = ENEMIES[toy.kind].size * CELL + 6;
-    infoCard(ctx, enemyInfo(toy.kind, toy), {
-      x: px(toy.x) - r,
-      y: py(toy.y) - r,
+    const anchor = {
+      x: screenX(layout, px(toy.x) - r),
+      y: screenY(layout, py(toy.y) - r),
       w: r * 2,
       h: r * 2,
-    });
+    };
+    infoCard(ctx, enemyInfo(toy.kind, toy), anchor, layout);
   }
 
   /** The first sheet teaches by pointing at the next thing to do. */
@@ -904,27 +968,40 @@ export class BlockDefenseGame extends BaseGame {
     if (world.phase !== 'build' || world.pending) return null;
     const busy = battle.selection.kind !== 'none';
     const used = world.blocks.filter(b => b && b.piece > 0).length;
+    const layout = this.arrangement;
+    /** Point down at the top of a widget, wherever this screen has it. */
+    const at = (id: string, say: string) => {
+      const w = this.widgets.find(o => o.id === id);
+      return w ? { say, x: w.x + w.w / 2, y: w.y - 40, up: false } : null;
+    };
+    const paper = (say: string, x: number, y: number, up: boolean) => ({
+      say,
+      x: screenX(layout, x),
+      y: screenY(layout, y),
+      up,
+    });
     if (world.towers.length === 0) {
       // Mid-placement the block itself is the lesson.
       if (used > 0 && battle.selection.kind === 'piece') return null;
       if (used === 0) {
         return battle.selection.kind === 'piece'
-          ? { say: 'Lay it across the dotted way', x: 240, y: 190, up: false }
-          : { say: 'Pick up a block', x: 110, y: 505, up: false };
+          ? paper('Lay it across the dotted way', 240, 190, false)
+          : at('hand0', 'Pick up a block');
       }
-      return battle.selection.kind === 'cell'
-        ? { say: 'Choose a tower', x: 520, y: 180, up: true }
-        : {
-            say: this.touch ? 'Tap your block' : 'Click your block',
-            x: 320,
-            y: 100,
-            up: true,
-          };
+      if (battle.selection.kind === 'cell') {
+        return layout.touch
+          ? { say: 'Choose a tower', x: 500, y: 180, up: true }
+          : { say: 'Choose a tower', x: 520, y: 180, up: true };
+      }
+      return paper(
+        this.fingers ? 'Tap your block' : 'Click your block',
+        320,
+        100,
+        true
+      );
     }
     // Not while the bench is open: it would cover its buttons.
-    return busy
-      ? null
-      : { say: 'Now let them march!', x: 690, y: 505, up: false };
+    return busy ? null : at('march', 'Now let them march!');
   }
 
   private drawCoach(ctx: CanvasRenderingContext2D, battle: Battle): void {
@@ -933,7 +1010,7 @@ export class BlockDefenseGame extends BaseGame {
     const bob = Math.sin(this.time * 6) * 4;
     ctx.font = 'bold 21px sans-serif';
     const w = Math.max(180, ctx.measureText(step.say).width + 44);
-    const x = Math.max(10, Math.min(790 - w, step.x - w / 2));
+    const x = Math.max(6, Math.min(794 - w, step.x - w / 2));
     const y = step.y + bob;
     box(ctx, x, y - 20, w, 40, 10, C.cream);
     frame(ctx, x, y - 20, w, 40, 10, C.woodDark, 2);
@@ -959,12 +1036,15 @@ export class BlockDefenseGame extends BaseGame {
     // With a block in hand the path preview matters more than old news.
     if (!message.bad && battle.selection.kind === 'piece') return;
     ctx.font = 'bold 21px sans-serif';
+    const layout = this.arrangement;
+    const mid = screenX(layout, BOARD.x + BOARD.w / 2);
     const w = Math.min(560, ctx.measureText(message.text).width + 60);
-    const x = BOARD.x + BOARD.w / 2 - w / 2;
+    const x = mid - w / 2;
+    const y = layout.footY - 48;
     ctx.globalAlpha = message.t > 2.1 ? Math.max(0, (2.6 - message.t) * 2) : 1;
-    box(ctx, x, 500, w, 36, 9, 'rgba(20,10,6,0.88)');
-    frame(ctx, x, 500, w, 36, 9, message.bad ? C.bad : C.brass, 2);
-    text(ctx, message.text, BOARD.x + BOARD.w / 2, 519, {
+    box(ctx, x, y, w, 36, 9, 'rgba(20,10,6,0.88)');
+    frame(ctx, x, y, w, 36, 9, message.bad ? C.bad : C.brass, 2);
+    text(ctx, message.text, mid, y + 19, {
       size: 20,
       color: message.bad ? '#ffb3a8' : C.cream,
       align: 'center',
@@ -1029,7 +1109,7 @@ export class BlockDefenseGame extends BaseGame {
         ? 'Saved to your desk'
         : 'Beat your best to earn more';
     text(ctx, note, 400, y + 224, {
-      size: 19,
+      size: 20,
       color: C.creamDim,
       align: 'center',
     });

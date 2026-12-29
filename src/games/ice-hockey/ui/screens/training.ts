@@ -45,7 +45,7 @@ export class TrainingScreen extends MenuScreen {
         h: 56,
         label: full ? 'MASTERED' : 'TRAIN',
         sub: full ? undefined : `${cost} point${cost > 1 ? 's' : ''}`,
-        size: 17,
+        size: 20,
         primary: !full && !short,
         disabled: full || short,
         act: () => {
@@ -64,18 +64,18 @@ export class TrainingScreen extends MenuScreen {
     heading(
       ctx,
       'TRAINING',
-      `${season.points} point${season.points === 1 ? '' : 's'} to spend. Wins earn three, other results one.`
+      `${season.points} point${season.points === 1 ? '' : 's'} to spend`
     );
     TRAINING.forEach((track, i) => {
       const y = rowY(i);
       sign(ctx, 24, y, 752, 68, { r: 10 });
       text(ctx, track.name, 44, y + 23, {
-        font: displayFont(19, 700),
+        font: displayFont(22, 700),
         align: 'left',
         max: 340,
       });
-      text(ctx, track.note, 44, y + 49, {
-        font: sansFont(18, 700),
+      text(ctx, track.note, 44, y + 50, {
+        font: sansFont(21, 700),
         color: INK.creamDim,
         align: 'left',
         max: 400,

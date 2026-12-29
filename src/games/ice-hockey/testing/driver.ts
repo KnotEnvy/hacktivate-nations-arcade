@@ -35,8 +35,8 @@ export class Driver {
     input.isMousePressed = (button = 0) => button === 0 && this.pressed;
     input.getMousePosition = () => this.mouse;
     input.getTouches = () => [];
-    (this.services.audio as unknown as Record<string, unknown>).playSfx =
-      () => {};
+    const audio = this.services.audio as unknown as Record<string, unknown>;
+    for (const key of Object.keys(audio)) audio[key] = () => {};
     this.game = new IceHockeyGame({ seed });
     this.game.init(canvas, this.services);
   }

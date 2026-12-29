@@ -131,7 +131,7 @@ export const TACTIC_OPTIONS = {
     {
       id: 'press',
       name: 'Press',
-      note: 'Two chase deep. Wins pucks, costs legs.',
+      note: 'Two chase. Tiring.',
     },
     {
       id: 'balanced',
@@ -141,22 +141,22 @@ export const TACTIC_OPTIONS = {
     {
       id: 'trap',
       name: 'Trap',
-      note: 'Sit back in the middle. Few chances either way.',
+      note: 'Sit back. Few chances.',
     },
   ],
   attack: [
-    { id: 'shoot', name: 'Shoot', note: 'Fire early and crash the net.' },
+    { id: 'shoot', name: 'Shoot', note: 'Fire early. Crash the net.' },
     { id: 'balanced', name: 'Balanced', note: 'Take what is there.' },
-    { id: 'patient', name: 'Patient', note: 'Work for the open man.' },
+    { id: 'patient', name: 'Patient', note: 'Find the open man.' },
   ],
   rotation: [
     {
       id: 'stars',
       name: 'Ride stars',
-      note: 'Top line stays on until it is spent.',
+      note: 'Top line stays on.',
     },
-    { id: 'even', name: 'Even', note: 'Change when legs get heavy.' },
-    { id: 'fresh', name: 'Fresh legs', note: 'Short shifts, always quick.' },
+    { id: 'even', name: 'Even', note: 'Change on tired legs.' },
+    { id: 'fresh', name: 'Fresh legs', note: 'Short, quick shifts.' },
   ],
 } as const;
 
@@ -214,21 +214,21 @@ export const TRAINING: ReadonlyArray<{
   {
     id: 'skating',
     name: 'Edge work',
-    note: 'Faster skating and tighter turns',
+    note: 'Faster, tighter turns',
   },
   {
     id: 'shooting',
     name: 'Shooting',
-    note: 'Harder, truer shots, quicker wind-up',
+    note: 'Harder, truer shots',
   },
-  { id: 'passing', name: 'Passing', note: 'Crisper passes and softer hands' },
+  { id: 'passing', name: 'Passing', note: 'Crisper passes' },
   {
     id: 'checking',
     name: 'Battle drills',
-    note: 'Heavier hits, better poke checks',
+    note: 'Heavier hits and pokes',
   },
-  { id: 'goalie', name: 'Goalie coach', note: 'Quicker reads in your crease' },
-  { id: 'stamina', name: 'Dry land', note: 'Legs last longer every shift' },
+  { id: 'goalie', name: 'Goalie coach', note: 'Quicker reads in goal' },
+  { id: 'stamina', name: 'Dry land', note: 'Legs last longer' },
 ];
 
 export const MAX_TRAINING_LEVEL = 3;

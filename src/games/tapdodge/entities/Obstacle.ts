@@ -112,7 +112,8 @@ export class Obstacle {
 
   // ------------------------------------------------------------ render
 
-  render(ctx: CanvasRenderingContext2D): void {
+  /** `compact`: a phone screen, where the beam's HIGH/LOW must be bigger. */
+  render(ctx: CanvasRenderingContext2D, compact = false): void {
     if (this.destroyed) return;
     ctx.save();
     switch (this.kind) {
@@ -129,7 +130,7 @@ export class Obstacle {
         this.renderDrifter(ctx);
         break;
       case 'laser':
-        this.renderLaser(ctx);
+        this.renderLaser(ctx, compact);
         break;
     }
     ctx.restore();
@@ -263,7 +264,10 @@ export class Obstacle {
     ctx.fill();
   }
 
-  private renderLaser(ctx: CanvasRenderingContext2D): void {
+  private renderLaser(
+    ctx: CanvasRenderingContext2D,
+    compact: boolean
+  ): void {
     const high = this.band === 'high';
     const cy = this.y + this.h / 2;
     const x0 = ROAD_X;
@@ -323,18 +327,20 @@ export class Obstacle {
 
     // The band marker, on both shoulders.
     const label = high ? 'HIGH' : 'LOW';
-    for (const tx of [x0 - 58, x1 + 12]) {
-      platePath(ctx, tx, cy - 10, 46, 20, 5);
+    const pw = compact ? 80 : 46;
+    const ph = compact ? 34 : 20;
+    for (const tx of compact ? [x0 - 90, x1 + 10] : [x0 - 58, x1 + 12]) {
+      platePath(ctx, tx, cy - ph / 2, pw, ph, 5);
       ctx.fillStyle = HAZARD.body;
       ctx.fill();
       ctx.strokeStyle = HAZARD.signal;
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.fillStyle = HAZARD.signal;
-      ctx.font = sansFont(10, 800);
+      ctx.font = sansFont(compact ? 24 : 10, 800);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, tx + 23, cy + 0.5);
+      ctx.fillText(label, tx + pw / 2, cy + (compact ? 1 : 0.5));
     }
   }
 

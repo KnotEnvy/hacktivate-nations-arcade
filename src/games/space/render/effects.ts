@@ -22,10 +22,10 @@ const RING = 4;
 const BOMBER = 5;
 
 const TONES: Record<PopupTone, [string, number]> = {
-  score: ['#f4f1e6', 15],
-  combo: ['#ffc9a0', 18],
-  elite: ['#e7ccff', 21],
-  good: ['#a9f2d0', 20],
+  score: ['#f4f1e6', 20],
+  combo: ['#ffc9a0', 21],
+  elite: ['#e7ccff', 23],
+  good: ['#a9f2d0', 22],
   bad: ['#ff9aa4', 22],
 };
 
