@@ -54,7 +54,8 @@ export class Effects {
   popup(x: number, y: number, text: string, tone: Tone): void {
     const [color, size] = TONES[tone];
     if (this.popups.length > 24) this.popups.shift();
-    const half = textWidth(text, size) / 2 + 10;
+    // room for the pop, when the text is at its largest
+    const half = (textWidth(text, size) * 1.3) / 2 + 10;
     this.popups.push({
       x: Math.max(half, Math.min(VIEW.w - half, x)),
       y,

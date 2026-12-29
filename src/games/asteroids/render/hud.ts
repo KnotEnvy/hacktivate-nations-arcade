@@ -94,8 +94,8 @@ export function drawHud(beam: Beam, w: World, touch: boolean): void {
   beam.text(
     ready ? 'WARP READY' : 'WARP',
     16,
-    VIEW.h - 38,
-    14,
+    VIEW.h - 40,
+    touch ? 19 : 14,
     ready ? INK.ship : INK.dim,
     'left'
   );
@@ -171,7 +171,7 @@ export function drawHint(beam: Beam, touch: boolean, alpha: number): void {
     beam.text(
       line,
       400,
-      410 + i * 34,
+      406 + i * 42,
       touch ? 24 : 18,
       INK.text,
       'center',

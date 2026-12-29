@@ -49,13 +49,19 @@ export function drawRefit(
     for (const run of ICONS[def.id]) {
       beam.shape(run, cx, r.y + 68, 0, color, false);
     }
-    const [first, second] = def.name.split(' ');
-    if (second) {
-      beam.text(first, cx, r.y + 134, 21, INK.text);
-      beam.text(second, cx, r.y + 162, 21, INK.text);
-    } else beam.text(first, cx, r.y + 148, 21, INK.text);
-    beam.text(def.lines[0], cx, r.y + 204, 15, INK.dim);
-    beam.text(def.lines[1], cx, r.y + 226, 15, INK.dim);
+    // every word fits its card, at the largest size that allows it
+    const fit = (text: string, size: number) =>
+      Math.min(size, (r.w - 28) / text.length);
+    const big = touch ? 24 : 21;
+    const small = touch ? 18 : 15;
+    const words = def.name.split(' ');
+    words.forEach((word, n) => {
+      const y = r.y + 148 + (n - (words.length - 1) / 2) * 30;
+      beam.text(word, cx, y, fit(word, big), INK.text);
+    });
+    def.lines.forEach((line, n) => {
+      beam.text(line, cx, r.y + 204 + n * 24, fit(line, small), INK.dim);
+    });
     if (def.max < 99) {
       const level = w.upgrades[def.id];
       for (let n = 0; n < def.max; n++) {
@@ -76,9 +82,9 @@ export function drawRefit(
 }
 
 export function drawEnd(beam: Beam, w: World, aborted: boolean): void {
-  beam.text(aborted ? 'RUN ENDED' : 'SIGNAL LOST', 400, 176, 40, INK.text);
+  beam.text(aborted ? 'RUN ENDED' : 'SIGNAL LOST', 400, 106, 40, INK.text);
   if (!aborted && w.cause) {
-    beam.text(`LOST TO ${w.cause}`, 400, 232, 22, INK.foe);
+    beam.text(`LOST TO ${w.cause}`, 400, 162, 22, INK.foe);
   }
   const rows: Array<[string, string]> = [
     ['SECTOR REACHED', String(w.wave)],
@@ -88,9 +94,9 @@ export function drawEnd(beam: Beam, w: World, aborted: boolean): void {
     ['REFITS FITTED', String(w.totals.upgrades)],
   ];
   rows.forEach(([label, value], i) => {
-    const y = 292 + i * 36;
+    const y = 216 + i * 40;
     beam.text(label, 190, y, 20, INK.dim, 'left');
     beam.text(value, 610, y, 20, INK.text, 'right');
   });
-  box(beam, { x: 130, y: 130, w: 540, h: 342 }, INK.rock, 1.2);
+  box(beam, { x: 130, y: 60, w: 540, h: 350 }, INK.rock, 1.2);
 }
