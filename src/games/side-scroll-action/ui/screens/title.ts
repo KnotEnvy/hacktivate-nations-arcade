@@ -43,25 +43,25 @@ function wordmark(ctx: Ctx, x: number, y: number): void {
 export function titleScreen(m: UiModel): Screen {
   const rush = rushOpen(m.save);
   const beaten = STAGE_ORDER.filter(id => m.save.cleared.includes(id)).length;
-  const x = 470;
-  const w = 290;
+  const x = 452;
+  const w = 326;
   return {
     first: 'mode:campaign',
     items: [
-      button('mode:campaign', x, 232, w, 62, 'RUN THE LINE', {
-        sub: beaten === 0 ? 'Four stages, eight bosses' : `Campaign: ${beaten} of 4 cleared`,
+      button('mode:campaign', x, 196, w, 72, 'RUN THE LINE', {
+        sub: beaten === 0 ? '4 stages, 8 bosses' : `${beaten} of 4 cleared`,
       }),
-      button('mode:score', x, 304, w, 62, 'SCORE ATTACK', {
-        sub: beaten === 0 ? 'Clear a stage to open' : 'One life, against the clock',
+      button('mode:score', x, 276, w, 72, 'SCORE ATTACK', {
+        sub: beaten === 0 ? 'Clear a stage first' : 'One life, on the clock',
         disabled: beaten === 0,
         locked: beaten === 0,
       }),
-      button('mode:rush', x, 376, w, 62, 'BOSS RUSH', {
-        sub: rush ? 'All eight, back to back' : 'Clear all four stages to open',
+      button('mode:rush', x, 356, w, 72, 'BOSS RUSH', {
+        sub: rush ? 'All 8, back to back' : 'Clear all 4 first',
         disabled: !rush,
         locked: !rush,
       }),
-      button('workshop', x, 448, w, 62, 'WORKSHOP', { sub: 'Spend scrap on plates and guns' }),
+      button('workshop', x, 436, w, 72, 'WORKSHOP', { sub: 'Plates and guns' }),
     ],
     paint(ctx) {
       stageView(ctx, 'yard', 0, 0, VIEW_W, VIEW_H, m.time);
@@ -92,18 +92,18 @@ export function titleScreen(m: UiModel): Screen {
 
       wordmark(ctx, 46, 112);
       ctx.textAlign = 'left';
-      ctx.font = sansFont(16, 700);
+      ctx.font = sansFont(22, 700);
       ctx.fillStyle = INK;
-      ctx.fillRect(46, 154, 366, 26);
+      ctx.fillRect(46, 150, 366, 34);
       ctx.fillStyle = BONE;
-      ctx.fillText('Run and gun down the last iron road.', 56, 172);
+      ctx.fillText('Run down the last iron road.', 58, 175);
 
-      scrapCount(ctx, VIEW_W - 24, 34, m.save.scrap);
+      scrapCount(ctx, VIEW_W - 24, 40, m.save.scrap);
       ctx.textAlign = 'right';
-      ctx.font = monoFont(13, 700);
+      ctx.font = monoFont(20, 700);
       ctx.fillStyle = MUTED;
-      ctx.fillText('SCRAP BANKED', VIEW_W - 24, 52);
-      footer(ctx, m.touch ? 'Tap a line to choose it' : 'Arrows to choose, SPACE to confirm');
+      ctx.fillText('SCRAP', VIEW_W - 24, 66);
+      footer(ctx, m.touch ? 'Tap to choose' : 'Arrows choose, SPACE confirms');
     },
   };
 }

@@ -18,41 +18,39 @@ function runnerCard(m: UiModel, id: RunnerId, x: number): Item {
   const item: Item = {
     id: `runner:${id}`,
     x,
-    y: 92,
+    y: 84,
     w: 240,
-    h: 316,
+    h: 324,
     draw(ctx, focused) {
       frame(ctx, item, focused);
       const { y, w, h } = item;
       // Lamp pool behind the runner.
       ctx.fillStyle = chosen ? '#5a2a18' : '#2b1614';
-      ctx.fillRect(x + 8, y + 8, w - 16, 156);
+      ctx.fillRect(x + 8, y + 8, w - 16, 150);
       ctx.fillStyle = SODIUM;
-      ctx.fillRect(x + 8, y + 160, w - 16, 2);
-      portrait(ctx, id, x + w / 2 - 8, y + 160, 2.5, chosen ? m.time : 0, {
+      ctx.fillRect(x + 8, y + 154, w - 16, 2);
+      portrait(ctx, id, x + w / 2 - 8, y + 154, 2.4, chosen ? m.time : 0, {
         weapon: m.save.secondary ?? 'rivet',
         running: chosen,
       });
       ctx.textAlign = 'left';
-      ctx.font = displayFont(16);
+      ctx.font = displayFont(19);
       ctx.fillStyle = BONE;
-      ctx.fillText(def.name.toUpperCase(), x + 14, y + 188);
-      ctx.font = sansFont(13, 600);
-      ctx.fillStyle = MUTED;
-      let at = wrap(ctx, def.pitch, x + 14, y + 208, w - 24);
+      ctx.fillText(def.name.toUpperCase(), x + 14, y + 184);
+      ctx.font = sansFont(20, 600);
       ctx.fillStyle = BONE;
-      for (const perk of def.perks) {
-        ctx.fillRect(x + 16, at - 1, 5, 5);
-        ctx.fillText(perk, x + 28, at + 6);
-        at += 18;
-      }
+      def.perks.forEach((perk, n) => {
+        const at = y + 214 + n * 26;
+        ctx.fillRect(x + 16, at - 10, 6, 6);
+        ctx.fillText(perk, x + 30, at);
+      });
       if (chosen) {
         ctx.fillStyle = ALLY;
-        ctx.fillRect(x + 8, y + h - 30, w - 16, 22);
+        ctx.fillRect(x + 8, y + h - 36, w - 16, 28);
         ctx.textAlign = 'center';
-        ctx.font = monoFont(13, 800);
+        ctx.font = monoFont(20, 800);
         ctx.fillStyle = INK;
-        ctx.fillText('RIDING', x + w / 2, y + h - 14);
+        ctx.fillText('RIDING', x + w / 2, y + h - 15);
       }
     },
   };
@@ -62,22 +60,22 @@ function runnerCard(m: UiModel, id: RunnerId, x: number): Item {
 export function briefScreen(m: UiModel): Screen {
   const rush = m.mode === 'rush';
   const stage = STAGES[m.stage];
-  const items: Item[] = [runnerCard(m, 'juno', 30), runnerCard(m, 'holt', 284)];
+  const items: Item[] = [runnerCard(m, 'juno', 22), runnerCard(m, 'holt', 272)];
   (Object.keys(DIFFICULTIES) as DifficultyId[]).forEach((id, i) => {
     const chosen = m.save.difficulty === id;
     items.push(
-      button(`diff:${id}`, 548, 92 + i * 52, 222, 44, DIFFICULTIES[id].name.toUpperCase(), {
+      button(`diff:${id}`, 522, 84 + i * 52, 256, 46, DIFFICULTIES[id].name.toUpperCase(), {
         checked: chosen,
-        size: 14,
+        size: 20,
       })
     );
   });
   items.push(
-    button('assist:auto', 548, 312, 222, 44, 'Auto-fire', { checked: m.autoFire, size: 14 }),
-    button('assist:plates', 548, 364, 222, 44, 'Extra plates', { checked: m.save.extraHealth, size: 14 }),
-    button('go', 284, 476, 240, 64, rush ? 'START THE RUSH' : 'ROLL OUT', { center: true, size: 20 }),
-    button('workshop', 548, 486, 222, 46, 'WORKSHOP', { center: true, size: 14 }),
-    button('back', 30, 486, 150, 46, 'BACK', { center: true, size: 14 })
+    button('assist:auto', 522, 306, 256, 46, 'Auto-fire', { checked: m.autoFire, size: 20 }),
+    button('assist:plates', 522, 360, 256, 46, 'Extra plates', { checked: m.save.extraHealth, size: 20 }),
+    button('go', 272, 476, 240, 66, rush ? 'START' : 'ROLL OUT', { center: true, size: 24 }),
+    button('workshop', 522, 484, 256, 52, 'WORKSHOP', { center: true, size: 20 }),
+    button('back', 22, 484, 150, 52, 'BACK', { center: true, size: 20 })
   );
   return {
     items,
@@ -87,21 +85,20 @@ export function briefScreen(m: UiModel): Screen {
       stageView(ctx, m.stage, 0, 0, VIEW_W, VIEW_H, 0);
       ctx.fillStyle = 'rgba(10,5,6,0.62)';
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-      heading(ctx, rush ? 'BOSS RUSH' : stage.name.toUpperCase(), 48);
-      panel(ctx, 30, 422, 740, 40);
+      heading(ctx, rush ? 'BOSS RUSH' : stage.name.toUpperCase(), 46);
       ctx.textAlign = 'left';
-      ctx.font = sansFont(13, 700);
+      ctx.font = sansFont(20, 700);
+      ctx.fillStyle = MUTED;
+      wrap(ctx, DIFFICULTIES[m.save.difficulty].blurb, 526, 262, 252, 24);
+      panel(ctx, 22, 418, 756, 46);
+      ctx.font = sansFont(20, 700);
       ctx.fillStyle = BONE;
       const carry = m.save.secondary ? ` + ${WEAPONS[m.save.secondary].name}` : '';
-      ctx.fillText(`Carrying: Rivet Rifle${carry}`, 44, 447);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = MUTED;
-      ctx.fillText(DIFFICULTIES[m.save.difficulty].blurb, 756, 447);
+      ctx.textAlign = 'center';
+      ctx.fillText(`Carrying: Rivet Rifle${carry}`, VIEW_W / 2, 448);
       footer(
         ctx,
-        m.touch
-          ? 'Stick moves and aims. Buttons: jump, fire, dash, hit, swap'
-          : 'Move A D   Aim W S   Jump SPACE   Fire J   Dash L   Hit K   Swap Q   Lock aim F'
+        m.touch ? 'Stick moves and aims. Buttons do the rest.' : 'A D move   SPACE jump   J fire   L dash   K hit'
       );
     },
   };

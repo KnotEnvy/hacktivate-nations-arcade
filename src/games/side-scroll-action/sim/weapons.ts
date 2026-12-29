@@ -66,7 +66,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 1.8,
     speed: 0,
     mods: [
-      { id: 'forked', name: 'Forked Head', blurb: 'Leaps to two more targets.', cost: 130 },
+      { id: 'forked', name: 'Forked', blurb: 'Leaps to two more targets.', cost: 130 },
       { id: 'grounded', name: 'Earth Pin', blurb: 'Zaps stun what they touch.', cost: 110 },
     ],
   },
@@ -82,7 +82,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     speed: 1500,
     mods: [
       { id: 'overbore', name: 'Overbore', blurb: 'Wider bolt, more damage.', cost: 140 },
-      { id: 'coolant', name: 'Coolant Jacket', blurb: 'A third less heat.', cost: 120 },
+      { id: 'coolant', name: 'Coolant', blurb: 'A third less heat.', cost: 120 },
     ],
   },
   disc: {
@@ -96,8 +96,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 3.2,
     speed: 640,
     mods: [
-      { id: 'return', name: 'Homing Hub', blurb: 'Discs swing back to you.', cost: 110 },
-      { id: 'teeth', name: 'Carbide Teeth', blurb: 'More bounces, more bite.', cost: 130 },
+      { id: 'return', name: 'Homing', blurb: 'Discs swing back to you.', cost: 110 },
+      { id: 'teeth', name: 'Carbide', blurb: 'More bounces, more bite.', cost: 130 },
     ],
   },
 };
@@ -134,7 +134,7 @@ export const heatPerShot = (world: World, slot: WeaponSlot): number => {
 };
 
 export const muzzle = (p: Player): { x: number; y: number } => {
-  const chest = p.y - (p.crouching ? 18 : p.h * 0.66);
+  const chest = p.y - (p.crouching ? 18 : p.h * 0.72);
   return { x: p.x + p.aimX * 26, y: chest + p.aimY * 24 };
 };
 

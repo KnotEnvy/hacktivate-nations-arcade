@@ -16,7 +16,7 @@ import {
 export const crane: BossSpec = {
   id: 'crane',
   name: 'Gantry Claw',
-  hp: 180,
+  hp: 160,
   phases: 2,
   build(world, b) {
     b.x = (b.x0 + b.x1) / 2;
@@ -101,7 +101,7 @@ export const crane: BossSpec = {
 export const shunter: BossSpec = {
   id: 'shunter',
   name: 'The Shunter',
-  hp: 420,
+  hp: 310,
   phases: 3,
   build(world, b) {
     b.x = b.x1 - 120;

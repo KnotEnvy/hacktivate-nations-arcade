@@ -95,7 +95,7 @@ export const ladle: BossSpec = {
 export const crucible: BossSpec = {
   id: 'crucible',
   name: 'The Crucible',
-  hp: 500,
+  hp: 340,
   phases: 3,
   build(world, b) {
     b.x = b.x1 - 108;

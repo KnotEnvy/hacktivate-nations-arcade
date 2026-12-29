@@ -21,6 +21,9 @@ type Ctx = CanvasRenderingContext2D;
 
 export const ACCENT: Record<RunnerId, string> = { juno: ALLY, holt: '#a6ff9a' };
 
+/** Drawn larger than the body that collides, so near misses read as misses. */
+export const PRESENCE = 1.2;
+
 /** The weapon drawn along +x from the grip. */
 export function drawGun(ctx: Ctx, id: WeaponId, rim: string | null, accent: string, heat: number): void {
   const body = (grow: number) => {
@@ -193,7 +196,7 @@ export function drawRunner(ctx: Ctx, p: Player, view: RunnerView, rim: string | 
 
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.scale(p.facing * build.scale, build.scale);
+  ctx.scale(p.facing * build.scale * PRESENCE, build.scale * PRESENCE);
   if (p.dead) {
     // Thrown back, spinning down to the deck.
     const k = Math.min(1, p.deadT * 1.7);

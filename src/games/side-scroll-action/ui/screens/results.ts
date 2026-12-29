@@ -21,13 +21,13 @@ function whatNext(m: UiModel): string {
     if (!tally.cleared) return tally.advice;
     const next = RUSH[run.rushIndex + 1];
     if (!next) return 'Every boss on the line, beaten in one ride.';
-    return `Next: ${BOSSES[STAGES[next.stage].arenas[next.arena].boss].name}. You get two plates back.`;
+    return `Next: ${BOSSES[STAGES[next.stage].arenas[next.arena].boss].name}. +2 plates.`;
   }
-  if (!tally.cleared) return `${tally.advice} Scrap you picked up is banked.`;
-  if (run.mode === 'score') return 'Beat your best: go faster and keep the chain alive.';
+  if (!tally.cleared) return `${tally.advice} Scrap is banked.`;
+  if (run.mode === 'score') return 'Go faster. Keep the chain alive.';
   const next = STAGE_ORDER[STAGE_ORDER.indexOf(run.stage) + 1];
   if (!next) return 'The line is clear. Boss Rush and Score Attack are waiting.';
-  return `Next: ${STAGES[next].name}. ${STAGES[next].tagline}`;
+  return `Next: ${STAGES[next].name}.`;
 }
 
 export function hasNext(m: UiModel): boolean {
@@ -46,11 +46,11 @@ export function resultsScreen(m: UiModel): Screen {
   if (next) row.push({ id: 'next', label: run.mode === 'rush' ? 'NEXT BOSS' : 'NEXT STAGE', w: 230 });
   if (retry) row.push({ id: 'retry', label: 'RETRY STAGE', w: 230 });
   const primary = row.length > 0;
-  if (run.mode !== 'rush') row.push({ id: 'shop', label: 'WORKSHOP', w: 190, size: 14 });
-  row.push({ id: 'end', label: primary ? 'END RUN' : 'FINISH', w: 190, size: 14 });
+  if (run.mode !== 'rush') row.push({ id: 'shop', label: 'WORKSHOP', w: 190, size: 19 });
+  row.push({ id: 'end', label: primary ? 'END RUN' : 'FINISH', w: 190, size: 19 });
   let left = (VIEW_W - row.reduce((sum, b) => sum + b.w, 0) - (row.length - 1) * 22) / 2;
   const items: Item[] = row.map(b => {
-    const item = button(b.id, left, 486, b.w, 58, b.label, { center: true, size: b.size });
+    const item = button(b.id, left, 494, b.w, 58, b.label, { center: true, size: b.size });
     left += b.w + 22;
     return item;
   });
@@ -62,68 +62,68 @@ export function resultsScreen(m: UiModel): Screen {
       stageView(ctx, run.stage, 0, 0, VIEW_W, VIEW_H, 0);
       ctx.fillStyle = 'rgba(10,5,6,0.66)';
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-      heading(ctx, tally.title, 60);
-      panel(ctx, 140, 96, 520, 370);
+      heading(ctx, tally.title, 54);
+      panel(ctx, 110, 88, 580, 388);
 
-      let y = 134;
+      let y = 124;
       tally.lines.forEach((line, i) => {
         if (m.age < 0.15 + i * 0.12) return;
         ctx.textAlign = 'left';
-        ctx.font = sansFont(16, 700);
+        ctx.font = sansFont(21, 700);
         ctx.fillStyle = MUTED;
-        ctx.fillText(line.label, 172, y);
+        ctx.fillText(line.label, 138, y);
         ctx.textAlign = 'right';
-        ctx.font = monoFont(17, 800);
+        ctx.font = monoFont(22, 800);
         ctx.fillStyle = BONE;
         ctx.fillText(line.value, 500, y);
         if (line.points) {
           ctx.fillStyle = ALLY;
-          ctx.fillText(`+${line.points}`, 628, y);
+          ctx.fillText(`+${line.points}`, 662, y);
         }
-        y += 28;
+        y += 31;
       });
 
       ctx.fillStyle = SODIUM;
-      ctx.fillRect(172, y - 12, 456, 1.5);
-      y += 16;
+      ctx.fillRect(138, y - 16, 524, 1.5);
+      y += 18;
       ctx.textAlign = 'left';
-      ctx.font = displayFont(16);
+      ctx.font = displayFont(21);
       ctx.fillStyle = tally.cleared ? BONE : FOE;
-      ctx.fillText('RUN SCORE', 172, y);
+      ctx.fillText('RUN SCORE', 138, y);
       ctx.textAlign = 'right';
-      ctx.font = displayFont(24);
+      ctx.font = displayFont(28);
       ctx.fillStyle = BONE;
-      ctx.fillText(String(run.score), 628, y + 3);
-      y += 34;
+      ctx.fillText(String(run.score), 662, y + 3);
+      y += 36;
       ctx.textAlign = 'left';
-      ctx.font = sansFont(16, 700);
+      ctx.font = sansFont(21, 700);
       ctx.fillStyle = AMBER;
-      ctx.fillText('Scrap salvaged', 172, y);
-      scrapCount(ctx, 628, y, tally.scrap);
+      ctx.fillText('Scrap', 138, y);
+      scrapCount(ctx, 662, y, tally.scrap);
 
       if (run.mode !== 'rush' && tally.cleared) {
-        y += 36;
+        y += 40;
         const medals: Array<[number, string, string]> = [
           [MEDAL.swift, 'T', 'Under par'],
           [MEDAL.unbroken, 'U', 'Unbroken'],
           [MEDAL.hoard, 'B', 'All tags'],
         ];
         medals.forEach(([bit, letter, label], i) => {
-          const at = 190 + i * 160;
+          const at = 156 + i * 178;
           const won = (tally.medals & bit) !== 0;
           medal(ctx, at, y, letter, won);
           ctx.textAlign = 'left';
-          ctx.font = sansFont(13, 700);
+          ctx.font = sansFont(20, 700);
           ctx.fillStyle = won ? BONE : '#a98f84';
-          ctx.fillText(label, at + 22, y + 5);
+          ctx.fillText(label, at + 24, y + 7);
         });
       }
 
       ctx.textAlign = 'left';
-      ctx.font = sansFont(13, 600);
+      ctx.font = sansFont(20, 600);
       ctx.fillStyle = MUTED;
-      wrap(ctx, whatNext(m), 172, 434, 460);
-      footer(ctx, m.touch ? 'Tap to carry on' : 'Arrows to choose, SPACE to confirm');
+      wrap(ctx, whatNext(m), 138, 438, 530, 26);
+      footer(ctx, m.touch ? 'Tap to carry on' : 'Arrows choose, SPACE confirms');
     },
   };
 }

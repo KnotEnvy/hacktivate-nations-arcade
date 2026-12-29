@@ -4,7 +4,6 @@ export interface RunnerDef {
   id: RunnerId;
   name: string;
   title: string;
-  pitch: string;
   perks: string[];
   hp: number;
   speed: number;
@@ -28,8 +27,7 @@ export const RUNNERS: Record<RunnerId, RunnerDef> = {
     id: 'juno',
     name: 'Juno Cade',
     title: 'The Courier',
-    pitch: 'Fast and airborne. Stay off the ground.',
-    perks: ['Double jump', 'Quick blade, fast recovery', '4 plates'],
+    perks: ['Double jump', 'Quick blade', '4 plates'],
     hp: 4,
     speed: 265,
     jumpV: 700,
@@ -49,8 +47,7 @@ export const RUNNERS: Record<RunnerId, RunnerDef> = {
     id: 'holt',
     name: 'Brakeman Holt',
     title: 'The Boilerman',
-    pitch: 'Heavy and hard-hitting. Go through them.',
-    perks: ['Dash rams enemies', 'Steam glide', '5 plates, cool barrels'],
+    perks: ['Dash rams foes', 'Steam glide', '5 plates'],
     hp: 5,
     speed: 232,
     jumpV: 695,
@@ -85,7 +82,7 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   rookie: {
     id: 'rookie',
     name: 'Rookie',
-    blurb: 'Slower shots, spare plates, no life limit.',
+    blurb: 'Slower shots, no life limit.',
     hpBonus: 2,
     lives: 99,
     bulletSpeed: 0.8,
@@ -96,7 +93,7 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   standard: {
     id: 'standard',
     name: 'Standard',
-    blurb: 'The line as built. Four spare lives a stage.',
+    blurb: 'Four spare lives a stage.',
     hpBonus: 0,
     lives: 4,
     bulletSpeed: 1,
@@ -107,7 +104,7 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   ironline: {
     id: 'ironline',
     name: 'Ironline',
-    blurb: 'Faster fire, fewer plates, two spare lives.',
+    blurb: 'Faster fire, fewer plates.',
     hpBonus: -1,
     lives: 2,
     bulletSpeed: 1.18,

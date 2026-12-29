@@ -58,13 +58,13 @@ export function tick(ctx: Ctx, x: number, y: number, color: string = ALLY): void
 
 export function scrapCount(ctx: Ctx, x: number, y: number, amount: number, align: 'left' | 'right' = 'right'): void {
   const text = String(amount);
-  ctx.font = monoFont(16, 800);
+  ctx.font = monoFont(24, 800);
   const w = ctx.measureText(text).width;
-  const left = align === 'right' ? x - w - 22 : x;
-  gear(ctx, left + 8, y - 5, 8, 0, AMBER);
+  const left = align === 'right' ? x - w - 28 : x;
+  gear(ctx, left + 10, y - 8, 10, 0, AMBER);
   ctx.textAlign = 'left';
   ctx.fillStyle = AMBER;
-  ctx.fillText(text, left + 22, y);
+  ctx.fillText(text, left + 28, y);
 }
 
 export interface ButtonOptions {
@@ -97,14 +97,14 @@ export function button(
       const dim = options.disabled;
       const tx = options.center ? x + w / 2 : x + 16;
       ctx.textAlign = options.center ? 'center' : 'left';
-      ctx.font = displayFont(options.size ?? 16);
+      ctx.font = displayFont(options.size ?? 22);
       ctx.fillStyle = dim ? '#a98f84' : BONE;
-      const labelY = options.sub ? y + h / 2 - 3 : y + h / 2 + 6;
+      const labelY = options.sub ? y + h / 2 - 4 : y + h / 2 + 8;
       ctx.fillText(label, tx, labelY);
       if (options.sub) {
-        ctx.font = sansFont(13, 600);
+        ctx.font = sansFont(20, 600);
         ctx.fillStyle = dim ? '#a98f84' : MUTED;
-        ctx.fillText(options.sub, tx, y + h / 2 + 17);
+        ctx.fillText(options.sub, tx, y + h / 2 + 24);
       }
       if (options.locked) lock(ctx, x + w - 22, y + h / 2);
       if (options.checked !== undefined) {
@@ -120,7 +120,7 @@ export function button(
 
 export function heading(ctx: Ctx, title: string, y = 56): void {
   ctx.textAlign = 'center';
-  ctx.font = displayFont(28);
+  ctx.font = displayFont(34);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 6;
   ctx.strokeText(title, VIEW_W / 2, y);
@@ -136,15 +136,15 @@ export function heading(ctx: Ctx, title: string, y = 56): void {
 
 export function footer(ctx: Ctx, text: string): void {
   ctx.textAlign = 'center';
-  ctx.font = monoFont(13, 700);
+  ctx.font = sansFont(20, 700);
   ctx.fillStyle = INK;
-  ctx.fillRect(0, 576, VIEW_W, 24);
+  ctx.fillRect(0, 568, VIEW_W, 32);
   ctx.fillStyle = MUTED;
-  ctx.fillText(text, VIEW_W / 2, 593);
+  ctx.fillText(text, VIEW_W / 2, 591);
 }
 
 /** Splits prose to fit a width. */
-export function wrap(ctx: Ctx, text: string, x: number, y: number, width: number, lineHeight = 17): number {
+export function wrap(ctx: Ctx, text: string, x: number, y: number, width: number, lineHeight = 25): number {
   let line = '';
   for (const word of text.split(' ')) {
     const next = line ? `${line} ${word}` : word;

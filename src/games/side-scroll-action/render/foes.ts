@@ -425,7 +425,7 @@ export function drawFoes(ctx: Ctx, world: World, contrast: boolean): void {
     ctx.translate(e.x, e.y);
     const h = humanoid(e, t);
     if (h) {
-      ctx.scale(e.facing * h.build.scale, h.build.scale);
+      ctx.scale(e.facing * h.build.scale * 1.12, h.build.scale * 1.12);
       paintBody(ctx, h.pose, h.build, { rim: edge, fill, behind: h.behind, front: h.front });
       paintFrontArm(ctx, h.pose, h.build, edge, fill);
       if (e.flash <= 0) h.details(ctx);

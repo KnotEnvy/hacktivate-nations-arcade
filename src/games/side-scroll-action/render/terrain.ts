@@ -60,6 +60,33 @@ function wheels(ctx: Ctx, x: number, w: number, y: number, p: StagePalette, spin
   }
 }
 
+/** What holds a high deck up: piers, bracing, a steam main and furnace slits. */
+function understructure(ctx: Ctx, s: Solid, x0: number, x1: number, p: StagePalette, time: number): void {
+  const top = s.y + 172;
+  const bottom = s.y + s.h;
+  const main = top + 16;
+  rect(ctx, x0, main, x1 - x0, 14, p.detail);
+  rect(ctx, x0, main, x1 - x0, 2, p.mid);
+  for (let x = Math.floor(x0 / 170) * 170; x < x1; x += 170) {
+    if (x < s.x + 8 || x + 34 > s.x + s.w) continue;
+    rect(ctx, x, top, 24, bottom - top, p.detail);
+    rect(ctx, x, top, 3, bottom - top, p.mid);
+    rect(ctx, x - 4, main - 3, 32, 20, p.mid);
+    if (x + 170 > s.x + s.w) continue;
+    for (let y = top + 44; y < bottom - 40; y += 96) {
+      segment(ctx, x + 24, y, x + 170, y + 80, 5, p.detail);
+      segment(ctx, x + 170, y, x + 24, y + 80, 5, p.detail);
+    }
+    if (hash(x) % 2) continue;
+    const glow = 0.5 + Math.sin(time * 3 + x) * 0.18;
+    rect(ctx, x + 66, top + 58, 62, 30, INK);
+    ctx.globalAlpha = glow;
+    for (let i = 0; i < 4; i++) rect(ctx, x + 72 + i * 14, top + 63, 7, 20, SODIUM);
+    ctx.globalAlpha = 1;
+    light(ctx, x + 97, top + 73, 56, SODIUM, glow * 0.4);
+  }
+}
+
 function solid(ctx: Ctx, s: Solid, stage: StageDef, p: StagePalette, time: number, camX: number): void {
   const x0 = Math.max(s.x, camX - 60);
   const x1 = Math.min(s.x + s.w, camX + VIEW_W + 60);
@@ -186,6 +213,7 @@ function solid(ctx: Ctx, s: Solid, stage: StageDef, p: StagePalette, time: numbe
           if (x > s.x && x < s.x + s.w) rect(ctx, x, s.y + 4, 3, Math.min(s.h, 130), p.detail);
         }
       }
+      if (s.h > 280) understructure(ctx, s, x0, x1, p, time);
       lip(ctx, x0, s.y, x1 - x0, p);
       break;
     }

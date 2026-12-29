@@ -113,7 +113,8 @@ export class SideScrollGame extends BaseGame {
     this.endGameSound = null;
     this.save = this.store.load();
     this.director = new SoundDirector((recipe, options) => this.services.audio.playSfx?.(recipe, options));
-    this.coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
+    // The same test the shell uses to show its touch buttons, so prompts name them.
+    this.coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse), (max-width: 640px)').matches === true;
     this.extendedGameData = this.metrics;
     this.keys.attach();
     this.open('title');

@@ -3,7 +3,7 @@
 import { VIEW_H, VIEW_W } from '../core/constants';
 import { RUNNERS } from '../meta/runners';
 import { backdropFor } from '../render/backgrounds';
-import { ACCENT, drawRunner } from '../render/runner';
+import { ACCENT, drawRunner, PRESENCE } from '../render/runner';
 import { createPlayer } from '../sim/player';
 import type { RunnerId, StageId, WeaponId } from '../sim/types';
 
@@ -55,7 +55,7 @@ export function portrait(
   }
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(scale, scale);
+  ctx.scale(scale / PRESENCE, scale / PRESENCE);
   drawRunner(ctx, player, { runner, weapon: options.weapon ?? 'rivet', heat: 0, t }, ACCENT[runner]);
   ctx.restore();
 }

@@ -17,7 +17,7 @@ import {
 export const gunship: BossSpec = {
   id: 'gunship',
   name: 'Harrier Gyro',
-  hp: 210,
+  hp: 150,
   phases: 2,
   build(world, b) {
     b.x = b.x1 - 140;
@@ -48,7 +48,9 @@ export const gunship: BossSpec = {
       case 'strafe':
         b.y = approach(b.y, high + 20, 200 * dt);
         b.x = approach(b.x, b.aim > 0 ? b.x1 - 90 : b.x0 + 90, 170 * dt);
-        while (b.t > 0.4 + b.count * 0.52 * patience(world) && b.count < 6) {
+        // The nose gun is heard and seen winding up before the first round.
+        if (passed(b, 0.05, dt)) emit(world, 'telegraph', b.x, b.y + 20, 'charge');
+        while (b.t > (0.7 + b.count * 0.52) * patience(world) && b.count < 6) {
           shoot(world, b.x, b.y + 20, angleToPlayer(world, b.x, b.y + 20), 270, b.count % 3 === 2 ? 'parry' : 'orb');
           b.count++;
         }
@@ -98,14 +100,14 @@ export const gunship: BossSpec = {
 export const warden: BossSpec = {
   id: 'warden',
   name: 'Warden Car',
-  hp: 440,
+  hp: 290,
   phases: 3,
   build(world, b) {
     b.x = b.x1 - 88;
     b.y = b.floorY;
     b.facing = -1;
-    addPart(world, b, 'turretTop', b.x1 - 190, b.floorY - 168, 46, 34, 75);
-    addPart(world, b, 'turretLow', b.x1 - 190, b.floorY - 36, 46, 34, 75);
+    addPart(world, b, 'turretTop', b.x1 - 190, b.floorY - 168, 46, 34, 55);
+    addPart(world, b, 'turretLow', b.x1 - 190, b.floorY - 36, 46, 34, 55);
     addPart(world, b, 'core', b.x1 - 178, b.floorY - 100, 46, 56);
     addPart(world, b, 'armour', b.x1 - 86, b.floorY - 100, 156, 200);
   },

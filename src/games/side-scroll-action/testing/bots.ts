@@ -4,6 +4,7 @@
 import { STEP } from '../core/constants';
 import { STAGES } from '../content';
 import { RUNNERS } from '../meta/runners';
+import { moverPos } from '../sim/physics';
 import { createWorld, stepWorld } from '../sim/world';
 import { targets } from '../sim/combat';
 import {
@@ -78,9 +79,22 @@ export interface Route {
   nodes: number;
 }
 
+export interface Waypoint {
+  intent: Intent;
+  x: number;
+  y: number;
+  onGround: boolean;
+  groundId: string | null;
+}
+
+interface Trail extends Waypoint {
+  prev: Trail | null;
+}
+
 interface Node {
   world: World;
   priority: number;
+  trail: Trail | null;
 }
 
 /** Binary heap on priority, smallest first. */
@@ -114,6 +128,109 @@ function pop(heap: Node[]): Node {
   return top;
 }
 
+export interface Search extends Route {
+  /** The inputs found, and where each one should leave the runner. */
+  path: Waypoint[];
+}
+
+export interface SearchOptions {
+  maxNodes: number;
+  /** Steps each input is held. */
+  hold: number;
+  /** Whether the jump button is down at the start. */
+  jumpDown?: boolean;
+}
+
+/**
+ * Best-first search over inputs on terrain and hazards only, for a way from the
+ * world as it stands to a spot, without being touched or falling.
+ */
+export function search(
+  start: World,
+  to: { x: number; y: number | null; near?: number; ride?: string },
+  { maxNodes, hold: held, jumpDown = false }: SearchOptions
+): Search {
+  const stage = STAGES[start.stage];
+  const root = clone(start);
+  Object.assign(root, { peaceful: true, enemies: [], bullets: [], zones: [], boss: null, lock: null, pickups: [], events: [] });
+  root.player.invuln = 0;
+  const taken = root.stats.damageTaken;
+  // Only places with something that moves need time in the search key.
+  const timed = [
+    ...stage.movers.map(m => [m.x - m.dx - 260, m.x + m.w + m.dx + 120]),
+    ...stage.hazards
+      .filter(h => h.kind !== 'rising' && h.kind !== 'slag')
+      .map(h => [(h.zone0 ?? h.x) - 220, (h.zone1 ?? h.x + h.w) + 60]),
+    ...stage.winds.map(w => [w.x0 - 60, w.x1 + 60]),
+  ];
+  // A ride is wherever it has got to by then.
+  const ride = stage.movers.find(m => m.id === to.ride);
+  const estimate = (p: { x: number; y: number }, at = start.time) => {
+    if (ride) {
+      const spot = moverPos(ride, at);
+      return Math.abs(spot.x + ride.w / 2 - p.x) + Math.abs(spot.y - p.y) * 1.4;
+    }
+    return Math.abs(to.x - p.x) + (to.y === null ? 0 : Math.abs(to.y - p.y) * 1.4);
+  };
+  const heap: Node[] = [{ world: root, priority: 0, trail: null }];
+  const seen = new Set<string>();
+  let furthest = root.player.x;
+  let best: { distance: number; trail: Trail | null } = { distance: estimate(root.player), trail: null };
+  let nodes = 0;
+  const unroll = (trail: Trail | null): Waypoint[] => {
+    const path: Waypoint[] = [];
+    for (let t = trail; t; t = t.prev) path.push(t);
+    return path.reverse();
+  };
+
+  while (heap.length && nodes < maxNodes) {
+    const node = pop(heap);
+    const down = node.trail ? node.trail.intent.jumpHeld : jumpDown;
+    for (const intent of TRAVEL) {
+      // A button cannot be held without first being pressed.
+      if (intent.jumpHeld && !intent.jumpPressed && !down) continue;
+      const next = clone(node.world);
+      hold(next, intent, held);
+      nodes++;
+      const p = next.player;
+      if (p.dead || next.stats.damageTaken > taken) continue;
+      const key = [
+        Math.round(p.x / 18),
+        Math.round(p.y / 18),
+        Math.sign(Math.round(p.vx / 60)),
+        Math.round(p.vy / 160),
+        p.onGround ? 1 : 0,
+        p.airDash ? 1 : 0,
+        p.airJumps,
+        p.dashCd > 0 ? 1 : 0,
+        intent.jumpHeld ? 1 : 0,
+        timed.some(([a, b]) => p.x > a && p.x < b) ? Math.floor(next.time * 3) % 20 : 0,
+        next.crumbles.map(c => `${c.id}${Math.floor(c.t * 2)}`).join(''),
+      ].join(',');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      furthest = Math.max(furthest, p.x);
+      const trail: Trail = { intent, x: p.x, y: p.y, onGround: p.onGround, groundId: p.groundId, prev: node.trail };
+      const arrived = ride
+        ? p.onGround && p.groundId === ride.id
+        : (to.near === undefined ? p.x >= to.x - 8 : Math.abs(p.x - to.x) <= to.near) &&
+          (to.y === null || (p.onGround && Math.abs(p.y - to.y) < 6));
+      if (arrived) {
+        return { reached: true, furthest: p.x, seconds: next.time - start.time, nodes, path: unroll(trail) };
+      }
+      const left = estimate(p, next.time);
+      if (p.onGround && left < best.distance) best = { distance: left, trail };
+      // Footing is worth more than distance covered while falling.
+      push(heap, {
+        world: next,
+        trail,
+        priority: left / 110 + (next.time - start.time) * 0.45 + (p.onGround ? 0 : 1.6),
+      });
+    }
+  }
+  return { reached: false, furthest, seconds: 0, nodes, path: unroll(best.trail) };
+}
+
 /**
  * Searches for a way through a stage's geometry and hazards without ever being
  * hit or falling. Proves there is no gap, wall or trap with no answer.
@@ -124,18 +241,7 @@ export function solveLeg(
   from: { x: number; y: number },
   to: { x: number; y: number | null },
   maxNodes = 60_000
-): Route {
-  const stage = STAGES[stageId];
-  const goal = to.x;
-  // Only places with something that moves need time in the search key.
-  const timed = [
-    ...stage.movers.map(m => [m.x - m.dx - 260, m.x + m.w + m.dx + 120]),
-    // Rising slag only starts once the director runs, so it needs no clock here.
-    ...stage.hazards
-      .filter(h => h.kind !== 'rising' && h.kind !== 'slag')
-      .map(h => [(h.zone0 ?? h.x) - 220, (h.zone1 ?? h.x + h.w) + 60]),
-    ...stage.winds.map(w => [w.x0 - 60, w.x1 + 60]),
-  ];
+): Search {
   const root = createWorld({
     stage: stageId,
     difficulty: 'standard',
@@ -143,70 +249,29 @@ export function solveLeg(
     loadout: testLoadout(runner),
     peaceful: true,
   });
-  root.pickups = [];
   Object.assign(root.player, { x: from.x, y: from.y, safeX: from.x, safeY: from.y });
   root.cam.x = Math.max(0, from.x - 320);
-  const estimate = (p: { x: number; y: number }) =>
-    Math.max(0, goal - p.x) + (to.y === null ? 0 : Math.abs(to.y - p.y) * 1.4);
-  const heap: Node[] = [{ world: root, priority: 0 }];
-  const seen = new Set<string>();
-  let furthest = 0;
-  let nodes = 0;
-
-  while (heap.length && nodes < maxNodes) {
-    const { world } = pop(heap);
-    for (const intent of TRAVEL) {
-      const next = clone(world);
-      hold(next, intent, 16);
-      nodes++;
-      const p = next.player;
-      if (p.dead || next.stats.damageTaken > 0 || p.hp < p.maxHp) continue;
-      const key = [
-        Math.round(p.x / 18),
-        Math.round(p.y / 18),
-        Math.sign(Math.round(p.vx / 60)),
-        Math.round(p.vy / 160),
-        p.onGround ? 1 : 0,
-        p.airDash ? 1 : 0,
-        p.airJumps,
-        p.dashCd > 0 ? 1 : 0,
-        timed.some(([a, b]) => p.x > a && p.x < b) ? Math.floor(next.time * 3) % 20 : 0,
-        next.crumbles.map(c => `${c.id}${Math.floor(c.t * 2)}`).join(''),
-      ].join(',');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      furthest = Math.max(furthest, p.x);
-      const arrived =
-        p.x >= goal - 8 && (to.y === null || (p.onGround && Math.abs(p.y - to.y) < 4));
-      if (arrived) {
-        return { reached: true, furthest: p.x, seconds: next.time, nodes };
-      }
-      // Footing is worth more than distance covered while falling.
-      push(heap, {
-        world: next,
-        priority: estimate(p) / 110 + next.time * 0.45 + (p.onGround ? 0 : 1.6),
-      });
-    }
-  }
-  return { reached: false, furthest, seconds: 0, nodes };
+  return search(root, to, { maxNodes, hold: 16 });
 }
 
 /**
  * Crosses a whole stage leg by leg, checkpoint to checkpoint, so every respawn
  * point is proved to lead onward.
  */
-export function solveStage(stageId: StageId, runner: RunnerId): Route {
+export function solveStage(stageId: StageId, runner: RunnerId): Search {
   const stage = STAGES[stageId];
   const stops = [...stage.checkpoints, { x: stage.width - 120, y: null }];
   let seconds = 0;
   let nodes = 0;
+  const path: Waypoint[] = [];
   for (let i = 0; i < stops.length - 1; i++) {
     const leg = solveLeg(stageId, runner, stops[i] as { x: number; y: number }, stops[i + 1]);
     seconds += leg.seconds;
     nodes += leg.nodes;
-    if (!leg.reached) return { reached: false, furthest: leg.furthest, seconds, nodes };
+    path.push(...leg.path);
+    if (!leg.reached) return { reached: false, furthest: leg.furthest, seconds, nodes, path };
   }
-  return { reached: true, furthest: stops[stops.length - 1].x, seconds, nodes };
+  return { reached: true, furthest: stops[stops.length - 1].x, seconds, nodes, path };
 }
 
 export interface Fight {

@@ -453,7 +453,7 @@ const BEHAVIOURS: Record<EnemyType, Behaviour> = {
     if (e.state === 'idle') {
       const dir = dx >= 0 ? 1 : -1;
       e.facing = dir;
-      e.vx = footingAhead(stage, world, e, dir) ? dir * 95 * speedScale(world) : 0;
+      e.vx = !e.onGround || footingAhead(stage, world, e, dir) ? dir * 95 * speedScale(world) : 0;
       if (Math.abs(dx) < 34 && Math.abs(world.player.y - e.y) < 30) {
         go(e, 'arm');
         emit(world, 'telegraph', e.x, e.y - 8, 'fuse');
@@ -466,7 +466,8 @@ const BEHAVIOURS: Record<EnemyType, Behaviour> = {
         e.hp = 0;
       }
     }
-    walk(stage, world, e, dt);
+    // It skitters up and over crates rather than piling against them.
+    if (walk(stage, world, e, dt) && e.onGround && e.state === 'idle') e.vy = -470;
   },
 
   // Crosses overhead dropping charges on marked ground.

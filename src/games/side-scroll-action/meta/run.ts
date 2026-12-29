@@ -15,7 +15,7 @@ export const RUSH: ReadonlyArray<{ stage: StageId; arena: number }> = STAGE_ORDE
 );
 
 /** Seconds under which a stage earns its speed medal and a time bonus. */
-export const PAR: Record<StageId, number> = { yard: 210, train: 230, foundry: 260, skyhook: 300 };
+export const PAR: Record<StageId, number> = { yard: 200, train: 215, foundry: 210, skyhook: 220 };
 
 export interface Run {
   mode: ModeId;
@@ -80,13 +80,13 @@ export function worldFor(run: Run, save: RustlineSave): World {
 }
 
 const ADVICE: Record<HitCause, string> = {
-  shot: 'Shot down. Dash through fire, or time a melee to send it back.',
-  blast: 'Caught in a blast. Corner marks show where it lands before it does.',
-  body: 'Overrun. Back off, dash past, or strike first.',
-  hazard: 'The line itself got you. Watch its rhythm, then cross.',
-  fall: 'Fell. Hold jump for height, or dash to stretch a leap.',
-  rising: 'The slag caught up. Keep climbing; do not stop to fight.',
-  boss: 'Run over. Every boss move has a tell: learn it.',
+  shot: 'Dash through fire, or swat it back.',
+  blast: 'Corner marks show where blasts land.',
+  body: 'Back off, dash past, or strike first.',
+  hazard: 'Watch its rhythm, then cross.',
+  fall: 'Hold jump to rise, dash to stretch.',
+  rising: 'Keep climbing. Do not stop to fight.',
+  boss: 'Every boss move has a tell.',
 };
 
 export interface Tally {

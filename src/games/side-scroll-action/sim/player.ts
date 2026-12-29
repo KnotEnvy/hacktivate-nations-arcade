@@ -356,25 +356,37 @@ function ram(world: World): void {
   }
 }
 
-/** Auto-fire only pulls the trigger when something is worth shooting. */
-function autoTarget(world: World): boolean {
+const RAISE = Math.SQRT1_2;
+
+/**
+ * Auto-fire pulls the trigger only when something is worth shooting. With the
+ * stick level it will also lift the barrel to whatever is overhead in front.
+ */
+function autoTarget(world: World, free: boolean): boolean {
   const p = world.player;
   const slot = p.slots[p.active] ?? p.slots[0];
   if (slot.heat > 0.82) return false;
   const reach = slot.id === 'scatter' ? 270 : slot.id === 'arc' ? 290 : 480;
-  const cy = p.y - p.h * 0.66;
-  return targets(world).some(t => {
-    if (!t.vulnerable) return false;
-    const dx = t.x - p.x;
-    const dy = t.y - cy;
-    const d = Math.hypot(dx, dy);
-    if (d > reach) return false;
-    if (slot.id === 'arc' || d < 90) return true;
+  const cy = p.y - p.h * 0.72;
+  const near = targets(world)
+    .filter(t => t.vulnerable)
+    .map(t => ({ dx: t.x - p.x, dy: t.y - cy, size: Math.max(t.w, t.h) / 2 + 18 }))
+    .filter(t => Math.hypot(t.dx, t.dy) <= reach);
+  if (slot.id === 'arc' && near.length) return true;
+  const lines: Array<[number, number]> = [[p.aimX, p.aimY]];
+  if (free) lines.push([p.facing * RAISE, -RAISE], [0, -1]);
+  for (const [x, y] of lines) {
     // Distance from the line of fire, forgiving the target's size.
-    const along = dx * p.aimX + dy * p.aimY;
-    const across = Math.abs(dx * p.aimY - dy * p.aimX);
-    return along > 0 && across < Math.max(t.w, t.h) / 2 + 18;
-  });
+    const hit = near.some(
+      t => Math.hypot(t.dx, t.dy) < 90 || (t.dx * x + t.dy * y > 0 && Math.abs(t.dx * y - t.dy * x) < t.size)
+    );
+    if (hit) {
+      p.aimX = x;
+      p.aimY = y;
+      return true;
+    }
+  }
+  return false;
 }
 
 export function updatePlayer(
@@ -446,7 +458,8 @@ export function updatePlayer(
 
   if (p.onGround && Math.abs(p.vx) > 30) p.runPhase += (Math.abs(p.vx) * dt) / 82;
 
-  if (p.meleeT <= 0.02 && (intent.fireHeld || (world.assists.autoFire && autoTarget(world)))) {
+  const free = intent.aimY === 0 && !p.locked && !p.crouching;
+  if (p.meleeT <= 0.02 && ((world.assists.autoFire && autoTarget(world, free)) || intent.fireHeld)) {
     fireWeapon(world);
   }
   swing(world);

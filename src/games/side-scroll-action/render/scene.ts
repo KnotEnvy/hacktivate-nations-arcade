@@ -41,23 +41,23 @@ function prompts(ctx: Ctx, world: World, touch: boolean): void {
     let text = q.text;
     // On touch the cap is the button's own name, so do not say it twice.
     if (touch && text.toUpperCase().startsWith(key)) [key, text] = [text.toUpperCase(), ''];
-    ctx.font = monoFont(14, 800);
-    const kw = ctx.measureText(key).width + 20;
-    ctx.font = sansFont(14, 700);
-    const w = text ? kw + ctx.measureText(text).width + 28 : kw + 16;
+    ctx.font = monoFont(20, 800);
+    const kw = ctx.measureText(key).width + 22;
+    ctx.font = sansFont(20, 700);
+    const w = text ? kw + ctx.measureText(text).width + 30 : kw + 18;
     const x = q.x - w / 2;
     ctx.globalAlpha = Math.min(1, (300 - Math.abs(d)) / 80);
-    plate(ctx, x, q.y - 18, w, 36);
+    plate(ctx, x, q.y - 24, w, 48);
     ctx.fillStyle = BONE;
-    ctx.fillRect(x + 8, q.y - 11, kw, 22);
+    ctx.fillRect(x + 9, q.y - 15, kw, 30);
     ctx.textAlign = 'center';
-    ctx.font = monoFont(14, 800);
+    ctx.font = monoFont(20, 800);
     ctx.fillStyle = INK;
-    ctx.fillText(key, x + 8 + kw / 2, q.y + 5);
+    ctx.fillText(key, x + 9 + kw / 2, q.y + 7);
     ctx.textAlign = 'left';
-    ctx.font = sansFont(14, 700);
+    ctx.font = sansFont(20, 700);
     ctx.fillStyle = BONE;
-    ctx.fillText(text, x + kw + 18, q.y + 5);
+    ctx.fillText(text, x + kw + 20, q.y + 7);
     ctx.globalAlpha = 1;
   }
 }
@@ -68,7 +68,7 @@ function aimGuide(ctx: Ctx, p: World['player']): void {
   const dx = p.aimX / len;
   const dy = p.aimY / len;
   const x = p.x + dx * 30;
-  const y = p.y - p.h * 0.66 + dy * 30;
+  const y = p.y - p.h * 0.72 + dy * 30;
   ctx.strokeStyle = BONE;
   ctx.lineWidth = 1.5;
   ctx.setLineDash([6, 6]);

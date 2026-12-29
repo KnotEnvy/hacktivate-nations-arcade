@@ -22,13 +22,13 @@ const hover = (world: World, part: BossPart, x: number, y: number, dt: number) =
 export const talons: BossSpec = {
   id: 'talons',
   name: 'Twin Talons',
-  hp: 260,
+  hp: 220,
   phases: 2,
   build(world, b) {
     b.x = (b.x0 + b.x1) / 2;
     b.y = b.floorY - 220;
-    addPart(world, b, 'a', b.x0 + 120, b.y, 58, 42, 130);
-    addPart(world, b, 'b', b.x1 - 120, b.y, 58, 42, 130);
+    addPart(world, b, 'a', b.x0 + 120, b.y, 58, 42, 110);
+    addPart(world, b, 'b', b.x1 - 120, b.y, 58, 42, 110);
   },
   update(_stage, world, b, dt) {
     const F = b.floorY;
@@ -122,13 +122,13 @@ const LANE = 88;
 export const hookmaster: BossSpec = {
   id: 'hookmaster',
   name: 'The Hookmaster',
-  hp: 620,
+  hp: 430,
   phases: 4,
   build(world, b) {
     b.x = (b.x0 + b.x1) / 2;
     b.y = b.floorY - 300;
-    addPart(world, b, 'gunL', b.x - 150, b.floorY - 246, 52, 38, 80);
-    addPart(world, b, 'gunR', b.x + 150, b.floorY - 246, 52, 38, 80);
+    addPart(world, b, 'gunL', b.x - 150, b.floorY - 246, 52, 38, 60);
+    addPart(world, b, 'gunR', b.x + 150, b.floorY - 246, 52, 38, 60);
     addPart(world, b, 'core', b.x, b.floorY - 232, 70, 46);
     addPart(world, b, 'hook', b.x, b.floorY - 200, 46, 46);
     addPart(world, b, 'hull', b.x, b.floorY - 300, 300, 80);

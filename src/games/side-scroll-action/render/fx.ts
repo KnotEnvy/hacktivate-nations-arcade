@@ -326,7 +326,7 @@ export class Effects {
     }
 
     ctx.textAlign = 'center';
-    ctx.font = monoFont(14, 800);
+    ctx.font = monoFont(20, 800);
     for (const p of this.popups) {
       ctx.globalAlpha = Math.min(1, p.life * 3);
       ctx.lineWidth = 3;
