@@ -109,6 +109,12 @@ gameLoader.registerGame('side-scroll-action', async () => {
   const { SideScrollGame } = await import('./side-scroll-action/SideScrollGame');
   return new SideScrollGame();
 });
+gameLoader.registerGame('block-defense', async () => {
+  const { BlockDefenseGame } = await import(
+    './block-defense/BlockDefenseGame'
+  );
+  return new BlockDefenseGame();
+});
 
 // Future games will be registered here
 // gameLoader.registerGame('puzzle', async () => {
