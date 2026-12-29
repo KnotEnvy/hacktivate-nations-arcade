@@ -1,23 +1,88 @@
-// ===== src/games/minigolf/MiniGolfGame.ts =====
+// Nine tabletop holes: title, aim, roll, scorecard, round card.
+
 import { BaseGame } from '@/games/shared/BaseGame';
-import { GameManifest } from '@/lib/types';
+import { PressTracker } from '@/games/shared/input/PressTracker';
+import { HitStop, ParticlePool, Shake, createRng, flashAlpha } from '@/games/shared/fx/juice';
+import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import type { GameManifest } from '@/lib/types';
+import { play, type SfxName } from './audio/sfx';
+import { BALL_SKINS, type BallSkin } from './content/balls';
+import { HOLES, TOTAL_PAR } from './content/holes';
+import {
+  STEP,
+  compileCourse,
+  newBall,
+  stepBall,
+  strike,
+  type Ball,
+  type Course,
+  type SimEvent,
+} from './logic/physics';
+import { golfSave, recordHole, recordRound, savedMedalPoints, type GolfSave } from './logic/save';
+import {
+  STROKE_LIMIT,
+  holeName,
+  holePickups,
+  medalFor,
+  relative,
+  roundScore,
+  totals,
+  underParPickups,
+} from './logic/scoring';
+import type { Hole, Vec } from './logic/types';
+import { paintCourse } from './render/course';
+import {
+  drawAim,
+  drawBall,
+  drawBumpers,
+  drawCup,
+  drawMechanisms,
+  drawSlopeFlow,
+  drawTunnels,
+  drawWater,
+} from './render/scene';
+import { THEMES } from './render/themes';
+import {
+  CARD_NEXT,
+  FINISH,
+  HUD_CARD_BUTTON,
+  SKIN_BOXES,
+  TEE_OFF,
+  banner,
+  button,
+  drawHud,
+  drawRoundEnd,
+  drawTitle,
+  inBox,
+  medal,
+  paper,
+  scoreTable,
+  text,
+} from './render/ui';
 
-// Entities
-import { Ball } from './entities/Ball';
-import { Hole } from './entities/Hole';
-import { Obstacle } from './entities/Obstacle';
-import { AimIndicator } from './entities/AimIndicator';
+export type GolfState = 'title' | 'aim' | 'roll' | 'water' | 'holed' | 'card' | 'end';
 
-// Systems
-import { PhysicsSystem } from './systems/PhysicsSystem';
-import { ParticleSystem } from './systems/ParticleSystem';
-import { WindSystem } from './systems/WindSystem';
-import { CourseRenderer } from './systems/CourseRenderer';
-
-// Data
-import { COURSES } from './data/courses';
-
-type GamePhase = 'aiming' | 'rolling' | 'sinking' | 'nextHole' | 'stats' | 'complete';
+const PARS = HOLES.map(h => h.par);
+const CODES = [
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'KeyA',
+  'KeyD',
+  'KeyW',
+  'KeyS',
+  'Space',
+  'Enter',
+  'KeyC',
+  'ShiftLeft',
+  'ShiftRight',
+] as const;
+const CONFIRM = ['Space', 'Enter'] as const;
+const DRAG_DEAD = 14;
+const DRAG_FULL = 170;
+const BUFFER = 0.12;
 
 export class MiniGolfGame extends BaseGame {
   manifest: GameManifest = {
@@ -27,1171 +92,738 @@ export class MiniGolfGame extends BaseGame {
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 90,
     tier: 1,
-    description: 'Master 9 holes of challenging mini golf! Avoid hazards, beat par, and sink that hole-in-one!'
+    description: 'Master 9 holes of challenging mini golf! Avoid hazards, beat par, and sink that hole-in-one!',
   };
 
-  // Game state
-  private currentHole: number = 0;
-  private strokes: number = 0;
-  private totalStrokes: number = 0;
-  private strokesPerHole: number[] = [];
-  private phase: GamePhase = 'aiming';
-  
-  // Entities
+  protected renderBaseHud = false;
+
+  private readonly press = new PressTracker();
+  private readonly shake = new Shake(7, 0.008);
+  private readonly hitStop = new HitStop();
+  private readonly particles = new ParticlePool(220);
+  private rng = createRng(1);
+
+  private state: GolfState = 'title';
+  private stateTime = 0;
+  private clock = 0;
+  private armed = false;
+  private save!: GolfSave;
+  private focusBall = 0;
+
+  private hole = 0;
+  private course!: Course;
+  private layer: HTMLCanvasElement | null = null;
+  private layerKey = '';
+  private holeTime = 0;
+  private accumulator = 0;
   private ball!: Ball;
-  private hole!: Hole;
-  private obstacles: Obstacle[] = [];
-  private aimIndicator!: AimIndicator;
-  
-  // Systems
-  private physics!: PhysicsSystem;
-  private particles!: ParticleSystem;
-  private wind!: WindSystem;
-  private courseRenderer!: CourseRenderer;
-  
-  // Input tracking
-  private isDragging: boolean = false;
-  private dragStart: { x: number; y: number } | null = null;
-  private dragCurrent: { x: number; y: number } | null = null;
-  
-  // Effects
-  private screenShake: { x: number; y: number; intensity: number } = { x: 0, y: 0, intensity: 0 };
-  private celebrationTimer: number = 0;
-  private messageText: string = '';
-  private messageTimer: number = 0;
-  
-  // Coins collected (bonus for under par, hole-in-ones)
-  private coinsThisRound: number = 0;
-  
-  protected renderBaseHud: boolean = false;
+  private strokes = 0;
+  private card: number[] = [];
+  private waterBalls = 0;
+  private lastSpot: Vec = { x: 0, y: 0 };
+  private heading = 0;
+
+  private angle = 0;
+  private power = 0.5;
+  private lastPower: number | null = null;
+  private keyHeld = 0;
+  private dragAnchor: Vec | null = null;
+  private dragPointer: Vec | null = null;
+  private dragRestore = { angle: 0, power: 0.5 };
+  private bufferedPutt = -1;
+  private peeking = false;
+
+  private bumperFlash: number[] = [];
+  private flagLift = 0;
+  private sink = 0;
+  private flash = 0;
+  private message = { title: '', sub: '', time: 0 };
+  private rollSound = 0;
+  private bestLabel = false;
+  private newBestRound = false;
+  private unlocked: string | null = null;
 
   protected onInit(): void {
-    // Initialize systems
-    this.physics = new PhysicsSystem(this.canvas.width, this.canvas.height);
-    this.particles = new ParticleSystem();
-    this.wind = new WindSystem();
-    this.courseRenderer = new CourseRenderer(this.canvas.width, this.canvas.height);
-    
-    // Initialize aim indicator
-    this.aimIndicator = new AimIndicator();
-    
-    // Setup first hole
-    this.setupHole(0);
-    
-    // Bind input handlers
-    this.setupInputHandlers();
+    this.endGameSound = null;
+    this.save = golfSave.load();
+    this.resetRun();
   }
 
-  private setupInputHandlers(): void {
-    // Mouse events
-    this.canvas.addEventListener('mousedown', this.handlePointerDown.bind(this));
-    this.canvas.addEventListener('mousemove', this.handlePointerMove.bind(this));
-    this.canvas.addEventListener('mouseup', this.handlePointerUp.bind(this));
-    this.canvas.addEventListener('mouseleave', this.handlePointerUp.bind(this));
-    
-    // Touch events
-    this.canvas.addEventListener('touchstart', this.handleTouchStart.bind(this));
-    this.canvas.addEventListener('touchmove', this.handleTouchMove.bind(this));
-    this.canvas.addEventListener('touchend', this.handleTouchEnd.bind(this));
+  private resetRun(): void {
+    this.rng = createRng(Math.floor(Math.random() * 0x7fffffff));
+    this.card = [];
+    this.waterBalls = 0;
+    this.score = 0;
+    this.pickups = 0;
+    this.extendedGameData = null;
+    this.armed = false;
+    this.press.reset();
+    this.particles.clear();
+    this.shake.reset();
+    this.hitStop.reset();
+    this.endGameOutcome = 'abandoned';
+    this.newBestRound = false;
+    this.unlocked = null;
+    this.peeking = false;
+    this.focusBall = Math.max(0, BALL_SKINS.findIndex(s => s.id === this.save.ball));
+    this.loadHole(0);
+    this.setState('title');
+    this.message.time = 0;
   }
 
-  private handlePointerDown(e: MouseEvent): void {
-    // Handle stats screen click to continue
-    if (this.phase === 'stats') {
-      this.phase = 'complete';
-      this.endGame();
-      return;
-    }
-    
-    if (this.phase !== 'aiming') return;
-    
-    const rect = this.canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (this.canvas.width / rect.width);
-    const y = (e.clientY - rect.top) * (this.canvas.height / rect.height);
-    
-    // Check if clicking near the ball
-    const dx = x - this.ball.x;
-    const dy = y - this.ball.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    
-    if (dist < 60) {
-      this.isDragging = true;
-      this.dragStart = { x: this.ball.x, y: this.ball.y };
-      this.dragCurrent = { x, y };
-    }
+  private get skin(): BallSkin {
+    return BALL_SKINS.find(s => s.id === this.save.ball) ?? BALL_SKINS[0];
   }
 
-  private handlePointerMove(e: MouseEvent): void {
-    if (!this.isDragging || this.phase !== 'aiming') return;
-    
-    const rect = this.canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (this.canvas.width / rect.width);
-    const y = (e.clientY - rect.top) * (this.canvas.height / rect.height);
-    
-    this.dragCurrent = { x, y };
+  private get geometry(): Hole {
+    return HOLES[this.hole];
   }
 
-  private handlePointerUp(e: MouseEvent): void {
-    void e;
-    if (!this.isDragging || this.phase !== 'aiming') return;
-    this.executeShot();
+  private setState(state: GolfState): void {
+    this.state = state;
+    this.stateTime = 0;
   }
 
-  private handleTouchStart(e: TouchEvent): void {
-    e.preventDefault();
-    
-    // Handle stats screen tap to continue
-    if (this.phase === 'stats') {
-      this.phase = 'complete';
-      this.endGame();
-      return;
-    }
-    
-    if (this.phase !== 'aiming' || e.touches.length === 0) return;
-    
-    const touch = e.touches[0];
-    const rect = this.canvas.getBoundingClientRect();
-    const x = (touch.clientX - rect.left) * (this.canvas.width / rect.width);
-    const y = (touch.clientY - rect.top) * (this.canvas.height / rect.height);
-    
-    const dx = x - this.ball.x;
-    const dy = y - this.ball.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    
-    if (dist < 80) {
-      this.isDragging = true;
-      this.dragStart = { x: this.ball.x, y: this.ball.y };
-      this.dragCurrent = { x, y };
-    }
-  }
-
-  private handleTouchMove(e: TouchEvent): void {
-    e.preventDefault();
-    if (!this.isDragging || this.phase !== 'aiming' || e.touches.length === 0) return;
-    
-    const touch = e.touches[0];
-    const rect = this.canvas.getBoundingClientRect();
-    const x = (touch.clientX - rect.left) * (this.canvas.width / rect.width);
-    const y = (touch.clientY - rect.top) * (this.canvas.height / rect.height);
-    
-    this.dragCurrent = { x, y };
-  }
-
-  private handleTouchEnd(e: TouchEvent): void {
-    e.preventDefault();
-    if (!this.isDragging || this.phase !== 'aiming') return;
-    this.executeShot();
-  }
-
-  private executeShot(): void {
-    if (!this.dragStart || !this.dragCurrent) {
-      this.isDragging = false;
-      return;
-    }
-    
-    const dx = this.dragStart.x - this.dragCurrent.x;
-    const dy = this.dragStart.y - this.dragCurrent.y;
-    const power = Math.min(Math.sqrt(dx * dx + dy * dy), 200);
-    
-    if (power < 10) {
-      this.isDragging = false;
-      this.dragStart = null;
-      this.dragCurrent = null;
-      return;
-    }
-    
-    // Normalize and apply power - FLIP direction so ball goes toward arrow
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    const vx = -(dx / dist) * power * 3;
-    const vy = -(dy / dist) * power * 3;
-    
-    this.ball.vx = vx;
-    this.ball.vy = vy;
-    
-    this.strokes++;
-    this.phase = 'rolling';
-    
-    // Play hit sound
-    this.services?.audio?.playSound?.('hit');
-    
-    // Add particles at ball
-    this.particles.emit(this.ball.x, this.ball.y, 10, '#ffffff', 'burst');
-    
-    this.isDragging = false;
-    this.dragStart = null;
-    this.dragCurrent = null;
-  }
-
-  private setupHole(holeIndex: number): void {
-    const course = COURSES[holeIndex];
-    if (!course) return;
-    
-    // Create ball at start position
-    this.ball = new Ball(course.startX, course.startY);
-    
-    // Create hole
-    this.hole = new Hole(course.holeX, course.holeY);
-    
-    // Create obstacles
-    this.obstacles = course.obstacles.map(obs => new Obstacle(obs));
-    
-    // Reset physics with course bounds
-    this.physics.setCourseBounds(course.bounds);
-    this.physics.setObstacles(this.obstacles);
-    
-    // Set wind for this hole
-    if (course.hasWind) {
-      this.wind.randomize();
-    } else {
-      this.wind.setCalm();
-    }
-    
-    // Reset state
+  private loadHole(index: number): void {
+    this.hole = index;
+    const hole = HOLES[index];
+    this.course = compileCourse(hole);
+    this.ball = newBall(hole.tee);
+    this.lastSpot = { ...hole.tee };
     this.strokes = 0;
-    this.phase = 'aiming';
-    
-    // Show hole intro message
-    this.showMessage(`Hole ${holeIndex + 1} - Par ${course.par}`, 2);
+    this.holeTime = 0;
+    this.accumulator = 0;
+    this.sink = 0;
+    this.flagLift = 0;
+    this.lastPower = null;
+    this.power = 0.5;
+    this.angle = Math.atan2(hole.cup.y - hole.tee.y, hole.cup.x - hole.tee.x);
+    this.heading = this.angle;
+    this.bumperFlash = (hole.bumpers ?? []).map(() => 0);
+    this.dragAnchor = null;
+    this.dragPointer = null;
+    this.bufferedPutt = -1;
+    this.message = { title: `Hole ${index + 1}: ${hole.name}`, sub: `Par ${hole.par}. ${hole.tip}`, time: 3.2 };
   }
 
-  private showMessage(text: string, duration: number): void {
-    this.messageText = text;
-    this.messageTimer = duration;
+  private sound(name: SfxName, volume = 1, x = 400): void {
+    play(this.services, name, volume, (x - 400) / 600);
   }
+
+  // ------------------------------------------------------------ update --
 
   protected onUpdate(dt: number): void {
-    // Update timers
-    if (this.messageTimer > 0) {
-      this.messageTimer -= dt;
+    this.clock += dt;
+    this.stateTime += dt;
+    this.press.update(this.services.input, CODES, dt);
+    // Nothing held on the way in counts, so the Start button cannot tee off.
+    if (!this.armed) {
+      if (!this.press.pointerDown() && !CODES.some(c => this.press.isDown(c))) this.armed = true;
     }
-    
-    if (this.celebrationTimer > 0) {
-      this.celebrationTimer -= dt;
-    }
-    
-    // Update screen shake
-    if (this.screenShake.intensity > 0) {
-      this.screenShake.x = (Math.random() - 0.5) * this.screenShake.intensity * 10;
-      this.screenShake.y = (Math.random() - 0.5) * this.screenShake.intensity * 10;
-      this.screenShake.intensity *= 0.9;
-      if (this.screenShake.intensity < 0.01) {
-        this.screenShake.intensity = 0;
-        this.screenShake.x = 0;
-        this.screenShake.y = 0;
-      }
-    }
-    
-    // Update particles
+    if (this.message.time > 0) this.message.time -= dt;
+    this.flash = Math.max(0, this.flash - dt * 2.5);
+    this.shake.update(dt);
     this.particles.update(dt);
-    
-    // Update wind
-    this.wind.update(dt);
-    
-    // Phase-specific updates
-    switch (this.phase) {
-      case 'aiming':
-        this.updateAiming(dt);
+    for (let i = 0; i < this.bumperFlash.length; i++) this.bumperFlash[i] = Math.max(0, this.bumperFlash[i] - dt * 5);
+
+    switch (this.state) {
+      case 'title':
+        this.updateTitle();
+        this.advance(dt);
         break;
-      case 'rolling':
-        this.updateRolling(dt);
+      case 'aim':
+        this.updateAim(dt);
         break;
-      case 'sinking':
-        this.updateSinking(dt);
+      case 'roll':
+        if (this.armed && this.press.anyJustPressed(CONFIRM)) this.bufferedPutt = this.clock;
+        this.advance(this.hitStop.filter(dt));
         break;
-      case 'nextHole':
-        this.updateNextHole(dt);
+      case 'water':
+        this.advance(dt);
+        if (this.stateTime > 0.9) this.dropBall();
         break;
-      case 'stats':
-        this.updateStats(dt);
+      case 'holed':
+        this.advance(dt);
+        this.sink = Math.min(1, this.sink + dt * 1.7);
+        if (this.stateTime > 1.7 || (this.stateTime > 0.7 && this.confirmed())) this.openCard();
         break;
-      case 'complete':
-        this.updateComplete(dt);
+      case 'card':
+        this.updateCard();
+        break;
+      case 'end':
+        if (this.stateTime > 1 && this.confirmed(FINISH)) {
+          this.sound('tap');
+          this.endGameOutcome = 'completed';
+          this.finishRun();
+        }
         break;
     }
+
+    const near = Math.hypot(this.ball.x - this.geometry.cup.x, this.ball.y - this.geometry.cup.y) < 70 || this.ball.sunk;
+    this.flagLift += ((near ? 1 : 0) - this.flagLift) * Math.min(1, dt * 8);
   }
 
-  private updateAiming(dt: number): void {
-    void dt;
-    // Update aim indicator if dragging
-    if (this.isDragging && this.dragStart && this.dragCurrent) {
-      const dx = this.dragStart.x - this.dragCurrent.x;
-      const dy = this.dragStart.y - this.dragCurrent.y;
-      const power = Math.min(Math.sqrt(dx * dx + dy * dy), 200);
-      const angle = Math.atan2(dy, dx);
-      
-      this.aimIndicator.update(this.ball.x, this.ball.y, angle, power / 200);
-    }
+  /** Space, Enter, or a press on `box` (anywhere when no box is given). */
+  private confirmed(box?: typeof FINISH): boolean {
+    if (!this.armed) return false;
+    if (this.press.anyJustPressed(CONFIRM)) return true;
+    return this.press.pointerJustPressed() && (!box || inBox(this.press.pointerPosition(), box));
   }
 
-  private updateRolling(dt: number): void {
-    // Safety check - if ball has invalid position, reset it
-    if (isNaN(this.ball.x) || isNaN(this.ball.y) || 
-        isNaN(this.ball.vx) || isNaN(this.ball.vy)) {
-      const course = COURSES[this.currentHole];
-      this.ball.x = course.startX;
-      this.ball.y = course.startY;
-      this.ball.vx = 0;
-      this.ball.vy = 0;
-      this.phase = 'aiming';
-      return;
+  private updateTitle(): void {
+    if (!this.armed) return;
+    const points = savedMedalPoints(this.save);
+    const move =
+      (this.press.anyJustPressed(['ArrowRight', 'KeyD']) ? 1 : 0) -
+      (this.press.anyJustPressed(['ArrowLeft', 'KeyA']) ? 1 : 0);
+    if (move) {
+      this.focusBall = (this.focusBall + move + BALL_SKINS.length) % BALL_SKINS.length;
+      this.chooseBall(this.focusBall, points);
     }
-    
-    // Check if ball is already stopped BEFORE applying any forces
-    if (this.ball.isStopped()) {
-      // Ball has come to rest - lock it in place and switch to aiming
-      this.ball.vx = 0;
-      this.ball.vy = 0;
-      this.phase = 'aiming';
-      this.particles.emit(this.ball.x, this.ball.y, 3, '#ffffff', 'dust');
-      return;
-    }
-    
-    // Only apply wind when ball is moving fast enough
-    const speed = this.ball.getSpeed();
-    if (speed > 3) {
-      const windForce = this.wind.getForce();
-      // Scale wind effect based on speed - less effect when nearly stopped
-      const windScale = Math.min(1, speed / 100);
-      this.ball.vx += windForce.x * dt * windScale;
-      this.ball.vy += windForce.y * dt * windScale;
-    }
-    
-    // Update physics
-    const collision = this.physics.updateBall(this.ball, dt, this.obstacles);
-    
-    if (collision.hitWall) {
-      this.services?.audio?.playSound?.('bounce');
-      if (collision.hitX !== undefined && collision.hitY !== undefined) {
-        this.particles.emit(collision.hitX, collision.hitY, 5, '#8B4513', 'burst');
+    if (this.press.pointerJustPressed()) {
+      const at = this.press.pointerPosition();
+      const picked = SKIN_BOXES.findIndex(b => inBox(at, b));
+      if (picked >= 0) {
+        this.focusBall = picked;
+        this.chooseBall(picked, points);
+        return;
       }
-    }
-    
-    if (collision.hitObstacle && collision.obstacle) {
-      const obs = collision.obstacle;
-      switch (obs.type) {
-        case 'water':
-          this.handleWaterHazard();
-          return;
-        case 'sand':
-          // Sand slows ball significantly (extra friction applied in physics)
-          this.particles.emit(this.ball.x, this.ball.y, 3, '#F4D03F', 'dust');
-          break;
-        case 'bumper':
-          this.screenShake.intensity = 0.3;
-          this.services?.audio?.playSound?.('bounce');
-          this.particles.emit(this.ball.x, this.ball.y, 8, '#FF6B6B', 'burst');
-          this.pickups += 5; // Bonus coins for bumper hits
-          break;
-      }
-    }
-    
-    // Check if ball is in hole
-    const holeResult = this.hole.checkBall(this.ball);
-    if (holeResult.sinking) {
-      this.phase = 'sinking';
-      this.services?.audio?.playSound?.('hole');
+      if (inBox(at, TEE_OFF)) this.teeOff();
       return;
-    } else if (holeResult.nearMiss) {
-      // Ball was close but too fast
-      this.particles.emit(this.hole.x, this.hole.y, 3, '#FFD700', 'sparkle');
     }
+    if (this.press.anyJustPressed(CONFIRM)) this.teeOff();
   }
 
-  private handleWaterHazard(): void {
-    this.services?.audio?.playSound?.('splash');
-    this.particles.emit(this.ball.x, this.ball.y, 20, '#4A90D9', 'splash');
-    this.screenShake.intensity = 0.5;
-    
-    // Penalty stroke
-    this.strokes++;
-    
-    // Reset ball to start position
-    const course = COURSES[this.currentHole];
-    this.ball.x = course.startX;
-    this.ball.y = course.startY;
-    this.ball.vx = 0;
-    this.ball.vy = 0;
-    this.ball.sinkProgress = 0;
-    
-    this.showMessage('Water Hazard! +1 Stroke', 1.5);
-    
-    // Small delay before allowing next shot
-    setTimeout(() => {
-      this.phase = 'aiming';
-    }, 500);
-  }
-
-  private updateSinking(dt: number): void {
-    // Animate ball sinking into hole
-    this.ball.sinkProgress += dt * 2;
-    
-    if (this.ball.sinkProgress >= 1) {
-      this.completeHole();
-    }
-  }
-
-  private completeHole(): void {
-    const course = COURSES[this.currentHole];
-    const par = course.par;
-    const score = this.strokes - par;
-    
-    // Calculate bonus coins
-    let bonusCoins = 0;
-    let message = '';
-    
-    if (this.strokes === 1) {
-      message = '🎉 HOLE IN ONE! 🎉';
-      bonusCoins = 100;
-      this.celebrationTimer = 3;
-      this.screenShake.intensity = 1;
-      this.particles.emit(this.hole.x, this.hole.y, 50, '#FFD700', 'celebration');
-      this.services?.audio?.playSound?.('win');
-    } else if (score <= -2) {
-      message = '🦅 EAGLE!';
-      bonusCoins = 50;
-      this.celebrationTimer = 2;
-      this.particles.emit(this.hole.x, this.hole.y, 30, '#C0C0C0', 'celebration');
-    } else if (score === -1) {
-      message = '🐦 Birdie!';
-      bonusCoins = 25;
-      this.particles.emit(this.hole.x, this.hole.y, 20, '#90EE90', 'celebration');
-    } else if (score === 0) {
-      message = 'Par';
-      bonusCoins = 10;
-    } else if (score === 1) {
-      message = 'Bogey';
-      bonusCoins = 5;
-    } else if (score === 2) {
-      message = 'Double Bogey';
-      bonusCoins = 2;
+  private chooseBall(index: number, points: number): void {
+    const skin = BALL_SKINS[index];
+    if (points >= skin.needs) {
+      this.save.ball = skin.id;
+      golfSave.store(this.save);
+      this.sound('tap');
     } else {
-      message = `+${score}`;
-      bonusCoins = 1;
+      this.sound('oh', 0.6);
     }
-    
-    this.coinsThisRound += bonusCoins;
-    this.pickups += bonusCoins;
-    this.totalStrokes += this.strokes;
-    this.strokesPerHole.push(this.strokes);
-    
-    this.showMessage(`${message} (${this.strokes} strokes)`, 2);
-    this.phase = 'nextHole';
   }
 
-  private nextHoleTimer: number = 0;
-  
-  private updateNextHole(dt: number): void {
-    this.nextHoleTimer += dt;
-    
-    if (this.nextHoleTimer >= 2.5) {
-      this.nextHoleTimer = 0;
-      this.currentHole++;
-      
-      if (this.currentHole >= COURSES.length) {
-        // Game complete - go to stats screen first
-        this.finishGame();
-      } else {
-        this.setupHole(this.currentHole);
+  private teeOff(): void {
+    this.sound('great', 0.8);
+    this.loadHole(0);
+    this.setState('aim');
+    this.armed = false;
+  }
+
+  private updateAim(dt: number): void {
+    this.advance(dt);
+    // A moving part knocked the resting ball: watch it go, no stroke counted.
+    if (!this.ball.rest) {
+      this.dragAnchor = this.dragPointer = null;
+      this.setState('roll');
+      return;
+    }
+    if (!this.armed) return;
+    const p = this.press;
+    if (p.justPressed('KeyC')) this.togglePeek();
+    if (this.peeking) {
+      if (p.pointerJustPressed() || p.anyJustPressed(CONFIRM)) this.togglePeek();
+      return;
+    }
+
+    if (p.pointerJustPressed()) {
+      const at = p.pointerPosition();
+      if (inBox(at, HUD_CARD_BUTTON)) {
+        this.togglePeek();
+        return;
+      }
+      // Press near the ball to pull from it, or anywhere to drag from there.
+      const nearBall = Math.hypot(at.x - this.ball.x, at.y - this.ball.y) < 34;
+      this.dragAnchor = nearBall ? { x: this.ball.x, y: this.ball.y } : at;
+      this.dragPointer = at;
+      this.dragRestore = { angle: this.angle, power: this.power };
+      this.message.time = Math.min(this.message.time, 0.3);
+    }
+    if (this.dragAnchor) {
+      const at = p.pointerPosition();
+      this.dragPointer = at;
+      const dx = this.dragAnchor.x - at.x;
+      const dy = this.dragAnchor.y - at.y;
+      const len = Math.hypot(dx, dy);
+      if (p.rightJustPressed()) {
+        this.cancelDrag();
+        return;
+      }
+      if (len > DRAG_DEAD) {
+        this.angle = Math.atan2(dy, dx);
+        this.setPower(Math.min(1, 0.04 + ((len - DRAG_DEAD) / DRAG_FULL) * 0.96));
+      }
+      if (!p.pointerDown()) {
+        if (len > DRAG_DEAD) this.putt();
+        else this.cancelDrag();
+      }
+      return;
+    }
+
+    const turn = (p.isDown('ArrowRight') || p.isDown('KeyD') ? 1 : 0) - (p.isDown('ArrowLeft') || p.isDown('KeyA') ? 1 : 0);
+    const push = (p.isDown('ArrowUp') || p.isDown('KeyW') ? 1 : 0) - (p.isDown('ArrowDown') || p.isDown('KeyS') ? 1 : 0);
+    const fine = p.isDown('ShiftLeft') || p.isDown('ShiftRight') ? 0.25 : 1;
+    const tapped = p.anyJustPressed(['ArrowRight', 'KeyD', 'ArrowLeft', 'KeyA', 'ArrowUp', 'KeyW', 'ArrowDown', 'KeyS']);
+    if (turn || push) {
+      this.message.time = Math.min(this.message.time, 0.3);
+      // A tap is one small step; holding speeds up.
+      this.keyHeld = tapped ? 0 : this.keyHeld + dt;
+      const ramp = Math.max(0, Math.min(1, (this.keyHeld - 0.2) / 0.8));
+      if (turn) {
+        this.angle += turn * fine * (tapped ? Math.PI / 180 : this.keyHeld > 0.2 ? (0.35 + ramp * 1.6) * dt : 0);
+      }
+      if (push) {
+        this.setPower(this.power + push * fine * (tapped ? 0.01 : this.keyHeld > 0.2 ? (0.2 + ramp * 0.3) * dt : 0));
       }
     }
+    const buffered = this.bufferedPutt >= 0 && this.clock - this.bufferedPutt <= BUFFER;
+    this.bufferedPutt = -1;
+    if (p.anyJustPressed(CONFIRM) || buffered) this.putt();
   }
 
-  private updateComplete(dt: number): void {
-    void dt;
-    // Game is over, just show final score
+  private togglePeek(): void {
+    this.peeking = !this.peeking;
+    this.sound('tap');
   }
 
-  private finishGame(): void {
-    // Calculate total score vs par
-    const totalPar = COURSES.reduce((sum, c) => sum + c.par, 0);
-    const scoreVsPar = this.totalStrokes - totalPar;
-    
-    // Calculate bonus coins
-    if (scoreVsPar < 0) {
-      this.coinsThisRound += Math.abs(scoreVsPar) * 20;
+  private setPower(value: number): void {
+    const next = Math.max(0.04, Math.min(1, value));
+    if (Math.floor(next * 10) !== Math.floor(this.power * 10)) this.sound('tick', 0.5 + next * 0.5);
+    this.power = next;
+  }
+
+  private cancelDrag(): void {
+    this.angle = this.dragRestore.angle;
+    this.power = this.dragRestore.power;
+    this.dragAnchor = this.dragPointer = null;
+  }
+
+  private putt(): void {
+    this.dragAnchor = this.dragPointer = null;
+    this.lastSpot = { x: this.ball.x, y: this.ball.y };
+    this.lastPower = this.power;
+    this.heading = this.angle;
+    strike(this.ball, this.angle, this.power);
+    this.strokes++;
+    this.message.time = 0;
+    this.sound('putt', 0.5 + this.power * 0.5, this.ball.x);
+    this.burst(this.ball.x, this.ball.y, 8, 4, ['#ffffff', '#e9ffd8'], 90);
+    if (this.power > 0.8) this.shake.add(0.18);
+    this.setState('roll');
+  }
+
+  /** Fixed-step simulation, so play matches the solver exactly. */
+  private advance(dt: number): void {
+    this.accumulator += dt;
+    const events: SimEvent[] = [];
+    while (this.accumulator >= STEP) {
+      this.accumulator -= STEP;
+      stepBall(this.course, this.ball, this.holeTime, events);
+      this.holeTime += STEP;
+      if (events.length) {
+        for (const e of events) this.onEvent(e);
+        const ended = events.some(e => e.kind === 'water' || e.kind === 'sink');
+        events.length = 0;
+        if (ended) break;
+      }
     }
-    
-    // Award coins
-    this.score = Math.max(0, (totalPar * 100) - (this.totalStrokes * 10) + this.coinsThisRound);
-    this.pickups = this.coinsThisRound;
-    
-    // Extended game data for achievements
-    this.extendedGameData = {
-      holesCompleted: this.currentHole,
-      totalStrokes: this.totalStrokes,
-      scoreVsPar,
-      strokesPerHole: this.strokesPerHole,
-      holeInOnes: this.strokesPerHole.filter(s => s === 1).length,
+    if (this.state === 'roll') {
+      const speed = Math.hypot(this.ball.vx, this.ball.vy);
+      if (speed > 30) this.heading = Math.atan2(this.ball.vy, this.ball.vx);
+      this.rollSound -= dt;
+      if (speed > 50 && this.ball.air <= 0 && this.ball.pipe < 0 && this.rollSound <= 0) {
+        this.services.audio?.playSfx?.(ROLL_SOUND, { volume: Math.min(1, speed / 500), rate: 0.8 + speed / 900 });
+        this.rollSound = 0.11;
+      }
+      if (this.ball.rest && !this.ball.sunk) this.onRest();
+    }
+  }
+
+  private onEvent(e: SimEvent): void {
+    const hard = Math.min(1, e.power / 500);
+    switch (e.kind) {
+      case 'wall':
+        this.sound('wall', 0.25 + hard * 0.75, e.x);
+        this.burst(e.x, e.y, Math.round(2 + hard * 6), 3, ['#fff6d8'], 70);
+        break;
+      case 'bumper':
+        if (e.index !== undefined) this.bumperFlash[e.index] = 1;
+        this.sound('bumper', 0.4 + hard * 0.6, e.x);
+        this.burst(e.x, e.y, 10, 3, ['#ffe066', '#ffffff', THEMES[this.geometry.theme].accent], 150);
+        this.shake.add(0.2);
+        if (e.power > 260) this.hitStop.trigger(0.03);
+        break;
+      case 'mechanism':
+        this.sound('mechanism', 0.4 + hard * 0.6, e.x);
+        this.burst(e.x, e.y, 6, 3, ['#fff0c0'], 110);
+        this.shake.add(0.15);
+        break;
+      case 'sand':
+        this.sound('sand', 0.9, e.x);
+        this.burst(e.x, e.y, 16, 2, ['#f2d28c', '#d9b263', '#fff0c4'], 110);
+        break;
+      case 'jump':
+        this.sound('jump', 1, e.x);
+        break;
+      case 'land':
+        this.sound('land', 0.8, e.x);
+        this.burst(e.x, e.y, 10, 2, ['#cde9b0', '#ffffff'], 80);
+        this.shake.add(0.2);
+        break;
+      case 'lip':
+        this.sound('lip', 1, e.x);
+        this.message = { title: 'Lipped out!', sub: '', time: 0.9 };
+        this.shake.add(0.15);
+        break;
+      case 'hop':
+        this.sound('lip', 0.6, e.x);
+        break;
+      case 'tunnelIn':
+        this.sound('tunnelIn', 1, e.x);
+        break;
+      case 'tunnelOut':
+        this.sound('tunnelOut', 1, e.x);
+        this.burst(e.x, e.y, 8, 3, ['#ffffff'], 100);
+        break;
+      case 'water':
+        this.splash(e.x, e.y);
+        break;
+      case 'sink':
+        this.holeOut();
+        break;
+      case 'rest':
+        break;
+    }
+  }
+
+  private splash(x: number, y: number): void {
+    this.sound('splash', 1, x);
+    this.burst(x, y, 30, 1, ['#bfeaff', '#ffffff', '#5fc0ec'], 170);
+    this.particles.spawn({ x, y, life: 0.8, size: 34, kind: 5, color: '#e6f8ff' });
+    this.shake.add(0.35);
+    this.strokes++;
+    this.waterBalls++;
+    this.message = { title: 'Splash!', sub: 'One stroke penalty, play it again', time: 1.8 };
+    this.ball.x = -100;
+    this.ball.y = -100;
+    this.ball.rest = true;
+    this.setState('water');
+  }
+
+  private dropBall(): void {
+    const rolled = this.ball.travel;
+    this.ball = newBall(this.lastSpot);
+    this.ball.travel = rolled;
+    if (this.strokes >= STROKE_LIMIT) this.holeOut(true);
+    else this.setState('aim');
+  }
+
+  private onRest(): void {
+    this.sound('tick', 0.3, this.ball.x);
+    if (this.strokes >= STROKE_LIMIT) {
+      this.holeOut(true);
+      return;
+    }
+    // Aim at where the cup lies; how to get there is the player's puzzle.
+    const cup = this.geometry.cup;
+    this.angle = Math.atan2(cup.y - this.ball.y, cup.x - this.ball.x);
+    this.setState('aim');
+  }
+
+  private holeOut(pickedUp = false): void {
+    const par = this.geometry.par;
+    const strokes = pickedUp ? STROKE_LIMIT : this.strokes;
+    this.strokes = strokes;
+    this.card.push(strokes);
+    this.pickups += holePickups(strokes, par);
+    const better = recordHole(this.save, this.hole, strokes);
+    golfSave.store(this.save);
+    this.bestLabel = better;
+    this.sink = pickedUp ? 1 : 0;
+    this.score = roundScore(this.card, PARS, this.pickups);
+    this.report(false);
+    this.setState('holed');
+    const title = pickedUp ? 'Picked up' : holeName(strokes, par);
+    this.message = {
+      title,
+      sub: pickedUp ? `Stroke limit: ${STROKE_LIMIT}` : `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'}${better ? ', your best here' : ''}`,
+      time: 1.7,
     };
-    
-    // Show stats screen first (user must click to continue to game over)
-    this.phase = 'stats';
+    if (pickedUp) {
+      this.sound('oh');
+      return;
+    }
+    const cup = this.geometry.cup;
+    this.sound('cup', 1, cup.x);
+    const diff = strokes - par;
+    if (strokes === 1 || diff <= -2) {
+      this.sound('ace', 1, cup.x);
+      this.burst(cup.x, cup.y, 110, 0, CONFETTI, 330);
+      this.flash = 1;
+      this.shake.add(0.5);
+    } else if (diff === -1) {
+      this.sound('great', 1, cup.x);
+      this.burst(cup.x, cup.y, 60, 0, CONFETTI, 260);
+      this.shake.add(0.25);
+    } else if (diff === 0) {
+      this.sound('nice', 1, cup.x);
+      this.burst(cup.x, cup.y, 24, 0, CONFETTI, 180);
+    } else {
+      this.sound('oh', 0.7);
+    }
   }
 
-  private updateStats(dt: number): void {
-    void dt;
-    // Check for click/tap to continue
-    const input = this.services?.input;
-    if (input) {
-      if (input.isKeyPressed('Space') || input.isKeyPressed('Enter') || 
-          input.isMousePressed?.() || input.isTouchActive?.()) {
-        this.phase = 'complete';
-        this.endGame();
-      }
+  private openCard(): void {
+    this.message.time = 0;
+    this.setState('card');
+    this.sound('stamp');
+    this.armed = false;
+  }
+
+  private updateCard(): void {
+    if (this.stateTime < 0.45 || !this.confirmed()) return;
+    this.sound('tap');
+    this.armed = false;
+    if (this.card.length >= HOLES.length) {
+      this.finishRound();
+      return;
     }
+    this.loadHole(this.hole + 1);
+    this.setState('aim');
+  }
+
+  private finishRound(): void {
+    const t = totals(this.card, PARS);
+    const before = savedMedalPoints({ ...this.save, best: this.save.best.map((b, i) => (b === this.card[i] ? 0 : b)) });
+    this.pickups += underParPickups(t.strokes, TOTAL_PAR);
+    this.score = roundScore(this.card, PARS, this.pickups);
+    this.newBestRound = recordRound(this.save, t.strokes);
+    golfSave.store(this.save);
+    const after = savedMedalPoints(this.save);
+    this.unlocked = [...BALL_SKINS].reverse().find(s => s.needs > before && s.needs <= after)?.name ?? null;
+    this.report(true);
+    this.setState('end');
+    this.sound(t.strokes <= t.par ? 'ace' : 'great');
+    if (t.strokes <= t.par) this.burst(400, 100, 120, 0, CONFETTI, 360);
+  }
+
+  /** Metrics for achievements; kept current so an early exit still counts. */
+  private report(complete: boolean): void {
+    const t = totals(this.card, PARS);
+    this.extendedGameData = {
+      holesCompleted: t.holes,
+      totalStrokes: t.strokes,
+      scoreVsPar: t.strokes - t.par,
+      strokesPerHole: [...this.card],
+      holeInOnes: t.holeInOnes,
+      golfBirdies: t.birdies,
+      golfGolds: t.golds,
+      golfMedalPoints: t.medalPoints,
+      golfRounds: complete ? 1 : 0,
+      golfUnderPar: complete ? Math.max(0, t.par - t.strokes) : 0,
+      golfDryRounds: complete && this.waterBalls === 0 ? 1 : 0,
+    };
+  }
+
+  private burst(x: number, y: number, n: number, kind: number, colors: readonly string[], speed: number): void {
+    const calm = getPlayerSettings().reducedMotion;
+    const count = calm ? Math.ceil(n / 3) : n;
+    for (let i = 0; i < count; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const v = speed * (0.25 + this.rng() * 0.75);
+      this.particles.spawn({
+        x,
+        y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v - (kind === 0 ? 120 : 0),
+        life: kind === 0 ? 0.9 + this.rng() * 0.8 : 0.3 + this.rng() * 0.4,
+        size: kind === 0 ? 4 + this.rng() * 4 : 1.5 + this.rng() * 2.5,
+        rotation: this.rng() * 6,
+        spin: (this.rng() - 0.5) * 14,
+        gravity: kind === 0 ? 300 : kind === 1 ? 260 : 0,
+        drag: kind === 0 ? 1.6 : 3,
+        color: colors[Math.floor(this.rng() * colors.length)],
+        kind,
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ render --
+
+  private ensureLayer(): void {
+    const scale = Math.max(1, Math.min(2, this.ctx.getTransform?.().a ?? 1));
+    const key = `${this.hole}`;
+    if (this.layerKey === key) return;
+    this.layerKey = key;
+    this.layer = paintCourse(this.geometry, this.hole, Math.max(2, scale));
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
-    // For stats and complete phases, render a clean background instead of the course
-    if (this.phase === 'stats' || this.phase === 'complete') {
-      // Draw a nice gradient background
-      const gradient = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
-      gradient.addColorStop(0, '#1a472a');
-      gradient.addColorStop(0.5, '#0d2818');
-      gradient.addColorStop(1, '#061a0f');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-      
-      // Render UI (stats screen or complete screen)
-      this.renderGameUI(ctx);
-      return;
-    }
-    
-    // Apply screen shake
+    this.ensureLayer();
+    const hole = this.geometry;
+    const theme = THEMES[hole.theme];
+    const calm = getPlayerSettings().reducedMotion;
+    const t = calm ? 0 : this.clock;
+
     ctx.save();
-    ctx.translate(this.screenShake.x, this.screenShake.y);
-    
-    // Render course background
-    const course = COURSES[this.currentHole];
-    if (course) {
-      this.courseRenderer.render(ctx, course);
+    this.shake.apply(ctx);
+    if (this.layer) ctx.drawImage(this.layer, 0, 0, 800, 600);
+    else {
+      ctx.fillStyle = theme.ground;
+      ctx.fillRect(0, 0, 800, 600);
     }
-    
-    // Render obstacles
-    for (const obstacle of this.obstacles) {
-      obstacle.render(ctx);
+    drawWater(ctx, hole, t);
+    drawSlopeFlow(ctx, hole, t);
+    drawTunnels(ctx, hole, theme, t);
+    drawBumpers(ctx, hole, theme, this.bumperFlash);
+    drawCup(ctx, hole.cup, theme, t, this.flagLift);
+    // A ball in flight passes over the toys.
+    const flying = this.ball.air > 0;
+    if (!flying) this.drawTheBall(ctx);
+    drawMechanisms(ctx, hole, theme, this.holeTime);
+    if (flying) this.drawTheBall(ctx);
+    if (this.state === 'aim' && !this.peeking) {
+      drawAim(
+        ctx,
+        this.ball,
+        {
+          angle: this.angle,
+          power: this.power,
+          last: this.lastPower,
+          dragging: this.dragAnchor !== null,
+          pointer: this.dragPointer,
+        },
+        monoFont(20, 800),
+        t
+      );
+      if (this.hole === 0 && this.strokes === 0 && !this.dragAnchor) this.drawCoach(ctx);
     }
-    
-    // Render hole
-    if (this.hole) {
-      this.hole.render(ctx);
-    }
-    
-    // Render ball (unless sinking complete)
-    if (this.ball && this.ball.sinkProgress < 1) {
-      this.ball.render(ctx);
-    }
-    
-    // Render aim indicator
-    if (this.phase === 'aiming' && this.isDragging) {
-      this.aimIndicator.render(ctx);
-    }
-    
-    // Render particles
-    this.particles.render(ctx);
-    
-    // Render wind indicator
-    this.wind.render(ctx, 50, 80);
-    
+    this.drawParticles(ctx);
     ctx.restore();
-    
-    // Render UI (not affected by shake)
-    this.renderGameUI(ctx);
-  }
 
-  private renderGameUI(ctx: CanvasRenderingContext2D): void {
-    // Handle stats and complete phases separately - they don't need course data
-    if (this.phase === 'stats') {
-      this.renderStatsScreen(ctx);
+    if (this.state === 'title') {
+      drawTitle(ctx, t, savedMedalPoints(this.save), this.save.bestRound, this.save.ball, this.focusBall, this.press.isTouch());
       return;
     }
-    
-    if (this.phase === 'complete') {
-      this.renderCompleteScreen(ctx);
+    if (this.state === 'end') {
+      drawRoundEnd(ctx, this.card, this.save.best, this.pickups, this.newBestRound, this.unlocked, this.stateTime);
+      this.drawParticles(ctx);
       return;
     }
-    
-    const course = COURSES[this.currentHole];
-    if (!course) return;
-    
-    // Top bar background
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-    ctx.fillRect(0, 0, this.canvas.width, 50);
-    
-    // Hole number
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 20px Arial';
-    ctx.textAlign = 'left';
-    ctx.fillText(`Hole ${this.currentHole + 1}/9`, 15, 32);
-    
-    // Par
-    ctx.fillStyle = '#90EE90';
-    ctx.font = '16px Arial';
-    ctx.fillText(`Par ${course.par}`, 120, 32);
-    
-    // Strokes
+
+    const played = totals(this.card, PARS);
+    drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, this.pickups * 10);
+
+    if (this.flash > 0) {
+      ctx.fillStyle = `rgba(255, 244, 190, ${flashAlpha(this.flash * 0.45)})`;
+      ctx.fillRect(0, 0, 800, 600);
+    }
+    if (this.state === 'card' || this.peeking) this.drawCard(ctx);
+    else if (this.message.time > 0) {
+      const y = this.state === 'holed' || this.state === 'water' ? 300 : hole.tee.y > 330 ? 128 : 512;
+      banner(ctx, this.message.title, this.message.sub, y, this.message.time * 3);
+    }
+  }
+
+  private drawTheBall(ctx: CanvasRenderingContext2D): void {
+    if (this.state === 'holed' && this.sink >= 1) return;
+    drawBall(ctx, this.ball, this.skin, this.sink, this.geometry.cup, this.heading);
+  }
+
+  /** A ghost finger showing the pull, until the first putt. */
+  private drawCoach(ctx: CanvasRenderingContext2D): void {
+    const k = (this.clock % 2) / 2;
+    const pull = Math.min(1, k * 1.6);
+    const x = this.ball.x - 20 - pull * 70;
+    const y = this.ball.y + 34 + pull * 6;
+    ctx.globalAlpha = k > 0.85 ? (1 - k) / 0.15 : 0.95;
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 20px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText(`Strokes: ${this.strokes}`, this.canvas.width / 2, 32);
-    
-    // Total score
-    ctx.fillStyle = '#87CEEB';
-    ctx.font = '16px Arial';
-    ctx.textAlign = 'right';
-    const totalPar = COURSES.slice(0, this.currentHole).reduce((s, c) => s + c.par, 0);
-    const diff = this.totalStrokes - totalPar;
-    const diffStr = diff === 0 ? 'E' : (diff > 0 ? `+${diff}` : `${diff}`);
-    ctx.fillText(`Total: ${this.totalStrokes} (${diffStr})`, this.canvas.width - 15, 32);
-    
-    // Coins earned this round
-    ctx.fillStyle = '#FFD700';
-    ctx.font = '14px Arial';
-    ctx.fillText(`💰 ${this.coinsThisRound}`, this.canvas.width - 15, 48);
-    
-    // ===== SCORECARD ON RIGHT SIDE =====
-    this.renderScorecard(ctx);
-    
-    // Message overlay
-    if (this.messageTimer > 0) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-      ctx.fillRect(this.canvas.width / 2 - 150, this.canvas.height / 2 - 40, 300, 80);
-      
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 24px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText(this.messageText, this.canvas.width / 2, this.canvas.height / 2 + 8);
-    }
-    
-    // Celebration effects
-    if (this.celebrationTimer > 0) {
-      // Add sparkle overlay
-      ctx.fillStyle = `rgba(255, 215, 0, ${this.celebrationTimer * 0.1})`;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    }
-    
-    // Instructions on first hole
-    if (this.currentHole === 0 && this.phase === 'aiming' && this.strokes === 0) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-      ctx.fillRect(this.canvas.width / 2 - 120, this.canvas.height - 70, 240, 50);
-      
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '14px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText('Drag from ball to aim', this.canvas.width / 2, this.canvas.height - 48);
-      ctx.fillText('Release to shoot!', this.canvas.width / 2, this.canvas.height - 30);
-    }
-  }
-
-  private renderScorecard(ctx: CanvasRenderingContext2D): void {
-    // Scorecard position (right side of screen - much larger now)
-    const cardX = 500;
-    const cardY = 55;
-    const cardWidth = 260;
-    const cardHeight = 540;
-    
-    // Main card background with gradient effect
-    const bgGradient = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardHeight);
-    bgGradient.addColorStop(0, 'rgba(20, 40, 20, 0.95)');
-    bgGradient.addColorStop(0.5, 'rgba(15, 35, 15, 0.95)');
-    bgGradient.addColorStop(1, 'rgba(10, 30, 10, 0.95)');
-    ctx.fillStyle = bgGradient;
-    
-    // Rounded rectangle for card
-    this.roundRect(ctx, cardX, cardY, cardWidth, cardHeight, 12);
+    ctx.strokeStyle = '#3a2716';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(x - 8, y - 4, 16, 34, 8);
     ctx.fill();
-    
-    // Outer border (gold)
-    ctx.strokeStyle = '#D4AF37';
-    ctx.lineWidth = 3;
-    this.roundRect(ctx, cardX, cardY, cardWidth, cardHeight, 12);
     ctx.stroke();
-    
-    // Inner border (darker gold)
-    ctx.strokeStyle = '#8B7355';
-    ctx.lineWidth = 1;
-    this.roundRect(ctx, cardX + 4, cardY + 4, cardWidth - 8, cardHeight - 8, 10);
-    ctx.stroke();
-    
-    // ===== HEADER SECTION =====
-    const headerHeight = 70;
-    const headerGradient = ctx.createLinearGradient(cardX, cardY, cardX, cardY + headerHeight);
-    headerGradient.addColorStop(0, '#2D5A27');
-    headerGradient.addColorStop(1, '#1E3D1A');
-    ctx.fillStyle = headerGradient;
-    this.roundRectTop(ctx, cardX + 3, cardY + 3, cardWidth - 6, headerHeight, 10);
+    ctx.beginPath();
+    ctx.roundRect(x - 16, y + 18, 34, 28, 12);
     ctx.fill();
-    
-    // Header decorative line
-    ctx.strokeStyle = '#D4AF37';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cardX + 15, cardY + headerHeight + 3);
-    ctx.lineTo(cardX + cardWidth - 15, cardY + headerHeight + 3);
     ctx.stroke();
-    
-    // Golf ball icon in header
-    ctx.beginPath();
-    ctx.arc(cardX + cardWidth / 2, cardY + 25, 12, 0, Math.PI * 2);
-    const ballGrad = ctx.createRadialGradient(cardX + cardWidth / 2 - 3, cardY + 22, 0, cardX + cardWidth / 2, cardY + 25, 12);
-    ballGrad.addColorStop(0, '#ffffff');
-    ballGrad.addColorStop(1, '#cccccc');
-    ctx.fillStyle = ballGrad;
-    ctx.fill();
-    ctx.strokeStyle = '#999';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    
-    // Title text
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 11px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('HACKTIVATE NATIONS', cardX + cardWidth / 2, cardY + 50);
-    
-    ctx.fillStyle = '#90EE90';
-    ctx.font = 'bold 14px Arial';
-    ctx.fillText('⛳ SCORECARD ⛳', cardX + cardWidth / 2, cardY + 67);
-    
-    // ===== COLUMN HEADERS =====
-    const tableTop = cardY + headerHeight + 15;
-    const rowHeight = 38;
-    const col1 = cardX + 25;  // HOLE
-    const col2 = cardX + 70;  // PAR
-    const col3 = cardX + 115; // SCORE
-    const col4 = cardX + 165; // +/-
-    
-    // Column header background
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-    ctx.fillRect(cardX + 8, tableTop - 5, cardWidth - 16, 25);
-    
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 11px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('HOLE', col1, tableTop + 12);
-    ctx.fillText('PAR', col2, tableTop + 12);
-    ctx.fillText('SCORE', col3, tableTop + 12);
-    ctx.fillText('+/-', col4, tableTop + 12);
-    
-    // ===== HOLE ROWS =====
-    const rowsStartY = tableTop + 30;
-    let runningTotal = 0;
-    let runningPar = 0;
-    
-    for (let i = 0; i < 9; i++) {
-      const rowY = rowsStartY + i * rowHeight;
-      const holePar = COURSES[i].par;
-      const holeStrokes = this.strokesPerHole[i];
-      const isCurrentHole = i === this.currentHole;
-      const isCompleted = i < this.strokesPerHole.length;
-      
-      // Alternating row backgrounds
-      if (i % 2 === 0) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-        ctx.fillRect(cardX + 8, rowY - 5, cardWidth - 16, rowHeight - 2);
-      }
-      
-      // Highlight current hole with glowing effect
-      if (isCurrentHole && this.phase !== 'complete' && this.phase !== 'stats') {
-        // Outer glow
-        ctx.fillStyle = 'rgba(255, 215, 0, 0.15)';
-        ctx.fillRect(cardX + 6, rowY - 7, cardWidth - 12, rowHeight + 2);
-        // Inner highlight
-        ctx.fillStyle = 'rgba(255, 215, 0, 0.25)';
-        ctx.fillRect(cardX + 8, rowY - 5, cardWidth - 16, rowHeight - 2);
-        // Left accent bar
-        ctx.fillStyle = '#FFD700';
-        ctx.fillRect(cardX + 8, rowY - 5, 4, rowHeight - 2);
-      }
-      
-      // Hole number (in circle for current hole)
-      if (isCurrentHole && this.phase !== 'complete' && this.phase !== 'stats') {
-        ctx.beginPath();
-        ctx.arc(col1, rowY + 12, 14, 0, Math.PI * 2);
-        ctx.fillStyle = '#FFD700';
-        ctx.fill();
-        ctx.fillStyle = '#000000';
-        ctx.font = 'bold 16px Arial';
-        ctx.fillText(`${i + 1}`, col1, rowY + 17);
-      } else {
-        ctx.fillStyle = isCompleted ? '#ffffff' : '#666666';
-        ctx.font = isCompleted ? 'bold 16px Arial' : '16px Arial';
-        ctx.fillText(`${i + 1}`, col1, rowY + 17);
-      }
-      
-      // Par value
-      ctx.fillStyle = '#90EE90';
-      ctx.font = '16px Arial';
-      ctx.fillText(`${holePar}`, col2, rowY + 17);
-      
-      // Score and +/-
-      if (isCompleted) {
-        const diff = holeStrokes - holePar;
-        runningTotal += holeStrokes;
-        runningPar += holePar;
-        
-        // Score value with background indicator
-        let scoreBg = '#555555';
-        let scoreColor = '#ffffff';
-        if (diff < -1) {
-          scoreBg = '#FFD700'; // Gold for eagle+
-          scoreColor = '#000000';
-        } else if (diff === -1) {
-          scoreBg = '#4CAF50'; // Green for birdie
-          scoreColor = '#ffffff';
-        } else if (diff === 0) {
-          scoreBg = '#2196F3'; // Blue for par
-          scoreColor = '#ffffff';
-        } else if (diff === 1) {
-          scoreBg = '#FF9800'; // Orange for bogey
-          scoreColor = '#000000';
-        } else {
-          scoreBg = '#f44336'; // Red for double+
-          scoreColor = '#ffffff';
-        }
-        
-        // Score circle background
-        ctx.beginPath();
-        ctx.arc(col3, rowY + 12, 14, 0, Math.PI * 2);
-        ctx.fillStyle = scoreBg;
-        ctx.fill();
-        
-        ctx.fillStyle = scoreColor;
-        ctx.font = 'bold 16px Arial';
-        ctx.fillText(`${holeStrokes}`, col3, rowY + 17);
-        
-        // +/- indicator
-        let diffStr: string;
-        if (diff < 0) {
-          ctx.fillStyle = '#4CAF50';
-          diffStr = `${diff}`;
-        } else if (diff === 0) {
-          ctx.fillStyle = '#87CEEB';
-          diffStr = 'E';
-        } else {
-          ctx.fillStyle = '#FF6B6B';
-          diffStr = `+${diff}`;
-        }
-        ctx.font = 'bold 14px Arial';
-        ctx.fillText(diffStr, col4, rowY + 17);
-        
-      } else if (isCurrentHole && this.strokes > 0) {
-        // Current hole in progress
-        ctx.beginPath();
-        ctx.arc(col3, rowY + 12, 14, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 0, 0.3)';
-        ctx.fill();
-        ctx.strokeStyle = '#FFFF00';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        
-        ctx.fillStyle = '#FFFF00';
-        ctx.font = 'bold 16px Arial';
-        ctx.fillText(`${this.strokes}`, col3, rowY + 17);
-        
-        ctx.fillStyle = '#666666';
-        ctx.font = '14px Arial';
-        ctx.fillText('...', col4, rowY + 17);
-      } else {
-        // Not yet played
-        ctx.fillStyle = '#444444';
-        ctx.font = '14px Arial';
-        ctx.fillText('-', col3, rowY + 17);
-        ctx.fillText('-', col4, rowY + 17);
-      }
-    }
-    
-    // ===== TOTALS SECTION =====
-    const totalsY = rowsStartY + 9 * rowHeight + 5;
-    
-    // Divider line
-    ctx.strokeStyle = '#D4AF37';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cardX + 15, totalsY - 10);
-    ctx.lineTo(cardX + cardWidth - 15, totalsY - 10);
-    ctx.stroke();
-    
-    // Totals background
-    ctx.fillStyle = 'rgba(212, 175, 55, 0.15)';
-    ctx.fillRect(cardX + 8, totalsY - 5, cardWidth - 16, 35);
-    
-    // TOTAL label
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 14px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('TOTAL', col1 + 10, totalsY + 17);
-    
-    // Total par
-    const totalPar = COURSES.reduce((s, c) => s + c.par, 0);
-    ctx.fillStyle = '#90EE90';
-    ctx.font = 'bold 16px Arial';
-    ctx.fillText(`${totalPar}`, col2, totalsY + 17);
-    
-    // Total strokes
-    if (this.strokesPerHole.length > 0) {
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 18px Arial';
-      ctx.fillText(`${runningTotal}`, col3, totalsY + 18);
-      
-      // Total +/-
-      const totalDiff = runningTotal - runningPar;
-      if (totalDiff < 0) {
-        ctx.fillStyle = '#4CAF50';
-      } else if (totalDiff === 0) {
-        ctx.fillStyle = '#87CEEB';
-      } else {
-        ctx.fillStyle = '#FF6B6B';
-      }
-      ctx.font = 'bold 16px Arial';
-      const totalDiffStr = totalDiff === 0 ? 'E' : (totalDiff > 0 ? `+${totalDiff}` : `${totalDiff}`);
-      ctx.fillText(totalDiffStr, col4, totalsY + 17);
-    }
-    
-    // ===== FOOTER/LEGEND =====
-    const legendY = totalsY + 45;
-    
-    ctx.fillStyle = '#888888';
-    ctx.font = '9px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('🟡 Eagle  🟢 Birdie  🔵 Par  🟠 Bogey  🔴 Double+', cardX + cardWidth / 2, legendY);
-    
-    // Course name at bottom
-    const course = COURSES[this.currentHole];
-    if (course) {
-      ctx.fillStyle = '#D4AF37';
-      ctx.font = 'italic 11px Arial';
-      ctx.fillText(`"${course.name}"`, cardX + cardWidth / 2, legendY + 18);
-    }
-  }
-
-  // Helper method to draw rounded rectangles
-  private roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  }
-
-  // Helper for rounded top corners only
-  private roundRectTop(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h);
-    ctx.lineTo(x, y + h);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  }
-
-  private renderStatsScreen(ctx: CanvasRenderingContext2D): void {
-    const centerX = this.canvas.width / 2;
-    
-    // Title with decorative elements
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 28px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('⛳ ROUND COMPLETE ⛳', centerX, 50);
-    
-    // Decorative line under title
-    ctx.strokeStyle = '#D4AF37';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(centerX - 150, 60);
-    ctx.lineTo(centerX + 150, 60);
-    ctx.stroke();
-    
-    // Stats card background
-    const cardX = 40;
-    const cardY = 80;
-    const cardWidth = this.canvas.width - 80;
-    const cardHeight = 420;
-    
-    // Card with gradient
-    const cardGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardHeight);
-    cardGrad.addColorStop(0, 'rgba(30, 50, 30, 0.98)');
-    cardGrad.addColorStop(1, 'rgba(20, 35, 20, 0.98)');
-    ctx.fillStyle = cardGrad;
-    this.roundRect(ctx, cardX, cardY, cardWidth, cardHeight, 15);
-    ctx.fill();
-    
-    // Card border
-    ctx.strokeStyle = '#D4AF37';
-    ctx.lineWidth = 3;
-    this.roundRect(ctx, cardX, cardY, cardWidth, cardHeight, 15);
-    ctx.stroke();
-    
-    // Calculate stats
-    const totalPar = COURSES.reduce((s, c) => s + c.par, 0);
-    const scoreVsPar = this.totalStrokes - totalPar;
-    const holeInOnes = this.strokesPerHole.filter(s => s === 1).length;
-    const eagles = this.strokesPerHole.filter((s, i) => s <= COURSES[i].par - 2).length;
-    const birdies = this.strokesPerHole.filter((s, i) => s === COURSES[i].par - 1).length;
-    const pars = this.strokesPerHole.filter((s, i) => s === COURSES[i].par).length;
-    const bogeys = this.strokesPerHole.filter((s, i) => s === COURSES[i].par + 1).length;
-    const doublePlus = this.strokesPerHole.filter((s, i) => s >= COURSES[i].par + 2).length;
-    
-    // Main score display - big and centered
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 64px Arial';
-    ctx.fillText(`${this.totalStrokes}`, centerX, 160);
-    
-    ctx.font = '16px Arial';
-    ctx.fillStyle = '#888888';
-    ctx.fillText('TOTAL STROKES', centerX, 185);
-    
-    // Score vs Par - prominent display
-    ctx.font = 'bold 32px Arial';
-    if (scoreVsPar < 0) {
-      ctx.fillStyle = '#4CAF50';
-      ctx.fillText(`${scoreVsPar} UNDER PAR! 🏆`, centerX, 230);
-    } else if (scoreVsPar === 0) {
-      ctx.fillStyle = '#87CEEB';
-      ctx.fillText('EVEN PAR!', centerX, 230);
-    } else {
-      ctx.fillStyle = '#FF6B6B';
-      ctx.fillText(`+${scoreVsPar} OVER PAR`, centerX, 230);
-    }
-    
-    // Divider
-    ctx.strokeStyle = '#555555';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cardX + 30, 250);
-    ctx.lineTo(cardX + cardWidth - 30, 250);
-    ctx.stroke();
-    
-    // Stats grid - 2 columns, 3 rows
-    const statStartY = 280;
-    const col1X = centerX - 90;
-    const col2X = centerX + 90;
-    const rowSpacing = 55;
-    
-    // Helper function to draw stat
-    const drawStat = (x: number, y: number, label: string, value: number, color: string) => {
-      ctx.fillStyle = color;
-      ctx.font = 'bold 36px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${value}`, x, y);
-      
-      ctx.fillStyle = '#888888';
-      ctx.font = '12px Arial';
-      ctx.fillText(label, x, y + 18);
-    };
-    
-    // Row 1
-    drawStat(col1X, statStartY, 'HOLE-IN-ONES', holeInOnes, holeInOnes > 0 ? '#FFD700' : '#666666');
-    drawStat(col2X, statStartY, 'EAGLES', eagles, eagles > 0 ? '#FFD700' : '#666666');
-    
-    // Row 2
-    drawStat(col1X, statStartY + rowSpacing, 'BIRDIES', birdies, '#4CAF50');
-    drawStat(col2X, statStartY + rowSpacing, 'PARS', pars, '#2196F3');
-    
-    // Row 3
-    drawStat(col1X, statStartY + rowSpacing * 2, 'BOGEYS', bogeys, '#FF9800');
-    drawStat(col2X, statStartY + rowSpacing * 2, 'DOUBLE+', doublePlus, '#f44336');
-    
-    // Divider before coins
-    ctx.strokeStyle = '#D4AF37';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cardX + 30, statStartY + rowSpacing * 2 + 40);
-    ctx.lineTo(cardX + cardWidth - 30, statStartY + rowSpacing * 2 + 40);
-    ctx.stroke();
-    
-    // Coins earned - big display
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 28px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText(`💰 ${this.coinsThisRound} COINS EARNED! 💰`, centerX, statStartY + rowSpacing * 2 + 80);
-    
-    // Continue prompt at bottom
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '18px Arial';
-    const pulse = 0.5 + Math.sin(Date.now() / 300) * 0.5;
-    ctx.globalAlpha = pulse;
-    ctx.fillText('TAP OR CLICK TO CONTINUE', centerX, this.canvas.height - 30);
     ctx.globalAlpha = 1;
-    
-    // Hacktivate Nations branding at bottom of card
-    ctx.fillStyle = '#555555';
-    ctx.font = 'italic 11px Arial';
-    ctx.fillText('HACKTIVATE NATIONS RETRO ARCADE', centerX, cardY + cardHeight - 15);
+    ctx.font = sansFont(21, 900);
+    ctx.textAlign = 'left';
+    ctx.lineWidth = 4;
+    ctx.strokeText('Pull back, let go', this.ball.x - 60, this.ball.y + 104);
+    ctx.fillText('Pull back, let go', this.ball.x - 60, this.ball.y + 104);
   }
 
-  private renderCompleteScreen(ctx: CanvasRenderingContext2D): void {
-    const centerX = this.canvas.width / 2;
-    const centerY = this.canvas.height / 2;
-    
-    // Big thank you message
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 36px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('🏌️ THANKS FOR PLAYING! 🏌️', centerX, centerY - 60);
-    
-    // Final score summary
-    const totalPar = COURSES.reduce((sum, c) => sum + c.par, 0);
-    const scoreVsPar = this.totalStrokes - totalPar;
-    
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '24px Arial';
-    ctx.fillText(`Final Score: ${this.totalStrokes} strokes`, centerX, centerY);
-    
-    if (scoreVsPar < 0) {
-      ctx.fillStyle = '#4CAF50';
-    } else if (scoreVsPar === 0) {
-      ctx.fillStyle = '#87CEEB';
+  private drawCard(ctx: CanvasRenderingContext2D): void {
+    ctx.fillStyle = 'rgba(28, 16, 4, 0.5)';
+    ctx.fillRect(0, 0, 800, 600);
+    const done = this.state === 'card';
+    paper(ctx, { x: 24, y: 80, w: 752, h: done ? 490 : 390 });
+    const last = this.card[this.hole];
+    const title = done ? (last >= STROKE_LIMIT ? 'Picked up' : holeName(last, this.geometry.par)) : 'Scorecard';
+    text(ctx, title, 400, 126, 36, '#3a2716', 'center', 900);
+    text(
+      ctx,
+      done ? `${this.geometry.name}${this.bestLabel ? ' (new best)' : ''}` : `Round ${relative(totals(this.card, PARS).strokes - totals(this.card, PARS).par)}`,
+      400,
+      166,
+      22,
+      '#7d5a35'
+    );
+    scoreTable(ctx, 196, this.card, this.save.best, done ? this.hole : -1, done ? Math.min(1, this.stateTime * 3) : 1);
+    if (done) {
+      medal(ctx, 250, 445, 16, medalFor(last, this.geometry.par));
+      const points = savedMedalPoints(this.save);
+      text(ctx, `${points} of 27 medal points`, 284, 446, 22, '#3a2716', 'left');
+      button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
     } else {
-      ctx.fillStyle = '#FF6B6B';
+      text(ctx, 'Tap or Space to close', 400, 434, 21, '#7d5a35');
     }
-    ctx.font = 'bold 28px Arial';
-    const scoreText = scoreVsPar === 0 ? 'EVEN PAR' : 
-                      (scoreVsPar < 0 ? `${Math.abs(scoreVsPar)} UNDER PAR! 🏆` : `${scoreVsPar} OVER PAR`);
-    ctx.fillText(scoreText, centerX, centerY + 40);
-    
-    // Coins earned
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 22px Arial';
-    ctx.fillText(`💰 ${this.coinsThisRound} Coins`, centerX, centerY + 90);
-    
-    // Branding
-    ctx.fillStyle = '#555555';
-    ctx.font = 'italic 12px Arial';
-    ctx.fillText('HACKTIVATE NATIONS RETRO ARCADE', centerX, this.canvas.height - 30);
   }
 
-  restart(): void {
-    this.currentHole = 0;
-    this.totalStrokes = 0;
-    this.strokesPerHole = [];
-    this.coinsThisRound = 0;
-    this.score = 0;
-    this.pickups = 0;
-    this.phase = 'aiming';
-    this.celebrationTimer = 0;
-    this.messageTimer = 0;
-    this.nextHoleTimer = 0;
-    this.isRunning = true;
-    
-    this.setupHole(0);
+  private drawParticles(ctx: CanvasRenderingContext2D): void {
+    this.particles.forEach((p, t) => {
+      ctx.globalAlpha = Math.min(1, t * 2);
+      ctx.fillStyle = p.color;
+      if (p.kind === 0) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        ctx.restore();
+      } else if (p.kind === 5) {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1.2 - t), 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  protected onRestart(): void {
+    this.save = golfSave.load();
+    this.resetRun();
   }
 
   protected onDestroy(): void {
-    // Remove event listeners
-    this.canvas.removeEventListener('mousedown', this.handlePointerDown.bind(this));
-    this.canvas.removeEventListener('mousemove', this.handlePointerMove.bind(this));
-    this.canvas.removeEventListener('mouseup', this.handlePointerUp.bind(this));
-    this.canvas.removeEventListener('mouseleave', this.handlePointerUp.bind(this));
-    this.canvas.removeEventListener('touchstart', this.handleTouchStart.bind(this));
-    this.canvas.removeEventListener('touchmove', this.handleTouchMove.bind(this));
-    this.canvas.removeEventListener('touchend', this.handleTouchEnd.bind(this));
+    this.layer = null;
+    this.particles.clear();
   }
 }
+
+const CONFETTI = ['#e2493b', '#f2b631', '#2f7de1', '#46a85a', '#ffffff', '#ff7ab0'];
+
+const ROLL_SOUND = {
+  layers: [{ wave: 'noise' as const, attack: 0.02, decay: 0.12, gain: 0.16, filter: { type: 'lowpass' as const, freq: 420 } }],
+};
+
