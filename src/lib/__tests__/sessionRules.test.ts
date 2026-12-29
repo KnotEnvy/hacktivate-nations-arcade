@@ -18,7 +18,7 @@ import {
 } from '@/lib/trustedProgression';
 
 const GAME_IDS = PLAYABLE_GAME_CATALOG.map(game => game.id);
-const CORE = ['score', 'pickups', 'timePlayedMs', 'coinsEarned', 'powerupTypesUsed'];
+const CORE = ['score', 'pickups', 'timePlayedMs', 'coinsEarned', 'earnings', 'powerupTypesUsed'];
 
 describe('the list of what each game reports', () => {
   test('covers all 27 games', () => {

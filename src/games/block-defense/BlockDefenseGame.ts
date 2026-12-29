@@ -5,6 +5,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
+import { copyOwed } from '@/games/shared/save/purse';
 import type { GameManifest } from '@/lib/types';
 import { SiegeAudio, type SfxName } from './audio/sfx';
 import { BLUEPRINTS, type BlueprintId } from './content/blueprints';
@@ -240,7 +241,10 @@ export class BlockDefenseGame extends BaseGame {
   private refreshScore(): void {
     this.score = this.campaign.save.unpaid;
     this.pickups = this.campaign.save.unpaidStars;
-    this.extendedGameData = lifetimeMetrics(this.campaign.save);
+    this.extendedGameData = {
+      ...lifetimeMetrics(this.campaign.save),
+      earnings: copyOwed(this.campaign.save.owed),
+    };
   }
 
   /** The shell has a receipt by now, so what was owed can be cleared. */

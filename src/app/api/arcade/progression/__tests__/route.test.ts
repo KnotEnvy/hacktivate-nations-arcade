@@ -193,6 +193,12 @@ describe('POST /api/arcade/progression', () => {
   });
 
   describe('requests', () => {
+    test('refuse malformed earnings before writing anything', async () => {
+      const { status, database } = await send(run({ earnings: [['a', 50, 10, 0, 0]] }));
+      expect(status).toBe(400);
+      expect(commits(database)).toEqual([]);
+    });
+
     test('need a bearer token', async () => {
       const result = await send(run(), createFakeDatabase(), {});
       expect(result.status).toBe(401);

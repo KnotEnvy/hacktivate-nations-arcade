@@ -3,6 +3,7 @@ import { AVAILABLE_GAMES } from '@/data/Games';
 import { ACHIEVEMENTS } from '@/data/Achievements';
 import { createSupabaseServerClient } from '@/lib/supabase';
 import type { Json } from '@/lib/supabase.types';
+import { payEarnings, toRanges, type PaidEarning } from '@/lib/earnings';
 import { getChallengeTemplate, getDayKey } from '@/lib/challenges';
 import {
   hasImplementedGamesInTier,
@@ -51,9 +52,9 @@ const jsonError = (message: string, status: number) =>
   NextResponse.json({ error: message }, { status });
 
 /** For the owner, in the server log. Players are told in plain words. */
-const reportMissingMigration = (what: string) =>
+const reportMissingMigration = (what: string, migration = '005') =>
   console.error(
-    `[progression] ACTION NEEDED: this database lacks migration 005. ${what} ` +
+    `[progression] ACTION NEEDED: this database lacks migration ${migration}. ${what} ` +
       'See DOCS/SUPABASE-PRODUCTION-RUNBOOK.md.'
   );
 
@@ -72,6 +73,10 @@ const fail = (step: string, error: DbError): never => {
 /** The function is not there yet: 005 has not been applied. */
 const isMissingFunction = (error: DbError | null) =>
   error?.code === 'PGRST202' || error?.code === '42883';
+
+/** The table is not there yet. */
+const isMissingTable = (error: DbError | null) =>
+  error?.code === 'PGRST205' || error?.code === '42P01';
 
 const firstRow = <TRow>(data: TRow | TRow[] | null): TRow | null =>
   Array.isArray(data) ? (data[0] ?? null) : data;
@@ -219,6 +224,30 @@ const loadSnapshot = async (client: Client, userId: string, rows: Rows, since: D
 };
 
 /**
+ * What was already paid of the earnings this run brings, or null before 008.
+ * Read after the player's state: a run recorded in between is then a conflict.
+ */
+const loadPaidEarnings = async (
+  client: Client,
+  userId: string,
+  { gameId, earnings = [] }: TrustedGameSessionInput
+): Promise<PaidEarning[] | null> => {
+  const { data, error } = await client
+    .from('paid_earnings')
+    .select('claim_id, score_paid, pickups_paid')
+    .eq('user_id', userId)
+    .eq('game_id', gameId)
+    .in('claim_id', earnings.map(([id]) => id));
+  if (isMissingTable(error)) return null;
+  if (error) fail('load paid earnings', error);
+  return (data ?? []).map(row => ({
+    claim_id: row.claim_id,
+    score_paid: toRanges(row.score_paid),
+    pickups_paid: toRanges(row.pickups_paid),
+  }));
+};
+
+/**
  * Before 005: save the run the way the previous release did. That function pays
  * no XP and no achievement or challenge coins, so they are held in the player's
  * settings, with this run, for the first run after 005 to pay.
@@ -296,7 +325,7 @@ const commitWithoutMigration = async (
 const recordSession = async (
   client: Client,
   user: User,
-  session: TrustedGameSessionInput & { clientMutationId: string },
+  sent: TrustedGameSessionInput & { clientMutationId: string },
   { arrival, queuedMs }: { arrival: Arrival | null; queuedMs: number },
   rows: Rows
 ) => {
@@ -310,6 +339,10 @@ const recordSession = async (
     const now = new Date();
     const since = playedAt < now ? playedAt : now;
     const snapshot = await loadSnapshot(client, user.id, current, since);
+    // Earnings that waited in a save may have been paid from another copy of it.
+    const known = sent.earnings ? await loadPaidEarnings(client, user.id, sent) : null;
+    const due = known && payEarnings(sent, sent.earnings ?? [], known);
+    const session = due ? { ...sent, score: due.score, pickups: due.pickups } : sent;
     const plan = planSessionCommit(session, snapshot, now, playedAt);
     const held = readHeldRewards(snapshot.settings);
     const pay = releaseHeldRewards(held, plan, now);
@@ -337,10 +370,22 @@ const recordSession = async (
         payout: challengePayout(update.challengeId, snapshot.level),
       })),
     };
-    // 007 labels the run's leaderboard rows; without it the run saves the same.
-    let response = arrival
-      ? await client.rpc('commit_arcade_session_checked', { ...args, _arrival: arrival })
+    // 008 records what this pays of the save's earnings, in the same transaction.
+    let response = due
+      ? await client.rpc('commit_arcade_session_paid', {
+          ...args,
+          _arrival: arrival,
+          _paid: due.paid as unknown as Json,
+        })
       : null;
+    if (sent.earnings && (!response || isMissingFunction(response.error))) {
+      reportMissingMigration('A restored save can be paid twice.', '008');
+      response = null;
+    }
+    // 007 labels the run's leaderboard rows; without it the run saves the same.
+    if (!response && arrival) {
+      response = await client.rpc('commit_arcade_session_checked', { ...args, _arrival: arrival });
+    }
     if (!response || isMissingFunction(response.error)) {
       response = await client.rpc('commit_arcade_session', args);
     }
@@ -368,6 +413,8 @@ const recordSession = async (
       experience: result.experience,
       bonusCoins: result.bonusCoins ?? 0,
       ...(!duplicate && plan.challengesClosed && { challengesClosed: true }),
+      ...(!duplicate &&
+        (session.score < sent.score || session.pickups < sent.pickups) && { alreadyPaid: true }),
       challenges: duplicate
         ? []
         : plan.challengeUpdates.map(({ challengeId, progress, completed }) => ({
