@@ -732,7 +732,7 @@ export class BlockDefenseGame extends BaseGame {
   protected onUpdate(dt: number): void {
     this.time += dt;
     this.audio.update(dt);
-    this.layout();
+    // Input is judged against the buttons as last drawn.
     this.read(dt);
     if (!this.isRunning) return;
 

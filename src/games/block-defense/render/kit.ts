@@ -219,7 +219,8 @@ export function text(
   ctx.font = font[face](s, weight);
   let width = ctx.measureText(value).width;
   if (max && width > max) {
-    s = Math.max(11, Math.floor((size * max) / width));
+    // Never below 13: the floor for anything meant to be read.
+    s = Math.max(13, Math.floor((size * max) / width));
     ctx.font = font[face](s, weight);
     width = ctx.measureText(value).width;
   }

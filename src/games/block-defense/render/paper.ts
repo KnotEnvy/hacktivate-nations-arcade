@@ -407,7 +407,7 @@ function door(ctx: Ctx, cell: number, number: number): void {
   if (number > 0) {
     disc(ctx, x + 9, y + 9, 8, C.cream);
     text(ctx, String(number), x + 9, y + 10, {
-      size: 12,
+      size: 13,
       weight: 800,
       color: C.ink,
       align: 'center',
