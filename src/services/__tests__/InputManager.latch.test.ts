@@ -53,9 +53,7 @@ const touch = (type: string, changed: Finger[], on: Finger[] = []) => {
   const event = new Event(type, { bubbles: true, cancelable: true });
   Object.assign(event, {
     changedTouches: touchList(changed),
-    targetTouches: touchList(
-      type === 'touchstart' ? [...on, ...changed] : on
-    ),
+    targetTouches: touchList(type === 'touchstart' ? [...on, ...changed] : on),
   });
   canvas.dispatchEvent(event);
 };
@@ -79,8 +77,10 @@ function frame(dt = 1 / 60) {
 }
 const frames = (count: number, dt?: number) =>
   Array.from({ length: count }, () => frame(dt));
-const count = (seen: ReturnType<typeof frame>[], what: 'key' | 'down' | 'tapped') =>
-  seen.filter(s => s[what]).length;
+const count = (
+  seen: ReturnType<typeof frame>[],
+  what: 'key' | 'down' | 'tapped'
+) => seen.filter(s => s[what]).length;
 
 describe.each([30, 60])('at %i Hz', hz => {
   const dt = 1 / hz;
