@@ -107,8 +107,8 @@ export function drawDebrief(
     ctx.textBaseline = 'middle';
     ctx.fillStyle = IVORY;
     ctx.fillText(grade, 0, -6);
-    ctx.font = sansFont(15, 800);
-    ctx.fillText(PRAISE[grade], 0, 50);
+    ctx.font = sansFont(20, 800);
+    ctx.fillText(PRAISE[grade], 0, 50, 140);
     ctx.restore();
     ctx.textBaseline = 'alphabetic';
   }
@@ -150,18 +150,18 @@ export function drawHangar(
   ctx.textAlign = 'left';
   ctx.fillStyle = IVORY;
   ctx.fillText('HANGAR', 30, 62);
-  ctx.font = sansFont(17, 600);
+  ctx.font = sansFont(20, 600);
   ctx.fillStyle = FADED;
-  ctx.fillText(`Refit before stage ${w.stage + 1}`, 30, 92);
+  ctx.fillText(`Refit before stage ${w.stage + 1}`, 30, 94);
 
   ctx.font = monoFont(34, 800);
   ctx.textAlign = 'right';
   ctx.fillStyle = UI.coin;
   ctx.fillText(String(w.wallet), 770, 68);
   coinGlyph(ctx, 752 - ctx.measureText(String(w.wallet)).width, 57, 13);
-  ctx.font = sansFont(15, 600);
+  ctx.font = sansFont(20, 600);
   ctx.fillStyle = FADED;
-  ctx.fillText('salvage to spend', 770, 92);
+  ctx.fillText('salvage to spend', 770, 94);
 
   UPGRADES.forEach((def, i) => {
     const r = hangarRects[i];
@@ -179,14 +179,14 @@ export function drawHangar(
     ctx.font = sansFont(21, 800);
     ctx.fillStyle = IVORY;
     ctx.fillText(def.name, r.x + 14, r.y + 30);
-    ctx.font = sansFont(17, 600);
+    ctx.font = sansFont(20, 600);
     ctx.fillStyle = FADED;
-    ctx.fillText(def.description, r.x + 14, r.y + 55);
+    ctx.fillText(def.description, r.x + 14, r.y + 56, r.w - 110);
     pips(ctx, r.x + 14, r.y + 67, w.upgrades[def.id], def.maxLevel);
 
     ctx.textAlign = 'right';
     if (price === null) {
-      ctx.font = sansFont(19, 800);
+      ctx.font = sansFont(20, 800);
       ctx.fillStyle = '#a9f2d0';
       ctx.fillText('FITTED', r.x + r.w - 14, r.y + 56);
     } else {

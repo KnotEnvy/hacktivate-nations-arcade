@@ -32,7 +32,7 @@ export function caps(
   tracked(ctx, text, x, y, spacing);
 }
 
-/** Text scaled down to fit `width`, never below 14px. */
+/** Text scaled down to fit `width`, never below 20px. */
 export function fitSize(
   ctx: Ctx,
   text: string,
@@ -41,7 +41,7 @@ export function fitSize(
 ): number {
   ctx.font = displayFont(size, 800);
   const wide = trackedWidth(ctx, text, size * 0.16);
-  return wide > width ? Math.max(14, (size * width) / wide) : size;
+  return wide > width ? Math.max(20, (size * width) / wide) : size;
 }
 
 export function rules(ctx: Ctx, cx: number, y: number, half: number): void {
@@ -68,9 +68,9 @@ export function titleCard(
   ctx.fillStyle = g;
   ctx.fillRect(0, cy - 68, 800, 136);
   rules(ctx, 400, cy - 62, 230);
-  caps(ctx, over, 400, cy - 30, 18, FADED, 6, 700);
+  caps(ctx, over, 400, cy - 28, 20, FADED, 5, 700);
   caps(ctx, title, 400, cy + 16, fitSize(ctx, title, 40, 620));
-  caps(ctx, under, 400, cy + 48, 19, IVORY, 3, 600);
+  caps(ctx, under, 400, cy + 49, 21, IVORY, 2.5, 600);
   rules(ctx, 400, cy + 60, 230);
   ctx.restore();
 }

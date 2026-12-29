@@ -6,6 +6,8 @@ import { spawnSquad } from './enemies';
 import type { World } from './world';
 
 const CLEAR_SKY_BEAT = 0.3;
+/** A stage opens on its title alone; the first squadron waits for it. */
+export const TITLE_HOLD = 2.6;
 const BUSY_COUNT = 9;
 
 export class Director {
@@ -13,8 +15,10 @@ export class Director {
   private since = 0;
   private storm = false;
   private stormClock = 0;
+  private hold = 0;
 
-  load(wave: Wave): void {
+  load(wave: Wave, hold = 0): void {
+    this.hold = hold;
     this.queue = [...wave.squads];
     this.since = 0;
     this.storm = wave.storm === true;
@@ -26,6 +30,10 @@ export class Director {
   }
 
   update(w: World, dt: number): void {
+    if (this.hold > 0) {
+      this.hold -= dt;
+      return;
+    }
     this.since += dt;
     if (this.storm && (this.queue.length > 0 || w.enemies.length > 0)) {
       this.strike(w, dt);
