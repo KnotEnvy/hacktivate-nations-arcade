@@ -42,7 +42,8 @@ export class GameSave<T extends object> {
   store(state: T): boolean {
     try {
       const json = JSON.stringify(state);
-      if (new TextEncoder().encode(json).length > MAX_BYTES) {
+      // Blob counts UTF-8 bytes and, unlike TextEncoder, exists under jsdom.
+      if (new Blob([json]).size > MAX_BYTES) {
         console.warn(
           `Save for ${this.gameId} is too large and was not written.`
         );
