@@ -22,6 +22,11 @@
 
 - Tap Dodge and Breakout pay for pickups only if the player has moved recently (`IDLE_PAYS_FOR`). Measure an active player before shortening it: at 5s Tap Dodge took 11% from players who were only waiting out rows.
 
+## Tower Builder
+
+- A missed first floor gets one more try, once a run, before the safety net is used. A sliver landing always pays at least 1.
+- Upright, the 800×600 world is only drawn lower on a taller sheet (`render/tall.ts`), so fall time and swing are the same on every screen. Keep rules in `core/` unaware of the canvas height.
+
 ## Minesweeper
 
 - Boards are dealt so they can be finished by reasoning (`systems/Solver.ts`), on all three sizes. The squares the first press opens score only on a clear.

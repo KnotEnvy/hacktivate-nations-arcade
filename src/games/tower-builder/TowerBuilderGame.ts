@@ -17,6 +17,7 @@ import {
   craneLayer,
   drawCrowd,
   drawHoist,
+  drawMastFoot,
   drawOperator,
   drawSupplyBalloon,
   drawWindsock,
@@ -26,7 +27,14 @@ import {
 import { Backdrop } from './render/backdrop';
 import { Effects } from './render/effects';
 import { drawFloor } from './render/floors';
-import { drawHud, drawReport, HOLD_RECT, inRect } from './render/hud';
+import {
+  drawHud,
+  drawReport,
+  drawTallHud,
+  drawTallReport,
+  HOLD_RECT,
+  inRect,
+} from './render/hud';
 import {
   blit,
   box,
@@ -36,6 +44,7 @@ import {
   type Ctx,
   type Layer,
 } from './render/paper';
+import { tallLayout, viewOf, type Tall } from './render/tall';
 import { parseSave, rankFor, type TowerSave } from './state/progress';
 
 const DROP_KEYS = ['Space', 'Enter', 'ArrowUp', 'KeyW'] as const;
@@ -69,6 +78,8 @@ export class TowerBuilderGame extends BaseGame {
   private readonly press = new PressTracker();
   private armed = false;
   private coarse = false;
+  /** The upright cabinet, while the canvas is taller than 4:3. */
+  private tall: Tall | null = null;
 
   private backdrop!: Backdrop;
   private crane!: Layer;
@@ -98,6 +109,19 @@ export class TowerBuilderGame extends BaseGame {
     this.backdrop = new Backdrop();
     this.crane = craneLayer();
     this.begin();
+    this.fitScreen();
+  }
+
+  protected onResize(): void {
+    this.fitScreen();
+  }
+
+  /** Lay out for the canvas as it is now. The run is not touched. */
+  private fitScreen(): void {
+    const height = this.canvas.height;
+    if (height <= C.HEIGHT) this.tall = null;
+    else if (this.tall?.height !== height) this.tall = tallLayout(height);
+    this.fx.textScale = this.tall ? 1.4 : 1;
   }
 
   protected onRestart(): void {
@@ -139,6 +163,7 @@ export class TowerBuilderGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     this.clock += dt;
     this.handleInput(dt);
     const step = this.hitStop.filter(dt);
@@ -186,7 +211,8 @@ export class TowerBuilderGame extends BaseGame {
     if (this.press.anyJustPressed(DROP_KEYS)) this.run.requestDrop();
     if (this.press.pointerJustPressed()) {
       const p = this.press.pointerPosition();
-      if (inRect(HOLD_RECT, p.x, p.y)) this.run.requestHold();
+      const hold = this.tall?.hold ?? HOLD_RECT;
+      if (inRect(hold, p.x, p.y)) this.run.requestHold();
       else this.run.requestDrop();
     }
   }
@@ -222,12 +248,18 @@ export class TowerBuilderGame extends BaseGame {
         const heavy = event.block === 'steel';
         this.sound(heavy ? 'heavy' : 'thud', 0.8);
         this.fx.dust(event.x, event.h - C.FLOOR_H, event.w, '#f4e3c1');
-        this.fx.popup(
-          `+${event.points}`,
-          event.x + event.w / 2 + 44,
-          event.h - 8,
-          event.quality === 'perfect' ? '#ffd966' : CREAM
-        );
+        // A sliver is named over the floor, where the eye already is.
+        if (event.sliver) {
+          const text = `SLIVER +${event.points}`;
+          this.fx.popup(text, event.x, event.h + 30, '#ffd966', 26);
+        } else {
+          this.fx.popup(
+            `+${event.points}`,
+            event.x + event.w / 2 + 44,
+            event.h - 8,
+            event.quality === 'perfect' ? '#ffd966' : CREAM
+          );
+        }
         if (event.quality === 'perfect') {
           this.sound('perfect', 1, 1 + Math.min(event.streak - 1, 8) * 0.06);
           this.hitStop.trigger(0.07);
@@ -261,6 +293,12 @@ export class TowerBuilderGame extends BaseGame {
         }
         break;
       }
+      case 'retry':
+        this.shake.add(0.5);
+        this.sound('miss', 0.8);
+        this.feel('wince', 1.2);
+        this.fx.stamp('ONE MORE TRY', 'first floor only', CREAM, 252, 1.6);
+        break;
       case 'cut':
         this.fx.dust(event.x, event.h, event.width, '#fff4dd', 6);
         break;
@@ -392,19 +430,24 @@ export class TowerBuilderGame extends BaseGame {
   // ---------------------------------------------------------------- drawing
 
   private drawScene(ctx: Ctx): void {
+    this.fitScreen();
     const run = this.run;
     const time = this.clock;
+    const view = viewOf(this.tall);
     ctx.save();
+    ctx.translate(0, -view.top);
     this.shake.apply(ctx);
     this.backdrop.draw(
       ctx,
       run.cam,
       time,
-      run.wind.state === 'blow' ? run.wind.dir : 0.15
+      run.wind.state === 'blow' ? run.wind.dir : 0.15,
+      view
     );
     const ground = C.GROUND_Y + run.cam;
-    drawCrowd(ctx, this.crowd, ground, this.mood, time);
+    drawCrowd(ctx, this.crowd, ground, this.mood, time, view.bottom);
     blit(ctx, this.crane, 0, 0);
+    drawMastFoot(ctx, this.crane, view.bottom);
     drawOperator(ctx, this.mood, time, run.trolleyX);
     drawWindsock(ctx, run.wind, time);
     this.drawPlumb(ctx, ground);
@@ -440,7 +483,7 @@ export class TowerBuilderGame extends BaseGame {
 
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255, 230, 150, ${flashAlpha(0.22 * this.flash)})`;
-      ctx.fillRect(0, 0, C.WIDTH, C.HEIGHT);
+      ctx.fillRect(0, 0, C.WIDTH, view.bottom - view.top);
     }
   }
 
@@ -453,7 +496,7 @@ export class TowerBuilderGame extends BaseGame {
     ctx.setLineDash([3, 7]);
     ctx.beginPath();
     ctx.moveTo(C.CENTER, 200);
-    ctx.lineTo(C.CENTER, Math.min(C.HEIGHT, ground));
+    ctx.lineTo(C.CENTER, Math.min(viewOf(this.tall).bottom, ground));
     ctx.stroke();
     ctx.restore();
   }
@@ -465,10 +508,11 @@ export class TowerBuilderGame extends BaseGame {
     box(ctx, C.CENTER - 112, ground - 8, 224, 14, '#a89a8c', 3, 3);
     const age = this.clock - this.landedAt;
     const last = run.floors.length - 1;
+    const view = viewOf(this.tall);
     for (let i = 0; i <= last; i++) {
       const floor = run.floors[i];
       const y = ground - (i + 1) * C.FLOOR_H;
-      if (y > C.HEIGHT + 40 || y < -40) continue;
+      if (y > view.bottom + 40 || y < view.top - 40) continue;
       const x = floor.x + run.swayAt(i);
       // The newest floor squashes as it beds in.
       let squash = 0;
@@ -550,7 +594,8 @@ export class TowerBuilderGame extends BaseGame {
         index: run.floors.length,
       });
       if (run.autoNext) {
-        cutText(ctx, 'AUTO', run.trolleyX, C.HANG_Y - 8, 18, '#ffd966');
+        const size = this.tall ? 30 : 18;
+        cutText(ctx, 'AUTO', run.trolleyX, C.HANG_Y - 8, size, '#ffd966');
       }
     }
     const falling = run.falling;
@@ -581,34 +626,43 @@ export class TowerBuilderGame extends BaseGame {
   }
 
   protected onRenderUI(ctx: Ctx): void {
-    drawHud(ctx, {
+    const hud = {
       run: this.run,
       time: this.clock,
       coarse: this.coarse,
       shownScore: this.shownScore,
-    });
+    };
+    const tall = this.tall;
+    if (tall) drawTallHud(ctx, hud, tall);
+    else drawHud(ctx, hud);
+    ctx.save();
+    ctx.translate(0, tall?.dy ?? 0);
     if (this.run.height === 0 && this.run.phase === 'swing') {
       const bob = Math.sin(this.clock * 4) * 3;
-      box(ctx, 250, 244 + bob, 300, 62, CREAM, 10, 5);
+      const [w, h, size] = tall ? [390, 74, 40] : [300, 62, 30];
+      box(ctx, C.CENTER - w / 2, 244 + bob, w, h, CREAM, 10, 5);
       cutText(
         ctx,
         this.coarse ? 'TAP TO DROP' : 'SPACE TO DROP',
         C.CENTER,
-        285 + bob,
-        30,
+        244 + bob + h / 2 + size / 3,
+        size,
         '#e2534a'
       );
     }
     this.fx.drawStamps(ctx);
+    ctx.restore();
   }
 
   protected onRenderEnded(ctx: Ctx): void {
     this.drawScene(ctx);
-    drawReport(ctx, {
+    const report = {
       run: this.run,
       xpBefore: this.xpBefore,
       best: this.save.best,
       newBest: this.newBest,
-    });
+    };
+    if (this.tall) drawTallReport(ctx, report, this.tall.height);
+    else drawReport(ctx, report);
   }
 }

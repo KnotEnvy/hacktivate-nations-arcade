@@ -19,6 +19,7 @@ import {
   type Ctx,
   type Layer,
 } from './paper';
+import type { View } from './tall';
 
 /** Camera offset at which floor `f` is being built. */
 const camAt = (f: number): number =>
@@ -43,6 +44,12 @@ const SKY: SkyStop[] = BIOMES.map((b, i) => ({
   bottom: b.bottom,
 }));
 
+interface Building {
+  x: number;
+  w: number;
+  tone: string;
+}
+
 function skyline(
   w: number,
   h: number,
@@ -51,7 +58,8 @@ function skyline(
   windows: string,
   minH: number,
   maxH: number,
-  bw: number
+  bw: number,
+  built: Building[] = []
 ): Layer {
   return makeLayer(w, h, ctx => {
     const rng = createRng(seed);
@@ -60,6 +68,7 @@ function skyline(
       const height = minH + rng() * (maxH - minH);
       const y = h - height;
       const tone = tones[Math.floor(rng() * tones.length)];
+      built.push({ x, w: width, tone });
       box(ctx, x, y, width, height + 10, tone, 2);
       const roof = rng();
       if (roof < 0.25) {
@@ -111,19 +120,40 @@ function waterTower(ctx: Ctx, x: number, y: number): void {
   ctx.fillRect(x - 17, y - 34, 34, 2);
 }
 
+/** A storey's worth of the same buildings, repeated down a taller sheet. */
+function shaft(
+  built: readonly Building[],
+  h: number,
+  pane: { w: number; h: number; x: number; y: number; fill: string }
+): Layer {
+  return makeLayer(C.WIDTH, h, ctx => {
+    const rng = createRng(61);
+    for (const b of built) {
+      box(ctx, b.x, -10, b.w, h + 20, b.tone, 2);
+      ctx.fillStyle = pane.fill;
+      for (let y = 5; y < h; y += pane.y) {
+        for (let x = b.x + 8; x + pane.w < b.x + b.w - 4; x += pane.x) {
+          if (rng() < 0.75) ctx.fillRect(x, y, pane.w, pane.h);
+        }
+      }
+    }
+  });
+}
+
+const FLANKS: ReadonlyArray<[number, number, number, string]> = [
+  [-12, 92, 330, '#8a5a6a'],
+  [86, 70, 420, '#6d5a7e'],
+  [158, 56, 236, '#a06a5a'],
+  [586, 60, 262, '#5f6f86'],
+  [650, 82, 455, '#8a5a6a'],
+  [734, 86, 350, '#6d5a7e'],
+];
+
 /** Tall neighbours either side; their roofs are the rooftop band. */
 function flanks(): Layer {
   const h = 540;
   return makeLayer(C.WIDTH, h, ctx => {
-    const towers: Array<[number, number, number, string]> = [
-      [-12, 92, 330, '#8a5a6a'],
-      [86, 70, 420, '#6d5a7e'],
-      [158, 56, 236, '#a06a5a'],
-      [586, 60, 262, '#5f6f86'],
-      [650, 82, 455, '#8a5a6a'],
-      [734, 86, 350, '#6d5a7e'],
-    ];
-    towers.forEach(([x, w, height, tone], i) => {
+    FLANKS.forEach(([x, w, height, tone], i) => {
       const y = h - height;
       box(ctx, x, y, w, height + 8, tone, 2, 5);
       box(ctx, x - 4, y - 6, w + 8, 10, '#e9cfa8', 2, 3);
@@ -210,6 +240,53 @@ function street(): Layer {
     ctx.fillStyle = '#f4e3c1';
     for (let x = 14; x < C.WIDTH; x += 66) {
       ctx.fillRect(x, ground + 34, 34, 5);
+    }
+  });
+}
+
+/** Road, near pavement and a paper park, below what a 4:3 frame shows. */
+function frontage(): Layer {
+  const h = 560;
+  return makeLayer(C.WIDTH, h, ctx => {
+    ctx.fillStyle = '#4c4256';
+    ctx.fillRect(0, 0, C.WIDTH, 78);
+    ctx.fillStyle = '#f4e3c1';
+    for (let x = 14; x < C.WIDTH; x += 66) ctx.fillRect(x, 8, 34, 5);
+    for (const [x, paint] of [
+      [118, '#e2534a'],
+      [560, '#f0b429'],
+    ] as const) {
+      box(ctx, x + 22, 22, 62, 26, paint, 10, 3);
+      box(ctx, x + 32, 28, 18, 13, '#cfe4f0', 3, 0);
+      box(ctx, x + 56, 28, 18, 13, '#cfe4f0', 3, 0);
+      box(ctx, x, 40, 108, 24, paint, 8, 4);
+      for (const wheel of [x + 24, x + 84]) {
+        disc(ctx, wheel, 66, 11, '#2a1e2c');
+        disc(ctx, wheel, 66, 4, '#cbb597');
+      }
+    }
+    box(ctx, -10, 78, C.WIDTH + 20, 40, '#cbb597', 1, 3);
+    ctx.fillStyle = 'rgba(60,40,50,0.25)';
+    for (let x = 30; x < C.WIDTH; x += 74) ctx.fillRect(x, 80, 2, 36);
+    ctx.fillStyle = '#6f9a5a';
+    ctx.fillRect(0, 118, C.WIDTH, h - 118);
+    const rng = createRng(83);
+    for (let row = 0; row < 6; row++) {
+      for (let x = 40 + (row % 2) * 66; x < C.WIDTH; x += 132) {
+        const cx = x + rng() * 36 - 18;
+        const cy = 160 + row * 74 + rng() * 20;
+        box(ctx, cx - 3, cy, 6, 22, '#6b4a34', 1, 2);
+        cutOut(
+          ctx,
+          () => {
+            ctx.beginPath();
+            ctx.arc(cx, cy - 8, 19, 0, Math.PI * 2);
+            ctx.arc(cx - 12, cy + 2, 13, 0, Math.PI * 2);
+            ctx.arc(cx + 13, cy + 1, 12, 0, Math.PI * 2);
+          },
+          row % 2 ? '#5d9255' : '#4f8250'
+        );
+      }
     }
   });
 }
@@ -344,6 +421,8 @@ function moon(): Layer {
 }
 
 export class Backdrop {
+  private farBuilt: Building[] = [];
+  private midBuilt: Building[] = [];
   private far = skyline(
     C.WIDTH,
     250,
@@ -352,7 +431,8 @@ export class Backdrop {
     'rgba(255,248,230,0.45)',
     70,
     215,
-    62
+    62,
+    this.farBuilt
   );
   private mid = skyline(
     C.WIDTH,
@@ -362,10 +442,20 @@ export class Backdrop {
     'rgba(255,232,180,0.6)',
     60,
     225,
-    80
+    80,
+    this.midBuilt
   );
   private flank = flanks();
   private street = street();
+  /** Only the upright cabinet needs these; made the first time it does. */
+  private below: {
+    far: Layer;
+    mid: Layer;
+    flank: Layer;
+    front: Layer;
+  } | null = null;
+  /** What the canvas shows of the world, in world y. */
+  private view: View = { top: 0, bottom: C.HEIGHT };
   private clouds = [
     cloud(200, '#fff8ea', 2),
     cloud(140, '#f3ecf4', 3),
@@ -378,6 +468,7 @@ export class Backdrop {
   private moon = moon();
   private grain = grainTile();
   private stars: Array<{ x: number; y: number; r: number; phase: number }>;
+  private highStars: Array<{ x: number; y: number; r: number; phase: number }>;
   private rain: Array<{ x: number; y: number; len: number }>;
 
   constructor() {
@@ -393,6 +484,13 @@ export class Backdrop {
       y: rng() * 640,
       len: 10 + rng() * 14,
     }));
+    const high = createRng(405);
+    this.highStars = Array.from({ length: 140 }, () => ({
+      x: high() * C.WIDTH,
+      y: -high() * 700,
+      r: 0.8 + high() * 1.8,
+      phase: high() * 6.3,
+    }));
   }
 
   private sky(ctx: Ctx, floor: number): void {
@@ -401,14 +499,58 @@ export class Backdrop {
     const a = SKY[i];
     const b = SKY[i + 1];
     const t = Math.max(0, Math.min(1, (floor - a.floor) / (b.floor - a.floor)));
-    const g = ctx.createLinearGradient(0, 0, 0, C.HEIGHT);
+    const { top, bottom } = this.view;
+    const g = ctx.createLinearGradient(0, top, 0, C.HEIGHT);
     g.addColorStop(0, mix(a.top, b.top, t));
     g.addColorStop(1, mix(a.bottom, b.bottom, t));
     ctx.fillStyle = g;
-    ctx.fillRect(-20, -20, C.WIDTH + 40, C.HEIGHT + 40);
+    ctx.fillRect(-20, top - 20, C.WIDTH + 40, bottom - top + 40);
   }
 
-  draw(ctx: Ctx, cam: number, time: number, wind: number): void {
+  private get tall(): boolean {
+    return this.view.bottom > C.HEIGHT;
+  }
+
+  /** Tile `layer` from `from` down to `to`, or to the foot of the sheet. */
+  private carry(ctx: Ctx, layer: Layer, from: number, to: number): void {
+    const end = Math.min(to, this.view.bottom);
+    for (let y = from; y < end; y += layer.h) blit(ctx, layer, 0, y - 1);
+  }
+
+  draw(
+    ctx: Ctx,
+    cam: number,
+    time: number,
+    wind: number,
+    view: View = { top: 0, bottom: C.HEIGHT }
+  ): void {
+    this.view = view;
+    if (this.tall && !this.below) {
+      this.below = {
+        far: shaft(this.farBuilt, 170, {
+          w: 6,
+          h: 9,
+          x: 13,
+          y: 17,
+          fill: 'rgba(255,248,230,0.45)',
+        }),
+        mid: shaft(this.midBuilt, 170, {
+          w: 6,
+          h: 9,
+          x: 13,
+          y: 17,
+          fill: 'rgba(255,232,180,0.6)',
+        }),
+        flank: shaft(
+          FLANKS.map(([x, w, , tone]) => ({ x, w, tone })),
+          180,
+          { w: 13, h: 17, x: 24, y: 30, fill: '#f3e2c4' }
+        ),
+        front: frontage(),
+      };
+    }
+    const below = this.tall ? this.below : null;
+    const ground = C.GROUND_Y + cam;
     const floor = floorAtCam(cam);
     const calm = getPlayerSettings().reducedMotion;
     const t = calm ? 0 : time;
@@ -441,34 +583,66 @@ export class Backdrop {
     }
 
     // Far to near: skyline, then the sea of cloud once the city is below.
-    blit(ctx, this.far, 0, C.GROUND_Y - 220 + cam * 0.32);
-    blit(ctx, this.mid, 0, C.GROUND_Y - 215 + cam * 0.55);
+    const farY = C.GROUND_Y - 220 + cam * 0.32;
+    blit(ctx, this.far, 0, farY);
+    if (below) this.carry(ctx, below.far, farY + this.far.h, ground);
+    const midY = C.GROUND_Y - 215 + cam * 0.55;
+    blit(ctx, this.mid, 0, midY);
+    if (below) this.carry(ctx, below.mid, midY + this.mid.h, ground);
     this.drawClouds(ctx, cam, t, false);
-    blit(ctx, this.flank, 0, C.GROUND_Y - 505 + cam * 0.82);
+    const flankY = C.GROUND_Y - 505 + cam * 0.82;
+    blit(ctx, this.flank, 0, flankY);
+    if (below) this.carry(ctx, below.flank, flankY + this.flank.h, ground);
     if (floor > 4 && floor < 20) this.birds(ctx, t, place(11, 210, cam, 0.7));
     if (floor > 9 && floor < 27) {
       this.hotAirBalloon(ctx, t, place(17, 250, cam, 0.6));
     }
 
+    // Once the storm is underneath, the sea of cloud lies over it.
+    const stormBelow = floor > 31;
+    if (stormBelow) this.drawStorm(ctx, cam, floor, t);
     if (floor > 27) {
       const y = place(33, 450, cam, 0.3);
-      if (y < C.HEIGHT) blit(ctx, this.sea, 0, y);
+      if (y < view.bottom) blit(ctx, this.sea, 0, y);
+      // Below the sea of cloud there is only more cloud.
+      const foot = y + this.sea.h - 2;
+      if (below && foot < view.bottom) {
+        const g = ctx.createLinearGradient(0, foot, 0, view.bottom);
+        g.addColorStop(0, '#e1ecfa');
+        g.addColorStop(1, '#8fa9d6');
+        ctx.fillStyle = g;
+        ctx.fillRect(-20, foot, C.WIDTH + 40, view.bottom - foot + 20);
+      }
     }
-    if (floor > 16 && floor < 40) {
-      // Looms above, closes in, then drops away underneath.
-      const drift = Math.sin(t * 0.12) * 40;
-      blit(ctx, this.storm, -60 + drift, place(24, -30, cam, 1.6));
-      blit(ctx, this.storm, -70 - drift, place(19, -60, cam, 1.3));
+    if (!stormBelow) this.drawStorm(ctx, cam, floor, t);
+    blit(ctx, this.street, 0, ground - 130);
+    if (below && ground + 60 < view.bottom) {
+      blit(ctx, below.front, 0, ground + 59);
     }
-    blit(ctx, this.street, 0, C.GROUND_Y - 130 + cam);
     this.drawClouds(ctx, cam, t, true);
     if (floor > 20.5 && floor < 30.5) this.drawRain(ctx, floor, t, wind);
+  }
+
+  /**
+   * Looms above, closes in, then drops away underneath. A taller sheet sees
+   * both ends of that, so it fades in and out.
+   */
+  private drawStorm(ctx: Ctx, cam: number, floor: number, t: number): void {
+    if (floor <= 16 || floor >= 40) return;
+    const drift = Math.sin(t * 0.12) * 40;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (floor - 16) / 3, (40 - floor) / 3);
+    blit(ctx, this.storm, -60 + drift, place(24, -30, cam, 1.6));
+    blit(ctx, this.storm, -70 - drift, place(19, -60, cam, 1.3));
+    ctx.restore();
   }
 
   private drawStars(ctx: Ctx, floor: number, t: number): void {
     const alpha = Math.min(1, (floor - 26) / 12);
     ctx.fillStyle = '#fff6da';
-    for (const s of this.stars) {
+    const stars = this.tall ? [...this.stars, ...this.highStars] : this.stars;
+    for (const s of stars) {
+      if (s.y < this.view.top) continue;
       ctx.globalAlpha = alpha * (0.55 + 0.45 * Math.sin(t * 2 + s.phase));
       ctx.fillRect(s.x, s.y, s.r, s.r);
     }
@@ -495,7 +669,7 @@ export class Backdrop {
     list.forEach(([f, sy, x, sprite, depth], i) => {
       const y = place(f, sy, cam, depth);
       const layer = this.clouds[sprite];
-      if (y > C.HEIGHT || y < -layer.h) return;
+      if (y > this.view.bottom || y < this.view.top - layer.h) return;
       const span = C.WIDTH + layer.w;
       const px =
         ((((x + t * (5 + i * 1.7)) % span) + span) % span) - layer.w * 0.5;
@@ -554,11 +728,17 @@ export class Backdrop {
     ctx.strokeStyle = `rgba(214,228,255,${0.42 * strength})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
+    const { top, bottom } = this.view;
+    const first = Math.floor(top / 640) * 640;
     for (const drop of this.rain) {
-      const y = ((drop.y + t * 620) % 640) - 20;
-      const x = ((((drop.x + y * slant) % 900) + 900) % 900) - 50;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + drop.len * slant, y + drop.len);
+      const fall = ((drop.y + t * 620) % 640) - 20;
+      for (let k = first; k < bottom; k += 640) {
+        const y = fall + k;
+        if (y < top - 30 || y > bottom) continue;
+        const x = ((((drop.x + y * slant) % 900) + 900) % 900) - 50;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + drop.len * slant, y + drop.len);
+      }
     }
     ctx.stroke();
   }
@@ -567,7 +747,8 @@ export class Backdrop {
   drawGrain(ctx: Ctx): void {
     ctx.save();
     ctx.globalAlpha = 0.55;
-    for (let y = 0; y < C.HEIGHT; y += 256) {
+    const { top, bottom } = this.view;
+    for (let y = top; y < bottom; y += 256) {
       for (let x = 0; x < C.WIDTH; x += 256) blit(ctx, this.grain, x, y);
     }
     ctx.restore();

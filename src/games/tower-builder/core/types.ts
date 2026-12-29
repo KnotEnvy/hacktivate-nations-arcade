@@ -58,7 +58,10 @@ export type RunEvent =
       h: number;
       block: BlockType;
       precision: number;
+      /** Barely caught: pays little, but always something. */
+      sliver: boolean;
     }
+  | { type: 'retry' }
   | { type: 'cut'; width: number; x: number; h: number }
   | { type: 'shatter'; x: number; h: number }
   | { type: 'grow'; amount: number; x: number; w: number; h: number }
