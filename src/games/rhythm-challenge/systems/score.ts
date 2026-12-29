@@ -120,9 +120,12 @@ export function addVerdict(
   );
 }
 
-export function addStray(tally: Tally): void {
+/** A stray also costs half a note's points, so mashing earns nothing. */
+export function addStray(tally: Tally, context: ScoreContext): void {
   tally.strays++;
   tally.crowd = Math.max(0, tally.crowd - 0.8);
+  const unit = context.points / Math.max(1, context.units);
+  tally.score = Math.max(0, tally.score - unit / 2);
 }
 
 export const judged = (t: Tally): number =>

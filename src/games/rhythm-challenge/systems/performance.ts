@@ -98,7 +98,12 @@ export class Performance {
     }
   }
 
-  press(lane: number, t: number): { verdicts: Verdict[]; stray: boolean } {
+  /** A `free` strike that meets nothing costs nothing. */
+  press(
+    lane: number,
+    t: number,
+    free = false
+  ): { verdicts: Verdict[]; stray: boolean } {
     const outcome = this.judge.press(lane, t);
     // Tapping along before the first note or after the last costs nothing.
     const states = this.judge.states;
@@ -106,10 +111,8 @@ export class Performance {
       states.length > 0 &&
       t > states[0].note.t - 0.5 &&
       t < states[states.length - 1].note.end + 0.5;
-    const stray = outcome.stray && live;
-    if (stray) {
-      addStray(this.tally);
-    }
+    const stray = outcome.stray && live && !free;
+    if (stray) addStray(this.tally, this.context);
     return { verdicts: this.count(outcome.verdicts, t), stray };
   }
 

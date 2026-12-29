@@ -32,8 +32,9 @@ export class AudioClock {
   at(stamp: number): number {
     const now = this.now();
     const age = this.perf() - stamp;
-    // A stamp from the future or long ago is a different timebase: ignore it.
-    return age >= 0 && age < 0.25 ? now - age : now;
+    // Events queue through a hitching frame and keep their own time. A stamp
+    // from the future or long ago is a different timebase: ignore it.
+    return age >= 0 && age < 0.7 ? now - age : now;
   }
 }
 

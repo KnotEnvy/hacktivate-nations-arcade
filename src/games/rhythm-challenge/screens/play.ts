@@ -66,6 +66,8 @@ const STALL = 0.6;
 const REWIND = 1.6;
 /** Expiry runs this far behind so a strike still in the queue is not missed. */
 const SETTLE = 0.03;
+/** After a rewind, how far past the old spot strikes are still forgiven. */
+const REPLAY_SLACK = 0.2;
 
 export class PlayScreen implements Screen {
   readonly name = 'play' as const;
@@ -296,11 +298,11 @@ export class PlayScreen implements Screen {
     holders.add(source);
     const t =
       this.transport.songTime(this.app.clock.at(stampTime)) - this.offset();
-    const { verdicts, stray } = this.run.press(lane, t);
+    // Playing along with a replayed stretch is not a mistake.
+    const replay = t <= this.resumeAt + REPLAY_SLACK;
+    const { verdicts, stray } = this.run.press(lane, t, replay);
     this.feedback(verdicts);
-    if (stray && t > this.resumeAt) {
-      this.app.rig.sfx(EMPTY_TAP, 0.5);
-    }
+    if (stray) this.app.rig.sfx(EMPTY_TAP, 0.5);
   }
 
   private lift(lane: number, source: string, stampTime: number): void {

@@ -165,8 +165,9 @@ export class Judge {
           stray: false,
         };
       }
-      // Picking a hold back up within the grace keeps it alive.
-      if (laneAt(state.note, t) === lane && state.liftedAt !== null) {
+      // Taking a hold back up keeps it alive. Near its end the strike belongs
+      // to whatever comes next.
+      if (laneAt(state.note, t) === lane && t < state.note.end - TAIL_GRACE) {
         state.liftedAt = null;
         return { verdicts: [], stray: false };
       }
