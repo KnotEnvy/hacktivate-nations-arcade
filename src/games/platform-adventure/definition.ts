@@ -26,4 +26,5 @@ export const definition: GameDefinition = {
     payout: { scorePerCoin: 3, coinsPerPickup: 10, maxCoinsPerMinute: 640 },
     // A bot full clear scores about 36,000; the ceiling is well under this
     scoring: { maxScore: 200000, maxScorePerSecond: 500, scoreGrace: 25000, maxPickups: 100 },
+    save: true,
 };

@@ -9,7 +9,8 @@ import { PlatformGame } from '../PlatformGame';
 import { resolveCombat, type CombatEvent } from '../systems/combat';
 import { LevelSession, type SessionEvent } from '../systems/level';
 import { PAGE_CHARS, paginate, StoryDirector } from '../systems/story';
-import { INVENTORY_KEY, loadInventory, loadProgress, loadStats, PROGRESS_KEY, saveInventory, STATS_KEY } from '../systems/persistence';
+import { LEGACY_KEYS } from '../systems/legacySave';
+import { cavernSave } from '../systems/persistence';
 import { Run } from '../systems/run';
 import type { TileWorld } from '../world/physics';
 
@@ -218,12 +219,27 @@ describe('what is kept', () => {
     });
 
     test('damaged saves fall back to a fresh start, good ones come back', () => {
-        for (const key of [STATS_KEY, PROGRESS_KEY, INVENTORY_KEY]) localStorage.setItem(key, '{"oh');
-        expect(loadStats()).toEqual({ totalBlocksEver: 0, totalGemsEver: 0 });
-        expect(loadProgress().unlockedLevels).toBe(1);
-        expect(loadInventory()).toEqual(emptyInventory());
-        saveInventory({ ...emptyInventory(), hasBoots: true });
-        expect(loadInventory().hasBoots).toBe(true);
+        for (const key of ['hna-save:platform-adventure:guest', ...Object.values(LEGACY_KEYS)]) localStorage.setItem(key, '{"oh');
+        const save = cavernSave.load();
+        expect(save.stats).toEqual({ totalBlocksEver: 0, totalGemsEver: 0 });
+        expect(save.progress.unlockedLevels).toBe(1);
+        expect(save.inventory).toEqual(emptyInventory());
+        cavernSave.store({ ...save, inventory: { ...emptyInventory(), hasBoots: true } });
+        expect(cavernSave.load().inventory.hasBoots).toBe(true);
+    });
+
+    test('the old device-wide keys load without an account, are left alone, and never leak into one', () => {
+        localStorage.setItem(LEGACY_KEYS.progress, '{"unlockedLevels":4,"levelBestScores":[900]}');
+        localStorage.setItem(LEGACY_KEYS.leaderboard, '[{"name":"KAE","score":900}]');
+        const old = { ...localStorage };
+        const save = cavernSave.load();
+        expect(save.progress.unlockedLevels).toBe(4);
+        expect(save.leaderboard[0].name).toBe('KAE');
+        cavernSave.store(save);
+        expect({ ...localStorage }).toMatchObject(old);
+
+        localStorage.setItem('hacktivate-session-owner', 'account-a');
+        expect(cavernSave.load().progress.unlockedLevels).toBe(1);
     });
 });
 

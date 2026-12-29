@@ -1,4 +1,5 @@
 // ===== src/services/AchievementService.ts =====
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import { ACHIEVEMENTS } from '@/data/Achievements';
 export interface Achievement {
   id: string;
@@ -37,7 +38,7 @@ export class AchievementService {
   private loadProgress(): void {
     this.unlockedAchievements = new Set();
     this.runMetrics.clear();
-    const saved = localStorage.getItem('hacktivate-achievements');
+    const saved = readDevice('hacktivate-achievements');
     if (saved) {
       try {
         const unlockedIds = JSON.parse(saved);
@@ -55,7 +56,7 @@ export class AchievementService {
 
   private saveProgress(): void {
     const unlockedIds = Array.from(this.unlockedAchievements);
-    localStorage.setItem('hacktivate-achievements', JSON.stringify(unlockedIds));
+    writeDevice('hacktivate-achievements', JSON.stringify(unlockedIds));
   }
 
   checkAchievement(type: string, value: number, gameId?: string): Achievement[] {
@@ -123,9 +124,14 @@ export class AchievementService {
     return this.checkAchievement(statType, value, gameId);
   }
 
+  /** The stats tracked so far, left in place for takeRunMetrics. */
+  peekRunMetrics(gameId: string): Record<string, number> {
+    return { ...this.runMetrics.get(gameId) };
+  }
+
   /** The stats tracked since the last call for this game. */
   takeRunMetrics(gameId: string): Record<string, number> {
-    const metrics = this.runMetrics.get(gameId) ?? {};
+    const metrics = this.peekRunMetrics(gameId);
     this.runMetrics.delete(gameId);
     return metrics;
   }

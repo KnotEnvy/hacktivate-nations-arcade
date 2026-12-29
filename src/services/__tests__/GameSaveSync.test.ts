@@ -16,6 +16,8 @@ const makeService = (overrides: Partial<{
 }> = {}) =>
   ({
     fetchGameSave: jest.fn().mockResolvedValue(overrides.server ?? null),
+    // What a database without migration 006 answers.
+    saveGame: jest.fn().mockResolvedValue(null),
     upsertGameSave: jest
       .fn()
       .mockResolvedValue(overrides.pushedAt ?? '2026-07-15T10:00:00.000Z'),
@@ -39,7 +41,7 @@ const seedSyncedMeta = (localRaw: string, serverUpdatedAt: string) => {
   );
 };
 
-describe('GameSaveSync', () => {
+describe('GameSaveSync, on a database without revisions', () => {
   beforeEach(() => {
     localStorage.clear();
     jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -110,20 +112,6 @@ describe('GameSaveSync', () => {
     expect(localStorage.getItem(KEY)).toBe(LOCAL_SAVE);
   });
 
-  test('server wins when both sides changed (two-device conflict)', async () => {
-    const oldLocal = JSON.stringify({ version: 2, characters: {} });
-    localStorage.setItem(KEY, LOCAL_SAVE);
-    seedSyncedMeta(oldLocal, '2026-07-13T00:00:00.000Z');
-    const service = makeService({
-      server: { payload: SERVER_SAVE, updated_at: '2026-07-15T00:00:00.000Z' },
-    });
-
-    await new GameSaveSync(USER).reconcile(service, TOKEN);
-
-    expect(localStorage.getItem(KEY)).toBe(JSON.stringify(SERVER_SAVE));
-    expect(service.upsertGameSave).not.toHaveBeenCalled();
-  });
-
   test('no-ops when neither side changed', async () => {
     localStorage.setItem(KEY, LOCAL_SAVE);
     seedSyncedMeta(LOCAL_SAVE, '2026-07-13T00:00:00.000Z');
@@ -181,7 +169,7 @@ describe('GameSaveSync', () => {
     expect(service.upsertGameSave).toHaveBeenCalledTimes(1);
   });
 
-  test('a failed push warns, leaves the meta intact, and retries next time', async () => {
+  test('a failed push warns, is not counted as synced, and retries next time', async () => {
     localStorage.setItem(KEY, LOCAL_SAVE);
     const failing = makeService();
     failing.upsertGameSave.mockRejectedValueOnce(new Error('network down'));
@@ -189,7 +177,8 @@ describe('GameSaveSync', () => {
     const sync = new GameSaveSync(USER);
     await sync.pushIfChanged(failing, TOKEN);
 
-    expect(readMeta()).toBeNull();
+    expect(readMeta()?.lastSyncedHash).toBeNull();
+    expect(sync.getStatus().problems).toMatchObject([{ gameId: 'dungeon-crawl', problem: 'unreachable' }]);
 
     await sync.pushIfChanged(failing, TOKEN);
     expect(failing.upsertGameSave).toHaveBeenCalledTimes(2);

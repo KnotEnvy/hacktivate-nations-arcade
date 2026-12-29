@@ -3,6 +3,7 @@ import { GameModule, GameManifest, Services, GameScore } from '@/lib/types';
 import type { SoundName } from '@/services/AudioManager';
 import type { SessionOutcome } from '@/services/Analytics';
 import { GAME_CONFIG } from '@/lib/constants';
+import { announceRun } from '@/services/runReceipts';
 
 export abstract class BaseGame implements GameModule {
   protected canvas!: HTMLCanvasElement;
@@ -14,6 +15,8 @@ export abstract class BaseGame implements GameModule {
   protected gameTime: number = 0;
   /** Set once the run is decided; see stopRunClock. */
   private decidedAt: number | null = null;
+  /** Being torn down mid-run: nothing is recorded or paid. */
+  protected tornDown = false;
 
   protected score: number = 0;
   protected pickups: number = 0;
@@ -101,6 +104,7 @@ export abstract class BaseGame implements GameModule {
       // Leaving the cabinet is not a defeat: no game-over sting.
       this.endGameSound = null;
       this.endGameOutcome = 'abandoned';
+      this.tornDown = true;
       this.endGame();
     }
     this.onDestroy?.();
@@ -186,6 +190,8 @@ export abstract class BaseGame implements GameModule {
 
     this.isRunning = false;
     const finalScore = this.getScore();
+    // First of all: onGameEnd may clear what this run earned from the save.
+    if (!this.tornDown) announceRun(this.manifest.id, finalScore);
 
     // The end-of-run sound (see endGameSound).
     if (this.endGameSound) this.services?.audio?.playSound?.(this.endGameSound);
@@ -211,6 +217,8 @@ export abstract class BaseGame implements GameModule {
     );
 
     this.onGameEnd?.(finalScore);
+    // Many games add their achievement figures in onGameEnd.
+    if (!this.tornDown) announceRun(this.manifest.id, this.getScore());
   }
 
   protected renderUI(ctx: CanvasRenderingContext2D): void {

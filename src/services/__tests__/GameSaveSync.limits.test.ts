@@ -13,6 +13,8 @@ const load = () => import('@/services/GameSaveSync');
 
 const service = () =>
   ({
+    fetchGameSave: jest.fn().mockResolvedValue(null),
+    saveGame: jest.fn().mockResolvedValue(null),
     upsertGameSave: jest.fn().mockResolvedValue('2026-07-15T10:00:00.000Z'),
   }) as unknown as jest.Mocked<SupabaseArcadeService>;
 

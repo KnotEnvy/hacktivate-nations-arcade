@@ -2,108 +2,167 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import { Icon } from '@/components/ui/Icon';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { Menu } from '@/components/ui/Menu';
+import { formatSaveTime } from '@/lib/saveTime';
+import type { SaveProblem, SaveStatus } from '@/services/GameSaveSync';
 import type { SyncOutboxDiagnostics } from '@/services/SupabaseSyncOutbox';
 
 interface SyncStatusProps {
-  pendingCount: number;
-  isSyncing: boolean;
   isOffline: boolean;
+  /** Runs and purchases on their way to the account. */
   diagnostics: SyncOutboxDiagnostics;
+  saves: SaveStatus;
+  /** Saves cannot be swapped while a game may be using one. */
+  inGame: boolean;
   onRetry: () => void;
+  onChoose: (gameId: string) => void;
+  onRestore: (gameId: string, keptAt: string) => void;
 }
 
-type Level = 'syncing' | 'offline' | 'failed' | 'queued';
+export type SaveLevel = 'saved' | 'saving' | 'unsaved';
 
-const LEVEL_STYLES: Record<Level, string> = {
-  syncing: 'border-line bg-surface-2 text-ink-muted',
-  offline: 'border-line-strong bg-surface-3 text-ink-muted',
-  failed: 'border-bad/40 bg-bad-dim text-bad',
-  queued: 'border-coin/30 bg-coin-dim text-coin',
+const LEVELS: Record<SaveLevel, { label: string; icon: IconName; style: string }> = {
+  saved: { label: 'Saved', icon: 'check', style: 'border-line bg-surface-2 text-ink-muted' },
+  saving: { label: 'Saving', icon: 'cloud', style: 'border-line bg-surface-2 text-ink-muted' },
+  unsaved: { label: 'Not saved yet', icon: 'alert', style: 'border-bad/40 bg-bad-dim text-bad' },
 };
 
-/**
- * Queued-progress state lives behind a single header chip instead of a wall of
- * text: the chip says how bad it is, the popover says what to do about it.
- */
+const PROBLEMS: Record<SaveProblem, string> = {
+  unreachable: 'has not reached your account yet.',
+  'too-large': 'is too big for your account, so it stays on this device only.',
+  unreadable: 'is damaged and cannot be sent.',
+};
+
+/** The one place that says whether progress has reached the account. */
 export function SyncStatus({
-  pendingCount,
-  isSyncing,
   isOffline,
   diagnostics,
+  saves,
+  inGame,
   onRetry,
+  onChoose,
+  onRestore,
 }: SyncStatusProps) {
-  if (pendingCount <= 0) return null;
+  const { pendingCount, failedCount, onlyInMemory } = diagnostics;
+  const waiting = pendingCount > 0 || saves.saving;
+  const pageOnly = onlyInMemory || saves.problems.some(({ onDevice }) => !onDevice);
+  const stuck =
+    failedCount > 0 || pageOnly || saves.problems.length > 0 || saves.conflicts.length > 0;
+  const level: SaveLevel =
+    stuck || (isOffline && waiting) ? 'unsaved' : waiting ? 'saving' : 'saved';
+  const { label, icon, style } = LEVELS[level];
 
-  const level: Level = isSyncing
-    ? 'syncing'
-    : isOffline
-      ? 'offline'
-      : diagnostics.failedCount > 0
-        ? 'failed'
-        : 'queued';
-
-  const plural = pendingCount === 1 ? '' : 's';
-  const summary =
-    level === 'syncing'
-      ? `Syncing ${pendingCount}`
-      : level === 'offline'
-        ? 'Offline'
-        : level === 'failed'
-          ? `${pendingCount} stuck`
-          : `${pendingCount} queued`;
-
-  const detail =
-    level === 'syncing'
-      ? `Sending ${pendingCount} pending change${plural} to your account.`
-      : level === 'offline'
-        ? `${pendingCount} change${plural} will send as soon as you are back online.`
-        : level === 'failed'
-          ? `${pendingCount} change${plural} queued after ${diagnostics.highestRetryCount} failed attempt${
-              diagnostics.highestRetryCount === 1 ? '' : 's'
-            }.`
-          : `${pendingCount} change${plural} waiting to sync.`;
+  const lines: string[] = [];
+  if (level === 'saved') lines.push('Your progress is in your account.');
+  if (level === 'saving') {
+    lines.push('Sending your latest progress to your account. You can keep playing.');
+  }
+  if (level === 'unsaved') {
+    if (pageOnly) {
+      lines.push(
+        'This browser has no room to store your progress. Keep this page open until it says Saved.'
+      );
+    }
+    if (isOffline) {
+      lines.push('You are offline. This will be sent when you are connected again.');
+    }
+    if (pendingCount > 0) {
+      lines.push(
+        `${pendingCount} ${pendingCount === 1 ? 'update has' : 'updates have'} not reached your account yet.${
+          onlyInMemory ? '' : ' Your runs and purchases are kept on this device until then.'
+        }`
+      );
+    }
+    saves.problems.forEach(({ title, problem }) =>
+      lines.push(`Your ${title} save ${PROBLEMS[problem]}`)
+    );
+  }
 
   return (
     <Menu
-      ariaLabel="Progress sync status"
+      ariaLabel={`Progress: ${label}`}
       testId="sync-status"
-      triggerClassName={`h-9 px-2.5 text-xs ${LEVEL_STYLES[level]}`}
+      triggerClassName={`h-9 px-2.5 text-xs ${style}`}
       label={
         <>
-          <Icon
-            name={level === 'failed' ? 'alert' : 'cloud'}
-            size={14}
-            className={isSyncing ? 'animate-pulse' : undefined}
-          />
-          <span className="tabular">{summary}</span>
+          <Icon name={icon} size={14} className={level === 'saving' ? 'animate-pulse' : undefined} />
+          <span className="hidden sm:inline">{label}</span>
         </>
       }
     >
       {close => (
-        <div className="w-64 p-1.5">
-          <div className="px-1 text-sm font-semibold text-ink">Progress sync</div>
-          <p className="mt-1 px-1 text-xs leading-relaxed text-ink-muted">{detail}</p>
-          {diagnostics.lastError && (
-            <p className="mt-2 rounded-lg bg-bad-dim px-2 py-1.5 text-[11px] leading-relaxed text-bad">
-              {diagnostics.lastError}
+        <div className="max-h-[70vh] w-72 max-w-[calc(100vw-3rem)] space-y-3 overflow-y-auto p-2">
+          <div className="text-sm font-semibold text-ink">{label}</div>
+          {lines.map(line => (
+            <p key={line} className="text-xs leading-relaxed text-ink-muted">
+              {line}
             </p>
-          )}
-          {!isSyncing && (
+          ))}
+
+          {saves.conflicts.map(({ gameId, title }) => (
+            <div key={gameId} className="rounded-lg bg-surface-3 p-2.5">
+              <p className="text-xs leading-relaxed text-ink">
+                There are two copies of your {title} save.
+                {inGame && ' You can choose between them back in the hub.'}
+              </p>
+              {!inGame && (
+                <Button
+                  block
+                  size="sm"
+                  variant="secondary"
+                  className="mt-2"
+                  onClick={() => {
+                    close();
+                    onChoose(gameId);
+                  }}
+                >
+                  Choose
+                </Button>
+              )}
+            </div>
+          ))}
+
+          {level === 'unsaved' && (
             <Button
               block
               size="sm"
               variant="secondary"
-              className="mt-3"
               disabled={isOffline}
               onClick={() => {
-                onRetry();
                 close();
+                onRetry();
               }}
             >
-              {isOffline ? 'Waiting for connection' : 'Retry now'}
+              Retry
             </Button>
+          )}
+
+          {!inGame && saves.copies.length > 0 && (
+            <div className="border-t border-line pt-3">
+              <div className="text-xs font-semibold text-ink">Copies kept on this device</div>
+              {saves.copies.map(copy => (
+                <div key={`${copy.gameId}:${copy.keptAt}`} className="mt-2 rounded-lg bg-surface-3 p-2.5">
+                  <div className="text-xs font-semibold text-ink">{copy.title}</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                    {copy.label}, {formatSaveTime(copy.savedAt)}. {copy.progress}
+                  </p>
+                  <Button
+                    block
+                    size="sm"
+                    variant="ghost"
+                    className="mt-1"
+                    aria-label={`Bring back this ${copy.title} save`}
+                    onClick={() => {
+                      close();
+                      onRestore(copy.gameId, copy.keptAt);
+                    }}
+                  >
+                    Bring it back
+                  </Button>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

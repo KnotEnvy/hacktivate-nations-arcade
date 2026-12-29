@@ -8,7 +8,12 @@ import {
   TrustedProgressionRequestError,
   type SupabaseArcadeService,
 } from '@/services/SupabaseArcadeService';
+import { SupabaseSyncOutbox, type Delivery, type OutboxOperation } from '@/services/SupabaseSyncOutbox';
 import { UserService } from '@/services/UserServices';
+import { announceRun } from '@/services/runReceipts';
+import { BlockDefenseGame } from '@/games/block-defense/BlockDefenseGame';
+import { SimFarmGame } from '@/games/sim-farm/SimFarmGame';
+import { initGame } from '@/games/shared/gameTestHarness';
 
 const challengeId = createDailyChallengeId(
   new Date().toISOString().slice(0, 10),
@@ -46,30 +51,49 @@ const setup = (record: jest.Mock) => {
     },
   ]);
 
+  const outbox = new SupabaseSyncOutbox('u1');
+  const service = { recordTrustedGameSession: record } as unknown as SupabaseArcadeService;
+  let signedIn = 'u1';
   const options = {
-    session: { access_token: 'token' } as never,
-    supabaseService: {
-      recordTrustedGameSession: record,
-      bootstrapTrusted: jest.fn().mockResolvedValue({ wallet: { balance: 40 } }),
-    } as unknown as SupabaseArcadeService,
+    session: { access_token: 'token', user: { id: 'u1' } } as never,
     achievementService,
     challengeService,
     currencyService,
     userService,
     runWhileHydrating: (callback: () => void) => callback(),
     reconcileTrustedBalance: (balance: number) => currencyService.setBalance(balance),
-    queueSyncOperation: jest.fn(),
+    keepReceipt: (operation: OutboxOperation, ownerId: string) => {
+      outbox.enqueue(operation, { draft: true, ownerId });
+    },
+    deliver: async (operation: OutboxOperation, ownerId?: string): Promise<Delivery> => {
+      const entry = outbox.enqueue(operation, { ownerId });
+      if (entry.ownerId !== signedIn) return { status: 'waiting' };
+      const delivery = outbox.waitFor(entry.id);
+      void outbox.flush(service, 'token');
+      return delivery;
+    },
+    refreshAccount: jest.fn(async () => {
+      currencyService.setBalance(40);
+      return true;
+    }),
     notify: jest.fn(),
     playSound: jest.fn(),
   };
   const hook = renderHook(() => useArcadeRunRecorder(options));
-  return { ...options, hook };
+  const signInAs = (id: string) => {
+    signedIn = id;
+    outbox.setOwner(id);
+    options.session = { access_token: 'token', user: { id } } as never;
+    hook.rerender();
+  };
+  return { ...options, hook, outbox, service, signInAs };
 };
 
 const titles = (notify: jest.Mock) => notify.mock.calls.map(([, title, message]) => `${title}|${message}`);
 
 describe('useArcadeRunRecorder', () => {
   beforeEach(() => {
+    localStorage.clear();
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     jest.spyOn(console, 'log').mockImplementation(() => {});
   });
@@ -113,16 +137,15 @@ describe('useArcadeRunRecorder', () => {
 
   test('queues the run and estimates it when the server cannot be reached', async () => {
     const record = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
-    const { hook, currencyService, userService, queueSyncOperation, notify } = setup(record);
+    const { hook, currencyService, userService, outbox, notify } = setup(record);
 
     act(() => hook.result.current.recordRun('runner', gameData));
-    await waitFor(() => expect(queueSyncOperation).toHaveBeenCalled());
+    await waitFor(() => expect(userService.getProfile().experience).toBe(710));
 
-    expect(queueSyncOperation.mock.calls[0][0]).toMatchObject({
+    expect(outbox.getItems()[0]).toMatchObject({
       kind: 'trusted-session-record',
       payload: { gameId: 'runner', score: 6000, clientMutationId: expect.any(String) },
     });
-    expect(userService.getProfile().experience).toBe(710);
     expect(currencyService.getCurrentCoins()).toBeGreaterThanOrEqual(200);
     expect(titles(notify)).toContain('Challenge Complete!|High Scorer - +200 coins');
 
@@ -144,15 +167,17 @@ describe('useArcadeRunRecorder', () => {
     const record = jest
       .fn()
       .mockRejectedValue(new TrustedProgressionRequestError('score is outside the limits.', 400));
-    const { hook, currencyService, userService, queueSyncOperation } = setup(record);
+    const { hook, currencyService, userService, outbox } = setup(record);
 
     act(() => hook.result.current.recordRun('runner', gameData));
     await waitFor(() =>
-      expect(hook.result.current.problem).toBe('Run not saved: score is outside the limits.')
+      expect(hook.result.current.problem).toBe(
+        'That run was not accepted, so it was not saved or paid.'
+      )
     );
     await waitFor(() => expect(currencyService.getCurrentCoins()).toBe(40));
 
-    expect(queueSyncOperation).not.toHaveBeenCalled();
+    expect(outbox.getItems()).toEqual([]);
     expect(userService.getProfile().experience).toBe(0);
     expect(userService.getStats().gamesPlayed).toBe(0);
   });
@@ -176,5 +201,89 @@ describe('useArcadeRunRecorder', () => {
     expect(userService.getProfile().experience).toBeGreaterThan(18000);
     expect(titles(notify)).toEqual(expect.arrayContaining(['Taking Flight|Unlocked']));
     expect(titles(notify)).toContain('Challenge Complete!|High Scorer');
+  });
+
+  test('has the run on disk before the server answers', () => {
+    const { hook, outbox } = setup(jest.fn(() => new Promise(() => {})));
+
+    act(() => hook.result.current.recordRun('runner', gameData));
+
+    // What a new page finds after this tab was closed.
+    const [kept] = new SupabaseSyncOutbox('u1').getItems();
+    expect(kept).toMatchObject({ payload: { gameId: 'runner', score: 6000 } });
+    expect(outbox.getItems()).toHaveLength(1);
+  });
+
+  test.each([
+    ['sim-farm', () => new SimFarmGame()],
+    ['block-defense', () => new BlockDefenseGame()],
+  ])('%s has a receipt before it clears what it owes', (id, create) => {
+    localStorage.setItem('hacktivate-session-owner', 'u1');
+    const { hook } = setup(jest.fn(() => new Promise(() => {})));
+    act(() => hook.result.current.startPlaying());
+    const game = create();
+    initGame(game);
+    const inside = game as unknown as {
+      session?: { save: { unpaid: number } };
+      campaign?: { save: { unpaid: number } };
+    };
+    (inside.session ?? inside.campaign)!.save.unpaid = 500;
+
+    const savedAt: string[] = [];
+    const write = Storage.prototype.setItem;
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string
+    ) {
+      if (key.startsWith('hacktivate-sync-op')) savedAt.push('receipt');
+      if (key === `hna-save:${id}:u1` && JSON.parse(value).unpaid === 0) savedAt.push('cleared');
+      write.call(this, key, value);
+    });
+    act(() => game.finishRun?.());
+
+    expect(savedAt[0]).toBe('receipt');
+    expect(savedAt).toContain('cleared');
+
+    // Handing it over afterwards is the same run, not a second one.
+    const [draft] = new SupabaseSyncOutbox('u1').getItems();
+    act(() => hook.result.current.recordRun(id, game.getScore()));
+    const items = new SupabaseSyncOutbox('u1').getItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].payload).toMatchObject({
+      clientMutationId: (draft.payload as { clientMutationId: string }).clientMutationId,
+    });
+    expect(items[0].draft).toBeUndefined();
+  });
+
+  test('keeps a run for the account that played it, and pays it on their return', async () => {
+    const record = jest.fn().mockResolvedValue({ balance: 500, rewardAwarded: 110 });
+    const { hook, outbox, service, signInAs, currencyService, notify } = setup(record);
+    act(() => hook.result.current.startPlaying());
+    act(() => announceRun('runner', gameData));
+
+    act(() => signInAs('u2'));
+    act(() => hook.result.current.finishOpenRun('runner', gameData));
+    await act(async () => {
+      await outbox.flush(service, 'token');
+    });
+    expect(record).not.toHaveBeenCalled();
+    expect(currencyService.getCurrentCoins()).toBe(0);
+    expect(notify).not.toHaveBeenCalled();
+
+    act(() => signInAs('u1'));
+    await act(async () => {
+      await outbox.flush(service, 'token');
+    });
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(outbox.getItems()).toEqual([]);
+  });
+
+  test('says so when bonus rewards are held for a database that is behind', async () => {
+    const { hook } = setup(
+      jest.fn().mockResolvedValue({ balance: 20, rewardAwarded: 10, rewardsHeld: true })
+    );
+    act(() => hook.result.current.recordRun('runner', gameData));
+    await waitFor(() => expect(hook.result.current.problem).toMatch(/on hold/));
   });
 });
