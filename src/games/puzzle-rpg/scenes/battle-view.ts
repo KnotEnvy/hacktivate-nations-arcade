@@ -5,7 +5,7 @@ import { flashAlpha } from '@/games/shared/fx/juice';
 import { bossRule, inkLimit, intentDamage, intentOf, livingFoes, skillReady } from '../battle/engine';
 import { adjacent, COLS, ROWS } from '../battle/path';
 import type { BattleState, Foe, Tile } from '../battle/types';
-import { ELEMENT_INFO, type Element } from '../content/elements';
+import { ELEMENT_INFO } from '../content/elements';
 import { ENEMIES, type IntentKind } from '../content/enemies';
 import { BRUSHES } from '../content/gear';
 import { HEROES } from '../content/heroes';
@@ -32,6 +32,7 @@ import {
 } from '../render/paint';
 import { glyph, runeSheet } from '../render/runes';
 import { battleBackdrop } from '../render/scenery';
+import { canShop } from '../progress/campaign';
 import type { BattleScreen } from './battle';
 import type { Button, Host } from './common';
 import { BOARD, cellCentre, foeSpots, heroSpot, slotBox, type Spot } from './layout';
@@ -670,9 +671,13 @@ function drawDefeat(ctx: Ctx, screen: BattleScreen, host: Host, buttons: Button[
   text(ctx, screen.node === 'tower' ? 'The stair goes dark' : 'The lanterns gutter', 400, 270, { size: 30, weight: 800, align: 'center' });
   const s = screen.state;
   const foe = livingFoes(s)[0];
-  const why = foe
-    ? `${ENEMIES[foe.id].name}: ${foe.hp} left. ${ENEMIES[foe.id].weak ? `It fears ${ELEMENT_INFO[ENEMIES[foe.id].weak as Element].name}.` : 'Ring it.'}`
-    : 'The last blow came too late.';
+  let why = 'The last blow came too late.';
+  if (foe) {
+    const def = ENEMIES[foe.id];
+    // The rule that beat them matters more than the weakness that might have helped.
+    const lesson = bossRule(foe) ? `${def.turning!.chip}.` : def.weak ? `It fears ${ELEMENT_INFO[def.weak].name}.` : 'Ring it.';
+    why = `${def.name}: ${foe.hp} left. ${lesson}`;
+  }
   text(ctx, why, 400, 308, { size: 21, weight: 500, align: 'center', color: INK.paper });
   for (const b of buttons) {
     const hot = isHot(b);
@@ -680,7 +685,10 @@ function drawDefeat(ctx: Ctx, screen: BattleScreen, host: Host, buttons: Button[
     const light = b.tone === 'light' && !hot;
     text(ctx, b.label ?? '', b.x + b.w / 2, b.y + b.h / 2 + 7, { size: 20, weight: 800, align: 'center', color: light ? INK.black : INK.paper, shadow: !light });
   }
-  if (host.save.difficulty !== 'story') {
-    text(ctx, 'Story difficulty keeps the tale moving.', 400, 540, { size: 20, weight: 500, align: 'center', color: INK.paperDim });
-  }
+  const help = canShop(host.save)
+    ? 'The Paper Stall has something you can afford.'
+    : host.save.difficulty !== 'story'
+      ? 'Story difficulty keeps the tale moving.'
+      : '';
+  if (help) text(ctx, help, 400, 540, { size: 20, weight: 500, align: 'center', color: INK.paperDim });
 }

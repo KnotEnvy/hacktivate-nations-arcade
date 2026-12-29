@@ -1,7 +1,7 @@
 // The Paper Stall: charms for one, brushes that change how everyone traces.
 
 import { BRUSHES, CHARMS } from '../content/gear';
-import { buy } from '../progress/campaign';
+import { buy, regionOpen } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
 import { darkness, INK, paper, tag, text, type Ctx } from '../render/paint';
 import { Screen, type Button } from './common';
@@ -14,17 +14,18 @@ export class ShopScreen extends Screen {
     const { save } = this.host;
     const charms = WARES.map((c, i) => {
       const owned = save.charms.includes(c.id);
+      const here = regionOpen(save, c.from);
       return {
         id: `charm:${c.id}`,
         x: 14,
-        y: 70 + i * 72,
+        y: 68 + i * 63,
         w: 380,
-        h: 66,
+        h: 59,
         bare: true,
         title: c.name,
         note: c.text,
-        price: owned ? 'owned' : `${c.price}`,
-        disabled: owned || save.oil < c.price,
+        price: owned ? 'owned' : here ? `${c.price}` : `beacon ${c.from}`,
+        disabled: owned || !here || save.oil < c.price,
         run: () => {
           if (buy(save, 'charm', c.id)) {
             this.host.sounds.play('bell', 0.6, 1.5);
@@ -35,6 +36,7 @@ export class ShopScreen extends Screen {
     });
     const brushes = Object.values(BRUSHES).map((b, i) => {
       const owned = save.brushes.includes(b.id);
+      const here = owned || regionOpen(save, b.from);
       return {
         id: `brush:${b.id}`,
         x: 406,
@@ -44,8 +46,8 @@ export class ShopScreen extends Screen {
         bare: true,
         title: b.name,
         note: b.text,
-        price: save.brush === b.id ? 'in hand' : owned ? 'take up' : `${b.price}`,
-        disabled: save.brush === b.id || (!owned && save.oil < b.price),
+        price: save.brush === b.id ? 'in hand' : owned ? 'take up' : here ? `${b.price}` : `beacon ${b.from}`,
+        disabled: save.brush === b.id || !here || (!owned && save.oil < b.price),
         run: () => {
           if (owned || buy(save, 'brush', b.id)) {
             save.brush = b.id;
@@ -93,10 +95,10 @@ export class ShopScreen extends Screen {
       ctx.save();
       if (item.disabled && !held && item.price !== 'owned') ctx.globalAlpha = 0.55;
       tag(ctx, item.x, item.y, item.w, item.h, held || hot ? 'lit' : 'dark');
-      text(ctx, item.title, item.x + 14, item.y + 28, { size: 22, color: hot ? INK.lampHot : INK.paper });
-      text(ctx, item.note, item.x + 14, item.y + 56, { size: 20, weight: 500, color: INK.paperDim });
+      text(ctx, item.title, item.x + 14, item.y + 25, { size: 22, color: hot ? INK.lampHot : INK.paper });
+      text(ctx, item.note, item.x + 14, item.y + 50, { size: 20, weight: 500, color: INK.paperDim });
       const cost = /^\d+$/.test(item.price);
-      text(ctx, cost ? `${item.price} oil` : item.price, item.x + item.w - 12, item.y + 28, {
+      text(ctx, cost ? `${item.price} oil` : item.price, item.x + item.w - 12, item.y + 25, {
         size: 20,
         mono: cost,
         align: 'right',

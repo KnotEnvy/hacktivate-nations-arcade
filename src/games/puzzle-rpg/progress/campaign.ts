@@ -154,6 +154,13 @@ export function buy(
   return true;
 }
 
+/** Whether the stall holds something new that the party's oil would buy. */
+export const canShop = (save: SaveData): boolean =>
+  [
+    ...Object.values(CHARMS).map(w => ({ ...w, owned: save.charms })),
+    ...Object.values(BRUSHES).map(w => ({ ...w, owned: save.brushes })),
+  ].some(w => w.price > 0 && w.price <= save.oil && !w.owned.includes(w.id) && regionOpen(save, w.from));
+
 export const regionOpen = (save: SaveData, index: number): boolean =>
   index === 0 ||
   save.cleared.includes(REGIONS[index - 1].nodes[9].id);

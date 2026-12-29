@@ -4,7 +4,9 @@
 import { playBattle, type Blind, type Policy } from '../battle/bot';
 import { HEROES } from '../content/heroes';
 import { NODE_BY_ID, REGIONS } from '../content/regions';
+import { BRUSHES, CHARMS } from '../content/gear';
 import {
+  buy,
   claim,
   equipCharm,
   finishScene,
@@ -13,11 +15,26 @@ import {
   nodeBattle,
   oilForBattle,
   puzzleXp,
+  regionOpen,
 } from '../progress/campaign';
 import { freshSave, type SaveData } from '../progress/save';
 import type { Difficulty } from '../battle/types';
 
+/** Spend oil the way a sensible shopper would: the cheapest new thing first. */
+const shop = (save: SaveData) => {
+  const wares = [
+    ...Object.values(CHARMS).map(w => ({ kind: 'charm' as const, ...w, owned: save.charms })),
+    ...Object.values(BRUSHES).map(w => ({ kind: 'brush' as const, ...w, owned: save.brushes })),
+  ]
+    .filter(w => w.price && !w.owned.includes(w.id) && regionOpen(save, w.from))
+    .sort((a, b) => a.price - b.price);
+  for (const w of wares) {
+    if (buy(save, w.kind, w.id) && w.kind === 'brush') save.brush = w.id;
+  }
+};
+
 const prepare = (save: SaveData) => {
+  shop(save);
   for (const id of save.party) {
     // Spend points as they arrive, cheapest first.
     const tree = [...HEROES[id].tree].sort((a, b) => a.tier - b.tier);

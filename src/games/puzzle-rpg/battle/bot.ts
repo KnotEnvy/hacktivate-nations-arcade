@@ -19,7 +19,7 @@ import {
   takeTurn,
   castSkill,
 } from './engine';
-import { cellAt, CELLS, colOf, COLS, neighbours, rowOf, ROWS } from './path';
+import { cellAt, CELLS, COLS, neighbours, ROWS } from './path';
 import type { BattleState } from './types';
 
 export type Policy = 'scribble' | 'casual' | 'greedy' | 'planner';
@@ -246,16 +246,25 @@ function value(s: BattleState, path: number[], blind: Blind): number {
   return v;
 }
 
-/** Someone who skims: casts a full lantern now and then, wherever. */
-function idleSkills(s: BattleState, dice: { rng: number }): void {
-  s.heroes.forEach((_, i) => {
-    if (skillReady(s, i) && random(dice) < 0.6) {
-      castSkill(s, i, Math.floor(random(dice) * CELLS));
-    }
-  });
+export interface Cast {
+  hero: number;
+  cell?: number;
 }
 
-function chooseTarget(s: BattleState): void {
+/** Someone who skims: casts a full lantern now and then, wherever. */
+export function idleSkills(s: BattleState, dice: { rng: number }): Cast[] {
+  const casts: Cast[] = [];
+  s.heroes.forEach((_, i) => {
+    if (skillReady(s, i) && random(dice) < 0.6) {
+      const cell = Math.floor(random(dice) * CELLS);
+      castSkill(s, i, cell);
+      casts.push({ hero: i, cell });
+    }
+  });
+  return casts;
+}
+
+export function chooseTarget(s: BattleState): void {
   const living = livingFoes(s);
   // Finish what hits soonest and hardest for the least work.
   const rank = (f: (typeof living)[number]) =>
@@ -263,14 +272,19 @@ function chooseTarget(s: BattleState): void {
   s.target = [...living].sort((a, b) => rank(a) - rank(b))[0].uid;
 }
 
-function spendSkills(s: BattleState): void {
+export function spendSkills(s: BattleState): Cast[] {
+  const casts: Cast[] = [];
+  const cast = (hero: number, cell?: number) => {
+    castSkill(s, hero, cell);
+    casts.push({ hero, cell });
+  };
   s.heroes.forEach((h, i) => {
     if (!skillReady(s, i)) return;
     if (h.id === 'bao') {
       const foul = s.tiles.filter(t => t.k === 'blot' || t.k === 'chain').length;
-      if (foul >= 3 || h.hp < h.maxHp * 0.6) castSkill(s, i);
+      if (foul >= 3 || h.hp < h.maxHp * 0.6) cast(i);
     } else if (h.id === 'kite') {
-      castSkill(s, i);
+      cast(i);
     } else {
       // Aim at the cell that yields the strongest follow-up.
       let best = 0;
@@ -291,9 +305,10 @@ function spendSkills(s: BattleState): void {
           bestCell = cell;
         }
       }
-      if (bestCell >= 0) castSkill(s, i, bestCell);
+      if (bestCell >= 0) cast(i, bestCell);
     }
   });
+  return casts;
 }
 
 /** Choose and play one turn. */
