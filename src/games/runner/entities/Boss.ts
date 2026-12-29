@@ -105,6 +105,37 @@ const BOSS_CONFIGS: Record<BossType, BossConfig> = {
   }
 };
 
+// The lunge. It leans back during the windup, accelerates out to the left,
+// brakes, stands winded where it can be punished, then eases home. The top
+// speed is about what the old flat-rate charge was, so the dodge is the same.
+const CHARGE_TARGET_X = 100;
+const CHARGE_SPEED = 420;
+const CHARGE_ACCEL = 0.35;
+const CHARGE_BRAKE = 0.25;
+const CHARGE_WINDED = 0.45;
+const CHARGE_RETURN = 1;
+const CHARGE_PULL_BACK = 36;
+
+type ChargeStage = 'none' | 'out' | 'winded' | 'back';
+
+/** Distance covered `t` seconds into the outbound leg, and when it ends. */
+function lunge(t: number, distance: number): { moved: number; done: boolean } {
+  const accel = (CHARGE_SPEED * CHARGE_ACCEL) / 2;
+  const brake = (CHARGE_SPEED * CHARGE_BRAKE) / 2;
+  const cruise = Math.max(0, distance - accel - brake);
+  const cruiseTime = cruise / CHARGE_SPEED;
+  if (t < CHARGE_ACCEL) {
+    return { moved: (CHARGE_SPEED * t * t) / (2 * CHARGE_ACCEL), done: false };
+  }
+  if (t < CHARGE_ACCEL + cruiseTime) {
+    return { moved: accel + CHARGE_SPEED * (t - CHARGE_ACCEL), done: false };
+  }
+  const u = Math.min(CHARGE_BRAKE, t - CHARGE_ACCEL - cruiseTime);
+  const moved =
+    accel + cruise + CHARGE_SPEED * u - (CHARGE_SPEED * u * u) / (2 * CHARGE_BRAKE);
+  return { moved: Math.min(distance, moved), done: u >= CHARGE_BRAKE };
+}
+
 const BOSS_TYPE_BY_THEME: BossType[] = ['sun', 'phoenix', 'shadow', 'sandworm', 'treant'];
 
 export class Boss {
@@ -143,8 +174,11 @@ export class Boss {
   private targetY: number;
   private groundY: number;
   private baseX: number = 600;
-  private chargeTargetX: number = 0;
-  private chargingActive: boolean = false;
+  private chargeStage: ChargeStage = 'none';
+  private chargeTimer = 0;
+  private chargeFromX = 0;
+  /** Larger attack labels on a phone-sized screen. Set by the game. */
+  compact = false;
 
   /**
    * Seconds of vulnerability left.
@@ -289,8 +323,7 @@ export class Boss {
     // Attack state machine
     this.updateAttackState(dt);
 
-    // Movement (unless charging)
-    if (!this.chargingActive) {
+    if (this.chargeStage === 'none') {
       this.updateMovement(dt);
     } else {
       this.updateCharge(dt);
@@ -302,6 +335,8 @@ export class Boss {
 
     switch (this.attackState) {
       case 'idle':
+        // Nothing new while it is still finishing a charge.
+        if (this.chargeStage !== 'none') break;
         this.attackTimer += dt;
         const nextPattern = this.getNextAttackPattern();
 
@@ -326,8 +361,11 @@ export class Boss {
         if (this.pendingAttack && this.attackStateTimer >= this.pendingAttack.executeTime) {
           this.attackState = 'cooldown';
           this.attackStateTimer = 0;
-          // The opening. Committing to an attack is what leaves it open.
-          this.exposedTimer = this.exposeDuration;
+          // The opening. Committing to an attack is what leaves it open. A
+          // charge opens when it arrives instead, where it can be reached.
+          if (this.pendingAttack.type !== 'charge') {
+            this.exposedTimer = this.exposeDuration;
+          }
         }
         break;
 
@@ -374,8 +412,10 @@ export class Boss {
         break;
 
       case 'charge':
-        this.chargingActive = true;
-        this.chargeTargetX = 100; // Charge toward left side
+        this.chargeStage = 'out';
+        this.chargeTimer = 0;
+        this.chargeFromX = this.position.x;
+        this.attackQueue.push({ type: 'charge', x: attackX, y: attackY });
         break;
 
       case 'summon':
@@ -386,7 +426,11 @@ export class Boss {
 
   private updateMovement(dt: number): void {
     this.movementTimer += dt;
+    this.easeHeight(dt);
+    this.position.x = this.bobX() + this.pullBack();
+  }
 
+  private easeHeight(dt: number): void {
     // Vertical wave motion
     // Two bands, and which one the boss rides is the whole fight.
     //
@@ -412,32 +456,72 @@ export class Boss {
       this.groundY - band + Math.sin(this.movementTimer * waveSpeed) * waveAmplitude;
 
     const dy = this.targetY - this.position.y;
-    this.position.y += dy * dt * 4.2;
+    this.position.y += dy * Math.min(1, dt * 4.2);
+  }
 
-    // Horizontal bobbing
-    const bobAmplitude = this.phase === 'rage' ? 30 : 20;
-    this.position.x = this.baseX + Math.sin(this.movementTimer * 2) * bobAmplitude;
+  /** Where the idle bob has the boss right now. */
+  private bobX(): number {
+    const amplitude = this.phase === 'rage' ? 30 : 20;
+    return this.baseX + Math.sin(this.movementTimer * 2) * amplitude;
+  }
+
+  /** The anticipation: it draws back over the last part of a charge windup. */
+  private pullBack(): number {
+    if (this.attackState !== 'windup' || this.pendingAttack?.type !== 'charge') {
+      return 0;
+    }
+    const speed = this.config.attackSpeed * (this.phase === 'rage' ? 0.7 : 1);
+    const p = this.attackStateTimer / (this.pendingAttack.windupTime * speed);
+    const k = Math.max(0, Math.min(1, (p - 0.4) / 0.6));
+    return CHARGE_PULL_BACK * (1 - (1 - k) * (1 - k));
   }
 
   private updateCharge(dt: number): void {
-    // Charge toward target
-    const chargeSpeed = 400;
-    this.position.x -= chargeSpeed * dt;
-
-    // Hit left boundary - return
-    if (this.position.x <= this.chargeTargetX) {
-      this.chargingActive = false;
-      // Return to base position
-      this.position.x = this.chargeTargetX;
-    }
-
-    // Return to base after charge
-    if (!this.chargingActive && this.position.x < this.baseX) {
-      this.position.x += 200 * dt;
-      if (this.position.x >= this.baseX) {
-        this.position.x = this.baseX;
+    this.chargeTimer += dt;
+    switch (this.chargeStage) {
+      case 'out': {
+        const { moved, done } = lunge(
+          this.chargeTimer,
+          this.chargeFromX - CHARGE_TARGET_X
+        );
+        this.position.x = this.chargeFromX - moved;
+        if (done) {
+          this.chargeStage = 'winded';
+          this.chargeTimer = 0;
+          this.exposedTimer = this.exposeDuration;
+        }
+        break;
+      }
+      case 'winded':
+        this.easeHeight(dt);
+        if (this.chargeTimer >= CHARGE_WINDED) {
+          this.chargeStage = 'back';
+          this.chargeTimer = 0;
+        }
+        break;
+      case 'back': {
+        this.movementTimer += dt;
+        this.easeHeight(dt);
+        const t = Math.min(1, this.chargeTimer / CHARGE_RETURN);
+        const eased = t * t * (3 - 2 * t);
+        this.position.x =
+          CHARGE_TARGET_X + (this.bobX() - CHARGE_TARGET_X) * eased;
+        if (t >= 1) this.chargeStage = 'none';
+        break;
       }
     }
+  }
+
+  /** How far the body tips and squashes, so the lunge has weight. */
+  private chargePose(): { lean: number; sx: number; sy: number } {
+    if (this.chargeStage === 'out') {
+      return { lean: -0.2 * Math.min(1, this.chargeTimer / 0.2), sx: 1, sy: 1 };
+    }
+    if (this.chargeStage === 'winded') {
+      const k = Math.sin(Math.PI * Math.min(1, this.chargeTimer / CHARGE_WINDED));
+      return { lean: 0, sx: 1 + 0.12 * k, sy: 1 - 0.14 * k };
+    }
+    return { lean: (this.pullBack() / CHARGE_PULL_BACK) * 0.16, sx: 1, sy: 1 };
   }
 
   private updateDefeat(dt: number): void {
@@ -479,6 +563,7 @@ export class Boss {
 
     if (this.health <= 0) {
       this.phase = 'defeat';
+      this.chargeStage = 'none';
       this.defeatTimer = 0;
       return true;
     }
@@ -508,8 +593,16 @@ export class Boss {
       offsetY = (Math.random() - 0.5) * 4 * this.rageIntensity;
     }
 
-    // Draw boss based on type
+    const pose = this.chargePose();
+    const mx = this.position.x + this.size.x / 2;
+    const my = this.position.y + this.size.y / 2;
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(pose.lean);
+    ctx.scale(pose.sx, pose.sy);
+    ctx.translate(-mx, -my);
     this.renderBossBody(ctx, offsetX, offsetY);
+    ctx.restore();
 
     // Render defeat explosions
     this.renderDefeatExplosions(ctx);
@@ -1445,15 +1538,17 @@ export class Boss {
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = 'bold 15px Arial';
-    const ly = this.position.y - 16;
+    const big = this.compact;
+    const half = big ? 16 : 11;
+    ctx.font = `bold ${big ? 24 : 15}px Arial`;
+    const ly = this.position.y - (big ? 22 : 16);
     const lw = ctx.measureText(label).width + 16;
 
     // Flash the plate faster as the windup completes.
     const urgency = 0.55 + Math.abs(Math.sin(progress * Math.PI * 6)) * 0.45;
     ctx.globalAlpha = urgency;
     ctx.fillStyle = '#B91C1C';
-    ctx.fillRect(cx - lw / 2, ly - 11, lw, 22);
+    ctx.fillRect(cx - lw / 2, ly - half, lw, half * 2);
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(label, cx, ly);
@@ -1462,9 +1557,9 @@ export class Boss {
     ctx.fillStyle = '#B91C1C';
     ctx.globalAlpha = urgency;
     ctx.beginPath();
-    ctx.moveTo(cx - 6, ly + 11);
-    ctx.lineTo(cx + 6, ly + 11);
-    ctx.lineTo(cx, ly + 18);
+    ctx.moveTo(cx - 6, ly + half);
+    ctx.lineTo(cx + 6, ly + half);
+    ctx.lineTo(cx, ly + half + 7);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -1497,7 +1592,7 @@ export class Boss {
   }
 
   isCharging(): boolean {
-    return this.chargingActive;
+    return this.chargeStage === 'out';
   }
 
   getPhase(): string {

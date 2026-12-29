@@ -11,6 +11,7 @@ import { StageFeature, FEATURE_FOR_THEME } from '../entities/StageFeature';
 import { GrazeSystem } from '../systems/GrazeSystem';
 import { ScorePopups } from '../systems/ScorePopups';
 import { initGame, step, Harness } from '@/games/shared/gameTestHarness';
+import { quietCanvas } from '../testing/quietCanvas';
 
 const GROUND_Y = 550;
 
@@ -33,6 +34,7 @@ interface RunnerInternals {
 
 function startedGame(): { h: Harness; g: RunnerInternals } {
   const h = initGame(new RunnerGame());
+  quietCanvas(h);
   const g = h.game as unknown as RunnerInternals;
   g.gameState = 'playing';
   return { h, g };
@@ -344,6 +346,21 @@ describe('score is more than distance now', () => {
     g.bonusScore += 500;
     step(h, 1);
     expect(g.score).toBeGreaterThan(Math.floor(g.distance / 10));
+  });
+});
+
+describe('the end sting', () => {
+  it('plays when a run is ended, not when the player just leaves', () => {
+    const run = (end: 'destroy' | 'finishRun'): number => {
+      const { h } = startedGame();
+      const play = h.services.audio.playSfx as jest.Mock;
+      play.mockClear();
+      h.game[end]?.();
+      expect(h.game.isGameOver?.()).toBe(true);
+      return play.mock.calls.length;
+    };
+    expect(run('destroy')).toBe(0);
+    expect(run('finishRun')).toBe(1);
   });
 });
 

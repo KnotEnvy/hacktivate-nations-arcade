@@ -4,6 +4,7 @@
 // runs every file in there as a suite.
 
 import { BreakoutGame } from '../BreakoutGame';
+import { SFX } from '../systems/Sfx';
 import { initGame, type Harness } from '@/games/shared/gameTestHarness';
 import type { Ball, Brick, Capsule, Paddle } from '../entities/types';
 import type { ActivePowers } from '../systems/powerups';
@@ -69,9 +70,15 @@ export function boot(): Rig {
   input.getMousePosition.mockImplementation(() => ({ ...mouse }));
   input.getTouches.mockImplementation(() => touches.map(t => ({ ...t })));
   const sounds: string[] = [];
-  (h.services.audio.playSound as unknown as jest.Mock).mockImplementation(
-    (name: string) => sounds.push(name)
+  // Each recipe is logged under its own name; anything else shows as '?'.
+  (h.services.audio.playSfx as unknown as jest.Mock).mockImplementation(
+    (recipe: unknown) => {
+      const name = Object.entries(SFX).find(([, r]) => r === recipe)?.[0];
+      sounds.push(name ?? '?');
+    }
   );
+  // One idle frame: the Start button has been let go, so input counts.
+  h.game.update(1 / 60);
   return {
     h,
     g: h.game as unknown as BreakoutInternals,

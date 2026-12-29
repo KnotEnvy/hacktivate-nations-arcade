@@ -2,7 +2,7 @@
 //   - keys (← → / A D) accelerate it and friction stops it, so a tap nudges
 //     and a hold sweeps, instead of a constant-speed snap
 //   - a moving mouse takes over and the paddle chases the cursor's x
-//   - a finger on the canvas does the same
+//   - a dragging finger does the same; a quick tap does not move it at all
 // Whichever was used last wins until another one moves.
 
 import {
@@ -11,6 +11,8 @@ import {
   PADDLE_FOLLOW,
   PADDLE_MAX_SPEED,
   PADDLE_TURN_ACCEL,
+  TAP_HOLD,
+  TAP_SLOP,
 } from '../constants';
 import type { Paddle, Point } from '../entities/types';
 import type {
@@ -27,12 +29,15 @@ export class PaddleController {
   private lastMouse: Point | null = null;
   /** True on a frame where the player moved the paddle by any means. */
   moved = false;
+  /** The current (or just lifted) finger has been dragging the paddle. */
+  dragged = false;
 
   reset(p: Paddle): void {
     this.mode = 'keys';
     this.target = p.cx;
     this.lastMouse = null;
     this.moved = false;
+    this.dragged = false;
   }
 
   update(
@@ -59,8 +64,15 @@ export class PaddleController {
     if (dir !== 0) {
       this.mode = 'keys';
     } else if (touches.length > 0) {
-      this.mode = 'pointer';
-      this.target = touches[0].x;
+      if (keys.pointerJustPressed()) this.dragged = false;
+      const down = keys.pointerDownPosition();
+      this.dragged ||=
+        keys.pointerHeldFor() > TAP_HOLD ||
+        Math.hypot(touches[0].x - down.x, touches[0].y - down.y) > TAP_SLOP;
+      if (this.dragged) {
+        this.mode = 'pointer';
+        this.target = touches[0].x;
+      }
     } else if (mouseMoved) {
       this.mode = 'pointer';
       this.target = m.x;

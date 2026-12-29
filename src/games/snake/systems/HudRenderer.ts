@@ -70,6 +70,10 @@ export interface HudState {
   /** Seconds spent in the current state. */
   stateTime: number;
   time: number;
+  /** Phone-sized screen: type of 20px and up. */
+  compact?: boolean;
+  /** Prompts say swipe and tap, never keys. */
+  touch?: boolean;
 }
 
 const RIGHT = BOARD_X + BOARD_W;
@@ -77,6 +81,10 @@ const RIGHT = BOARD_X + BOARD_W;
 // ------------------------------------------------------------ top band ----
 
 export function drawTopHud(ctx: CanvasRenderingContext2D, s: HudState): void {
+  if (s.compact) {
+    drawTopHudCompact(ctx, s);
+    return;
+  }
   ctx.save();
   ctx.textBaseline = 'alphabetic';
 
@@ -179,20 +187,29 @@ export function drawBottomBand(
   ctx.textBaseline = 'alphabetic';
 
   if (s.state === 'ready') {
-    drawControlHints(ctx, BOARD_X, cy, s);
+    if (s.compact) drawCompactHint(ctx, cy, s);
+    else drawControlHints(ctx, BOARD_X, cy, s);
     ctx.restore();
     return;
   }
 
   let x = BOARD_X;
+  const crowded = s.powerUps.length > 3;
   for (const p of s.powerUps) {
-    drawPod(ctx, x, cy - 14, p, s.time);
-    x += 136;
+    if (s.compact) {
+      drawPodCompact(ctx, x, cy - 17, p, s.time, crowded);
+      x += crowded ? 104 : 190;
+    } else {
+      drawPod(ctx, x, cy - 14, p, s.time);
+      x += 136;
+    }
   }
 
   // One line of guidance on the right.
   let hint = '';
-  if (s.state === 'respawn') hint = 'Turn to slither out';
+  if (s.state === 'respawn') {
+    hint = s.touch ? 'Swipe to slither out' : 'Turn to slither out';
+  }
   else if (s.state === 'dying') hint = 'No eggs left';
   else if (s.state === 'ended') hint = `Shed at length ${s.length}`;
   else if (s.applesToNext !== null && s.paceTier < PACE_TIERS.length - 1) {
@@ -200,11 +217,11 @@ export function drawBottomBand(
     const n = s.applesToNext;
     hint = `${n} apple${n === 1 ? '' : 's'} to ${next}`;
   } else hint = 'Top pace';
-  if (x < RIGHT - 190) {
-    ctx.font = sansFont(12, 600);
+  if (x < RIGHT - (s.compact ? 250 : 190)) {
+    ctx.font = sansFont(s.compact ? 20 : 12, s.compact ? 700 : 600);
     ctx.textAlign = 'right';
     ctx.fillStyle = s.state === 'dying' ? UI.bad : PAL.sage;
-    ctx.fillText(hint, RIGHT, cy + 4);
+    ctx.fillText(hint, RIGHT, cy + (s.compact ? 7 : 4));
     if (s.state === 'playing' && s.applesToNext !== null && hint) {
       const w = ctx.measureText(hint).width;
       drawApple(ctx, RIGHT - w - 12, cy, 6);
@@ -324,11 +341,13 @@ export function drawReadyCard(
   ctx: CanvasRenderingContext2D,
   appear: number,
   alpha: number,
-  progress: number
+  progress: number,
+  screen: { compact?: boolean; touch?: boolean } = {}
 ): void {
   if (alpha <= 0) return;
-  const w = 404;
-  const h = 142;
+  const big = screen.compact === true;
+  const w = big ? 560 : 404;
+  const h = big ? 206 : 142;
   const cx = BOARD_X + BOARD_W / 2;
   const rise = (1 - ease.outBack(appear)) * 18;
   const x = cx - w / 2;
@@ -346,21 +365,34 @@ export function drawReadyCard(
   ctx.stroke();
 
   ctx.textBaseline = 'alphabetic';
-  label(ctx, 'A NEW HATCHLING', cx, y + 28, 'center', PAL.sprout);
-  ctx.font = displayFont(28, 800);
+  label(
+    ctx,
+    'A NEW HATCHLING',
+    cx,
+    y + (big ? 40 : 28),
+    'center',
+    PAL.sprout,
+    big ? 20 : 9
+  );
+  ctx.font = displayFont(big ? 46 : 28, 800);
   ctx.fillStyle = PAL.bone;
   ctx.textAlign = 'center';
-  ctx.fillText('READY', cx, y + 62);
+  const titleY = y + (big ? 94 : 62);
+  ctx.fillText('READY', cx, titleY);
   const tw = ctx.measureText('READY').width;
-  drawApple(ctx, cx - tw / 2 - 22, y + 51, 9);
-  drawEgg(ctx, cx + tw / 2 + 22, y + 40, 20, true);
+  const gap = big ? 34 : 22;
+  drawApple(ctx, cx - tw / 2 - gap, titleY - (big ? 17 : 11), big ? 14 : 9);
+  drawEgg(ctx, cx + tw / 2 + gap, titleY - (big ? 17 : 22), big ? 30 : 20, true);
 
-  ctx.font = sansFont(14, 600);
+  const how = screen.touch
+    ? 'Swipe to slither. Tap to start.'
+    : 'Arrows / WASD or swipe to slither.';
+  ctx.font = sansFont(big ? 26 : 14, 600);
   ctx.fillStyle = PAL.bone;
-  ctx.fillText('Arrows / WASD or swipe to slither.', cx, y + 90);
-  ctx.font = sansFont(13, 500);
+  ctx.fillText(how, cx, y + (big ? 138 : 90));
+  ctx.font = sansFont(big ? 22 : 13, 500);
   ctx.fillStyle = PAL.sage;
-  ctx.fillText("Eat, grow, don't bite yourself.", cx, y + 110);
+  ctx.fillText("Eat, grow, don't bite yourself.", cx, y + (big ? 170 : 110));
   rail(ctx, x + 28, y + h - 18, w - 56, progress, withAlpha(PAL.tide, 0.8));
   ctx.restore();
 }
@@ -374,19 +406,25 @@ export interface Ribbon {
 }
 
 /** A swallowtail ribbon that unfurls from its middle, holds, and fades. */
-export function drawRibbon(ctx: CanvasRenderingContext2D, r: Ribbon): void {
+export function drawRibbon(
+  ctx: CanvasRenderingContext2D,
+  r: Ribbon,
+  compact = false
+): void {
   if (r.age < 0 || r.age >= r.life) return;
+  const titleSize = compact ? 32 : 20;
+  const eyebrowSize = compact ? 20 : 9;
   const cx = BOARD_X + BOARD_W / 2;
   const cy = BOARD_Y + 74;
   const open = ease.outBack(Math.min(1, r.age / 0.3));
   const fade = Math.min(1, (r.life - r.age) / 0.3);
   ctx.save();
-  ctx.font = displayFont(20, 800);
+  ctx.font = displayFont(titleSize, 800);
   const tw = ctx.measureText(r.title).width;
-  ctx.font = sansFont(9, 800);
+  ctx.font = sansFont(eyebrowSize, 800);
   const ew = trackedWidth(ctx, r.eyebrow, 1.6);
   const half = ((Math.max(tw, ew) + 70) / 2) * Math.max(0.05, open);
-  const hh = 26;
+  const hh = compact ? 42 : 26;
   const notch = 14;
   ctx.globalAlpha = fade;
   ctx.beginPath();
@@ -406,12 +444,151 @@ export function drawRibbon(ctx: CanvasRenderingContext2D, r: Ribbon): void {
   if (open > 0.6) {
     ctx.globalAlpha = fade * Math.min(1, (open - 0.6) / 0.4);
     ctx.textBaseline = 'alphabetic';
-    label(ctx, r.eyebrow, cx, cy - 6, 'center', r.accent);
-    ctx.font = displayFont(20, 800);
+    label(
+      ctx,
+      r.eyebrow,
+      cx,
+      cy - (compact ? 10 : 6),
+      'center',
+      r.accent,
+      eyebrowSize
+    );
+    ctx.font = displayFont(titleSize, 800);
     ctx.fillStyle = PAL.bone;
     ctx.textAlign = 'center';
-    ctx.fillText(r.title, cx, cy + 17);
+    ctx.fillText(r.title, cx, cy + (compact ? 28 : 17));
   }
+  ctx.restore();
+}
+
+// ------------------------------------------------------- phone layout ----
+//
+// The same field notebook at a size that survives a 390px-wide screen.
+
+function drawTopHudCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
+  ctx.save();
+  ctx.textBaseline = 'alphabetic';
+  const tag = (text: string, x: number, align: 'left' | 'right' = 'left') =>
+    label(ctx, text, x, 17, align, PAL.lichen, 14);
+
+  tag('SCORE', BOARD_X);
+  ctx.font = displayFont(30, 800);
+  ctx.fillStyle = PAL.bone;
+  digits(ctx, String(Math.floor(s.score)), BOARD_X, 53, 22);
+
+  tag('BEST', 170);
+  ctx.textAlign = 'left';
+  ctx.font = monoFont(20, 700);
+  ctx.fillStyle = s.score > s.best && s.best > 0 ? PAL.sprout : PAL.sage;
+  ctx.fillText(String(Math.max(s.best, 0)), 170, 38);
+  coinGlyph(ctx, 177, 52, 7);
+  ctx.fillStyle = PAL.bone;
+  ctx.fillText(`x${s.pickups}`, 189, 59);
+
+  tag('LENGTH', 270);
+  ctx.font = displayFont(28, 800);
+  digits(ctx, String(s.length), 270, 52, 21);
+
+  const px = 362;
+  tag('PACE', px);
+  for (let i = 0; i < PACE_TIERS.length; i++) {
+    const pop = i === s.paceTier ? s.paceFlash : 0;
+    scale(ctx, px + 5 + i * 12, 39, i <= s.paceTier, pop);
+  }
+  ctx.font = sansFont(20, 800);
+  ctx.fillStyle = s.paceFlash > 0 ? mixFlash(s.paceFlash) : PAL.bone;
+  ctx.textAlign = 'left';
+  ctx.fillText(PACE_TIERS[s.paceTier].name, px + 64, 46);
+  rail(ctx, px, 56, 190, s.paceProgress, PAL.tide);
+
+  const fx = 594;
+  const live = s.combo > 1;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = withAlpha(PAL.sage, 0.18);
+  ctx.beginPath();
+  ctx.arc(fx, 38, 19, 0, Math.PI * 2);
+  ctx.stroke();
+  if (live) {
+    ctx.strokeStyle = s.comboFlash > 0 ? PAL.bone : PAL.sprout;
+    ctx.beginPath();
+    ctx.arc(fx, 38, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * s.comboLeft);
+    ctx.stroke();
+  }
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(18, 800);
+  ctx.fillStyle = live ? PAL.bone : withAlpha(PAL.sage, 0.5);
+  ctx.fillText(live ? String(s.combo) : '-', fx, 45);
+  ctx.textAlign = 'left';
+  ctx.font = monoFont(20, 800);
+  ctx.fillStyle = live ? PAL.sprout : withAlpha(PAL.sage, 0.5);
+  ctx.fillText(`x${formatMult(live ? s.comboMultiplier : 1)}`, fx + 25, 45);
+
+  tag('LIVES', RIGHT, 'right');
+  for (let i = 0; i < s.maxLives; i++) {
+    const cx = RIGHT - 11 - (s.maxLives - 1 - i) * 26;
+    const alive = i < s.lives;
+    const crack = i === s.lives ? Math.min(1, s.lostAge / 0.6) : 1;
+    const wobble = alive && s.lives === 1 ? Math.sin(s.time * 9) * 0.16 : 0;
+    drawEgg(ctx, cx, 41, 26, alive, crack, wobble);
+  }
+  ctx.restore();
+}
+
+/** The bottom band on the READY card: what a finger (or key) does. */
+function drawCompactHint(
+  ctx: CanvasRenderingContext2D,
+  cy: number,
+  s: HudState
+): void {
+  ctx.textAlign = 'center';
+  ctx.font = sansFont(22, 700);
+  ctx.fillStyle = PAL.bone;
+  ctx.fillText(
+    s.touch ? 'Your first swipe starts the run' : 'Your first turn starts the run',
+    BOARD_X + BOARD_W / 2,
+    cy + 5
+  );
+  rail(
+    ctx,
+    BOARD_X + BOARD_W / 2 - 100,
+    cy + 15,
+    200,
+    Math.min(1, s.stateTime / READY_AUTO_START),
+    PAL.tide
+  );
+}
+
+/** A power-up pod: name and seconds, or just the icon and seconds. */
+function drawPodCompact(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  p: HudPowerUp,
+  time: number,
+  narrow: boolean
+): void {
+  const cfg = POWERUP_CONFIGS[p.type];
+  const w = narrow ? 98 : 182;
+  const h = 34;
+  const expiring = p.left <= EXPIRY_WARNING;
+  ctx.save();
+  ctx.globalAlpha = expiring && Math.floor(time * 5) % 2 !== 0 ? 0.45 : 1;
+  roundRectPath(ctx, x, y, w, h, h / 2);
+  ctx.fillStyle = withAlpha(cfg.color, 0.16);
+  ctx.fill();
+  ctx.strokeStyle = withAlpha(cfg.color, 0.7);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  drawPowerUpIcon(ctx, p.type, x + 18, y + h / 2, 11, cfg.color);
+  ctx.textAlign = 'left';
+  ctx.font = sansFont(20, 800);
+  ctx.fillStyle = PAL.bone;
+  if (!narrow) ctx.fillText(cfg.label, x + 34, y + 24);
+  ctx.textAlign = 'right';
+  ctx.font = monoFont(20, 700);
+  ctx.fillText(String(Math.ceil(p.left)), x + w - 12, y + 24);
+  ctx.fillStyle = cfg.color;
+  ctx.fillRect(x + 34, y + h - 4, (w - 48) * Math.max(0, Math.min(1, p.left / p.max)), 3);
   ctx.restore();
 }
 
@@ -423,10 +600,11 @@ function label(
   x: number,
   y: number,
   align: 'left' | 'right' | 'center' = 'left',
-  color: string = PAL.lichen
+  color: string = PAL.lichen,
+  size = 9
 ): void {
   ctx.save();
-  ctx.font = sansFont(9, 800);
+  ctx.font = sansFont(size, 800);
   ctx.fillStyle = color;
   ctx.textAlign = 'left';
   const w = trackedWidth(ctx, text, 1.6);

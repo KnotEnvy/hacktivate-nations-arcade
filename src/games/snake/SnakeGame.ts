@@ -12,8 +12,8 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { UI } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest } from '@/lib/types';
-import type { SoundName } from '@/services/AudioManager';
 import {
   BOARD_X,
   BOARD_Y,
@@ -54,6 +54,8 @@ import {
   HudState,
   Ribbon,
 } from './systems/HudRenderer';
+import { isSmallScreen, isTouchScreen } from './systems/device';
+import { SFX } from './systems/sfx';
 import {
   PACE_TIERS,
   applesToNextPace,
@@ -130,6 +132,9 @@ const HUNGRY_AFTER = 8;
 const RIBBON_LIFE = 1.6;
 
 export class SnakeGame extends BaseGame {
+  /** The run plays its own sign-off (see onGameEnd). */
+  protected endGameSound = null;
+
   manifest: GameManifest = {
     id: 'snake',
     title: 'Snake',
@@ -194,7 +199,9 @@ export class SnakeGame extends BaseGame {
   private boardFlash = 0;
   private readyFadeAge = 99;
   private ribbons: Ribbon[] = [];
-  private lastSound: Partial<Record<SoundName, number>> = {};
+  private lastSound: Partial<Record<keyof typeof SFX, number>> = {};
+  /** False until the keys and finger held on the way in are let go. */
+  private armed = false;
 
   // Systems.
   private particles = new ParticleSystem();
@@ -258,13 +265,14 @@ export class SnakeGame extends BaseGame {
   protected onRender(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = PAL.case;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    const settings = getPlayerSettings();
     const off = this.screenShake.getOffset();
     ctx.save();
-    ctx.translate(off.x, off.y);
+    ctx.translate(off.x * settings.screenShake, off.y * settings.screenShake);
     this.board?.drawBoard(ctx);
     ctx.save();
     clipToBoard(ctx);
-    this.board?.drawMotes(ctx, this.gameTime);
+    this.board?.drawMotes(ctx, settings.reducedMotion ? 0 : this.gameTime);
     drawPlayfield(ctx, this.playfieldView());
     this.particles.render(ctx);
     ctx.restore();
@@ -274,6 +282,7 @@ export class SnakeGame extends BaseGame {
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
     this.board?.drawBands(ctx);
     const hud = this.hudState();
+    this.particles.textScale = hud.compact ? 1.7 : 1;
     drawTopHud(ctx, hud);
     drawBottomBand(ctx, hud);
 
@@ -285,10 +294,11 @@ export class SnakeGame extends BaseGame {
         ctx,
         Math.min(1, appear),
         cardFade,
-        this.gameState === 'ready' ? this.stateTime / READY_AUTO_START : 1
+        this.gameState === 'ready' ? this.stateTime / READY_AUTO_START : 1,
+        hud
       );
     }
-    if (this.ribbons.length > 0) drawRibbon(ctx, this.ribbons[0]);
+    if (this.ribbons.length > 0) drawRibbon(ctx, this.ribbons[0], hud.compact);
   }
 
   /** The finished run: the board and its shed skin, dimmed, under the HUD. */
@@ -307,6 +317,8 @@ export class SnakeGame extends BaseGame {
   }
 
   protected onGameEnd(): void {
+    // Leaving the cabinet (destroy) is not a defeat: no sting.
+    if (this.endGameOutcome !== 'abandoned') this.play('over');
     try {
       if (this.score > this.highScore) {
         this.highScore = this.score;
@@ -324,6 +336,8 @@ export class SnakeGame extends BaseGame {
       powerupsUsed: this.powerupsUsed,
       powerupTypesUsed: [...this.powerupTypesUsed],
       maxCombo: this.comboSystem.getMaxCombo(),
+      // The name achievements and challenges read.
+      max_combo: this.comboSystem.getMaxCombo(),
       livesRemaining: this.lives,
       pace_tier: this.paceTier,
     };
@@ -398,6 +412,7 @@ export class SnakeGame extends BaseGame {
     this.readyFadeAge = 99;
     this.ribbons = [];
     this.lastSound = {};
+    this.armed = false;
 
     this.particles.clear();
     this.screenShake.stop();
@@ -412,8 +427,10 @@ export class SnakeGame extends BaseGame {
   }
 
   private updateReady(): void {
-    const dirs = this.readDirections();
-    const tapped = this.tracker.pointerJustPressed();
+    // A key or finger still down from the Start button says nothing.
+    if (!this.armed) this.armed = !this.anythingHeld();
+    const dirs = this.armed ? this.readDirections() : [];
+    const tapped = this.armed && this.tracker.pointerJustPressed();
     if (dirs.length > 0 || tapped || this.stateTime >= READY_AUTO_START) {
       this.turns.pushAll(dirs);
       this.readyFadeAge = 0;
@@ -495,7 +512,7 @@ export class SnakeGame extends BaseGame {
       const py = BOARD_Y + (c.y + 0.5) * CELL;
       const colors = [PAL.snakeBody, PAL.snakeStripe, PAL.snakeHead];
       this.particles.burst(px, py, i === 0 ? 10 : per, 'chunk', colors, 110, 4);
-      this.play('bounce', 0.09, 0.45);
+      this.play('pop', 0.09, 0.6);
       this.deathPopped += 1;
     }
     if (this.stateTime >= DEATH_POP_TIME + DEATH_HOLD) {
@@ -557,7 +574,7 @@ export class SnakeGame extends BaseGame {
         `LENGTH ${this.nextLengthMilestone}`,
         PAL.sprout
       );
-      this.play('win', 0.5, 0.6);
+      this.play('grow', 0.5);
       this.nextLengthMilestone += LENGTH_MILESTONE;
     }
   }
@@ -603,12 +620,12 @@ export class SnakeGame extends BaseGame {
       this.setState('dying');
       this.deathPopped = 0;
       this.screenShake.shake(6, 0.45);
-      this.play('collision');
+      this.play('crash');
       return;
     }
     this.setState('hit');
     this.screenShake.shake(5, 0.35);
-    this.play('hit');
+    this.play('bump');
   }
 
   /** Hatch again at the centre: half the length, facing open room. */
@@ -638,7 +655,7 @@ export class SnakeGame extends BaseGame {
       4
     );
     this.particles.ring(head.x, head.y, 6, 30, PAL.egg, 0.45, 2);
-    this.play('hole');
+    this.play('hatch');
     const left = this.lives === 1 ? '1 LIFE LEFT' : `${this.lives} LIVES LEFT`;
     this.announce('HATCHED', left, this.lives === 1 ? UI.bad : PAL.sprout);
   }
@@ -679,7 +696,7 @@ export class SnakeGame extends BaseGame {
       this.paceFlash = 1;
       this.boardFlash = 1;
       this.announce('SPEED UP', PACE_TIERS[tier].name, PAL.tide);
-      this.play('whoosh');
+      this.play('tier');
     }
   }
 
@@ -762,7 +779,7 @@ export class SnakeGame extends BaseGame {
       const before = p.duration;
       p.duration -= dt;
       for (const mark of [2, 1.5, 1, 0.5]) {
-        if (before > mark && p.duration <= mark) this.play('click', 0.2, 0.35);
+        if (before > mark && p.duration <= mark) this.play('tick', 0.2, 0.6);
       }
       if (p.duration <= 0) {
         if (p.type === 'wrap') this.wrapGrace = POWER_GRACE;
@@ -830,6 +847,15 @@ export class SnakeGame extends BaseGame {
   }
 
   // ======================================================== input ====
+
+  private anythingHeld(): boolean {
+    const input = this.services.input;
+    return (
+      KEY_CODES.some(code => input.isKeyPressed(code)) ||
+      input.isMousePressed(0) ||
+      input.getTouches().length > 0
+    );
+  }
 
   /** Directions pressed this frame: key edges, then a swipe (re-armed). */
   private readDirections(): Dir[] {
@@ -923,7 +949,7 @@ export class SnakeGame extends BaseGame {
       this.squash = 1;
       this.bulges.push(0);
       this.screenShake.shake(1.5, 0.12);
-      this.play('success', 0.05);
+      this.play('apple', 0.05);
     } else if (m.kind === 'coin') {
       this.particles.burst(x, y, 8, 'spark', [UI.coin, '#fff4d6'], 110, 4.5);
       this.particles.popup(x, y - 14, m.text, PAL.bone);
@@ -936,7 +962,7 @@ export class SnakeGame extends BaseGame {
       this.particles.burst(x, y, 12, 'dot', [color], 130, 2.4);
       this.particles.popup(x, y - 16, m.text, color, 13);
       this.screenShake.shake(2.5, 0.16);
-      this.play('powerup');
+      this.play('power');
     }
     if (m.milestone > 0) {
       this.comboFlash = 1;
@@ -950,7 +976,7 @@ export class SnakeGame extends BaseGame {
         15,
         1.1
       );
-      this.play('unlock', 0.3, 0.7);
+      this.play('feast', 0.3);
     }
   }
 
@@ -959,14 +985,11 @@ export class SnakeGame extends BaseGame {
     if (this.ribbons.length > 3) this.ribbons.splice(1, 1);
   }
 
-  private play(name: SoundName, minGap = 0, volume?: number): void {
+  private play(name: keyof typeof SFX, minGap = 0, volume = 1): void {
     const last = this.lastSound[name];
     if (last !== undefined && this.gameTime - last < minGap) return;
     this.lastSound[name] = this.gameTime;
-    this.services?.audio?.playSound?.(
-      name,
-      volume === undefined ? undefined : { volume }
-    );
+    this.services?.audio?.playSfx?.(SFX[name], { volume });
   }
 
   // ======================================================= render ====
@@ -984,6 +1007,7 @@ export class SnakeGame extends BaseGame {
 
   /** Everything the in-board painter needs, read-only. */
   private playfieldView(): PlayfieldView {
+    const { flashes } = getPlayerSettings();
     const moving = this.gameState === 'playing';
     const hunger =
       moving && this.sinceFood > HUNGRY_AFTER
@@ -1003,8 +1027,10 @@ export class SnakeGame extends BaseGame {
       powerUps: this.powerUps,
       morsels: this.morsels,
       hunger,
+      // A protected hatchling blinks; slowly with flashes turned off.
       flash:
-        this.invulnerableFor > 0 && Math.floor(this.gameTime * 16) % 2 === 0,
+        this.invulnerableFor > 0 &&
+        Math.floor(this.gameTime * (flashes ? 16 : 3)) % 2 === 0,
       rainbow: this.rainbowTimer / 1.2,
       squash: this.squash,
       hatch: Math.min(1, this.hatchAge / 0.3),
@@ -1015,7 +1041,7 @@ export class SnakeGame extends BaseGame {
       hitCell: this.hitCell,
       shed: this.shed,
       shedAge: this.shedAge,
-      boardFlash: this.boardFlash,
+      boardFlash: this.boardFlash * (flashes ? 1 : 0.35),
       powers: this.activePowerUps.map(p => p.type),
       ended: false,
     };
@@ -1046,6 +1072,8 @@ export class SnakeGame extends BaseGame {
       state: this.gameState,
       stateTime: this.stateTime,
       time: this.gameTime,
+      compact: isSmallScreen(),
+      touch: isTouchScreen(),
     };
   }
 }

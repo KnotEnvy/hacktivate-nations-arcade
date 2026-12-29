@@ -53,6 +53,8 @@ export class ParticleSystem {
   private particles: Particle[] = [];
   private rings: Ring[] = [];
   private popups: Popup[] = [];
+  /** Type scale, raised on a phone-sized screen. */
+  textScale = 1;
 
   update(dt: number): void {
     const drag = Math.pow(0.02, dt);
@@ -150,7 +152,7 @@ export class ParticleSystem {
       const grow = k > 0.8 ? 1 + (k - 0.8) * 1.5 : 1;
       ctx.save();
       ctx.globalAlpha = Math.min(1, k / 0.35);
-      ctx.font = displayFont(Math.round(p.size * grow), 800);
+      ctx.font = displayFont(Math.round(p.size * grow * this.textScale), 800);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(2, 14, 12, 0.75)';

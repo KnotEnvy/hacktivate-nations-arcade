@@ -27,6 +27,17 @@ export const BOARD_MARGIN = 12;
 export const HOUSING_GAP = 12;
 export const MIN_CELL = 20;
 export const MAX_CELL = 36;
+/**
+ * The same bands on a phone, where the canvas shows at about half size:
+ * taller readouts and desk keys, thinner gaps so the tiles stay as large.
+ */
+const COMPACT = {
+  header: 52,
+  footer: 70,
+  margin: 7,
+  gap: 5,
+  maxCell: 50,
+};
 /** The housing never gets narrower than its readouts need. */
 const MIN_HOUSING_W = 452;
 /** Keeps the housing's edge off the canvas edge on the widest field. */
@@ -40,6 +51,8 @@ export interface Rect {
 }
 
 export interface FieldLayout {
+  /** The phone arrangement: large type and keys, no hint line. */
+  compact: boolean;
   cols: number;
   rows: number;
   cell: number;
@@ -69,6 +82,11 @@ export type HudTarget =
   | { kind: 'flagSwitch' };
 
 const KEY_W: Record<Difficulty, number> = { easy: 96, medium: 128, hard: 114 };
+const COMPACT_KEY_W: Record<Difficulty, number> = {
+  easy: 96,
+  medium: 124,
+  hard: 96,
+};
 const KEY_GAP = 6;
 const SWITCH_W = 146;
 const BEST_W = 124;
@@ -79,43 +97,47 @@ export function computeLayout(
   cols: number,
   rows: number,
   width = CANVAS_W,
-  height = CANVAS_H
+  height = CANVAS_H,
+  compact = false
 ): FieldLayout {
-  const footer: Rect = { x: 0, y: height - FOOTER_H, w: width, h: FOOTER_H };
+  const footerH = compact ? COMPACT.footer : FOOTER_H;
+  const headerH = compact ? COMPACT.header : HEADER_H;
+  const margin = compact ? COMPACT.margin : BOARD_MARGIN;
+  const gap = compact ? COMPACT.gap : HOUSING_GAP;
+  const footer: Rect = { x: 0, y: height - footerH, w: width, h: footerH };
 
-  const fitW = Math.floor((width - BOARD_MARGIN * 2 - SIDE_GUTTER * 2) / cols);
-  const fitH = Math.floor(
-    (footer.y - HOUSING_GAP * 2 - HEADER_H - BOARD_MARGIN * 2) / rows
-  );
-  const cell = Math.max(MIN_CELL, Math.min(MAX_CELL, fitW, fitH));
+  const fitW = Math.floor((width - margin * 2 - SIDE_GUTTER * 2) / cols);
+  const fitH = Math.floor((footer.y - gap * 2 - headerH - margin * 2) / rows);
+  const maxCell = compact ? COMPACT.maxCell : MAX_CELL;
+  const cell = Math.max(MIN_CELL, Math.min(maxCell, fitW, fitH));
 
   const boardW = cols * cell;
   const boardH = rows * cell;
-  const wellW = boardW + BOARD_MARGIN * 2;
-  const wellH = boardH + BOARD_MARGIN * 2;
-  const housingW = Math.max(wellW, MIN_HOUSING_W);
-  const housingH = HEADER_H + wellH;
-  const top = Math.max(HOUSING_GAP, Math.floor((footer.y - housingH) / 2));
+  const wellW = boardW + margin * 2;
+  const wellH = boardH + margin * 2;
+  const housingW = Math.max(wellW, compact ? 520 : MIN_HOUSING_W);
+  const housingH = headerH + wellH;
+  const top = Math.max(gap, Math.floor((footer.y - housingH) / 2));
   const housingX = Math.round((width - housingW) / 2);
 
   const housing: Rect = { x: housingX, y: top, w: housingW, h: housingH };
-  const header: Rect = { x: housingX, y: top, w: housingW, h: HEADER_H };
+  const header: Rect = { x: housingX, y: top, w: housingW, h: headerH };
   const board: Rect = {
     x: Math.round((width - boardW) / 2),
-    y: top + HEADER_H + BOARD_MARGIN,
+    y: top + headerH + margin,
     w: boardW,
     h: boardH,
   };
   const well: Rect = {
-    x: board.x - BOARD_MARGIN,
-    y: board.y - BOARD_MARGIN,
+    x: board.x - margin,
+    y: board.y - margin,
     w: wellW,
     h: wellH,
   };
 
-  const readoutW = 112;
-  const readoutH = 30;
-  const readoutY = header.y + 9;
+  const readoutW = compact ? 180 : 112;
+  const readoutH = compact ? 40 : 30;
+  const readoutY = header.y + (compact ? 7 : 9);
   const minesReadout: Rect = {
     x: header.x + 12,
     y: readoutY,
@@ -128,24 +150,33 @@ export function computeLayout(
     w: readoutW,
     h: readoutH,
   };
-  const face = { x: width / 2, y: header.y + HEADER_H / 2 + 1, r: 15 };
+  const face = {
+    x: width / 2,
+    y: header.y + headerH / 2 + 1,
+    r: compact ? 21 : 15,
+  };
 
   // Desk strip: keys, a gap, the switch, a gap, the best time; centred.
-  const keysW = KEY_W.easy + KEY_W.medium + KEY_W.hard + KEY_GAP * 2;
-  const rowW = keysW + GROUP_GAP + SWITCH_W + GROUP_GAP + BEST_W;
-  const rowY = footer.y + 7;
+  const keyW = compact ? COMPACT_KEY_W : KEY_W;
+  const switchW = compact ? 190 : SWITCH_W;
+  const bestW = compact ? 160 : BEST_W;
+  const rowH = compact ? 58 : ROW_H;
+  const keysW = keyW.easy + keyW.medium + keyW.hard + KEY_GAP * 2;
+  const rowW = keysW + GROUP_GAP + switchW + GROUP_GAP + bestW;
+  const rowY = footer.y + (compact ? 5 : 7);
   let x = Math.round((width - rowW) / 2);
   const keys = {} as Record<Difficulty, Rect>;
   for (const id of ['easy', 'medium', 'hard'] as const) {
-    keys[id] = { x, y: rowY, w: KEY_W[id], h: ROW_H };
-    x += KEY_W[id] + KEY_GAP;
+    keys[id] = { x, y: rowY, w: keyW[id], h: rowH };
+    x += keyW[id] + KEY_GAP;
   }
   x += GROUP_GAP - KEY_GAP;
-  const flagSwitch: Rect = { x, y: rowY, w: SWITCH_W, h: ROW_H };
-  x += SWITCH_W + GROUP_GAP;
-  const best: Rect = { x, y: rowY, w: BEST_W, h: ROW_H };
+  const flagSwitch: Rect = { x, y: rowY, w: switchW, h: rowH };
+  x += switchW + GROUP_GAP;
+  const best: Rect = { x, y: rowY, w: bestW, h: rowH };
 
   return {
+    compact,
     cols,
     rows,
     cell,
