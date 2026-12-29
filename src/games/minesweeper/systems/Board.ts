@@ -10,6 +10,8 @@
 // lets the win be detected on the move that earns it (the old build queued
 // reveals and checked for the win before any of them had happened).
 
+import { solvable } from './Solver';
+
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
 export interface DifficultySpec {
@@ -71,6 +73,12 @@ export type ChordState =
 
 /** Smallest first opening the placer tries to guarantee. */
 export const MIN_FIRST_OPENING = 9;
+
+/**
+ * Layouts tried for one that never needs a guess. About 4 in 5 random Easy
+ * fields, 3 in 5 Medium and 1 in 11 Hard qualify, at under 1ms a try.
+ */
+export const PLACEMENT_ATTEMPTS = 1000;
 
 export class Board {
   readonly cols: number;
@@ -176,16 +184,17 @@ export class Board {
   /**
    * Lay the mines after the first press. The pressed tile and its eight
    * neighbours are always clear, so the first press always opens a zero.
-   * On top of that the placer re-rolls (up to `attempts` times, keeping the
-   * best) until the first opening is at least `minOpening` tiles, so a
-   * corner press does not open a lonely 2x2.
+   * On top of that the placer re-rolls (up to `attempts` times) until the
+   * first opening is at least `minOpening` tiles, so a corner press does not
+   * open a lonely 2x2, and the whole field can be finished by reasoning. If
+   * no layout manages both, the widest opening is kept.
    */
   placeMines(
     safeRow: number,
     safeCol: number,
     rand: () => number = Math.random,
     minOpening = MIN_FIRST_OPENING,
-    attempts = 60
+    attempts = PLACEMENT_ATTEMPTS
   ): void {
     if (this.placed) return;
     const total = this.cols * this.rows;
@@ -217,11 +226,17 @@ export class Board {
       }
       const picks = pool.slice(0, this.mines);
       const opening = this.openingSize(picks, safeRow, safeCol);
+      if (
+        opening >= minOpening &&
+        solvable(this, picks, safeRow * this.cols + safeCol)
+      ) {
+        best = picks;
+        break;
+      }
       if (opening > bestOpening) {
         best = picks;
         bestOpening = opening;
       }
-      if (opening >= minOpening) break;
     }
 
     for (const index of best) {

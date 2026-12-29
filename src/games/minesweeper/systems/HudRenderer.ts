@@ -34,6 +34,24 @@ export interface BannerView {
   t: number;
 }
 
+/** Break at the last space that keeps the first line inside `width`. */
+function wrapTwo(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  width: number
+): string[] {
+  if (ctx.measureText(text).width <= width) return [text];
+  const words = text.split(' ');
+  let cut = words.length - 1;
+  while (
+    cut > 1 &&
+    ctx.measureText(words.slice(0, cut).join(' ')).width > width
+  ) {
+    cut--;
+  }
+  return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];
+}
+
 export interface HudView {
   layout: FieldLayout;
   /** A finger, not a mouse: no key legends, taps and holds in the card. */
@@ -54,6 +72,11 @@ export interface HudView {
   switchPressed: boolean;
   best: number | null;
   hint: string;
+  /** A proof is on the field: the HINT key stays down. */
+  hintOn: boolean;
+  hintPressed: boolean;
+  /** The HINT key's answer, for screens too small for the hint line. */
+  proof: string | null;
   /** 0..1 fade of the READY card. */
   readyCard: number;
   banner: BannerView | null;
@@ -164,6 +187,7 @@ export class HudRenderer {
       );
     }
     this.flagSwitch(ctx, L, v);
+    this.hintKey(ctx, L, v);
     this.best(ctx, L.best, v.best, L.compact);
     // A hint line cannot be read at phone size; the card and switch say it.
     if (L.compact) {
@@ -316,6 +340,68 @@ export class HudRenderer {
     ctx.restore();
   }
 
+  private hintKey(
+    ctx: CanvasRenderingContext2D,
+    L: FieldLayout,
+    v: HudView
+  ): void {
+    const r = L.hintKey;
+    const faceH = r.h - 3;
+    const top = r.y + (v.hintOn || v.hintPressed ? 2 : 0);
+    ctx.save();
+    ctx.fillStyle = '#0a0e10';
+    roundRectPath(ctx, r.x, r.y + 3, r.w, faceH, 6);
+    ctx.fill();
+    ctx.fillStyle = '#2b343b';
+    roundRectPath(ctx, r.x, top, r.w, faceH, 6);
+    ctx.fill();
+    ctx.strokeStyle = v.hintOn ? FIELD.lit : FIELD.housingEdge;
+    ctx.lineWidth = 1;
+    roundRectPath(ctx, r.x + 0.5, top + 0.5, r.w - 1, faceH - 1, 6);
+    ctx.stroke();
+
+    const mid = top + faceH / 2;
+    const legend = !L.compact && !v.touch;
+    if (legend) this.miniCap(ctx, r.x + 7, mid - 7, 'H', false);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = v.hintOn ? UI.ink : UI.inkMuted;
+    ctx.font = sansFont(L.compact ? 21 : 10.5, 700);
+    ctx.fillText(
+      'HINT',
+      r.x + r.w / 2 + (legend ? 9 : 0),
+      mid + (L.compact ? 7 : 4)
+    );
+    ctx.restore();
+  }
+
+  /**
+   * On a phone the hint line is not drawn, so the answer takes the readout
+   * strip until the next move.
+   */
+  renderProof(ctx: CanvasRenderingContext2D, v: HudView): void {
+    const L = v.layout;
+    if (!L.compact || v.proof === null) return;
+    const r = L.header;
+    ctx.save();
+    ctx.fillStyle = FIELD.readout;
+    roundRectPath(ctx, r.x + 4, r.y + 2, r.w - 8, r.h - 2, 8);
+    ctx.fill();
+    ctx.strokeStyle = FIELD.lit;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.font = sansFont(20, 600);
+    ctx.fillStyle = UI.ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    const lines = wrapTwo(ctx, v.proof, r.w - 28);
+    const mid = r.y + 2 + (r.h - 2) / 2;
+    const first = lines.length === 1 ? mid + 7 : mid - 4;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, r.x + r.w / 2, first + i * 23);
+    });
+    ctx.restore();
+  }
+
   /** The best time for this field, in a recessed window like the header's. */
   private best(
     ctx: CanvasRenderingContext2D,
@@ -452,7 +538,7 @@ export class HudRenderer {
     ctx.font = sansFont(c ? 22 : 12, 700);
     ctx.fillStyle = FIELD.lit;
     ctx.fillText(
-      `First ${v.touch ? 'tap' : 'click'} is always safe`,
+      `First ${v.touch ? 'tap' : 'click'} is safe · never a forced guess`,
       x + w / 2,
       y + h - (c ? 16 : 12)
     );

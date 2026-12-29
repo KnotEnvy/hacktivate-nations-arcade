@@ -25,6 +25,7 @@ import {
 } from '@/games/shared/hud/canvasUi';
 import type { Board, CellRef } from './Board';
 import type { FieldLayout, Rect } from './Layout';
+import type { Hint } from './Solver';
 import { FIELD } from './palette';
 import {
   KeyState,
@@ -94,6 +95,8 @@ export interface BoardView {
   /** 0..1 darkening laid over the field. */
   dim: number;
 }
+
+const HINT_GREEN = '#9dff6b';
 
 const SIG_KEY = 0;
 const SIG_FLAG = 1;
@@ -615,6 +618,54 @@ export class BoardRenderer {
     ctx.beginPath();
     ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * A proof drawn on the field: the safe square in green, the numbers it is
+   * read from ringed, and the mines it leans on crossed in red.
+   */
+  renderHint(
+    ctx: CanvasRenderingContext2D,
+    L: FieldLayout,
+    hint: Hint,
+    now: number
+  ): void {
+    const s = L.cell;
+    const corner = (i: number) => ({
+      x: L.board.x + (i % L.cols) * s,
+      y: L.board.y + Math.floor(i / L.cols) * s,
+    });
+    const box = (i: number, color: string, width: number, inset: number) => {
+      const { x, y } = corner(i);
+      ctx.strokeStyle = 'rgba(6, 8, 9, 0.7)';
+      ctx.lineWidth = width + 2;
+      ctx.strokeRect(x + inset, y + inset, s - inset * 2, s - inset * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.strokeRect(x + inset, y + inset, s - inset * 2, s - inset * 2);
+    };
+    ctx.save();
+    for (const at of hint.support) box(at, FIELD.boneShade, 1.5, 3);
+    for (const at of hint.clues) box(at, FIELD.bone, 3, 1.5);
+    for (const at of hint.mines) {
+      const { x, y } = corner(at);
+      box(at, UI.bad, 2, 2);
+      ctx.beginPath();
+      ctx.moveTo(x + s * 0.3, y + s * 0.3);
+      ctx.lineTo(x + s * 0.7, y + s * 0.7);
+      ctx.moveTo(x + s * 0.7, y + s * 0.3);
+      ctx.lineTo(x + s * 0.3, y + s * 0.7);
+      ctx.strokeStyle = UI.bad;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    const { x, y } = corner(hint.safe);
+    ctx.fillStyle = HINT_GREEN;
+    ctx.globalAlpha = 0.45 + 0.2 * Math.sin(now * 6);
+    ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
+    ctx.globalAlpha = 1;
+    box(hint.safe, HINT_GREEN, 3, 1);
     ctx.restore();
   }
 

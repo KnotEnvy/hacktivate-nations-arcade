@@ -7,8 +7,10 @@ import type { GameDefinition } from '@/games/shared/definition';
 //     300 / 1,000 / 2,000 and 10 per second under par (60 / 200 / 300 s).
 //     The most one field can pay is hard: 2,200 + 2,000 + 3,000 = 7,200.
 //     A new field starts again from zero.
-//   * A first tap can open much of a field at once, so the whole of that
-//     maximum is allowed as grace and the rate hardly matters.
+//   * The first press's opening scores only if the field is cleared, so a
+//     blind press pays nothing. A clear then scores it at once, and a flood
+//     can open much of a field, so the whole of the maximum is allowed as
+//     grace and the rate hardly matters.
 //   * pickups are the flags standing on a clear: at most 60 mines.
 export const definition: GameDefinition = {
   id: 'minesweeper',
@@ -19,6 +21,7 @@ export const definition: GameDefinition = {
     { action: 'Flag', keys: 'Right-click, hold or F', touch: 'Hold, or FLAG' },
     { action: 'Open around a number', keys: 'Click it', touch: 'Tap it' },
     { action: 'Field size', keys: '1, 2, 3', touch: 'Tap a size' },
+    { action: 'Show a safe square and why', keys: 'H', touch: 'HINT' },
   ],
   touch: 'native',
   // X on a standard pad: flag. A already sends Space, the d-pad the arrows.

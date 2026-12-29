@@ -51,6 +51,7 @@ import { ParticleSystem } from './systems/ParticleSystem';
 import { ScreenShake } from './systems/ScreenShake';
 import { SoundBoard } from './systems/SoundBoard';
 import { SFX } from './systems/sfx';
+import { findHint, type Hint } from './systems/Solver';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 import { CURSOR_CODES, KeyCursor, gridRef } from './systems/KeyCursor';
 import { FIELD } from './systems/palette';
@@ -63,6 +64,7 @@ const CODES: readonly string[] = [
   'Space',
   'Enter',
   'KeyF',
+  'KeyH',
   'Digit1',
   'Digit2',
   'Digit3',
@@ -165,6 +167,13 @@ export class MinesweeperGame extends BaseGame {
   private pointerSeen = false;
   private modality: 'touch' | 'mouse' | 'keyboard' = 'touch';
   private flagMode = false;
+  /** The proof on show, and whether this field has asked for one. */
+  private hint: Hint | null = null;
+  private hinted = false;
+  /** HINT's answer when there is no square to point at. */
+  private note: string | null = null;
+  /** Tiles the first press opened: scored only if the field is cleared. */
+  private openingCells = 0;
   private longPressT = 0;
   private peek: { cells: CellRef[]; until: number } | null = null;
   private pendingChord: (CellRef & { cells: CellRef[]; t: number }) | null =
@@ -271,6 +280,10 @@ export class MinesweeperGame extends BaseGame {
     this.hitstop = 0;
     this.hit = null;
     this.lastMove = null;
+    this.hint = null;
+    this.note = null;
+    this.hinted = false;
+    this.openingCells = 0;
     this.wave = [];
     this.waveNext = 0;
     this.impactPending = false;
@@ -383,6 +396,7 @@ export class MinesweeperGame extends BaseGame {
       if (!this.cursor.visible) this.cursor.show();
       else this.primaryAt(this.cursor.row, this.cursor.col);
     }
+    if (t.justPressed('KeyH')) this.askHint();
     if (t.justPressed('KeyF')) {
       // F flags the tile you are pointing at (keyboard cursor, or the
       // mouse over the field). Pointing at nothing, it throws flag mode.
@@ -481,6 +495,8 @@ export class MinesweeperGame extends BaseGame {
       this.chooseDifficulty(start.id);
     } else if (start.kind === 'flagSwitch' && end.kind === 'flagSwitch') {
       this.toggleFlagMode();
+    } else if (start.kind === 'hint' && end.kind === 'hint') {
+      this.askHint();
     }
   }
 
@@ -523,7 +539,56 @@ export class MinesweeperGame extends BaseGame {
     this.gameState = 'playing';
     this.elapsedSec = 0;
     this.lastMove = { row, col };
-    this.applyReveal(this.board.reveal(row, col), row, col);
+    // A blind press earns nothing by itself: no score until the next one.
+    const result = this.board.reveal(row, col);
+    this.openingCells = result.opened.length;
+    this.applyReveal(result, row, col, false);
+  }
+
+  /** HINT, or H: show one square that is provably safe, and why. */
+  private askHint(): void {
+    if (this.gameState === 'ready') {
+      this.note = 'Open any square: the first one is always safe.';
+      return;
+    }
+    if (this.gameState !== 'playing') return;
+    if (this.hint || this.note) {
+      this.hint = null;
+      this.note = null;
+      return;
+    }
+    const open: Array<{ cell: number; number: number }> = [];
+    this.board.cells.forEach((cells, r) =>
+      cells.forEach((cell, c) => {
+        if (cell.revealed) {
+          open.push({ cell: r * this.board.cols + c, number: cell.neighbors });
+        }
+      })
+    );
+    this.hint = findHint(this.board, open);
+    if (this.hint) {
+      this.hinted = true;
+      this.sfx.play('peek', { volume: 0.7, gap: 0.08 });
+    } else {
+      this.note = 'Nothing is proven yet: this one takes a guess.';
+    }
+  }
+
+  private proofText(): string | null {
+    const hint = this.hint;
+    if (!hint) return this.note;
+    const numberAt = (i: number) =>
+      this.board.cells[Math.floor(i / this.board.cols)][i % this.board.cols]
+        .neighbors;
+    if (hint.rule === 'count') {
+      return `All ${this.board.mines} mines are accounted for, so the green square is safe.`;
+    }
+    if (hint.rule === 'pair') {
+      const [first, second] = hint.clues.map(numberAt);
+      return `The ringed ${second} forces every mine this ${first} is missing into the squares they share, so green is safe.`;
+    }
+    const n = numberAt(hint.clues[0]);
+    return `This ${n} already has its ${n === 1 ? 'mine' : `${n} mines`} (red), so the green square is safe.`;
   }
 
   /** Right-click, long-press, F: plant or pull a flag. */
@@ -573,10 +638,18 @@ export class MinesweeperGame extends BaseGame {
    * decide the run on the spot. The board has already opened; the cascade
    * the player watches is animation over a settled field.
    */
-  private applyReveal(result: RevealResult, row: number, col: number): void {
+  private applyReveal(
+    result: RevealResult,
+    row: number,
+    col: number,
+    scored = true
+  ): void {
+    // The field has changed, so the old proof is spent.
+    this.hint = null;
+    this.note = null;
     const opened = result.opened;
     if (opened.length > 0) {
-      this.score += opened.length * 10;
+      if (scored) this.score += opened.length * 10;
       for (const o of opened) {
         const at = this.clock + o.depth * POP_STAGGER;
         this.fx[o.row][o.col].revealT = at;
@@ -763,15 +836,20 @@ export class MinesweeperGame extends BaseGame {
     // not be opened, so a field with one cannot clear.
     this.playerFlags = this.board.flags;
     this.pickups = this.playerFlags;
-    // Cells are already scored; a clear adds a flat bonus and 10 per
-    // second under par.
+    // Cells are already scored, all but the first opening; a clear adds
+    // those, a flat bonus and 10 per second under par.
+    this.hint = null;
+    this.note = null;
     this.score +=
+      this.openingCells * 10 +
       spec.clearBonus +
       Math.round(Math.max(0, spec.par - this.elapsedSec) * 10);
     // A cleared field must not report a death.
     this.endGameOutcome = 'completed';
+    // A time reached with help does not stand as a best.
     this.newBest =
-      this.bestTimeSec === null || this.elapsedSec < this.bestTimeSec;
+      !this.hinted &&
+      (this.bestTimeSec === null || this.elapsedSec < this.bestTimeSec);
     if (this.newBest) this.saveBestTime(this.elapsedSec);
     // The chime now; the full fanfare closes the beat (onGameEnd).
     this.sfx.play('clear');
@@ -884,6 +962,9 @@ export class MinesweeperGame extends BaseGame {
     ctx.translate(o.x, o.y);
     this.boardRenderer.renderHousing(ctx, this.layout);
     this.boardRenderer.renderField(ctx, this.boardView());
+    if (this.hint) {
+      this.boardRenderer.renderHint(ctx, this.layout, this.hint, this.clock);
+    }
     // Effects stay inside the instrument: nothing crosses the readouts.
     const w = this.layout.well;
     ctx.beginPath();
@@ -902,6 +983,7 @@ export class MinesweeperGame extends BaseGame {
     ctx.restore();
     this.hud.renderFooter(ctx, v);
     this.hud.renderTag(ctx, v);
+    this.hud.renderProof(ctx, v);
     this.hud.renderReadyCard(ctx, v);
   }
 
@@ -1038,7 +1120,10 @@ export class MinesweeperGame extends BaseGame {
       flagMode: this.flagMode,
       switchPressed: this.pressTargetUnderPointer('flagSwitch') !== null,
       best: this.bestTimeSec,
-      hint: this.hintText(),
+      hint: this.proofText() ?? this.hintText(),
+      hintOn: this.hint !== null,
+      hintPressed: this.pressTargetUnderPointer('hint') !== null,
+      proof: this.proofText(),
       readyCard:
         this.gameState === 'ready'
           ? Math.min(1, this.readyCardT / CARD_FADE)
