@@ -28,9 +28,10 @@ import {
   computeLayout,
   faceTarget,
   GridLayout,
+  isTall,
   makeCard,
   placeCard,
-  TOP_BAND,
+  topBand,
 } from './entities/Card';
 import {
   Bests,
@@ -178,7 +179,7 @@ export class MemoryMatchGame extends BaseGame {
   protected onInit(): void {
     this.touchScreen = isTouchScreen();
     this.hud.compact = isSmallScreen();
-    this.fx.slipScale = this.hud.compact ? 1.9 : 1;
+    this.fitSlips();
     this.hud.resize(this.canvas.width, this.canvas.height);
     // The end is sounded from onGameEnd, in the parlour's own voice.
     this.endGameSound = null;
@@ -191,6 +192,7 @@ export class MemoryMatchGame extends BaseGame {
 
   protected onResize(width: number, height: number): void {
     this.hud.resize(width, height);
+    this.fitSlips();
     if (!this.layout) return;
     const def = TABLES[this.tableIndex];
     this.layout = this.layoutFor(def, width, height);
@@ -198,7 +200,16 @@ export class MemoryMatchGame extends BaseGame {
   }
 
   private band(): number {
-    return bottomBand(this.hud.compact);
+    return bottomBand(this.hud.compact, this.canvas.height);
+  }
+
+  /** Score slips large enough to read, however small the canvas is shown. */
+  private fitSlips(): void {
+    this.fx.slipScale = isTall(this.canvas.height)
+      ? 2.8
+      : this.hud.compact
+        ? 1.9
+        : 1;
   }
 
   private layoutFor(
@@ -206,7 +217,13 @@ export class MemoryMatchGame extends BaseGame {
     width = this.canvas.width,
     height = this.canvas.height
   ): GridLayout {
-    return computeLayout(def.rows, def.cols, width, height, this.band());
+    return computeLayout(
+      def.rows,
+      def.cols,
+      width,
+      height,
+      bottomBand(this.hud.compact, height)
+    );
   }
 
   /** Everything back to the mode card: timers, systems, entities. */
@@ -288,7 +305,10 @@ export class MemoryMatchGame extends BaseGame {
   }
 
   getClockMs(): number {
-    const finished = this.results.reduce((sum, table) => sum + table.seconds, 0);
+    const finished = this.results.reduce(
+      (sum, table) => sum + table.seconds,
+      0
+    );
     const current =
       this.results.length <= this.tableIndex ? this.tableSeconds : 0;
     return Math.round((finished + current) * 1000);
@@ -638,7 +658,10 @@ export class MemoryMatchGame extends BaseGame {
     const midX = (ax + bx) / 2;
     // Low enough that a slip never rises behind the top rail.
     const floor = Math.max(44, 28 + 14 * this.fx.slipScale);
-    const midY = Math.max(TOP_BAND + floor, Math.min(ay, by) - a.h * 0.35);
+    const midY = Math.max(
+      topBand(this.canvas.height) + floor,
+      Math.min(ay, by) - a.h * 0.35
+    );
     this.fx.slip(
       midX,
       midY,
@@ -856,11 +879,12 @@ export class MemoryMatchGame extends BaseGame {
       this.band()
     );
     this.cardRenderer.render(ctx, this.tableView());
+    const top = topBand(this.canvas.height);
     this.fx.render(ctx, {
       x: 0,
-      y: TOP_BAND,
+      y: top,
       w: this.canvas.width,
-      h: this.canvas.height - TOP_BAND - this.band(),
+      h: this.canvas.height - top - this.band(),
     });
   }
 
@@ -1010,6 +1034,10 @@ export class MemoryMatchGame extends BaseGame {
     if (!this.finale) return null;
     const def = TABLES[this.tableIndex];
     const totalTime = this.results.reduce((s, r) => s + r.seconds, 0);
+    // Upright, the type is larger, so the same facts take more lines.
+    const tall = isTall(this.canvas.height);
+    const rows = (...parts: string[][]): string[] =>
+      tall ? parts.map(p => p.join('  ·  ')) : [parts.flat().join('  ·  ')];
     if (this.finale.reason === 'cleared') {
       const atPar = perfectCount(this.results);
       const perfect = atPar === TABLES.length;
@@ -1018,7 +1046,10 @@ export class MemoryMatchGame extends BaseGame {
         title: perfect ? 'PERFECT RUN' : 'EVERY PAIR FOUND',
         lines: [
           `Final score ${this.score.toLocaleString('en-US')}`,
-          `${this.totalMoves} moves  ·  ${atPar} of ${TABLES.length} at par  ·  best streak ${this.maxStreak}  ·  ${clockText(totalTime)}`,
+          ...rows(
+            [`${this.totalMoves} moves`, `${atPar} of ${TABLES.length} at par`],
+            [`best streak ${this.maxStreak}`, clockText(totalTime)]
+          ),
         ],
         tag: perfect ? 'EVERY TABLE AT PAR' : undefined,
         alpha,
@@ -1029,8 +1060,17 @@ export class MemoryMatchGame extends BaseGame {
       eyebrow: 'OUT OF TIME',
       title: `TABLE ${def.number}  ·  ${def.name.toUpperCase()}`,
       lines: [
-        `${found} of ${def.pairs} pairs found  ·  final score ${this.score.toLocaleString('en-US')}`,
-        `${this.results.length} ${this.results.length === 1 ? 'table' : 'tables'} cleared  ·  ${this.totalMoves} ${this.totalMoves === 1 ? 'move' : 'moves'}  ·  best streak ${this.maxStreak}`,
+        ...rows(
+          [`${found} of ${def.pairs} pairs found`],
+          [`final score ${this.score.toLocaleString('en-US')}`]
+        ),
+        ...rows(
+          [
+            `${this.results.length} ${this.results.length === 1 ? 'table' : 'tables'} cleared`,
+            `${this.totalMoves} ${this.totalMoves === 1 ? 'move' : 'moves'}`,
+          ],
+          [`best streak ${this.maxStreak}`]
+        ),
       ],
       problem: true,
       alpha,

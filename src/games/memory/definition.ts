@@ -14,6 +14,7 @@ import type { GameDefinition } from '@/games/shared/definition';
 export const definition: GameDefinition = {
   id: 'memory',
   ownTitle: true,
+  upright: true,
   controls: [
     { action: 'Turn a card', keys: 'Click, or arrows and Space', touch: 'Tap' },
     { action: 'Peek (once a table)', keys: 'P', touch: 'Tap PEEK' },
