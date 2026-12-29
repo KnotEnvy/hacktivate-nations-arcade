@@ -6,9 +6,9 @@ import Image from 'next/image';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Tag } from '@/components/ui/Chip';
-import { TIER_LABELS } from '@/lib/constants';
 import type { GameEntry } from '@/lib/gameLibrary';
 import { cn, formatCoins } from '@/lib/utils';
+import { CardArt } from './CardArt';
 
 interface GameCardProps {
   entry: GameEntry;
@@ -18,48 +18,38 @@ interface GameCardProps {
 
 function Thumbnail({ entry, dimmed }: { entry: GameEntry; dimmed: boolean }) {
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const { game } = entry;
 
-  // Unbuilt games have no art of their own — the shared "coming soon" asset is
-  // an empty grey box, which reads as a broken card rather than a planned one.
+  // Unbuilt games have no art of their own, so they get their title card.
   if (entry.status === 'coming-soon') {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-surface-2 text-ink-faint">
-        <Icon name="sparkle" size={20} />
-        <span className="text-[10px] font-bold uppercase tracking-[0.14em]">
+      <CardArt title={game.title} category={game.category}>
+        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">
           In development
         </span>
-      </div>
-    );
-  }
-
-  if (failed) {
-    return (
-      <div className="flex h-full w-full items-center justify-center bg-surface-2">
-        <span className="font-display text-sm font-bold tracking-wide text-ink-faint">
-          {game.title.toUpperCase()}
-        </span>
-      </div>
+      </CardArt>
     );
   }
 
   return (
     <>
-      <Image
-        src={game.thumbnail}
-        alt=""
-        fill
-        sizes="(max-width: 640px) 90vw, (max-width: 1024px) 45vw, 320px"
-        className={cn(
-          'object-cover transition-[transform,filter,opacity] duration-300 ease-out',
-          'group-hover:scale-[1.04]',
-          dimmed && 'opacity-70 grayscale-[0.7]'
-        )}
-        onError={() => setFailed(true)}
-        onLoad={() => setLoaded(true)}
-      />
-      {!loaded && <div className="absolute inset-0 thumbnail-loading" />}
+      <CardArt title={game.title} category={game.category} />
+      {!failed && (
+        <Image
+          src={game.thumbnail}
+          alt=""
+          fill
+          // Small files: loading them all beats cards that fill in on scroll.
+          loading="eager"
+          sizes="(max-width: 768px) 45vw, (max-width: 1280px) 30vw, 200px"
+          className={cn(
+            'object-cover transition-[transform,filter,opacity] duration-300 ease-out',
+            'group-hover:scale-[1.04] group-focus-within:scale-[1.04]',
+            dimmed && 'brightness-75 grayscale-[0.7]'
+          )}
+          onError={() => setFailed(true)}
+        />
+      )}
     </>
   );
 }
@@ -72,11 +62,15 @@ export function GameCard({ entry, onPlay, onUnlock }: GameCardProps) {
     <article
       data-testid={`game-card-${game.id}`}
       data-status={status}
+      data-card
+      // Arrow keys can land on a card whose button is disabled.
+      tabIndex={-1}
+      aria-label={game.title}
       className={cn(
         'group flex flex-col overflow-hidden rounded-card border border-line bg-surface',
         'transition-[border-color,transform,box-shadow] duration-200 ease-out',
         'hover:-translate-y-0.5 hover:border-line-strong hover:shadow-raised',
-        'focus-within:border-brand/50'
+        'focus-within:border-brand-bright'
       )}
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-surface-2">
@@ -130,15 +124,17 @@ export function GameCard({ entry, onPlay, onUnlock }: GameCardProps) {
         {status === 'playable' ? (
           // The whole thumbnail is the play target; the footer button stays for
           // clarity and for anyone tabbing through.
+          // Mouse shortcut only; keyboards use the button below.
           <button
             type="button"
+            tabIndex={-1}
+            aria-hidden
             onClick={() => onPlay(game.id)}
-            className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 ease-out hover:opacity-100 focus-visible:opacity-100"
+            className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 ease-out hover:opacity-100"
           >
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand text-white shadow-pop">
               <Icon name="play" size={20} className="translate-x-px" />
             </span>
-            <span className="sr-only">Play {game.title}</span>
           </button>
         ) : (
           status === 'tier-locked' && (
@@ -152,21 +148,20 @@ export function GameCard({ entry, onPlay, onUnlock }: GameCardProps) {
         )}
       </div>
 
-      <div className="flex flex-1 flex-col p-4">
-        <h4 className="text-[15px] font-bold leading-tight text-ink">{game.title}</h4>
-        <div className="mt-1 text-xs text-ink-faint">
-          Tier {game.tier} · {TIER_LABELS[game.tier] ?? 'Arcade'}
-        </div>
-        <p className="mt-2 line-clamp-2 text-[13px] leading-relaxed text-ink-muted">
+      <div className="flex flex-1 flex-col p-3">
+        <h4 className="text-sm font-bold leading-tight text-ink">{game.title}</h4>
+        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
           {game.tagline ?? game.description}
         </p>
 
-        <div className="mt-4 pt-0.5">
+        <div className="mt-auto pt-3">
           {status === 'playable' && (
             <Button
               block
               size="sm"
               data-testid={`game-play-${game.id}`}
+              data-primary
+              aria-label={`Play ${game.title}`}
               onClick={() => onPlay(game.id)}
             >
               <Icon name="play" size={13} />
@@ -179,6 +174,8 @@ export function GameCard({ entry, onPlay, onUnlock }: GameCardProps) {
               size="sm"
               variant="coin"
               data-testid={`game-unlock-${game.id}`}
+              data-primary
+              aria-label={`Unlock ${game.title} for ${formatCoins(unlockCost)} coins`}
               onClick={() => onUnlock(game.id, unlockCost)}
             >
               <Icon name="coin" size={13} />

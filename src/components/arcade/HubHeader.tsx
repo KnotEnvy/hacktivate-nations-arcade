@@ -212,8 +212,13 @@ export function HubHeader({
       </div>
 
       {showTabs && (
-        <div className="mx-auto max-w-7xl overflow-x-auto pb-3 scrollbar-none lg:hidden">
-          <TabList activeTab={activeTab} onTabChange={onTabChange} className="w-max" />
+        <div className="mx-auto max-w-7xl pb-3 lg:hidden">
+          {/* All five fit a phone: icon over label, stretched edge to edge. */}
+          <TabList
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+            className="max-sm:[&>button]:h-12 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:flex-col max-sm:[&>button]:justify-center max-sm:[&>button]:gap-1 max-sm:[&>button]:px-0 max-sm:[&>button]:text-[clamp(9px,2.6vw,11px)] max-sm:[&>button]:tracking-tight max-sm:gap-0 sm:w-max"
+          />
         </div>
       )}
     </header>
