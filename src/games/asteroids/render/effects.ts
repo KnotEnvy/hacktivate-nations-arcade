@@ -1,0 +1,333 @@
+// Vector shatter, sparks, shock rings and score pops. Driven by world events.
+import {
+  flashAlpha,
+  HitStop,
+  ParticlePool,
+  Shake,
+  createRng,
+} from '@/games/shared/fx/juice';
+import { VIEW } from '../data/constants';
+import type { GameEvent, Tone } from '../sim/types';
+import type { Beam, Ctx, Point } from './beam';
+import { INK } from './palette';
+import { SHIP_LINES } from './scene';
+import { textWidth } from './vectorFont';
+
+const SEGMENT = 0;
+const SPARK = 1;
+const RING = 2;
+const LINK = 3;
+
+interface Popup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  size: number;
+  t: number;
+}
+
+const TONES: Record<Tone, [string, number]> = {
+  score: [INK.text, 13],
+  good: [INK.text, 22],
+  bad: [INK.foe, 20],
+  power: [INK.power, 17],
+};
+
+export class Effects {
+  private readonly pool = new ParticlePool(420);
+  private readonly popups: Popup[] = [];
+  private readonly rng = createRng(31);
+  readonly shake = new Shake(10, 0.012);
+  readonly hitStop = new HitStop();
+  private flash = 0;
+  private flashRgb = '150, 255, 200';
+
+  clear(): void {
+    this.pool.clear();
+    this.popups.length = 0;
+    this.shake.reset();
+    this.hitStop.reset();
+    this.flash = 0;
+  }
+
+  popup(x: number, y: number, text: string, tone: Tone): void {
+    const [color, size] = TONES[tone];
+    if (this.popups.length > 24) this.popups.shift();
+    // room for the pop, when the text is at its largest
+    const half = (textWidth(text, size) * 1.3) / 2 + 10;
+    this.popups.push({
+      x: Math.max(half, Math.min(VIEW.w - half, x)),
+      y,
+      text,
+      color,
+      size,
+      t: 0,
+    });
+  }
+
+  /** An outline flying apart edge by edge. */
+  private shatter(
+    x: number,
+    y: number,
+    points: readonly Point[],
+    color: string,
+    force: number
+  ): void {
+    for (let i = 0; i < points.length; i++) {
+      const [ax, ay] = points[i];
+      const [bx, by] = points[(i + 1) % points.length];
+      const mx = (ax + bx) / 2;
+      const my = (ay + by) / 2;
+      const out = Math.hypot(mx, my) || 1;
+      const speed = force * (0.6 + this.rng() * 0.8);
+      this.pool.spawn({
+        x: x + mx,
+        y: y + my,
+        vx: (mx / out) * speed,
+        vy: (my / out) * speed,
+        rotation: Math.atan2(by - ay, bx - ax),
+        spin: (this.rng() - 0.5) * 9,
+        size: Math.hypot(bx - ax, by - ay),
+        life: 0.45 + this.rng() * 0.5,
+        drag: 1.4,
+        color,
+        kind: SEGMENT,
+      });
+    }
+  }
+
+  private sparks(
+    x: number,
+    y: number,
+    count: number,
+    speed: number,
+    color: string
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const v = speed * (0.3 + this.rng());
+      this.pool.spawn({
+        x,
+        y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v,
+        life: 0.25 + this.rng() * 0.35,
+        drag: 3,
+        size: 2,
+        color,
+        kind: SPARK,
+      });
+    }
+  }
+
+  private shock(x: number, y: number, size: number, color: string, life = 0.4) {
+    this.pool.spawn({ x, y, size, color, life, kind: RING });
+  }
+
+  private rough(n: number, r: number): Point[] {
+    return Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2;
+      const k = r * (0.7 + this.rng() * 0.4);
+      return [Math.cos(a) * k, Math.sin(a) * k];
+    });
+  }
+
+  private light(rgb: string, amount: number): void {
+    this.flashRgb = rgb;
+    this.flash = Math.max(this.flash, amount);
+  }
+
+  handle(event: GameEvent): void {
+    switch (event.type) {
+      case 'hit':
+        this.sparks(event.x, event.y, 6, 150, INK.text);
+        break;
+      case 'rock': {
+        const color = event.crystal ? INK.crystal : INK.rock;
+        this.shatter(event.x, event.y, this.rough(8, event.r), color, 70);
+        this.sparks(
+          event.x,
+          event.y,
+          event.size === 'large' ? 16 : 8,
+          190,
+          color
+        );
+        this.shake.add(event.size === 'large' ? 0.3 : 0.1);
+        if (event.size === 'large') this.hitStop.trigger(0.05);
+        break;
+      }
+      case 'monolith':
+        this.shatter(event.x, event.y, this.rough(20, 90), INK.rock, 120);
+        this.shatter(event.x, event.y, this.rough(12, 50), INK.text, 200);
+        this.shock(event.x, event.y, 220, INK.rock, 0.7);
+        this.shake.add(1);
+        this.hitStop.trigger(0.14);
+        this.light('150, 255, 200', 0.28);
+        break;
+      case 'saucer':
+        this.shatter(event.x, event.y, this.rough(10, 18), INK.saucer, 130);
+        this.sparks(event.x, event.y, 18, 240, INK.saucer);
+        this.shock(event.x, event.y, 60, INK.saucer);
+        this.shake.add(0.45);
+        this.hitStop.trigger(0.08);
+        break;
+      case 'nodeDown':
+        this.shatter(event.x, event.y, this.rough(6, 15), INK.crystal, 120);
+        this.shake.add(0.4);
+        this.hitStop.trigger(0.08);
+        break;
+      case 'mothershipDown':
+        for (const r of [60, 40, 22]) {
+          this.shatter(event.x, event.y, this.rough(14, r), INK.saucer, r * 3);
+        }
+        this.shock(event.x, event.y, 320, INK.text, 0.9);
+        this.shake.add(1);
+        this.hitStop.trigger(0.15);
+        this.light('255, 150, 230', 0.35);
+        break;
+      case 'blast':
+        this.shock(event.x, event.y, event.r, INK.mine, 0.35);
+        this.sparks(event.x, event.y, 20, 260, INK.mine);
+        this.shake.add(0.4);
+        break;
+      case 'chain':
+        this.pool.spawn({
+          x: event.x,
+          y: event.y,
+          vx: 0,
+          vy: 0,
+          // the far end travels in the two spare fields
+          rotation: event.to.x,
+          gravity: 0,
+          spin: 0,
+          size: event.to.y,
+          life: 0.14,
+          color: INK.crystal,
+          kind: LINK,
+        });
+        break;
+      case 'warp':
+        this.shock(event.from.x, event.from.y, 46, INK.ship, 0.25);
+        this.shock(event.to.x, event.to.y, 46, INK.ship, 0.4);
+        this.sparks(event.to.x, event.to.y, 14, 160, INK.ship);
+        break;
+      case 'deflect':
+        this.shock(event.x, event.y, 70, INK.crystal);
+        this.popup(event.x, event.y - 30, 'DEFLECTED', 'power');
+        this.shake.add(0.4);
+        this.hitStop.trigger(0.08);
+        break;
+      case 'death':
+        this.shatter(event.x, event.y, SHIP_LINES, INK.ship, 80);
+        this.sparks(event.x, event.y, 30, 220, INK.ship);
+        this.popup(event.x, event.y - 34, `LOST TO ${event.cause}`, 'bad');
+        this.shake.add(1);
+        this.hitStop.trigger(0.14);
+        this.light('255, 90, 110', 0.14);
+        break;
+      case 'respawn':
+        this.shock(event.x, event.y, 70, INK.ship, 0.5);
+        break;
+      case 'collect':
+        this.sparks(event.x, event.y, 12, 140, INK.power);
+        break;
+      case 'stolen':
+        this.popup(event.x, event.y - 24, 'STOLEN!', 'bad');
+        break;
+      case 'bomb':
+        this.shock(event.x, event.y, 620, INK.text, 0.6);
+        this.shock(event.x, event.y, 420, INK.power, 0.5);
+        this.shake.add(1);
+        this.hitStop.trigger(0.1);
+        this.light('200, 255, 230', 0.35);
+        break;
+      case 'extraShip':
+        this.popup(VIEW.w / 2, 140, 'EXTRA SHIP', 'power');
+        break;
+      case 'popup':
+        this.popup(event.x, event.y, event.text, event.tone);
+        break;
+    }
+  }
+
+  update(dt: number): void {
+    this.shake.update(dt);
+    this.pool.update(dt);
+    this.flash = Math.max(0, this.flash - dt * 2);
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const p = this.popups[i];
+      p.t += dt;
+      p.y -= 26 * dt;
+      if (p.t > 0.9) this.popups.splice(i, 1);
+    }
+  }
+
+  draw(beam: Beam): void {
+    this.pool.forEach((p, t) => {
+      const alpha = Math.min(1, t * 1.8);
+      if (p.kind === SEGMENT) {
+        const dx = (Math.cos(p.rotation) * p.size) / 2;
+        const dy = (Math.sin(p.rotation) * p.size) / 2;
+        beam.line(
+          [
+            [p.x - dx, p.y - dy],
+            [p.x + dx, p.y + dy],
+          ],
+          p.color,
+          false,
+          1.6,
+          alpha
+        );
+      } else if (p.kind === SPARK) {
+        beam.line(
+          [
+            [p.x, p.y],
+            [p.x - p.vx * 0.025, p.y - p.vy * 0.025],
+          ],
+          p.color,
+          false,
+          1.4,
+          alpha
+        );
+      } else if (p.kind === RING) {
+        beam.circle(p.x, p.y, p.size * (1 - t * t) + 4, p.color, 2, t);
+      } else if (p.kind === LINK) {
+        const tx = p.rotation;
+        const ty = p.size;
+        beam.line(
+          [
+            [p.x, p.y],
+            [(p.x + tx) / 2 + 9, (p.y + ty) / 2 - 9],
+            [tx, ty],
+          ],
+          p.color,
+          false,
+          1.6,
+          t
+        );
+      }
+    });
+  }
+
+  drawPopups(beam: Beam): void {
+    for (const p of this.popups) {
+      const pop = p.t < 0.1 ? 1 + (0.1 - p.t) * 3 : 1;
+      beam.text(
+        p.text,
+        p.x,
+        p.y,
+        p.size * pop,
+        p.color,
+        'center',
+        Math.min(1, (0.9 - p.t) * 3)
+      );
+    }
+  }
+
+  drawFlash(ctx: Ctx): void {
+    if (this.flash <= 0.01) return;
+    ctx.fillStyle = `rgba(${this.flashRgb}, ${flashAlpha(this.flash)})`;
+    ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  }
+}

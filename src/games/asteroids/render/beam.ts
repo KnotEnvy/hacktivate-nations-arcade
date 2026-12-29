@@ -1,0 +1,114 @@
+// The electron beam: every shape is a stroke with a soft halo round a bright
+// core. No shadowBlur, so it costs two strokes.
+import { glyph, textWidth } from './vectorFont';
+
+export type Ctx = CanvasRenderingContext2D;
+export type Point = [number, number];
+export type Align = 'left' | 'center' | 'right';
+
+export class Beam {
+  constructor(readonly ctx: Ctx) {}
+
+  /** Strokes whatever path is current. */
+  ink(color: string, width = 1.7, alpha = 1): void {
+    const ctx = this.ctx;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.26 * alpha;
+    ctx.lineWidth = width * 4;
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = width;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  trace(points: readonly Point[], closed = false): void {
+    const ctx = this.ctx;
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i][0], points[i][1]);
+    }
+    if (closed) ctx.closePath();
+  }
+
+  line(
+    points: readonly Point[],
+    color: string,
+    closed = false,
+    width = 1.7,
+    alpha = 1
+  ): void {
+    this.ctx.beginPath();
+    this.trace(points, closed);
+    this.ink(color, width, alpha);
+  }
+
+  /** A shape given about its own origin, turned and placed. */
+  shape(
+    points: readonly Point[],
+    x: number,
+    y: number,
+    angle: number,
+    color: string,
+    closed = true,
+    width = 1.7,
+    scale = 1,
+    alpha = 1
+  ): void {
+    const cos = Math.cos(angle) * scale;
+    const sin = Math.sin(angle) * scale;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    points.forEach(([px, py], i) => {
+      const tx = x + px * cos - py * sin;
+      const ty = y + px * sin + py * cos;
+      if (i) ctx.lineTo(tx, ty);
+      else ctx.moveTo(tx, ty);
+    });
+    if (closed) ctx.closePath();
+    this.ink(color, width, alpha);
+  }
+
+  circle(
+    x: number,
+    y: number,
+    r: number,
+    color: string,
+    width = 1.7,
+    alpha = 1
+  ): void {
+    this.ctx.beginPath();
+    this.ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2);
+    this.ink(color, width, alpha);
+  }
+
+  /** `y` is the middle of the capitals. */
+  text(
+    text: string,
+    x: number,
+    y: number,
+    size: number,
+    color: string,
+    align: Align = 'center',
+    alpha = 1
+  ): void {
+    const width = textWidth(text, size);
+    let left =
+      align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
+    const unit = size / 6;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    for (const char of text) {
+      for (const stroke of glyph(char)) {
+        stroke.forEach(([gx, gy], i) => {
+          const px = left + gx * unit;
+          const py = y - size / 2 + gy * unit;
+          if (i) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+        });
+      }
+      left += size;
+    }
+    this.ink(color, Math.max(1.4, size / 11), alpha);
+  }
+}
