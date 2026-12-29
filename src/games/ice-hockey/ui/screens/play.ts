@@ -77,6 +77,12 @@ export class PlayScreen implements Screen {
   private replayed = false;
   private replayAge = 0;
   private command: Command = idleCommand();
+  /** Presses made while a hit froze the play, for the next step to see. */
+  private frozen = {
+    shootPressed: false,
+    passPressed: false,
+    pokePressed: false,
+  };
   private paidGoals: number;
   private summary: Summary | null = null;
   private overFor = 0;
@@ -328,8 +334,13 @@ export class PlayScreen implements Screen {
     }
 
     const step = this.hitStop.filter(dt);
+    const { frozen } = this;
+    frozen.shootPressed ||= intent.command.shootPressed;
+    frozen.passPressed ||= intent.command.passPressed;
+    frozen.pokePressed ||= intent.command.pokePressed;
     if (step > 0) {
-      stepMatch(m, step, intent.command);
+      stepMatch(m, step, { ...intent.command, ...frozen });
+      frozen.shootPressed = frozen.passPressed = frozen.pokePressed = false;
       if (m.phase === 'play' || (m.phase === 'goal' && m.phaseTime < 0.4)) {
         this.replay.record(m, step);
       }

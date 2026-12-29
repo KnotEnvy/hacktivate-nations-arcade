@@ -124,6 +124,7 @@ export class BubblePopGame extends BaseGame {
     // A drag that was interrupted must not fire when the game comes back.
     this.armed = false;
     this.dragging = false;
+    this.run?.dropBuffered();
   }
 
   private begin(): void {

@@ -62,7 +62,10 @@ export interface GameDefinition {
   payout?: PayoutRules;
   /** New games list achievements here; older ones are in data/Achievements. */
   achievements?: Achievement[];
-  /** True when the game fills an upright phone, so no hint to turn it. */
+  /**
+   * True when the game draws a tall layout for an upright phone. The shell then
+   * makes its canvas taller there and drops the hint to turn the phone.
+   */
   upright?: boolean;
   /** True when the game stores progress through GameSave. */
   save?: boolean;

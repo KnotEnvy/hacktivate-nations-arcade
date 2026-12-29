@@ -241,6 +241,11 @@ export class BubbleRun {
     return true;
   }
 
+  /** Forget a shot asked for while the last one was still in the air. */
+  dropBuffered(): void {
+    this.buffered = null;
+  }
+
   swap(): boolean {
     if (this.phase !== 'aim' && this.phase !== 'load') return false;
     if (this.current === this.next) return false;

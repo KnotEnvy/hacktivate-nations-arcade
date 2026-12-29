@@ -30,6 +30,7 @@ import {
 } from './RunOverlays';
 import { useRunControls, type RunState } from './useRunControls';
 import { useRunLayout } from './useRunLayout';
+import { useUprightCanvas } from './useUprightCanvas';
 import { readBestScore, recordScore } from './runRecords';
 import { getGameDefinition } from '@/games/definitions';
 import { AVAILABLE_GAMES } from '@/data/Games';
@@ -106,17 +107,23 @@ export function ThemedGameCanvas({
   const followScore = useCallback(() => {
     showScore(game?.getScore?.() ?? EMPTY_SCORE);
   }, [game, showScore]);
-  const { isInitialized, isRunning, startGame, stopGame, pauseGame, resumeGame } =
-    useGameModule(
-      canvasRef.current,
-      game,
-      currencyService,
-      audioManager,
-      achievementService,
-      analyticsOwnerId,
-      trackFrame,
-      followScore
-    );
+  const {
+    isInitialized,
+    isRunning,
+    startGame,
+    stopGame,
+    pauseGame,
+    resumeGame,
+  } = useGameModule(
+    canvasRef.current,
+    game,
+    currencyService,
+    audioManager,
+    achievementService,
+    analyticsOwnerId,
+    trackFrame,
+    followScore
+  );
 
   const [runState, setRunState] = useState<RunState>('loading');
   const [result, setResult] = useState<RunResult | null>(null);
@@ -251,6 +258,13 @@ export function ThemedGameCanvas({
     };
   }, [game, isInitialized, completeRun]);
 
+  const tall = useUprightCanvas(
+    canvasRef,
+    game,
+    isInitialized && !!getGameDefinition(gameId ?? '')?.upright,
+    renderFrame
+  );
+
   // Keep the picture sharp at any window size, redrawing if nothing else will.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -361,7 +375,9 @@ export function ThemedGameCanvas({
   const subtitle = subtitleOf(manifest.id);
   // The game's own palette is allowed exactly one job in the harness: the rule
   // above its screen, so each cabinet still feels distinct.
-  const accentStyle = { '--game-accent': theme.colors.primary } as CSSProperties;
+  const accentStyle = {
+    '--game-accent': theme.colors.primary,
+  } as CSSProperties;
   const ended = runState === 'ended';
   const announcement = {
     loading: '',
@@ -458,7 +474,10 @@ export function ThemedGameCanvas({
                     : handlePause
               }
             >
-              <Icon name={runState === 'playing' ? 'pause' : 'play'} size={14} />
+              <Icon
+                name={runState === 'playing' ? 'pause' : 'play'}
+                size={14}
+              />
               <span className="max-sm:hidden">
                 {runState === 'paused'
                   ? 'Resume'
@@ -498,7 +517,12 @@ export function ThemedGameCanvas({
             className="run-canvas mx-auto block"
             onContextMenu={e => e.preventDefault()}
             style={{
-              aspectRatio: '4 / 3',
+              aspectRatio: tall
+                ? `${GAME_CONFIG.CANVAS_WIDTH} / ${tall}`
+                : '4 / 3',
+              width: tall
+                ? `min(100cqw, calc(100cqh * ${GAME_CONFIG.CANVAS_WIDTH / tall}))`
+                : undefined,
               height: 'auto',
               backgroundColor: '#000000',
               // Suppress browser-level touch gestures (pinch-zoom, swipe-back,

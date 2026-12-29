@@ -228,6 +228,11 @@ export class SnakeGame extends BaseGame {
     this.reset();
   }
 
+  protected onPause(): void {
+    // A turn pressed just before the pause does not run after it.
+    this.turns.clear();
+  }
+
   protected onRestart(): void {
     this.countIn = true;
     this.reset();
