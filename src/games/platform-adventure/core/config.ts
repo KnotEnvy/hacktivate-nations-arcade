@@ -65,6 +65,12 @@ export const TIMER = {
     carrySeeker: 30,
 } as const;
 
+/**
+ * Spikes forgive a graze: a body whose middle is this close to the lip of the
+ * pit catches it, for one heart, where a step further in is the whole bar.
+ */
+export const SPIKE_GRAZE = 18;
+
 /** Play time (cutscenes and menus excluded) that earns Speedrunner. */
 export const SPEEDRUN_SECONDS = 480;
 /** Seconds left on the clock that earn Time Lord. */

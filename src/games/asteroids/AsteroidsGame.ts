@@ -4,9 +4,9 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest } from '@/lib/types';
 import { Sound } from './audio/sfx';
 import { Effects } from './render/effects';
-import { drawBanner, drawHint, drawHud } from './render/hud';
+import { drawBanner, drawHints, drawHud, type Learned } from './render/hud';
 import { Phosphor } from './render/phosphor';
-import { drawScene } from './render/scene';
+import { drawCraft, drawScene } from './render/scene';
 import { drawEnd, drawRefit } from './render/screens';
 import { World } from './sim/world';
 import { Input, type Intent } from './ui/input';
@@ -42,6 +42,10 @@ export class AsteroidsGame extends BaseGame {
   private selected = 1;
   private warpQueued = 0;
   private touch = false;
+  /** The guns hold their own trigger: on to begin with where the trigger is a thumb. */
+  private autoFire = isCoarse();
+  /** First-sector hints go as each thing is done. */
+  private learned: Learned = untaught();
   private aborted = false;
 
   constructor(private readonly options: AsteroidsOptions = {}) {
@@ -74,6 +78,7 @@ export class AsteroidsGame extends BaseGame {
     this.selected = 1;
     this.warpQueued = 0;
     this.aborted = false;
+    this.learned = untaught();
     this.consume();
     this.sync();
   }
@@ -85,6 +90,7 @@ export class AsteroidsGame extends BaseGame {
     const intent = this.input.read(this.services.input, dt);
     if (this.services.input.getTouches().length) this.touch = true;
 
+    if (intent.auto) this.autoFire = !this.autoFire;
     if (world.phase === 'upgrade') this.refit(dt, intent);
     else this.fly(dt, intent);
 
@@ -101,6 +107,12 @@ export class AsteroidsGame extends BaseGame {
 
   private fly(dt: number, intent: Intent): void {
     this.refitTime = 0;
+    const { left, right, thrust, fire, warp } = intent.play;
+    if (left || right) this.learned.turned = true;
+    if (thrust) this.learned.thrust = true;
+    if (fire) this.learned.fired = true;
+    if (warp) this.learned.warped = true;
+    if (this.autoFire) intent.play.fire = true;
     if (intent.play.warp) this.warpQueued = WARP_BUFFER;
     const step = this.effects.hitStop.filter(dt);
     if (step <= 0) {
@@ -184,6 +196,7 @@ export class AsteroidsGame extends BaseGame {
         this.effects.draw(beam);
       },
       beam => {
+        if (world.phase !== 'upgrade') drawCraft(beam, world, this.time);
         this.effects.drawPopups(beam);
         if (world.phase === 'upgrade') {
           drawRefit(
@@ -195,12 +208,10 @@ export class AsteroidsGame extends BaseGame {
           );
           return;
         }
-        drawHud(beam, world, this.touch);
+        drawHud(beam, world, this.touch, this.autoFire);
         drawBanner(beam, world);
-        // only while the first sector is being announced: nothing to hit yet
-        if (world.wave === 1) {
-          drawHint(beam, this.touch, Math.min(1, world.briefing * 2));
-        }
+        if (world.wave === 1)
+          drawHints(beam, world, this.touch, this.autoFire, this.learned);
       }
     );
     ctx.restore();
@@ -235,6 +246,13 @@ export class AsteroidsGame extends BaseGame {
     this.effects.clear();
   }
 }
+
+const untaught = (): Learned => ({
+  turned: false,
+  thrust: false,
+  fired: false,
+  warped: false,
+});
 
 /** True on devices whose main pointer is a finger. */
 function isCoarse(): boolean {

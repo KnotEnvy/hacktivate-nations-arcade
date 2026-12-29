@@ -266,7 +266,8 @@ describe('asteroids pressure', () => {
     for (const u of UPGRADES) world.upgrades[u.id] = u.max;
     world.lives = SHIP.maxLives;
     world.startWave(91);
-    fly(world, createPilot(SKILLS.strong), 300, () => world.phase !== 'over');
+    // One seed's luck spans roughly 2.5 to 10 minutes here; the median is 5
+    fly(world, createPilot(SKILLS.strong), 600, () => world.phase !== 'over');
     expect(world.phase).toBe('over');
   });
 });

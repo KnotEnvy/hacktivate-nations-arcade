@@ -44,8 +44,9 @@ export const definition: GameDefinition = {
   touch: {
     stick: 'full',
     buttons: [
-      { code: 'Space', label: 'Shoot' },
-      { code: 'KeyX', label: 'Pass' },
+      // The pad cannot change its words by screen, so these carry both
+      { code: 'Space', label: 'Shoot · OK' },
+      { code: 'KeyX', label: 'Pass · Back' },
       { code: 'KeyZ', label: 'Poke' },
       { code: 'KeyC', label: 'Sprint' },
     ],

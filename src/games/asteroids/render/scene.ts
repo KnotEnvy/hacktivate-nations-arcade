@@ -538,3 +538,45 @@ export function drawScene(beam: Beam, w: World, time: number): void {
   drawLoiter(beam, w);
   drawShip(beam, w, w.ship, time);
 }
+
+/**
+ * The ship and its shots, drawn again sharp over the tube's glow: a dark rim to
+ * cut them out of whatever is behind, then a white-hot core.
+ */
+export function drawCraft(beam: Beam, w: World, time: number): void {
+  const ctx = beam.ctx;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+
+  for (const s of w.shots) {
+    const k = 0.016 + s.damage * 0.002;
+    ctx.beginPath();
+    ctx.moveTo(s.x - s.vx * k, s.y - s.vy * k);
+    ctx.lineTo(s.x, s.y);
+    ctx.strokeStyle = '#010806';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  }
+
+  const p = w.ship;
+  const blinkedOut = p.invulnerable > 0 && Math.floor(time * 10) % 2 === 0;
+  if (p.alive && !blinkedOut) {
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.angle);
+    ctx.beginPath();
+    beam.trace(SHIP_LINES, true);
+    ctx.strokeStyle = '#010806';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.fillStyle = '#2f8fb0';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+  }
+  ctx.restore();
+}

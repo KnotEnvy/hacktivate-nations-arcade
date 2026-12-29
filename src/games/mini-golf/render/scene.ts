@@ -1,6 +1,7 @@
 // Everything that moves: water, slope arrows, mechanisms, cup, ball and aim.
 
 import {
+  type JumpForecast,
   BALL_R,
   CUP_R,
   TRAIN_CAR_R,
@@ -571,6 +572,85 @@ export function drawBall(ctx: Ctx, ball: Ball, skin: BallSkin, sink: number, cup
   const height = Math.sin(k * Math.PI) * (ball.airTime * 80);
   if (!ball.sunk) disc(ctx, x + 3 + height * 0.3, y + 5, r * (1 - height * 0.006), 'rgba(0,0,0,0.3)');
   drawBallSkin(ctx, x, y - height, r * (1 + height * 0.008), skin, ball.travel, heading);
+}
+
+export const FORECAST_LABEL = {
+  lands: 'Jump lands here',
+  splash: 'Jump splashes!',
+  slow: 'Too soft to jump',
+} as const;
+
+const FORECAST_COLOR = {
+  lands: '#8ff06a',
+  splash: '#ff6b5e',
+  slow: '#ffd23f',
+} as const;
+
+/** The pad's verdict on this putt: the flight, where it comes down, and in words. */
+export function drawForecast(
+  ctx: Ctx,
+  forecast: JumpForecast,
+  font: string
+): void {
+  const { kind, from, to } = forecast;
+  const color = FORECAST_COLOR[kind];
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (kind !== 'slow') {
+    for (const [width, stroke] of [
+      [6, 'rgba(20,20,10,0.55)'],
+      [3, color],
+    ] as const) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = stroke;
+      ctx.setLineDash([8, 9]);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.quadraticCurveTo(
+        (from.x + to.x) / 2,
+        Math.min(from.y, to.y) - 62,
+        to.x,
+        to.y
+      );
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  for (const [width, stroke] of [
+    [7, 'rgba(20,20,10,0.6)'],
+    [3.5, color],
+  ] as const) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = stroke;
+    ctx.beginPath();
+    ctx.arc(to.x, to.y, 14, 0, TAU);
+    // A tick for safe, a cross for wet: told apart without colour
+    if (kind === 'lands') {
+      ctx.moveTo(to.x - 6, to.y);
+      ctx.lineTo(to.x - 1, to.y + 5);
+      ctx.lineTo(to.x + 7, to.y - 5);
+    } else if (kind === 'splash') {
+      ctx.moveTo(to.x - 6, to.y - 6);
+      ctx.lineTo(to.x + 6, to.y + 6);
+      ctx.moveTo(to.x + 6, to.y - 6);
+      ctx.lineTo(to.x - 6, to.y + 6);
+    }
+    ctx.stroke();
+  }
+  const label = FORECAST_LABEL[kind];
+  ctx.font = font;
+  const w = ctx.measureText(label).width + 22;
+  const x = Math.max(w / 2 + 66, Math.min(734 - w / 2, to.x));
+  const y = Math.min(540, to.y + 36);
+  ctx.fillStyle = 'rgba(28, 22, 14, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - 16, w, 32, 9);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y + 1);
+  ctx.restore();
 }
 
 export interface AimState {

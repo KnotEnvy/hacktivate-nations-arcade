@@ -104,6 +104,7 @@ describe('hazards', () => {
   test('running out of time costs a life', () => {
     const sim = crossing();
     quiet(sim);
+    sim.begun = true;
     const events = run(sim, TIME_LIMIT + 0.2);
     expect(events).toContainEqual(expect.objectContaining({ type: 'death', kind: 'time' }));
   });

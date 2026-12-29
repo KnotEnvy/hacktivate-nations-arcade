@@ -87,17 +87,22 @@ export function drawPause(ctx: CanvasRenderingContext2D, selected: number, rects
     buttons(ctx, [{ label: 'Resume' }, { label: 'Restart Chamber' }, { label: 'End Run' }], rects, selected);
 }
 
-export function drawIntroCard(ctx: CanvasRenderingContext2D, level: number, age: number): void {
-    const fade = Math.min(1, age * 2.5);
-    dim(ctx, 0.72 * fade);
+export const CHAMBER_CARD_SECONDS = 2;
+
+/** The chamber's name on a band clear of Kael; the chamber plays on behind it. */
+export function drawChamberCard(ctx: CanvasRenderingContext2D, level: number, left: number, low: boolean): void {
+    const fade = Math.max(0, Math.min(1, (CHAMBER_CARD_SECONDS - left) * 4 + 0.25, left * 3));
+    const top = low ? VIEW_H - 190 : 108;
     ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(4,6,12,0.66)';
+    ctx.fillRect(0, top, VIEW_W, 124);
     const theme = themeFor(level);
-    glow(ctx, theme.crystal, VIEW_W / 2, 290, 220, 0.35);
-    outlined(ctx, `CHAMBER ${NUMERALS[level]}`, VIEW_W / 2, 248, 22, theme.crystal, 'display');
-    outlined(ctx, ALL_LEVELS[level].name, VIEW_W / 2, 300, 34, '#ffffff', 'display');
+    glow(ctx, theme.crystal, VIEW_W / 2, top + 56, 190, 0.3);
+    outlined(ctx, `CHAMBER ${NUMERALS[level]}`, VIEW_W / 2, top + 22, 22, theme.crystal, 'display');
+    outlined(ctx, ALL_LEVELS[level].name, VIEW_W / 2, top + 58, 34, '#ffffff', 'display');
     for (let i = 0; i < LEVEL_COUNT; i++) {
         const x = VIEW_W / 2 + (i - 2) * 34;
-        crystalShard(ctx, x, 372, 10, i === level ? 28 : 18, i <= level ? theme.crystal : '#46506a');
+        crystalShard(ctx, x, top + 112, 9, i === level ? 26 : 17, i <= level ? theme.crystal : '#46506a');
     }
     ctx.globalAlpha = 1;
 }
