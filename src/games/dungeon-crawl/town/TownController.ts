@@ -9,7 +9,7 @@
 import { SoundName } from '@/services/AudioManager';
 import { ascensionPrice, planesOpen } from '../data/planes';
 import { LEVEL_CAP } from '../data/progression';
-import { BiomePalette, mixHex } from '../data/constants';
+import { BiomePalette, mixHex, TOWN_BUILDINGS } from '../data/constants';
 import { CURSE_TUNING, CURSES } from '../data/curses';
 import {
   ALCHEMIST_PROVISION_IDS,
@@ -72,6 +72,8 @@ export const TOWN_PALETTE: BiomePalette = {
   flameInner: '#ffe8b0',
   hazardStyle: 'vent',
   shade: '12, 8, 14',
+  // Night, not the depths: home is lit enough to read at a glance.
+  darkness: 0.36,
 };
 
 export type TownOverlay =
@@ -686,26 +688,21 @@ function buildTown(): {
     map.set(cols - 1, ty, Tile.Wall);
   }
 
-  // The Inn — a solid little building with a south door (set dressing).
-  for (let ty = 2; ty <= 5; ty++) {
-    for (let tx = 2; tx <= 8; tx++) {
-      map.set(tx, ty, Tile.Wall);
+  // The Inn and, across the square, the chapel of the Temple (Wave O): solid
+  // little buildings with south doors (set dressing).
+  for (const house of [TOWN_BUILDINGS.inn, TOWN_BUILDINGS.temple]) {
+    for (let ty = house.y0; ty <= house.y1; ty++) {
+      for (let tx = house.x0; tx <= house.x1; tx++) {
+        map.set(tx, ty, Tile.Wall);
+      }
     }
+    map.set(house.door, house.y1, Tile.Door);
   }
-  map.set(5, 5, Tile.Door);
 
   // Wave Q2 — THE WAYDOOR: a free-standing arch on the east wall, away from
   // every other station and its door. It is masonry like anything else here —
   // whether it is OPEN is a property of the hero, not of the town.
   for (let ty = 10; ty <= 12; ty++) map.set(24, ty, Tile.Wall);
-
-  // Wave O — the Temple: a small chapel across the square, south door too.
-  for (let ty = 2; ty <= 4; ty++) {
-    for (let tx = 19; tx <= 23; tx++) {
-      map.set(tx, ty, Tile.Wall);
-    }
-  }
-  map.set(21, 4, Tile.Door);
 
   // The gate down to the depths.
   const gateTile = { tx: 13, ty: 15 };

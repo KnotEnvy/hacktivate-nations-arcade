@@ -73,7 +73,9 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { playCue } from './audio/sfx';
 import { UiHits } from './ui/hits';
 import { InputBuffer } from './systems/InputBuffer';
-import { worldZoom } from './ui/draw';
+import { WORLD_ZOOM } from './ui/draw';
+import { drawLastlight } from './rendering/townscape';
+import { HUD_CLEAR } from './rendering/sightlines';
 import { keepTabOnGame, TapInput } from './ui/tapInput';
 import { emitTorchEmbers, renderDarkness } from './rendering/lights';
 import { TileRenderer } from './rendering/TileRenderer';
@@ -122,7 +124,6 @@ export class DungeonCrawlGame extends BaseGame {
   private hits = new UiHits();
   private pad = new TapInput(() => this.services?.input);
   private sheetPage = 0;
-  private zoom = 1;
   private buffer = new InputBuffer();
   private releaseTab: (() => void) | null = null;
   private camX = 0;
@@ -1499,11 +1500,11 @@ export class DungeonCrawlGame extends BaseGame {
   private updateCamera(): void {
     const worldW = this.map.cols * TILE;
     const worldH = this.map.rows * TILE;
-    this.zoom = worldZoom(this.canvas, this.hits.touch);
-    const w = VIEW.WIDTH / this.zoom;
-    const h = VIEW.HEIGHT / this.zoom;
+    const w = VIEW.WIDTH / WORLD_ZOOM;
+    const h = VIEW.HEIGHT / WORLD_ZOOM;
     this.camX = Math.max(0, Math.min(worldW - w, this.player.x - w / 2));
-    this.camY = Math.max(0, Math.min(worldH - h, this.player.y - h / 2));
+    // The floor's last rows may rise clear of the action slots.
+    this.camY = Math.max(0, Math.min(worldH - h + HUD_CLEAR / WORLD_ZOOM, this.player.y - h / 2));
     if (worldW <= w) this.camX = (worldW - w) / 2;
     if (worldH <= h) this.camY = (worldH - h) / 2;
   }
@@ -1598,7 +1599,7 @@ export class DungeonCrawlGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const offset = this.shake.getOffset();
-    const zoom = this.zoom;
+    const zoom = WORLD_ZOOM;
     ctx.save();
     ctx.scale(zoom, zoom);
     // Whole screen pixels, so tiles never show seams.
@@ -1626,21 +1627,8 @@ export class DungeonCrawlGame extends BaseGame {
     for (const chest of this.chests) this.tiles.drawChest(ctx, chest, this.gameTime, this.biome.cold);
     this.merchantShop.render(ctx, this.tiles, this.gameTime);
     if (this.inTownWorld()) {
-      // Lastlight's fixtures: smith (soot-brown), alchemist (violet), board,
-      // and (v5 Wave G) the keeper of THE LAST LANTERN at the inn door.
-      this.tiles.drawMerchant(ctx, this.town.spots.smith.x, this.town.spots.smith.y, this.gameTime, '#5a3a22', '#3a2414');
-      this.tiles.drawMerchant(ctx, this.town.spots.alchemist.x, this.town.spots.alchemist.y, this.gameTime);
-      this.tiles.drawMerchant(ctx, this.town.spots.inn.x, this.town.spots.inn.y, this.gameTime, '#7a5a30', '#4a3418');
-      // Wave O — the temple keeper in pale vestments before the chapel door.
-      this.tiles.drawMerchant(ctx, this.town.spots.temple.x, this.town.spots.temple.y, this.gameTime, '#d8d2c4', '#b89a4a');
-      this.tiles.drawQuestBoard(ctx, this.town.spots.quests.x, this.town.spots.quests.y, this.gameTime);
-      // Wave P — the arc's cloth hangs while its tale is unfinished.
       const live = this.dressedFor ? SAGAS[this.dressedFor].dressing : null;
-      if (live) {
-        for (const spot of this.town.banners) {
-          this.tiles.drawBanner(ctx, spot.x, spot.y, live.color, live.accent, this.gameTime);
-        }
-      }
+      drawLastlight(ctx, this.tiles, this.town, live, this.biome, this.gameTime);
     }
     for (const pickup of this.pickupItems) this.tiles.drawPickup(ctx, pickup, this.gameTime);
     for (const enemy of this.enemies) this.tiles.drawEnemy(ctx, enemy, this.gameTime);
@@ -1732,6 +1720,16 @@ export class DungeonCrawlGame extends BaseGame {
       hurtFlash: this.player.hitFlash,
       gameTime: this.gameTime,
       steady: !comfort.flashes,
+      world: {
+        camX: this.camX,
+        camY: this.camY,
+        zoom: WORLD_ZOOM,
+        hero: this.player,
+        enemies: this.enemies,
+        boss: this.boss,
+        projectiles: this.projectiles,
+        things: [...this.pickupItems, ...this.chests, ...this.urns, ...this.hazards],
+      },
     });
     this.minimap.render(
       ctx,
@@ -1778,7 +1776,7 @@ export class DungeonCrawlGame extends BaseGame {
         this.bannerSub,
         this.bannerTimer,
         !!this.boss?.alive,
-        comfort.reducedMotion,
+        comfort.reducedMotion, this.hits.touch,
       );
     }
   }

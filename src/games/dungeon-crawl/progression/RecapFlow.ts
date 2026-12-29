@@ -71,7 +71,9 @@ export class RecapFlow {
       this.retireHold = 0;
     }
 
-    if ((canDismiss && confirm && !this.host.confirmWas()) || this.timer > OVERLAY.RECAP_AUTO_DISMISS) {
+    // The page never turns itself under a finger that is still deciding.
+    const idle = this.timer > OVERLAY.RECAP_AUTO_DISMISS && this.retireHold === 0;
+    if ((canDismiss && confirm && !this.host.confirmWas()) || idle) {
       this.host.endGame();
     }
   }

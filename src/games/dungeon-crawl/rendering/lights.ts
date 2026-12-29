@@ -13,6 +13,7 @@ import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { Lighting, LightSource, Tint } from '../systems/Lighting';
 import { ParticleSystem } from '../systems/ParticleSystem';
+import { TOWN_LIGHTS } from './townscape';
 
 /** Sparks drift off the wall torches near the hero. */
 export function emitTorchEmbers(
@@ -79,6 +80,7 @@ export function gatherLights(view: LightGatherView): LightSource[] {
     lights.push({ x: view.townSpots.alchemist.x, y: view.townSpots.alchemist.y, radius: 110, flicker: 0.5 });
     lights.push({ x: view.townSpots.inn.x, y: view.townSpots.inn.y, radius: 110, flicker: 0.5 });
     lights.push({ x: view.townSpots.quests.x, y: view.townSpots.quests.y, radius: 95, flicker: 0.4 });
+    lights.push(...TOWN_LIGHTS); // street lamps and lit windows
   }
   if (view.boss?.alive) {
     lights.push({ x: view.boss.x, y: view.boss.y, radius: 130, flicker: 1 });

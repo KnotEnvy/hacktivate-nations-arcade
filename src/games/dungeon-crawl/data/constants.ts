@@ -136,6 +136,12 @@ export const SHOCKWAVE = {
   DAMAGE: { n: 1, d: 4, plus: 1 } as Dice, // Wave L — rolled as the ring bites
 } as const;
 
+/** Lastlight's two buildings, in tiles. Solid wall with one (shut) south door. */
+export const TOWN_BUILDINGS = {
+  inn: { x0: 2, y0: 2, x1: 8, y1: 5, door: 5 },
+  temple: { x0: 19, y0: 2, x1: 23, y1: 4, door: 21 },
+} as const;
+
 export const LIGHTING = {
   BASE_TORCH_RADIUS: 190, // px around player
   RADIUS_PER_KEEN_EYE: 55,
