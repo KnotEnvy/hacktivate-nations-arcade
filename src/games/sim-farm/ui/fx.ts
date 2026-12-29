@@ -116,8 +116,7 @@ export class Fx {
     kind: number,
     speed = 90
   ): void {
-    const n = getPlayerSettings().reducedMotion ? Math.ceil(count / 3) : count;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < count; i++) {
       const a = -Math.PI * (0.1 + this.rng() * 0.8);
       const v = speed * (0.35 + this.rng() * 0.9);
       this.particles.spawn({
@@ -309,7 +308,10 @@ export class Fx {
   }
 
   draw(ctx: Ctx): void {
+    // Reduce motion: no flung dirt or flying coins; the numbers stand still.
+    const still = getPlayerSettings().reducedMotion;
     this.particles.forEach((p, t) => {
+      if (still) return;
       const a = Math.min(1, t * 2);
       if (p.kind === 1) dab(ctx, p.x, p.y, p.size * 0.8, p.size * 1.5, 0, p.color, a);
       else if (p.kind === 2) {
@@ -321,7 +323,7 @@ export class Fx {
     });
     const coin = coinIcon();
     for (const c of this.coins) {
-      if (c.delay > 0) continue;
+      if (still || c.delay > 0) continue;
       const k = c.t * c.t;
       const x = c.x + (PURSE.x - c.x) * k;
       const y = c.y + (PURSE.y - c.y) * k - Math.sin(c.t * Math.PI) * 60;
@@ -331,12 +333,14 @@ export class Fx {
       ctx.globalAlpha = Math.min(1, f.life * 2);
       const w = textWidth(ctx, f.value, 21, 800) + (f.good ? 32 : 0);
       const x = Math.max(8, Math.min(792 - w, f.x - w / 2));
+      // Undo the rise they are given as they age.
+      const y = still ? f.y + (1.15 - f.life) * 30 : f.y;
       ctx.fillStyle = 'rgba(52,32,24,0.82)';
       ctx.beginPath();
-      ctx.ellipse(x + w / 2, f.y, w / 2 + 12, 17, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + w / 2, y, w / 2 + 12, 17, 0, 0, Math.PI * 2);
       ctx.fill();
-      if (f.good) place(ctx, goodIcon(f.good).canvas, x - 2, f.y - 16, 32, 32);
-      text(ctx, f.value, x + (f.good ? 32 : 0), f.y + 1, {
+      if (f.good) place(ctx, goodIcon(f.good).canvas, x - 2, y - 16, 32, 32);
+      text(ctx, f.value, x + (f.good ? 32 : 0), y + 1, {
         size: 21,
         weight: 800,
         color: f.color,
