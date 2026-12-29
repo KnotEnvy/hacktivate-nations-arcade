@@ -113,7 +113,7 @@ export function takeStep(app: App, advice: Advice): void {
       if (goal) tell(app.run({ c: 'give', goal }));
       return;
     case 'pay':
-      if (goal) tell(app.run({ c: 'pay', goal }));
+      if (goal) tell(app.run({ c: 'pay', goal, money: step.money }));
       return;
     case 'sow':
     case 'rest': {

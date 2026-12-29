@@ -399,7 +399,9 @@ function casualDay(
   if (advice) {
     const step = advice.step;
     if (step.kind === 'give' && advice.goal) act_({ c: 'give', goal: advice.goal });
-    else if (step.kind === 'pay' && advice.goal) act_({ c: 'pay', goal: advice.goal });
+    else if (step.kind === 'pay' && advice.goal) {
+      act_({ c: 'pay', goal: advice.goal, money: step.money });
+    }
     else if (step.kind === 'sell') {
       for (const good of GOOD_IDS) {
         if (held(farm, good)) act_({ c: 'sell', good, qty: held(farm, good) });

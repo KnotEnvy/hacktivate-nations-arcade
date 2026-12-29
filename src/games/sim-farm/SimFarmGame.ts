@@ -139,6 +139,7 @@ export class SimFarmGame extends BaseGame {
   private clock = 0;
   private shownMoney = 0;
   private shownFarm: Farm | null = null;
+  private shownScreen = '';
   private stormClock = 4;
   private lastPointer = { x: -1, y: -1 };
   /** Where the last press happened, for coins and complaints. */
@@ -613,6 +614,10 @@ export class SimFarmGame extends BaseGame {
         this.fx.flash = 0.22;
         this.fx.shake.add(0.2);
       }
+    }
+    if (app.screen !== this.shownScreen) {
+      this.shownScreen = app.screen;
+      this.fx.leaveScreen();
     }
     if (app.teaching && app.screen === 'town') app.townSeen = true;
     if (app.teaching && app.screen === 'farm' && !lessonFor(app, app.townSeen)) {

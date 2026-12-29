@@ -204,12 +204,13 @@ export function give(farm: Farm, id: GoalId): Result {
   return done(finishIfMet(farm, id));
 }
 
-export function pay(farm: Farm, id: GoalId): Result {
+/** `most` pays one instalment; without it, everything that can be. */
+export function pay(farm: Farm, id: GoalId, most = Infinity): Result {
   if (!openGoals(farm).includes(id)) return fail('Not yet');
   const progress = progressOf(farm, id);
   const owed = GOALS[id].money - progress.paid;
   if (progress.done || owed <= 0) return fail('Paid');
-  const money = Math.min(owed, Math.floor(farm.money));
+  const money = Math.min(owed, most, Math.floor(farm.money));
   if (money <= 0) return fail('Not enough money');
   farm.money -= money;
   farm.ledger.spent += money;

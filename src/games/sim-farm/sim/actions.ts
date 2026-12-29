@@ -155,7 +155,7 @@ function run(farm: Farm, cmd: Command): Result {
     case 'give':
       return give(farm, cmd.goal);
     case 'pay':
-      return pay(farm, cmd.goal);
+      return pay(farm, cmd.goal, cmd.money);
     case 'sleep':
       return sleep(farm);
     case 'closeReport':

@@ -77,6 +77,12 @@ export class Fx {
     this.flash = 0;
   }
 
+  /** Words and coins belong to the screen they rose from. */
+  leaveScreen(): void {
+    this.floats.length = 0;
+    this.coins.length = 0;
+  }
+
   say(value: string, tone: Tone): void {
     if (this.queue.some(q => q.text === value)) return;
     this.queue.push({ text: value, tone });

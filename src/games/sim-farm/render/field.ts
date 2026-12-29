@@ -156,6 +156,8 @@ function soilLens(ctx: Ctx, tile: Tile, i: number): void {
   });
 }
 
+const LEAN_STEP = 2.5;
+
 /** How far a standing crop bends: only rain and storms move the field. */
 function lean(farm: Farm, i: number, time: number): number {
   const weather = farm.sky[0].w;
@@ -188,15 +190,9 @@ function plant(ctx: Ctx, farm: Farm, i: number, look: FieldLook): void {
     ctx.restore();
     return;
   }
-  const shift = Math.round(sway * SPRITE_H * 0.55);
-  if (!shift) {
-    place(ctx, layer.canvas, x, top, SPRITE_W, height);
-    return;
-  }
-  // Wind: only the upper half moves. Two straight copies cost far less than
-  // one skewed picture, which matters with forty of them in a storm.
-  place(ctx, layer.canvas, x + shift, top, SPRITE_W, height, [0, 0.55]);
-  place(ctx, layer.canvas, x, top, SPRITE_W, height, [0.55, 1]);
+  // Bent in a few steps only, because each is a painted copy of its own.
+  const bend = Math.round((sway * SPRITE_H) / LEAN_STEP) * LEAN_STEP;
+  place(ctx, layer.canvas, x, top, SPRITE_W, height, bend);
 }
 
 function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {

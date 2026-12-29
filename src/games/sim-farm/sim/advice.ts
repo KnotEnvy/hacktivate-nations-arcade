@@ -189,6 +189,22 @@ const promptness = (farm: Farm, step: Step): number =>
     ? 0.5
     : PROMPTNESS[step.kind];
 
+/** Left in the purse after an instalment, so the beds can still be sown. */
+const SEED_MONEY = 40;
+
+/**
+ * A big sum goes in by fifths: the building visibly rises, and the money is
+ * banked before it can be spent on something else.
+ */
+function coins(purse: number, total: number, owed: number): Step {
+  if (purse >= owed) return { kind: 'pay', money: owed };
+  const fifth = Math.max(100, Math.ceil(total / 50) * 10);
+  if (owed <= Math.max(150, fifth)) return { kind: 'earn', money: owed };
+  return purse >= fifth + SEED_MONEY
+    ? { kind: 'pay', money: fifth }
+    : { kind: 'earn', money: fifth + SEED_MONEY };
+}
+
 /** The step for one project, and the good it concerns. */
 function plan(farm: Farm, goal: GoalId): (Advice & { goal: GoalId }) | null {
   const def = GOALS[goal];
@@ -210,13 +226,12 @@ function plan(farm: Farm, goal: GoalId): (Advice & { goal: GoalId }) | null {
   }
   // Coins go in as soon as they can be spared, or once nothing else is asked.
   if (owed > 0 && (farm.money >= owed * 2 + 200 || !open.length)) {
-    const afford = farm.money >= owed;
     return {
       goal,
       good: null,
       have: def.money - owed,
       need: def.money,
-      step: afford ? { kind: 'pay', money: owed } : { kind: 'earn', money: owed },
+      step: coins(farm.money, def.money, owed),
     };
   }
   // Of the goods still wanted, the one that can be worked on soonest.

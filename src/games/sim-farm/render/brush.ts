@@ -29,32 +29,36 @@ export function blit(ctx: Ctx, layer: Layer, x: number, y: number): void {
   place(ctx, layer.canvas, x, y, layer.w, layer.h);
 }
 
-/** Copies of a picture at the sizes it is shown at, in device pixels. */
+/** Copies of a picture at the sizes and leans it is shown at, in device pixels. */
 const sized = new WeakMap<
   HTMLCanvasElement,
   Map<string, HTMLCanvasElement>
 >();
-const MAX_SIZES = 12;
+const MAX_COPIES = 16;
 
+/** `push` shears the copy so its top sits that far sideways of its foot. */
 function fitted(
   source: HTMLCanvasElement,
   w: number,
-  h: number
-): HTMLCanvasElement {
-  if (source.width === w && source.height === h) return source;
+  h: number,
+  push: number
+): HTMLCanvasElement | null {
+  if (!push && source.width === w && source.height === h) return source;
   let copies = sized.get(source);
   if (!copies) sized.set(source, (copies = new Map()));
-  const key = `${w}x${h}`;
+  const key = `${w}x${h}:${push}`;
   let copy = copies.get(key);
   if (copy) return copy;
   // The oldest goes: the field zooms out as the farm grows.
-  if (copies.size >= MAX_SIZES) copies.delete(copies.keys().next().value!);
+  if (copies.size >= MAX_COPIES) copies.delete(copies.keys().next().value!);
+  const room = Math.abs(push);
   copy = document.createElement('canvas');
-  copy.width = w;
+  copy.width = w + room * 2;
   copy.height = h;
   const ctx = copy.getContext('2d');
-  if (!ctx) return source;
+  if (!ctx) return null;
   ctx.imageSmoothingQuality = 'high';
+  if (push) ctx.setTransform(1, 0, -push / h, 1, room + push, 0);
   ctx.drawImage(source, 0, 0, w, h);
   copies.set(key, copy);
   return copy;
@@ -70,11 +74,11 @@ function pixelTransform(ctx: Ctx): DOMMatrix | undefined {
 
 /**
  * Draw a cached picture onto whole device pixels at exactly its shown size.
- * A plain copy costs a fraction of a shrunk one, which decides the frame time
- * where there is no graphics card. The transform is read but never set: that
- * is dear on a sharp surface.
+ * A plain copy costs a fraction of a shrunk or slanted one, which decides the
+ * frame time where there is no graphics card. The transform is read but never
+ * set: that is dear on a sharp surface.
  *
- * `cut` draws only a band of it: from that share of the height to this one.
+ * `lean` bends the top sideways while the foot stays put.
  */
 export function place(
   ctx: Ctx,
@@ -83,54 +87,34 @@ export function place(
   y: number,
   w: number,
   h: number,
-  cut: readonly [number, number] = [0, 1]
+  lean = 0
 ): void {
   const m = pixelTransform(ctx);
-  const [from, to] = cut;
   // Turned, mirrored or squashed: let the canvas do the work.
   if (!m || m.b || m.c || m.a <= 0 || m.d <= 0) {
-    if (from === 0 && to === 1) ctx.drawImage(source, x, y, w, h);
-    else {
-      ctx.drawImage(
-        source,
-        0,
-        source.height * from,
-        source.width,
-        source.height * (to - from),
-        x,
-        y + h * from,
-        w,
-        h * (to - from)
-      );
-    }
+    ctx.drawImage(source, x, y, w, h);
     return;
   }
-  const width = Math.max(1, Math.round(m.a * w));
-  const height = Math.max(1, Math.round(m.d * h));
-  const copy = fitted(source, width, height);
-  const left = Math.round(m.a * x + m.e);
+  const push = Math.round(m.a * lean);
+  const copy = fitted(
+    source,
+    Math.max(1, Math.round(m.a * w)),
+    Math.max(1, Math.round(m.d * h)),
+    push
+  );
+  if (!copy) {
+    ctx.drawImage(source, x, y, w, h);
+    return;
+  }
+  const left = Math.round(m.a * x + m.e) - Math.abs(push);
   const top = Math.round(m.d * y + m.f);
   // Whole pixels, written back in the units the canvas is using.
-  const across = (px: number) => (px - m.e) / m.a;
-  const down = (px: number) => (px - m.f) / m.d;
-  if (from === 0 && to === 1) {
-    ctx.drawImage(copy, across(left), down(top), width / m.a, height / m.d);
-    return;
-  }
-  // Both bands round the same edge, so they meet without a seam.
-  const first = Math.round(copy.height * from);
-  const rows = Math.round(copy.height * to) - first;
-  const above = Math.round(height * from);
   ctx.drawImage(
     copy,
-    0,
-    first,
-    copy.width,
-    rows,
-    across(left),
-    down(top + above),
-    width / m.a,
-    (Math.round(height * to) - above) / m.d
+    (left - m.e) / m.a,
+    (top - m.f) / m.d,
+    copy.width / m.a,
+    copy.height / m.d
   );
 }
 

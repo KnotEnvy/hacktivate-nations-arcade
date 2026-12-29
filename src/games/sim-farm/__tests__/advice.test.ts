@@ -1,10 +1,10 @@
 import { CHALLENGES } from '../content/modes';
-import { GOALS } from '../content/town';
+import { GOAL_IDS, GOALS } from '../content/town';
 import { act } from '../sim/actions';
 import { advise, keptBack } from '../sim/advice';
 import { held, store } from '../sim/barn';
 import { newFarm } from '../sim/newFarm';
-import { orderPay, settleGoals } from '../sim/town';
+import { orderPay, progressOf, settleGoals } from '../sim/town';
 
 describe('the next step', () => {
   it('starts a new farm on the bridge by sowing potatoes', () => {
@@ -27,6 +27,25 @@ describe('the next step', () => {
     expect(held(farm, 'potato')).toBe(4);
     farm.money = GOALS.bridge.money * 3 + 200;
     expect(advise(farm)!.step).toEqual({ kind: 'pay', money: 120 });
+  });
+
+  it('takes a big sum in fifths, leaving seed money behind', () => {
+    const farm = newFarm('campaign', 3);
+    farm.day = 48;
+    for (const id of GOAL_IDS.filter(g => g !== 'windmill')) {
+      farm.goals[id] = { ...progressOf(farm, id), done: true };
+    }
+    farm.goals.windmill = { ...progressOf(farm, 'windmill'), given: { corn: 40 } };
+    farm.money = 100;
+    expect(advise(farm)!.step).toEqual({ kind: 'earn', money: 160 });
+    farm.money = 170;
+    const step = advise(farm)!.step;
+    expect(step).toEqual({ kind: 'pay', money: 120 });
+    act(farm, { c: 'pay', goal: 'windmill', money: 120 });
+    expect(farm.money).toBe(50);
+    expect(progressOf(farm, 'windmill').paid).toBe(120);
+    farm.money = 900;
+    expect(advise(farm)!.step).toEqual({ kind: 'pay', money: 480 });
   });
 
   it('never leaves a farm with nothing at all to sow', () => {
