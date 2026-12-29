@@ -30,6 +30,7 @@ import {
 } from './render/kit';
 import { woodGrain } from './render/paper';
 import { distanceLeft } from './sim/battle';
+import { colOf, rowOf } from './sim/board';
 import { Campaign, type SheetResult } from './sim/campaign';
 import { effectiveStats } from './sim/effective';
 import {
@@ -132,6 +133,14 @@ const EVENT_SOUND: Partial<Record<SimEvent['t'], SfxName>> = {
   hop: 'sproing',
   crush: 'crush',
 };
+
+/** A first-sheet callout; `tail` is the side its pointer comes out of. */
+interface CoachStep {
+  say: string;
+  x: number;
+  y: number;
+  tail: 'down' | 'up' | 'none';
+}
 
 export class BlockDefenseGame extends BaseGame {
   manifest: GameManifest = {
@@ -900,6 +909,7 @@ export class BlockDefenseGame extends BaseGame {
       hovered: this.hoveredToy(world),
       keepHurt: this.keepHurt,
       hammering: battle.hammering,
+      bold: this.arrangement.touch,
     };
   }
 
@@ -957,11 +967,19 @@ export class BlockDefenseGame extends BaseGame {
     const widget = this.widgets.find(w => w.id === id);
     const patient = this.keyboard || this.longInfo || this.dwell > 0.3;
     const layout = this.arrangement;
+    const battle = this.battle;
     if (widget?.info && patient && !(this.touch && !this.longInfo)) {
-      infoCard(ctx, widget.info, widget, layout);
+      const picked = battle?.selection;
+      const ringed =
+        layout.touch && widget.info.range && picked?.kind === 'cell'
+          ? {
+              x: screenX(layout, BOARD.x + (colOf(picked.cell) + 0.5) * CELL),
+              y: screenY(layout, BOARD.y + (rowOf(picked.cell) + 0.5) * CELL),
+            }
+          : undefined;
+      infoCard(ctx, widget.info, widget, layout, ringed);
       return;
     }
-    const battle = this.battle;
     const onButton =
       !!widget?.press && contains(widget, this.pointer.x, this.pointer.y);
     if (!toy || !battle || onButton) return;
@@ -976,9 +994,7 @@ export class BlockDefenseGame extends BaseGame {
   }
 
   /** The first sheet teaches by pointing at the next thing to do. */
-  private coach(
-    battle: Battle
-  ): { say: string; x: number; y: number; up: boolean } | null {
+  private coach(battle: Battle): CoachStep | null {
     const world = battle.world;
     if (this.campaign.save.taught || world.wave > 0 || this.helpOpen)
       return null;
@@ -987,38 +1003,73 @@ export class BlockDefenseGame extends BaseGame {
     const used = world.blocks.filter(b => b && b.piece > 0).length;
     const layout = this.arrangement;
     /** Point down at the top of a widget, wherever this screen has it. */
-    const at = (id: string, say: string) => {
+    const at = (id: string, say: string): CoachStep | null => {
       const w = this.widgets.find(o => o.id === id);
-      return w ? { say, x: w.x + w.w / 2, y: w.y - 40, up: false } : null;
+      return w ? { say, x: w.x + w.w / 2, y: w.y - 40, tail: 'down' } : null;
     };
-    const paper = (say: string, x: number, y: number, up: boolean) => ({
-      say,
-      x: screenX(layout, x),
-      y: screenY(layout, y),
-      up,
-    });
     if (world.towers.length === 0) {
       // Mid-placement the block itself is the lesson.
       if (used > 0 && battle.selection.kind === 'piece') return null;
       if (used === 0) {
         return battle.selection.kind === 'piece'
-          ? paper('Lay it across the dotted way', 240, 190, false)
+          ? {
+              say: 'Lay it across the dotted way',
+              x: screenX(layout, 240),
+              y: screenY(layout, 190),
+              tail: 'down',
+            }
           : at('hand0', 'Pick up a block');
       }
       if (battle.selection.kind === 'cell') {
-        return layout.touch
-          ? { say: 'Choose a tower', x: 500, y: 180, up: true }
-          : { say: 'Choose a tower', x: 520, y: 180, up: true };
+        // Once a card is being read, the lesson gets out of its way.
+        const reading = this.keyboard ? this.focus : this.hover;
+        if (reading?.startsWith('buy-')) return null;
+        // High on the right, over bare paper.
+        const x = layout.touch ? 490 : 520;
+        return { say: 'Choose a tower', x, y: 108, tail: 'none' };
       }
-      return paper(
-        this.fingers ? 'Tap your block' : 'Click your block',
-        320,
-        100,
-        true
+      return this.besideBlock(
+        world,
+        this.fingers ? 'Tap your block' : 'Click your block'
       );
     }
     // Not while the bench is open: it would cover its buttons.
     return busy ? null : at('march', 'Now let them march!');
+  }
+
+  /**
+   * A callout on the block the player just laid, above or below it, whichever
+   * hides less of what is already on the sheet.
+   */
+  private besideBlock(world: World, say: string): CoachStep | null {
+    const mine = world.blocks.flatMap((b, i) => (b && b.piece > 0 ? [i] : []));
+    if (!mine.length) return null;
+    const layout = this.arrangement;
+    const side = (tail: 'down' | 'up') => {
+      const rows = mine.map(rowOf);
+      const edge = tail === 'down' ? Math.min(...rows) : Math.max(...rows);
+      const cols = mine.filter(c => rowOf(c) === edge).map(colOf);
+      const mid = BOARD.x + ((Math.min(...cols) + Math.max(...cols) + 1) / 2) * CELL;
+      // The two rows of squares the callout and its tail would lie over.
+      const near = tail === 'down' ? [edge - 2, edge - 1] : [edge + 1, edge + 2];
+      let hidden = 0;
+      for (let cell = 0; cell < world.blocks.length; cell++) {
+        if (!near.includes(rowOf(cell))) continue;
+        const x = BOARD.x + (colOf(cell) + 0.5) * CELL;
+        if (Math.abs(x - mid) > 2.5 * CELL) continue;
+        if (world.blocks[cell] || world.layout.terrain[cell] !== 'paper') hidden++;
+      }
+      const fits = tail === 'down' ? edge > 0 : (edge + 1) * CELL < BOARD.h;
+      const top = BOARD.y + (tail === 'down' ? edge : edge + 1) * CELL;
+      const y = screenY(layout, top) + (tail === 'down' ? -34 : 34);
+      return {
+        hidden: fits ? hidden : Infinity,
+        step: { say, x: screenX(layout, mid), y, tail } as CoachStep,
+      };
+    };
+    const above = side('down');
+    const below = side('up');
+    return below.hidden < above.hidden ? below.step : above.step;
   }
 
   private drawCoach(ctx: CanvasRenderingContext2D, battle: Battle): void {
@@ -1037,12 +1088,13 @@ export class BlockDefenseGame extends BaseGame {
       color: C.ink,
       align: 'center',
     });
-    if (!step.up) {
+    if (step.tail !== 'none') {
+      const way = step.tail === 'down' ? 1 : -1;
       ctx.fillStyle = C.cream;
       ctx.beginPath();
-      ctx.moveTo(step.x - 12, y + 19);
-      ctx.lineTo(step.x + 12, y + 19);
-      ctx.lineTo(step.x, y + 34);
+      ctx.moveTo(step.x - 12, y + way * 19);
+      ctx.lineTo(step.x + 12, y + way * 19);
+      ctx.lineTo(step.x, y + way * 34);
       ctx.fill();
     }
   }

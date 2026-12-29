@@ -464,7 +464,8 @@ function shop(env: HudEnv, cell: number): Widget[] {
         box(ctx, x, y + 3, 71, 99, 8, '#2a1b10');
         box(ctx, x, y, 71, 99, 8, hot ? '#6e4c31' : '#56392a');
         ctx.globalAlpha = unlocked && world.cogs >= cost ? 1 : 0.4;
-        art.towers.portrait(ctx, kind, 1, null, x + 36, y + 36, 1.05);
+        // Small enough that the mallet's swung head stays inside the card.
+        art.towers.portrait(ctx, kind, 1, null, x + 36, y + 38, 0.85);
         text(ctx, def.name, x + 35, y + 68, {
           size: 16,
           align: 'center',
@@ -476,10 +477,10 @@ function shop(env: HudEnv, cell: number): Widget[] {
           text(ctx, String(cost), x + 29, y + 88, {
             size: 17,
             weight: 800,
-            color: world.cogs >= cost ? C.brass : C.bad,
+            color: world.cogs >= cost ? C.brass : C.short,
           });
         } else {
-          icon(ctx, 'lock', x + 36, y + 36, 14);
+          icon(ctx, 'lock', x + 36, y + 38, 14);
           text(ctx, `Sheet ${def.from}`, x + 35, y + 88, {
             size: 14,
             align: 'center',
@@ -526,8 +527,8 @@ function workbench(env: HudEnv, tower: Tower): Widget[] {
           tower.level,
           tower.branch,
           MID - 40,
-          127,
-          1.1
+          129,
+          0.95
         );
         for (let i = 0; i < 3; i++) {
           star(
@@ -574,6 +575,7 @@ function workbench(env: HudEnv, tower: Tower): Widget[] {
         icon: 'up',
         label: env.touch ? 'Upgrade' : 'Upgrade (U)',
         sub: `${cost} cogs`,
+        subColor: world.cogs < cost ? C.short : C.brass,
         tone: 'go',
         off: world.cogs < cost,
         press: () => battle.upgrade(),
@@ -595,6 +597,7 @@ function workbench(env: HudEnv, tower: Tower): Widget[] {
           icon: open ? 'up' : 'lock',
           label: b.name,
           sub: open ? `${b.cost} cogs` : 'Blueprint',
+          subColor: open && world.cogs < b.cost ? C.short : C.brass,
           tone: open ? 'go' : 'quiet',
           off: !open || world.cogs < b.cost,
           press: () => battle.upgrade(branch),

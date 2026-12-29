@@ -42,6 +42,8 @@ export const C = {
   brass: '#f0b429',
   brassDark: '#a87516',
   bad: '#ff6a5c',
+  /** A price that cannot be met yet: warm, and still easy to read. */
+  short: '#ffb3a8',
   good: '#8fe59a',
   tin: '#b9c4cc',
   tinDark: '#66747f',

@@ -95,6 +95,8 @@ const TONES = {
   go: { face: '#3f8a52', edge: '#24542f', light: '#57a96b' },
   quiet: { face: '#46301f', edge: '#2a1b10', light: '#5c4230' },
   danger: { face: '#9c3f2e', edge: '#5e231a', light: '#bd5743' },
+  // Looks spent by losing its paint, never by fading its words.
+  spent: { face: '#4b3a2d', edge: '#2a1b10', light: '#57442f' },
 };
 
 /** A painted wooden button with its own shadow. */
@@ -127,15 +129,14 @@ export function button(
     press: options.press,
     info: options.info,
     draw(ctx, hot) {
-      const t = TONES[tone];
+      const t = TONES[off ? 'spent' : tone];
       const lift = hot ? 1 : 0;
       box(ctx, x, y + 3, w, h - 3, 7, t.edge);
       box(ctx, x, y - lift, w, h - 3, 7, hot || active ? t.light : t.face);
       if (active)
         frame(ctx, x + 1, y + 1 - lift, w - 2, h - 5, 6, C.brass, 2.5);
-      ctx.globalAlpha = off ? 0.45 : 1;
       const mid = y + (h - 3) / 2 - lift;
-      const color = C.cream;
+      const color = off ? C.creamDim : C.cream;
       const up = subSize > 13 ? 13 : 8;
       if (glyph && label) {
         const labelY = sub ? mid - up : mid;
@@ -164,7 +165,6 @@ export function button(
           max: w - 6,
         });
       }
-      ctx.globalAlpha = 1;
     },
   };
 }
