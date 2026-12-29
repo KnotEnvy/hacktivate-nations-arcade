@@ -2,7 +2,7 @@
 // same code plays on screen, resumes from a save and runs in the balance sim.
 
 import { ELEMENTS, type Element } from '../content/elements';
-import { ENEMIES, type EnemyLook, type Intent } from '../content/enemies';
+import { ENEMIES, type BossRule, type EnemyLook, type Intent } from '../content/enemies';
 import { BRUSHES } from '../content/gear';
 import { HEROES, type HeroId, type Mods } from '../content/heroes';
 import {
@@ -30,14 +30,16 @@ import type {
 
 export const DIFFICULTY: Record<
   Difficulty,
-  { name: string; text: string; hp: number; dmg: number; ink: number }
+  { name: string; text: string; hp: number; dmg: number; ink: number; glance: number }
+  // glance: share of a blow that lands on a foe whose rule the stroke ignores.
 > = {
   story: {
     name: 'Story',
     text: 'Gentle foes and an extra drop of ink.',
-    hp: 0.7,
+    hp: 0.6,
     dmg: 0.45,
     ink: 1,
+    glance: 0.8,
   },
   traveller: {
     name: 'Traveller',
@@ -45,6 +47,7 @@ export const DIFFICULTY: Record<
     hp: 1,
     dmg: 1,
     ink: 0,
+    glance: 0.3,
   },
   adept: {
     name: 'Adept',
@@ -52,6 +55,7 @@ export const DIFFICULTY: Record<
     hp: 1.15,
     dmg: 1.15,
     ink: 0,
+    glance: 0.3,
   },
 };
 
@@ -301,6 +305,21 @@ function targetFoe(s: BattleState): Foe | undefined {
   return living.find(f => f.uid === s.target) ?? living[0];
 }
 
+/** What a great foe demands of a stroke just now, if anything. */
+export function bossRule(foe: Foe): BossRule | null {
+  const turning = ENEMIES[foe.id].turning;
+  const turned = foe.phase >= (foe.id === 'keeper' ? 3 : 2);
+  return turning && turned ? turning.rule : null;
+}
+
+/** Whether a stroke with these shapes, this many runes of a colour, gets through. */
+export function bites(rule: BossRule, shapes: Shapes, runes: number): boolean {
+  if (rule === 'long') return runes >= 4;
+  if (rule === 'ring') return shapes.ring.length > 0;
+  return shapes[rule];
+}
+
+
 interface Blow {
   hero: number;
   foe: Foe;
@@ -312,7 +331,7 @@ function strike(
   s: BattleState,
   out: BattleEvent[],
   blow: Blow,
-  ringed: boolean
+  stroke: { shapes: Shapes; runes: number }
 ): void {
   const { foe, hero, pierce } = blow;
   if (foe.hp <= 0) return;
@@ -324,12 +343,14 @@ function strike(
   const def = ENEMIES[foe.id];
   const element = s.heroes[hero].element;
   let dmg = blow.dmg;
-  if (def.weak === element) dmg *= 1.5;
-  if (def.resist === element) dmg *= 0.65;
+  if (def.weak === element) dmg *= 1.75;
+  if (def.resist === element) dmg *= 0.5;
   if (foe.mark > 0) dmg *= 1.4;
   if (foe.held && flagged(s.heroes[hero], 'deep')) dmg *= 1.3;
-  // In her last stand only a ring of light truly reaches the Keeper.
-  if (foe.id === 'keeper' && foe.phase === 3) dmg *= ringed ? 1.8 : 0.4;
+  const rule = bossRule(foe);
+  const glanced = rule !== null && !bites(rule, stroke.shapes, stroke.runes);
+  if (glanced) dmg *= DIFFICULTY[s.difficulty].glance;
+  else if (rule === 'ring') dmg *= 1.8;
   if (!pierce) {
     dmg = Math.max(1, dmg - foe.armor);
     const soaked = Math.min(foe.shield, dmg);
@@ -340,20 +361,27 @@ function strike(
   }
   dmg = Math.round(dmg);
   foe.hp = Math.max(0, foe.hp - dmg);
-  out.push({ t: 'hit', hero, foe: foe.uid, dmg, veiled: false });
+  out.push({ t: 'hit', hero, foe: foe.uid, dmg, veiled: false, glanced });
   if (foe.hp <= 0) out.push({ t: 'fall', foe: foe.uid });
   else checkPhase(s, out, foe);
 }
 
 function checkPhase(s: BattleState, out: BattleEvent[], foe: Foe): void {
-  if (foe.id !== 'keeper') return;
+  const turning = ENEMIES[foe.id].turning;
+  if (!turning) return;
+  const share = foe.hp / foe.maxHp;
+  // The Keeper calls for help before she closes herself to all but a ring.
   const phase =
-    foe.hp < foe.maxHp * 0.34 ? 3 : foe.hp < foe.maxHp * 0.67 ? 2 : 1;
+    foe.id !== 'keeper'
+      ? share < turning.at ? 2 : 1
+      : share < turning.at ? 3 : share < 0.67 ? 2 : 1;
   if (phase <= foe.phase) return;
   foe.phase = phase;
   foe.shield = 0;
+  // A turn's grace to read the new rule and plan for it.
+  foe.wait++;
   out.push({ t: 'phase', foe: foe.uid, phase });
-  if (phase === 2) summon(s, out, 'echo', foe);
+  if (foe.id === 'keeper' && phase === 2) summon(s, out, 'echo', foe);
 }
 
 function summon(
@@ -432,7 +460,7 @@ function act(
             dmg: dmg * scale * (shapes.zigzag ? 0.4 : 1),
             pierce: shapes.line,
           },
-          ringed
+          { shapes, runes }
         );
       }
     }
@@ -443,7 +471,7 @@ function act(
           s,
           out,
           { hero, foe: behind, dmg: dmg * 0.5, pierce: true },
-          false
+          { shapes, runes }
         );
     }
   };
@@ -533,7 +561,8 @@ function act(
         flagged(h, 'execute') &&
         target &&
         target.hp > 0 &&
-        target.hp < target.maxHp * (ENEMIES[target.id].boss ? 0.12 : 0.25)
+        target.hp < target.maxHp * (ENEMIES[target.id].boss ? 0.12 : 0.25) &&
+        (bossRule(target) === null || bites(bossRule(target)!, shapes, runes))
       ) {
         out.push({
           t: 'hit',

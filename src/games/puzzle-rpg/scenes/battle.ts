@@ -2,6 +2,7 @@
 
 import { botTurn, candidates } from '../battle/bot';
 import {
+  bossRule,
   canExtend,
   DIFFICULTY,
   livingFoes,
@@ -12,7 +13,7 @@ import {
   castSkill,
 } from '../battle/engine';
 import { adjacent, cellAt, colOf, COLS, rowOf, ROWS } from '../battle/path';
-import type { BattleState, Difficulty } from '../battle/types';
+import type { BattleEvent, BattleState, Difficulty } from '../battle/types';
 import { ENEMIES } from '../content/enemies';
 import { HEROES } from '../content/heroes';
 import { NODE_BY_ID, REGIONS } from '../content/regions';
@@ -27,7 +28,16 @@ import { TownScreen } from './town';
 import { TowerScreen } from './tower';
 import { drawBattle } from './battle-view';
 
+/** Whether a stroke would only scratch a great foe that has turned. */
+function glances(s: BattleState, events: readonly BattleEvent[]): boolean {
+  const ruled = new Set(livingFoes(s).filter(f => bossRule(f)).map(f => f.uid));
+  if (!ruled.size) return false;
+  const bitten = events.some(e => e.t === 'hit' && ruled.has(e.foe) && !e.glanced && !e.veiled);
+  return !bitten;
+}
+
 export interface Reading {
+  glances: boolean;
   key: string;
   shapes: string[];
   lines: Array<{ hero: number; runes: number; wakes: boolean; great: boolean }>;
@@ -168,8 +178,8 @@ export class BattleScreen extends Screen {
     const shapes: string[] = [];
     if (plan.shapes.ring.length) shapes.push('Ring');
     if (plan.shapes.line) shapes.push('Line');
-    if (plan.shapes.hook) shapes.push('Guard');
-    if (plan.shapes.zigzag) shapes.push('Flurry');
+    if (plan.shapes.hook) shapes.push('Hook');
+    if (plan.shapes.zigzag) shapes.push('Zigzag');
     if (plan.relays) shapes.push('Hand-off');
     this.reading = {
       key,
@@ -180,6 +190,7 @@ export class BattleScreen extends Screen {
       heal,
       ward,
       ring: plan.shapes.ring,
+      glances: glances(s, events),
     };
   }
 

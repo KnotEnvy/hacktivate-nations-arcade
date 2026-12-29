@@ -71,7 +71,7 @@ export interface BattleState {
 export type BattleEvent =
   | { t: 'clear'; cells: number[]; washed: number[] }
   | { t: 'wake'; hero: number; runes: number; great: boolean }
-  | { t: 'hit'; hero: number; foe: number; dmg: number; veiled: boolean }
+  | { t: 'hit'; hero: number; foe: number; dmg: number; veiled: boolean; glanced?: boolean }
   | { t: 'heal'; hero: number; n: number }
   | { t: 'ward'; hero: number; n: number }
   | { t: 'mark'; foe: number }

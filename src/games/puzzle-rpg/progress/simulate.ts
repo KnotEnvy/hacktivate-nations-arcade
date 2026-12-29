@@ -1,7 +1,7 @@
 // Plays the story start to finish with a stand-in player, growing the save the
 // way a person would, so balance can be measured. Used by tests only.
 
-import { playBattle, type Policy } from '../battle/bot';
+import { playBattle, type Blind, type Policy } from '../battle/bot';
 import { HEROES } from '../content/heroes';
 import { NODE_BY_ID, REGIONS } from '../content/regions';
 import {
@@ -46,7 +46,8 @@ export function simulateCampaign(
   difficulty: Difficulty,
   policy: Policy,
   seed = 1,
-  sides = true
+  sides = true,
+  blind: Blind = {}
 ): RegionReport[] {
   const save = freshSave();
   save.difficulty = difficulty;
@@ -92,7 +93,7 @@ export function simulateCampaign(
           region.index,
           seed * 1009 + report.battles * 31 + tries
         );
-        const bout = playBattle(state, policy, seed + tries, 24, 60);
+        const bout = playBattle(state, policy, seed + tries, 24, 60, blind);
         if (bout.result === 'win' || tries >= 4) {
           report.battles++;
           report.turns += bout.turns;

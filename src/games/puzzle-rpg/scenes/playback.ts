@@ -6,6 +6,7 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Sounds, SfxName } from '../audio/sfx';
 import type { BattleEvent, BattleState, Foe, Tile } from '../battle/types';
 import { COLS, ROWS, cellAt } from '../battle/path';
+import { ENEMIES } from '../content/enemies';
 import { ELEMENT_INFO } from '../content/elements';
 import { INK } from '../render/paint';
 import { foeSpots, heroSpot, type Spot } from './layout';
@@ -200,7 +201,8 @@ export class Playback {
         foe.hp = Math.max(0, foe.hp - e.dmg);
         fx.struck.set(e.foe, 0.2);
         fx.splash(at.x, at.y - 46, color, 8);
-        fx.float(at.x + (Math.random() - 0.5) * 26, at.y - 84, `${e.dmg}`, INK.paper, e.dmg >= 60 ? 32 : 24);
+        fx.float(at.x + (Math.random() - 0.5) * 26, at.y - 84, `${e.dmg}`, e.glanced ? INK.paperDim : INK.paper, e.glanced ? 20 : e.dmg >= 60 ? 32 : 24);
+        if (e.glanced && !fx.floaters.some(f => f.value === 'glances')) fx.float(at.x, at.y - 118, 'glances', INK.danger, 22);
         const heavy = e.dmg / foe.maxHp;
         fx.shake.add(Math.min(0.5, 0.1 + heavy));
         if (heavy > 0.3) fx.freeze.trigger(0.07);
@@ -317,14 +319,17 @@ export class Playback {
         sounds.play('gloom', 0.7);
         break;
       }
-      case 'phase':
+      case 'phase': {
+        const foe = state.foes.find(f => f.uid === e.foe);
+        const called = foe?.id === 'keeper' && e.phase === 2;
         fx.banner = {
-          text: e.phase === 2 ? 'Ysolde calls the night to stand with her.' : 'Only a ring of light can reach her now.',
+          text: called ? 'Ysolde calls the night to stand with her.' : (foe && ENEMIES[foe.id].turning?.banner) || '',
           life: 3,
         };
         sounds.play('bell');
         fx.shake.add(0.5);
         break;
+      }
       case 'end':
         sounds.play(e.result === 'win' ? 'bell' : 'gloom');
         break;

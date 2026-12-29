@@ -1,5 +1,5 @@
 import { candidates, playBattle } from '../battle/bot';
-import { canExtend, createBattle, isValidPath, planStroke, previewStroke, takeTurn } from '../battle/engine';
+import { bossRule, canExtend, createBattle, isValidPath, planStroke, previewStroke, takeTurn } from '../battle/engine';
 import { cellAt, enclosed, readShapes, runPower } from '../battle/path';
 import type { BattleState, Tile } from '../battle/types';
 
@@ -84,6 +84,31 @@ describe('a turn', () => {
     const events = takeTurn(s, [0, 1]);
     const clear = events.find(e => e.t === 'clear');
     expect(clear?.t === 'clear' && clear.washed).toContain(8);
+  });
+
+  it('turns a great foe at half health, after which only its shape bites', () => {
+    const heron = () => {
+      const s = blank(createBattle({ heroes: [{ id: 'wren', hp: 200, power: 10, mods: {} }], foes: ['heron'], difficulty: 'traveller', brush: 'reed', seed: 3 }));
+      paint(s, [...row(0, 4), cellAt(2, 1)], { e: 'ember' });
+      s.foes[0].hp = s.foes[0].maxHp * 0.5 + 1;
+      return s;
+    };
+    const s = heron();
+    const events = takeTurn(s, row(0, 2));
+    expect(events.some(e => e.t === 'phase')).toBe(true);
+    expect(bossRule(s.foes[0])).toBe('line');
+
+    const hit = (path: number[]) => {
+      const turned = heron();
+      turned.foes[0].phase = 2;
+      const blow = previewStroke(turned, path).events.find(e => e.t === 'hit');
+      return blow?.t === 'hit' ? { dmg: blow.dmg, glanced: blow.glanced } : null;
+    };
+    const bent = hit([0, 1, cellAt(2, 1)])!;
+    const straight = hit(row(0, 4))!;
+    expect(bent.glanced).toBe(true);
+    expect(straight.glanced).toBe(false);
+    expect(straight.dmg).toBeGreaterThan(bent.dmg * 2);
   });
 
   it('is repeatable from the same seed', () => {

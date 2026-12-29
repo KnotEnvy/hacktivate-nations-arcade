@@ -2,11 +2,12 @@
 
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { flashAlpha } from '@/games/shared/fx/juice';
-import { inkLimit, intentDamage, intentOf, livingFoes, skillReady } from '../battle/engine';
+import { bossRule, inkLimit, intentDamage, intentOf, livingFoes, skillReady } from '../battle/engine';
 import { adjacent, COLS, ROWS } from '../battle/path';
 import type { BattleState, Foe, Tile } from '../battle/types';
 import { ELEMENT_INFO, type Element } from '../content/elements';
 import { ENEMIES, type IntentKind } from '../content/enemies';
+import { BRUSHES } from '../content/gear';
 import { HEROES } from '../content/heroes';
 import { EYE_COLOR, EYES, foeArt } from '../render/foes';
 import { drawFigure, drawPortrait, paperLantern, type Pose } from '../render/heroes';
@@ -540,8 +541,9 @@ function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
   if (reading) {
     tag(ctx, 10, 8, 384, 68, 'dark');
     const woken = reading.lines.filter(l => l.wakes).length;
-    const title = !woken ? 'No one wakes' : reading.shapes.length ? reading.shapes.join(' + ') : 'Stroke';
-    text(ctx, title, 22, 36, { size: 23, weight: 800, color: !woken ? INK.danger : reading.shapes.length ? INK.lampHot : INK.paper });
+    const shaped = reading.shapes.length ? reading.shapes.join(' + ') : 'Stroke';
+    const title = !woken ? 'No one wakes' : reading.glances ? `${shaped}: glances off` : shaped;
+    text(ctx, title, 22, 36, { size: 23, weight: 800, color: !woken || reading.glances ? INK.danger : reading.shapes.length ? INK.lampHot : INK.paper });
     const bits: string[] = [];
     if (reading.damage) bits.push(`${reading.damage} damage`);
     if (reading.falls) bits.push(`${reading.falls} down`);
@@ -569,6 +571,19 @@ function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
       glyph(ctx, def.weak, after + 62, 53, 10);
     }
   }
+}
+
+/** The stroke a turned great foe still feels, on screen until it falls. */
+function drawRule(ctx: Ctx, shown: Shown, brushId: string, clock: number): void {
+  const foe = shown.foes.find(f => bossRule(f));
+  if (!foe) return;
+  // How long a Line must be depends on the brush in hand.
+  const chip = bossRule(foe) === 'line' ? `Line of ${BRUSHES[brushId].lineAt} bites` : ENEMIES[foe.id].turning!.chip;
+  tag(ctx, 408, 8, 286, 38, 'lit');
+  ctx.strokeStyle = alpha(INK.lampHot, 0.6 + 0.4 * Math.sin(clock * 4));
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(410, 10, 282, 34);
+  text(ctx, chip, 551, 35, { size: 22, weight: 800, align: 'center', color: INK.lampHot });
 }
 
 export function drawBattle(
@@ -612,6 +627,7 @@ export function drawBattle(
   });
   drawInk(ctx, screen);
   drawReadout(ctx, screen, host);
+  drawRule(ctx, shown, screen.state.brush, host.clock);
 
   fx.particles.forEach((p, t) => {
     ctx.globalAlpha = Math.min(1, t * 1.6);

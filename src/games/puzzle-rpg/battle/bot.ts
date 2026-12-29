@@ -1,7 +1,11 @@
 // Stand-in players for the balance sim and the depth check: one that
 // scribbles, one that grabs the most power, one that reads the foes first.
 
+import { ENEMIES, type BossRule } from '../content/enemies';
+import { HEROES } from '../content/heroes';
 import {
+  bites,
+  bossRule,
   canExtend,
   inkLimit,
   intentDamage,
@@ -15,10 +19,66 @@ import {
   takeTurn,
   castSkill,
 } from './engine';
-import { CELLS, neighbours } from './path';
+import { cellAt, CELLS, colOf, COLS, neighbours, rowOf, ROWS } from './path';
 import type { BattleState } from './types';
 
 export type Policy = 'scribble' | 'casual' | 'greedy' | 'planner';
+
+/** Parts of good play switched off, to measure what each one is worth. */
+export interface Blind {
+  skills?: boolean;
+  elements?: boolean;
+  shapes?: boolean;
+}
+
+/** The rule of whichever great foe on the field has turned. */
+const ruleNow = (s: BattleState): BossRule | null =>
+  livingFoes(s).map(bossRule).find(Boolean) ?? null;
+
+const lands = (s: BattleState, path: number[], rule: BossRule): boolean => {
+  const plan = planStroke(s, path);
+  return plan.order.some(o => o.wakes && bites(rule, plan.shapes, o.runes));
+};
+
+// The cells a hand would trace to make each shape, from a starting point.
+const FIGURES: Partial<Record<BossRule, Array<Array<[number, number]>>>> = {
+  line: [
+    [[0, 0], [1, 0], [2, 0], [3, 0]],
+    [[0, 0], [0, 1], [0, 2], [0, 3]],
+    [[0, 0], [1, 1], [2, 2], [3, 3]],
+    [[0, 0], [1, -1], [2, -2], [3, -3]],
+  ],
+  hook: [
+    [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]],
+    [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2]],
+    [[0, 0], [-1, 0], [-2, 0], [-2, 1], [-2, 2]],
+    [[0, 0], [0, -1], [0, -2], [1, -2], [2, -2]],
+  ],
+  zigzag: [
+    [[0, 0], [1, 1], [2, 0], [3, 1], [4, 0]],
+    [[0, 0], [1, 1], [0, 2], [1, 3], [0, 4]],
+    [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]],
+    [[0, 0], [-1, 0], [-1, 1], [-2, 1], [-2, 2]],
+  ],
+  ring: [[[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]]],
+};
+
+/** A deliberate shape somewhere on the board, if one can be traced there. */
+function figure(s: BattleState, rule: BossRule, dice: { rng: number }): number[] {
+  const shapes = FIGURES[rule];
+  if (!shapes) return [];
+  const shape = shapes[Math.floor(random(dice) * shapes.length)];
+  const x = Math.floor(random(dice) * COLS);
+  const y = Math.floor(random(dice) * ROWS);
+  const path: number[] = [];
+  for (const [dx, dy] of shape) {
+    if (x + dx < 0 || x + dx >= COLS || y + dy < 0 || y + dy >= ROWS) return [];
+    const cell = cellAt(x + dx, y + dy);
+    if (!canExtend(s, path, cell)) return [];
+    path.push(cell);
+  }
+  return path;
+}
 
 function scribble(s: BattleState, dice: { rng: number }): number[] {
   for (let tries = 0; tries < 40; tries++) {
@@ -39,15 +99,28 @@ function scribble(s: BattleState, dice: { rng: number }): number[] {
 
 /**
  * A player who looks around for a moment: follows one colour while it lasts,
- * tries a dozen such strokes and takes the strongest.
+ * tries a dozen such strokes and takes the strongest. Told that a foe only
+ * feels one shape, draws that shape when they can find room for it.
  */
 function casual(s: BattleState, dice: { rng: number }): number[] {
+  const rule = ruleNow(s);
   let best: number[] = [];
   let bestValue = -1;
-  for (let tries = 0; tries < 14; tries++) {
-    let at = Math.floor(random(dice) * CELLS);
-    if (!canExtend(s, [], at)) continue;
-    const path = [at];
+  const weigh = (path: number[]) => {
+    if (path.length < 2) return;
+    let v = planStroke(s, path).order.reduce(
+      (n, o) => n + (o.wakes ? o.power : 0),
+      0
+    );
+    if (rule && lands(s, path, rule)) v = v * 2 + 200;
+    if (v > bestValue) {
+      bestValue = v;
+      best = path;
+    }
+  };
+  const follow = (start: number[]) => {
+    const path = [...start];
+    let at = path[path.length - 1];
     for (;;) {
       const open = neighbours(at).filter(n => canExtend(s, path, n));
       if (!open.length) break;
@@ -58,14 +131,18 @@ function casual(s: BattleState, dice: { rng: number }): number[] {
       at = from[Math.floor(random(dice) * from.length)];
       path.push(at);
     }
-    if (path.length < 2) continue;
-    const v = planStroke(s, path).order.reduce(
-      (n, o) => n + (o.wakes ? o.power : 0),
-      0
-    );
-    if (v > bestValue) {
-      bestValue = v;
-      best = path;
+    return path;
+  };
+  for (let tries = 0; tries < 14; tries++) {
+    const at = Math.floor(random(dice) * CELLS);
+    if (canExtend(s, [], at)) weigh(follow([at]));
+  }
+  if (rule) {
+    for (let tries = 0; tries < 24; tries++) {
+      const shape = figure(s, rule, dice);
+      if (!shape.length) continue;
+      weigh(shape);
+      weigh(follow(shape));
     }
   }
   return best;
@@ -73,6 +150,7 @@ function casual(s: BattleState, dice: { rng: number }): number[] {
 
 /** Beam search over strokes; returns the most promising few of each length. */
 export function candidates(s: BattleState, width: number): number[][] {
+  const rule = ruleNow(s);
   const worth = (path: number[]) => {
     const plan = planStroke(s, path);
     let v = 0;
@@ -81,6 +159,7 @@ export function candidates(s: BattleState, width: number): number[][] {
     if (plan.shapes.hook) v *= 1.15;
     if (plan.shapes.zigzag) v *= 1.1;
     v *= 1 + plan.shapes.ring.length * 0.1 + (plan.shapes.ring.length ? 0.2 : 0);
+    if (rule && plan.order.some(o => o.wakes && bites(rule, plan.shapes, o.runes))) v *= 2.5;
     // Cinders are worth picking up before they burst.
     for (const c of path) if (s.tiles[c].k === 'cinder') v += 8;
     return v;
@@ -107,16 +186,34 @@ export function candidates(s: BattleState, width: number): number[][] {
     }
     if (!frontier.length) break;
   }
+  if (rule) {
+    // A beam grown on power rarely stumbles on a shape; lay some down on purpose.
+    const dice = { rng: s.turn * 977 };
+    for (let tries = 0; tries < 60; tries++) {
+      const shape = figure(s, rule, dice);
+      if (shape.length) kept.push(shape);
+    }
+  }
   return kept;
 }
 
-function value(s: BattleState, path: number[]): number {
+function value(s: BattleState, path: number[], blind: Blind): number {
   const { state: after, events } = previewStroke(s, path);
   let v = 0;
   for (const foe of s.foes) {
     if (foe.hp <= 0) continue;
     const later = after.foes.find(f => f.uid === foe.uid);
-    const lost = foe.hp - (later?.hp ?? 0);
+    let lost = foe.hp - (later?.hp ?? 0);
+    if (blind.elements) {
+      // Judge the blows as if weakness and resistance did not exist.
+      lost = 0;
+      const def = ENEMIES[foe.id];
+      for (const ev of events) {
+        if (ev.t !== 'hit' || ev.foe !== foe.uid) continue;
+        const element = HEROES[s.heroes[ev.hero].id].element;
+        lost += ev.dmg / (def.weak === element ? 1.75 : def.resist === element ? 0.5 : 1);
+      }
+    }
     const threat = 1 + intentDamage(s, foe) / 40;
     v += lost * threat;
     if (!later || later.hp <= 0) v += 40 * threat;
@@ -147,6 +244,15 @@ function value(s: BattleState, path: number[]): number {
     if (s.tiles[c].k === 'chain') v += 4;
   }
   return v;
+}
+
+/** Someone who skims: casts a full lantern now and then, wherever. */
+function idleSkills(s: BattleState, dice: { rng: number }): void {
+  s.heroes.forEach((_, i) => {
+    if (skillReady(s, i) && random(dice) < 0.6) {
+      castSkill(s, i, Math.floor(random(dice) * CELLS));
+    }
+  });
 }
 
 function chooseTarget(s: BattleState): void {
@@ -195,12 +301,14 @@ export function botTurn(
   s: BattleState,
   policy: Policy,
   dice: { rng: number },
-  width = 40
+  width = 40,
+  blind: Blind = {}
 ): number[] {
   let path: number[] = [];
   if (policy === 'scribble') {
     path = scribble(s, dice);
   } else if (policy === 'casual') {
+    if (!blind.skills) idleSkills(s, dice);
     path = casual(s, dice);
   } else if (policy === 'greedy') {
     let best = -1;
@@ -216,10 +324,14 @@ export function botTurn(
     }
   } else {
     chooseTarget(s);
-    spendSkills(s);
+    if (!blind.skills) spendSkills(s);
     let best = -Infinity;
     for (const p of candidates(s, width)) {
-      const v = value(s, p);
+      if (blind.shapes) {
+        const found = planStroke(s, p).shapes;
+        if (found.hook || found.zigzag || found.ring.length) continue;
+      }
+      const v = value(s, p, blind);
       if (v > best) {
         best = v;
         path = p;
@@ -245,13 +357,14 @@ export function playBattle(
   policy: Policy,
   seed = 7,
   width = 40,
-  maxTurns = 80
+  maxTurns = 80,
+  blind: Blind = {}
 ): Bout {
   const dice = { rng: seed };
   const shapes = { line: 0, hook: 0, zigzag: 0, ring: 0 };
   while (!s.result && s.turn <= maxTurns) {
     const before = JSON.parse(JSON.stringify(s)) as BattleState;
-    const path = botTurn(s, policy, dice, width);
+    const path = botTurn(s, policy, dice, width, blind);
     if (!path.length) break;
     const found = planStroke(before, path).shapes;
     if (found.line) shapes.line++;

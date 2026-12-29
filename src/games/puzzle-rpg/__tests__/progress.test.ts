@@ -1,7 +1,7 @@
 import { NODE_BY_ID, REGIONS } from '../content/regions';
 import { HEROES } from '../content/heroes';
 import {
-  claim, finishScene, freePoints, heroStats, learn, levelFor, nodeBattle, nodeStatus,
+  claim, claimHeld, claimHelped, finishScene, freePoints, heroStats, learn, levelFor, nodeBattle, nodeStatus,
   regionOpen, toggleMember, xpForLevel, buy,
 } from '../progress/campaign';
 import { freshSave, parseSave } from '../progress/save';
@@ -64,6 +64,15 @@ describe('progress', () => {
     expect(toggleMember(save, 'wren')).toBe(false);
   });
 
+  it('holds a made room treasure back until the room is solved unaided', () => {
+    const save = freshSave();
+    const room = REGIONS[0].nodes.find(n => n.kind === 'puzzle')!;
+    const helped = claimHelped(save, room, 30);
+    expect([helped.xp, helped.oil, save.cleared.includes(room.id), save.helped]).toEqual([10, 0, true, [room.id]]);
+    expect(claimHeld(save, room, 30, 12).xp).toBe(20);
+    expect([save.xp, save.oil >= 12, save.helped]).toEqual([30, true, []]);
+  });
+
   it('only sells what there is oil for', () => {
     const save = freshSave();
     expect(buy(save, 'brush', 'horsehair')).toBe(false);
@@ -76,11 +85,18 @@ describe('progress', () => {
 });
 
 describe('the story, played through by a stand-in', () => {
-  it('lets a casual player finish on Traveller with little punishment', () => {
+  it('lets a casual player finish on Traveller, but not without falling', () => {
     const report = simulateCampaign('traveller', 'casual', 1);
     expect(report).toHaveLength(5);
-    expect(report.reduce((n, r) => n + r.losses, 0)).toBeLessThanOrEqual(3);
-    for (const r of report) expect(r.turns).toBeGreaterThan(2);
+    const losses = report.reduce((n, r) => n + r.losses, 0);
+    expect(losses).toBeGreaterThanOrEqual(1);
+    expect(losses).toBeLessThanOrEqual(10);
+    expect(report.flatMap(r => r.walls)).toEqual([]);
     expect(report[4].level).toBeGreaterThanOrEqual(12);
+  }, 60_000);
+
+  it('stops a scribbler at the great foes', () => {
+    const report = simulateCampaign('traveller', 'scribble', 1);
+    for (const region of report) expect(region.walls.length).toBeGreaterThan(0);
   }, 60_000);
 });

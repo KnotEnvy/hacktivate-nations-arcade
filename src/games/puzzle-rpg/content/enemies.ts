@@ -43,6 +43,18 @@ export type EnemyLook =
   | 'eater'
   | 'keeper';
 
+/** The only stroke a great foe still feels, once it has turned. */
+export type BossRule = 'line' | 'long' | 'hook' | 'zigzag' | 'ring';
+
+export interface Turning {
+  rule: BossRule;
+  /** Share of health at which it takes hold. */
+  at: number;
+  /** Stays on screen for the rest of the fight. */
+  chip: string;
+  banner: string;
+}
+
 export interface EnemyDef {
   id: EnemyLook;
   name: string;
@@ -57,6 +69,7 @@ export interface EnemyDef {
   veil?: number;
   xp: number;
   boss?: boolean;
+  turning?: Turning;
   /** Drawn size relative to a normal foe. */
   size: number;
 }
@@ -108,6 +121,7 @@ export const ENEMIES: Record<EnemyLook, EnemyDef> = {
     resist: 'tide',
     xp: 90,
     boss: true,
+    turning: { rule: 'line', at: 0.5, chip: 'Only a Line bites', banner: 'It stands on guard. Draw straight.' },
     size: 1.7,
   },
   // Cinder Orchard
@@ -154,6 +168,7 @@ export const ENEMIES: Record<EnemyLook, EnemyDef> = {
     resist: 'ember',
     xp: 160,
     boss: true,
+    turning: { rule: 'long', at: 0.55, chip: '4 of one colour', banner: 'Its ribs close. Draw long runs.' },
     size: 1.8,
   },
   // Bell Quarry
@@ -203,6 +218,7 @@ export const ENEMIES: Record<EnemyLook, EnemyDef> = {
     armor: 8,
     xp: 240,
     boss: true,
+    turning: { rule: 'hook', at: 0.55, chip: 'Only a Hook bites', banner: 'The bell turns. Strike round a corner.' },
     size: 1.85,
   },
   // Kite Cliffs
@@ -262,6 +278,7 @@ export const ENEMIES: Record<EnemyLook, EnemyDef> = {
     veil: 2,
     xp: 340,
     boss: true,
+    turning: { rule: 'zigzag', at: 0.55, chip: 'Only a Zigzag bites', banner: 'She scatters. Draw a zigzag.' },
     size: 1.85,
   },
   // Summit
@@ -316,6 +333,7 @@ export const ENEMIES: Record<EnemyLook, EnemyDef> = {
     resist: null,
     xp: 600,
     boss: true,
+    turning: { rule: 'ring', at: 0.34, chip: 'Only a Ring reaches', banner: 'Only a ring of light can reach her now.' },
     size: 1.9,
   },
 };

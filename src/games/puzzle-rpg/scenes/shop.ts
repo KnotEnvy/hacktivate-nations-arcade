@@ -3,7 +3,7 @@
 import { BRUSHES, CHARMS } from '../content/gear';
 import { buy } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { darkness, glow, INK, paper, paragraph, tag, text, type Ctx } from '../render/paint';
+import { darkness, INK, paper, tag, text, type Ctx } from '../render/paint';
 import { Screen, type Button } from './common';
 import { TownScreen } from './town';
 
