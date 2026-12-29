@@ -6,6 +6,32 @@ import type { StoryEvent, StoryTrigger } from '../levels/StoryData';
 const CHARS_PER_SECOND = 55;
 /** A press sooner than this after a line appears is treated as leftover mashing. */
 const GUARD_SECONDS = 0.25;
+/** Longest page: three rows of type large enough for an upright phone. */
+export const PAGE_CHARS = 96;
+
+/** Where a page may end, best first: after a sentence, after a clause, between words. */
+const BREAKS = [/[.!?]["']?(?= )/g, /[,;:](?= )| -(?= )/g, /\S(?= )/g];
+
+/** Cuts a long line into pages, keeping sentences whole where they fit. */
+export function paginate(text: string, limit = PAGE_CHARS): string[] {
+    const pages: string[] = [];
+    let rest = text.trim();
+    while (rest.length > limit) {
+        // Leave something worth a page behind
+        const reach = rest.length < limit + 24 ? rest.length - 24 : limit;
+        const head = rest.slice(0, reach + 1);
+        let cut = 0;
+        for (const pattern of BREAKS) {
+            for (const found of head.matchAll(pattern)) cut = found.index + found[0].length;
+            if (cut >= reach * 0.4) break;
+        }
+        if (cut === 0) cut = reach;
+        pages.push(rest.slice(0, cut).trim());
+        rest = rest.slice(cut).trim();
+    }
+    if (rest) pages.push(rest);
+    return pages;
+}
 
 export interface Anchor {
     event: StoryEvent;
@@ -42,6 +68,10 @@ const centre = (tx: number, ty: number): { x: number; y: number } =>
 
 export class StoryDirector {
     active: StoryEvent | null = null;
+    /** Touch screens get their own wording for lines that name keys. */
+    touch = false;
+    private page = 0;
+    private paged: { event: StoryEvent; touch: boolean; pages: string[] } | null = null;
     private readonly queue: StoryEvent[] = [];
     private age = 0;
     private shown = 0;
@@ -70,29 +100,49 @@ export class StoryDirector {
         return this.active !== null;
     }
 
-    /** How much of the line is on screen. */
+    private get pages(): readonly string[] {
+        const event = this.active;
+        if (!event) return [];
+        if (this.paged?.event !== event || this.paged.touch !== this.touch) {
+            this.paged = { event, touch: this.touch, pages: paginate((this.touch && event.touchText) || event.text) };
+        }
+        return this.paged.pages;
+    }
+
+    /** The page being read. */
+    get text(): string {
+        return this.pages[this.page] ?? '';
+    }
+
+    /** "2/3" while a line runs over several pages. */
+    get position(): string {
+        return this.pages.length > 1 ? `${this.page + 1}/${this.pages.length}` : '';
+    }
+
+    /** How much of the page is on screen. */
     get characters(): number {
         return Math.floor(this.shown);
     }
 
     get revealed(): boolean {
-        return !this.active || this.shown >= this.active.text.length;
+        return this.shown >= this.text.length;
     }
 
     update(dt: number): void {
         if (!this.active) return;
         this.age += dt;
-        this.shown = Math.min(this.active.text.length, this.shown + dt * CHARS_PER_SECOND);
+        this.shown = Math.min(this.text.length, this.shown + dt * CHARS_PER_SECOND);
     }
 
-    /** A confirm press: finish the line, or move to the next. */
+    /** A confirm press: finish the page, turn it, or move to the next line. */
     advance(): void {
         if (!this.active || this.age < GUARD_SECONDS) return;
         if (!this.revealed) {
-            this.shown = this.active.text.length;
+            this.shown = this.text.length;
             return;
         }
-        this.next();
+        if (this.page < this.pages.length - 1) this.turn(this.page + 1);
+        else this.next();
     }
 
     /** Drop the whole conversation. */
@@ -103,6 +153,11 @@ export class StoryDirector {
 
     private next(): void {
         this.active = this.queue.shift() ?? null;
+        this.turn(0);
+    }
+
+    private turn(page: number): void {
+        this.page = page;
         this.age = 0;
         this.shown = 0;
     }
@@ -114,8 +169,11 @@ export class Cutscene<Line extends { text: string }> {
     /** Seconds since the current line began. */
     age = 0;
     private shown = 0;
+    private readonly lines: readonly Line[];
 
-    constructor(private readonly lines: readonly Line[]) {}
+    constructor(lines: readonly Line[]) {
+        this.lines = lines.flatMap(line => paginate(line.text).map(text => ({ ...line, text })));
+    }
 
     get line(): Line {
         return this.lines[Math.min(this.index, this.lines.length - 1)];

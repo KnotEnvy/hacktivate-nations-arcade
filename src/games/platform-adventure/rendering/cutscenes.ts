@@ -6,6 +6,7 @@ import { breathingPose, KAEL } from './hero';
 import { crystalShard, disc, fillPoly, glow, rgba, stroke } from './paint';
 import { drawPortrait, SPEAKER_COLOR } from './portraits';
 import { drawOwl } from './props';
+import { DIALOGUE_SIZE } from './screens';
 import { themeFor } from './theme';
 import { buttons, INK, MUTED, outlined, panel, paragraph, text, type Rect } from './ui';
 
@@ -165,11 +166,11 @@ export function drawCutscene(
     const box = { x: 24, y: 400, w: VIEW_W - 48, h: 188 };
     panel(ctx, box, color, 'rgba(5,7,14,0.93)');
     if (line.speaker === 'narrator') {
-        paragraph(ctx, line.text, VIEW_W / 2, box.y + 44, box.w - 100, 23, INK, 'center', visible);
+        paragraph(ctx, line.text, VIEW_W / 2, box.y + 48, box.w - 80, DIALOGUE_SIZE, INK, 'center', visible);
     } else {
         drawPortrait(ctx, line.speaker, box.x + 16, box.y + 22, 112, time, themeFor(0));
-        text(ctx, line.name ?? '', box.x + 148, box.y + 30, 22, color, 'sans', 'left', 800);
-        paragraph(ctx, line.text, box.x + 148, box.y + 62, box.w - 172, 22, INK, 'left', visible);
+        text(ctx, line.name ?? '', box.x + 148, box.y + 28, 25, color, 'sans', 'left', 800);
+        paragraph(ctx, line.text, box.x + 148, box.y + 70, box.w - 166, DIALOGUE_SIZE, INK, 'left', visible);
     }
     text(ctx, prompt, box.x + box.w - 20, box.y + box.h - 14, 20, MUTED, 'sans', 'right');
     buttons(ctx, [{ label: 'Skip' }], [CUT_SKIP], -1);

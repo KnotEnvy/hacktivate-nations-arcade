@@ -46,6 +46,13 @@ export interface Gear {
     heart?: string;
     bulk?: number;
     tatters?: string;
+    /** Rank marks: each changes the outline, so it reads without colour. */
+    hoodTail?: boolean;
+    crest?: string;
+    pauldrons?: string;
+    cape?: string;
+    axe?: boolean;
+    towerShield?: boolean;
 }
 
 export const BASE_POSE: Pose = {
@@ -118,6 +125,19 @@ export function drawFigure(ctx: CanvasRenderingContext2D, pose: Pose, palette: P
         stroke(ctx, [[top[0] - 3, top[1] + 3], [top[0] + 3, top[1] - 1]], palette.trim, 2.5);
     }
 
+    if (gear.cape) {
+        // Broad and nearly to the floor
+        const sway = Math.sin(time * 1.9) * 2.5;
+        const hem: Point[] = [[hip[0] - 23 + sway, -2], [hip[0] - 16 + sway, -7], [hip[0] - 11 + sway, -1], [hip[0] - 3, -8]];
+        const cloth: Point[] = [[neck[0] - 7 * bulk, neck[1] + 1], [neck[0] + 4, neck[1] + 1], ...hem.reverse()];
+        poly(ctx, cloth);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = palette.outline;
+        ctx.stroke();
+        ctx.fillStyle = gear.cape;
+        ctx.fill();
+    }
+
     drawArm(pose.armBack, -2 * bulk, palette.tunicShade);
     drawLeg(leg(pose.legBack, -2), -2, palette.tunicShade);
 
@@ -159,12 +179,26 @@ export function drawFigure(ctx: CanvasRenderingContext2D, pose: Pose, palette: P
     }
 
     drawHead(ctx, head, palette, gear);
-    if (gear.armor) {
+    if (gear.pauldrons) {
+        // Spiked plates that stand out past the shoulders
+        for (const [dx, side] of [[-6 * bulk, -1], [6 * bulk, 1]] as const) {
+            const [x, y] = [shoulder[0] + dx, shoulder[1]];
+            fillPoly(ctx, [[x - 6, y + 3], [x - 5, y - 4], [x + side * 8, y - 11], [x + 5, y - 3], [x + 6, y + 3]], palette.outline);
+            fillPoly(ctx, [[x - 4, y + 1.5], [x - 3.5, y - 3], [x + side * 6.5, y - 8.5], [x + 3.5, y - 2], [x + 4, y + 1.5]], gear.pauldrons);
+        }
+    } else if (gear.armor) {
         disc(ctx, shoulder[0] + 3, shoulder[1], 4.6 * bulk, palette.outline);
         disc(ctx, shoulder[0] + 3, shoulder[1], 3.6 * bulk, gear.armor);
     }
 
-    if (gear.shield) {
+    if (gear.shield && gear.towerShield) {
+        const s = arm(pose.armBack, -2).hand;
+        const [x, y] = [s[0] + 6, s[1] - 1];
+        fillPoly(ctx, [[x - 8, y - 17], [x, y - 20], [x + 8, y - 17], [x + 8, y + 17], [x - 8, y + 17]], palette.outline);
+        fillPoly(ctx, [[x - 6, y - 15.5], [x, y - 18], [x + 6, y - 15.5], [x + 6, y + 15], [x - 6, y + 15]], gear.shield);
+        stroke(ctx, [[x, y - 16], [x, y + 13]], palette.trim, 2);
+        stroke(ctx, [[x - 6, y - 6], [x + 6, y - 6]], palette.trim, 2);
+    } else if (gear.shield) {
         const s = arm(pose.armBack, -2).hand;
         const sx = s[0] + 7;
         const sy = s[1];
@@ -179,17 +213,39 @@ export function drawFigure(ctx: CanvasRenderingContext2D, pose: Pose, palette: P
         const angle = front.angle + (gear.bladeAngle ?? 1.2);
         const length = gear.bladeLength ?? 25;
         tip = reach(front.hand, angle, length);
-        const guardA = reach(front.hand, angle + Math.PI / 2, 4);
-        const guardB = reach(front.hand, angle - Math.PI / 2, 4);
         glow(ctx, gear.blade, (front.hand[0] + tip[0]) / 2, (front.hand[1] + tip[1]) / 2, length * 0.75, 0.35);
-        stroke(ctx, [reach(front.hand, angle, 3), tip], palette.outline, 5);
-        stroke(ctx, [reach(front.hand, angle, 3), tip], gear.blade, 2.8);
-        stroke(ctx, [reach(front.hand, angle, 5), reach(front.hand, angle, length - 4)], 'rgba(255,255,255,0.85)', 1);
-        stroke(ctx, [guardA, guardB], palette.trim, 2.8);
+        if (gear.axe) {
+            drawAxe(ctx, front.hand, angle, length, palette, gear.blade);
+        } else {
+            stroke(ctx, [reach(front.hand, angle, 3), tip], palette.outline, 5);
+            stroke(ctx, [reach(front.hand, angle, 3), tip], gear.blade, 2.8);
+            stroke(ctx, [reach(front.hand, angle, 5), reach(front.hand, angle, length - 4)], 'rgba(255,255,255,0.85)', 1);
+            stroke(ctx, [reach(front.hand, angle + Math.PI / 2, 4), reach(front.hand, angle - Math.PI / 2, 4)], palette.trim, 2.8);
+        }
     }
     drawArm(pose.armFront, 2 * bulk, palette.tunic);
 
     return { hand: front.hand, tip, neck, head };
+}
+
+/** A long haft with a crescent head: nothing else is that shape. */
+function drawAxe(ctx: CanvasRenderingContext2D, hand: Point, angle: number, length: number, palette: Palette, edge: string): void {
+    const butt = reach(hand, angle + Math.PI, 7);
+    const tip = reach(hand, angle, length);
+    stroke(ctx, [butt, tip], palette.outline, 5.5);
+    stroke(ctx, [butt, tip], '#6b543f', 3);
+    const neck = reach(hand, angle, length - 6);
+    const side = angle - Math.PI / 2;
+    const blade: Point[] = [
+        reach(neck, angle, -4), reach(reach(neck, angle, -7), side, 11), reach(reach(neck, angle, 1), side, 14),
+        reach(reach(neck, angle, 9), side, 10), reach(neck, angle, 7),
+    ];
+    poly(ctx, blade);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = palette.outline;
+    ctx.stroke();
+    ctx.fillStyle = edge;
+    ctx.fill();
 }
 
 function drawHead(ctx: CanvasRenderingContext2D, [x, y]: Point, palette: Palette, gear: Gear): void {
@@ -202,16 +258,20 @@ function drawHead(ctx: CanvasRenderingContext2D, [x, y]: Point, palette: Palette
             disc(ctx, x + 3, y, 1.2, palette.eye);
             break;
         case 'hood':
+            if (gear.hoodTail) fillPoly(ctx, [[x - 2, y - r - 2], [x - r - 14, y - 1], [x - r - 15, y + 9], [x - r, y + 3]], palette.hair);
             fillPoly(ctx, [[x - r - 2, y + 6], [x - r - 1, y - 4], [x - 1, y - r - 3], [x + r, y - r + 1], [x + r + 1, y - 1], [x + 1, y - 2], [x, y + 6]], palette.hair);
             disc(ctx, x + 3, y + 0.5, 1.3, palette.eye);
             break;
         case 'helm':
         case 'horned':
+            if (gear.crest) fillPoly(ctx, [[x + 3, y - r], [x + 2, y - r - 11], [x - 7, y - r - 10], [x - r - 6, y - 1], [x - r, y - 2]], gear.crest);
             fillPoly(ctx, [[x - r - 1, y + 4], [x - r, y - 3], [x - 3, y - r - 1], [x + 3, y - r - 1], [x + r, y - 3], [x + r + 1, y], [x - 1, y], [x - 2, y + 4]], palette.hair);
             stroke(ctx, [[x - r, y - 1], [x + r + 1, y - 1]], palette.trim, 1.6);
             if (gear.head === 'horned') {
-                stroke(ctx, [[x - 4, y - r], [x - 10, y - r - 6], [x - 8, y - r - 11]], palette.trim, 2.6);
-                stroke(ctx, [[x + 3, y - r], [x + 8, y - r - 6], [x + 6, y - r - 11]], palette.trim, 2.6);
+                stroke(ctx, [[x - 4, y - r + 1], [x - 13, y - r - 4], [x - 13, y - r - 13]], palette.outline, 5);
+                stroke(ctx, [[x + 3, y - r + 1], [x + 12, y - r - 4], [x + 12, y - r - 13]], palette.outline, 5);
+                stroke(ctx, [[x - 4, y - r + 1], [x - 13, y - r - 4], [x - 13, y - r - 13]], palette.trim, 3);
+                stroke(ctx, [[x + 3, y - r + 1], [x + 12, y - r - 4], [x + 12, y - r - 13]], palette.trim, 3);
             }
             glow(ctx, palette.eye, x + 3, y + 2, 7, 0.9);
             disc(ctx, x + 3, y + 2, 1.4, palette.eye);

@@ -233,15 +233,15 @@ export function drawDialogue(
     ctx.lineWidth = 2;
     ctx.strokeStyle = rgba(color, 0.7);
     ctx.strokeRect(frame.x, frame.y, frame.w, frame.h);
-    text(ctx, line.title ?? SPEAKER_NAME[line.speaker], box.x + 146, box.y + 26, 21, color, 'sans', 'left', 800);
-    // Long pages get slightly smaller type so they never leave the box
-    const size = body.length > 190 ? 19 : 21;
-    paragraph(ctx, body, box.x + 146, box.y + 58, box.w - 168, size, INK, 'left', visible);
+    text(ctx, line.title ?? SPEAKER_NAME[line.speaker], box.x + 146, box.y + 28, 25, color, 'sans', 'left', 800);
+    // Pages are cut short enough for three rows of this
+    paragraph(ctx, body, box.x + 146, box.y + 72, box.w - 168, DIALOGUE_SIZE, INK, 'left', visible);
     text(ctx, prompt, box.x + box.w - 20, box.y + box.h - 18, 20, MUTED, 'sans', 'right');
     buttons(ctx, [{ label: 'Skip' }], [skip], -1);
 }
 
 const DIALOGUE_H = 214;
+export const DIALOGUE_SIZE = 28;
 const dialogueTop = (atTop: boolean): number => (atTop ? 112 : VIEW_H - DIALOGUE_H - 14);
 
 export const dialogueSkip = (atTop: boolean): Rect => ({ x: 40, y: dialogueTop(atTop) + 154, w: 112, h: 40 });
@@ -254,7 +254,7 @@ export function drawChoice(ctx: CanvasRenderingContext2D, choices: readonly Choi
     panel(ctx, { x: 70, y: 70, w: 660, h: 460 }, '#ffc58a');
     drawPortrait(ctx, 'seeker', 100, 100, 130, time, theme);
     outlined(ctx, 'The Fallen Seeker', 260, 118, 28, '#ffd2a6', 'display', 'left');
-    paragraph(ctx, '"Take what strength I have left - do not let my failure be meaningless."', 260, 160, 440, 20, INK);
-    text(ctx, 'What does Kael do?', VIEW_W / 2, 252, 23, '#ffffff', 'sans', 'center', 800);
+    paragraph(ctx, '"Take what strength I have left - do not let my failure be meaningless."', 260, 158, 448, 24, INK);
+    text(ctx, 'What does Kael do?', VIEW_W / 2, 252, 25, '#ffffff', 'sans', 'center', 800);
     buttons(ctx, choices, choiceRects(), selected);
 }
