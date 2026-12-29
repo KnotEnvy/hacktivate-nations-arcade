@@ -17,10 +17,6 @@
 - Memory has no shuffle power-up because it punishes memorizing.
 - Snake's golden apple is undecided: amber means currency, and it would raise payouts.
 
-## Color Drop
-
-- Known bug: matching four or five gems usually doesn't produce the special gem its readme promises.
-
 ## Dungeon Crawl
 
 - All text is original, terse and mythic, in second person. No TSR or Wizards of the Coast names. Never commit or quote the reference books in `DOCS/ADD2ndEdition/`.
