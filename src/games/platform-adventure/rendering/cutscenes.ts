@@ -162,15 +162,15 @@ export function drawCutscene(
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
     const color = SPEAKER_COLOR[line.speaker];
-    const box = { x: 24, y: 420, w: VIEW_W - 48, h: 164 };
+    const box = { x: 24, y: 400, w: VIEW_W - 48, h: 188 };
     panel(ctx, box, color, 'rgba(5,7,14,0.93)');
     if (line.speaker === 'narrator') {
         paragraph(ctx, line.text, VIEW_W / 2, box.y + 44, box.w - 100, 23, INK, 'center', visible);
     } else {
         drawPortrait(ctx, line.speaker, box.x + 16, box.y + 22, 112, time, themeFor(0));
         text(ctx, line.name ?? '', box.x + 148, box.y + 30, 22, color, 'sans', 'left', 800);
-        paragraph(ctx, line.text, box.x + 148, box.y + 66, box.w - 172, 22, INK, 'left', visible);
+        paragraph(ctx, line.text, box.x + 148, box.y + 62, box.w - 172, 22, INK, 'left', visible);
     }
-    text(ctx, prompt, box.x + box.w - 20, box.y + box.h - 18, 18, MUTED, 'sans', 'right');
+    text(ctx, prompt, box.x + box.w - 20, box.y + box.h - 14, 20, MUTED, 'sans', 'right');
     buttons(ctx, [{ label: 'Skip' }], [CUT_SKIP], -1);
 }

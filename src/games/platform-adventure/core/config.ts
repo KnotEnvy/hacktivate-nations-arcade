@@ -2,6 +2,8 @@
 
 export const VIEW_W = 800;
 export const VIEW_H = 600;
+/** The chamber is drawn closer than one to one, so figures read on a phone. */
+export const ZOOM = 1.25;
 
 export const PHYSICS = {
     runSpeed: 170,

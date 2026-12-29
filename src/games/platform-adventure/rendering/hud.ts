@@ -129,7 +129,7 @@ function bossBar(ctx: CanvasRenderingContext2D, session: LevelSession): void {
     const shadow = boss.type === 'shadow';
     const w = 420;
     const x = (VIEW_W - w) / 2;
-    const y = VIEW_H - 34;
+    const y = VIEW_H - 22;
     outlined(ctx, shadow ? 'THE SHADOW' : 'THE CAPTAIN', VIEW_W / 2, y - 18, 20, shadow ? '#ffa8e6' : '#bff4ff', 'display');
     panel(ctx, { x: x - 6, y: y - 4, w: w + 12, h: 22 }, shadow ? '#ff7ad8' : '#8fe8ff', 'rgba(8,8,16,0.9)', 6);
     const share = Math.max(0, boss.health / boss.maxHealth);
@@ -145,7 +145,8 @@ function bossBar(ctx: CanvasRenderingContext2D, session: LevelSession): void {
 }
 
 function cues(ctx: CanvasRenderingContext2D, session: LevelSession, hud: HudState): void {
-    const bottom = session.boss ? VIEW_H - 92 : VIEW_H - 34;
+    // Words sit under the top bar, clear of the fight on the floor
+    const top = 100;
     if (hud.banner) {
         const enter = Math.min(1, (2.6 - hud.banner.left) * 6);
         ctx.globalAlpha = Math.min(1, hud.banner.left * 2, enter);
@@ -165,12 +166,11 @@ function cues(ctx: CanvasRenderingContext2D, session: LevelSession, hud: HudStat
         ctx.font = sansFont(21, 700);
         const lines = wrapText(ctx, hud.bark.text, 620);
         const height = 34 + lines.length * 27;
-        const top = bottom - height;
         panel(ctx, { x: 70, y: top, w: 660, h: height }, SPEAKER_COLOR[hud.bark.speaker], 'rgba(6,8,16,0.82)');
         text(ctx, SPEAKER_NAME[hud.bark.speaker], VIEW_W / 2, top + 17, 17, SPEAKER_COLOR[hud.bark.speaker], 'sans', 'center', 800);
         lines.forEach((line, i) => text(ctx, line, VIEW_W / 2, top + 42 + i * 27, 21));
         ctx.globalAlpha = 1;
-    } else if (hud.hint) {
-        outlined(ctx, hud.hint, VIEW_W / 2, bottom - 14, 21, '#eaf8ff');
+    } else if (hud.hint && !hud.toast && !hud.banner && !session.story.open) {
+        outlined(ctx, hud.hint, VIEW_W / 2, top - 14, 21, '#eaf8ff');
     }
 }

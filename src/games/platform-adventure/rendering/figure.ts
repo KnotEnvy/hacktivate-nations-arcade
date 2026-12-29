@@ -111,8 +111,8 @@ export function drawFigure(ctx: CanvasRenderingContext2D, pose: Pose, palette: P
     };
 
     if (gear.sheathed) {
-        const top: Point = [chest[0] - 10, chest[1] - 9];
-        const bottom: Point = [hip[0] - 1, hip[1] + 6];
+        const top: Point = [chest[0] - 10, chest[1] - 3];
+        const bottom: Point = [hip[0] + 2, hip[1] + 11];
         stroke(ctx, [bottom, top], palette.outline, 5);
         stroke(ctx, [bottom, top], gear.sheathed, 2.6);
         stroke(ctx, [[top[0] - 3, top[1] + 3], [top[0] + 3, top[1] - 1]], palette.trim, 2.5);

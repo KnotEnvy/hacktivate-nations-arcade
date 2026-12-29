@@ -67,20 +67,29 @@ function arch(ctx: CanvasRenderingContext2D, x: number, y: number, width: number
     ctx.strokeStyle = color;
     ctx.stroke();
     stroke(ctx, [[x - width / 2 - 13, y], [x - width / 2 - 13, y - height]], lip, 2);
-    for (let i = 1; i < 5; i++) stroke(ctx, [[x - width / 2 - 14, y - (height * i) / 5], [x - width / 2 + 8, y - (height * i) / 5]], lip, 1);
+    // The capital and keystone of old stonework
+    ctx.fillRect(x - width / 2 - 20, y - height - 8, 34, 10);
+    ctx.fillRect(x + width / 2 - 14, y - height * 0.72 - 8, 34, 10);
+    stroke(ctx, [[x - width / 2 - 20, y - height - 8], [x - width / 2 + 14, y - height - 8]], lip, 2);
 }
 
+/** How far above the view the far layer starts, so it can drift. */
+const SKY_TOP = 20;
+/** The nearest layer is only rock at the ceiling and the floor. */
+const NEAR_TOP = 190;
+const NEAR_BOTTOM = 220;
+
 function paintSky(ctx: CanvasRenderingContext2D, theme: Theme): void {
-    const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+    const g = ctx.createLinearGradient(0, SKY_TOP, 0, SKY_TOP + VIEW_H);
     g.addColorStop(0, theme.skyTop);
     g.addColorStop(0.62, theme.skyBottom);
     g.addColorStop(1, theme.skyTop);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    glow(ctx, theme.crystal, VIEW_W * 0.62, VIEW_H * 0.55, 420, 0.16);
-    glow(ctx, theme.crystal2, VIEW_W * 0.14, VIEW_H * 0.3, 300, 0.1);
+    ctx.fillRect(0, 0, SPAN, DEPTH);
+    glow(ctx, theme.crystal, SPAN * 0.45, SKY_TOP + VIEW_H * 0.55, 420, 0.16);
+    glow(ctx, theme.crystal2, SPAN * 0.85, SKY_TOP + VIEW_H * 0.3, 300, 0.1);
     // Shafts of light falling from cracks far above
-    for (const [x, w, a] of [[190, 46, 0.05], [520, 90, 0.045], [690, 30, 0.06]] as const) {
+    for (const [x, w, a] of [[190, 46, 0.05], [520, 90, 0.045], [690, 30, 0.06], [990, 64, 0.05]] as const) {
         const shaft = ctx.createLinearGradient(0, 0, 0, VIEW_H * 0.85);
         shaft.addColorStop(0, rgba(theme.crystal, a * 2));
         shaft.addColorStop(1, rgba(theme.crystal, 0));
@@ -96,24 +105,23 @@ function paintSky(ctx: CanvasRenderingContext2D, theme: Theme): void {
 }
 
 export class Background {
-    private sky: Layer | null = null;
     private far: Layer | null = null;
     private mid: Layer | null = null;
-    private near: Layer | null = null;
+    private nearTop: Layer | null = null;
+    private nearBottom: Layer | null = null;
     private twinkles: Twinkle[] = [];
     private theme: Theme | null = null;
 
     build(level: number, theme: Theme): void {
         this.theme = theme;
         const rng = createRng(1009 + level * 77);
-        this.sky = makeLayer(VIEW_W, VIEW_H, ctx => paintSky(ctx, theme));
-
         this.far = makeLayer(SPAN, DEPTH, ctx => {
+            paintSky(ctx, theme);
             ridge(ctx, rng, theme.farRock, true, 80, 90, 70);
             ridge(ctx, rng, theme.farRock, false, 150, 100, 90);
             for (let i = 0; i < 6; i++) column(ctx, rng, 100 + i * 200 + rng() * 60, 36 + rng() * 36, theme.farRock, rgba(theme.crystal, 0.1));
-            for (let i = 0; i < 9; i++) cluster(ctx, rng, 60 + rng() * (SPAN - 120), DEPTH - 170 - rng() * 100, 24 + rng() * 26, i % 3 ? theme.crystal : theme.crystal2, 0.34);
-        }, 1);
+            for (let i = 0; i < 9; i++) cluster(ctx, rng, 60 + rng() * (SPAN - 120), DEPTH - 170 - rng() * 100, 24 + rng() * 26, i % 3 ? theme.crystal : theme.crystal2, 0.5);
+        }, 1, true);
 
         this.mid = makeLayer(SPAN, DEPTH, ctx => {
             ridge(ctx, rng, theme.midRock, true, 34, 70, 60);
@@ -135,11 +143,12 @@ export class Background {
             }
         }, 1);
 
-        this.near = makeLayer(SPAN, DEPTH, ctx => {
-            ridge(ctx, rng, theme.nearRock, true, 8, 46, 46);
+        this.nearTop = makeLayer(SPAN, NEAR_TOP, ctx => ridge(ctx, rng, theme.nearRock, true, 8, 46, 46), 1);
+        this.nearBottom = makeLayer(SPAN, NEAR_BOTTOM, ctx => {
+            ctx.translate(0, NEAR_BOTTOM - DEPTH);
             ridge(ctx, rng, theme.nearRock, false, 36, 56, 60);
             for (let i = 0; i < 4; i++) cluster(ctx, rng, 150 + i * 300 + rng() * 80, DEPTH - 44 - rng() * 24, 44 + rng() * 30, i % 2 ? theme.crystal2 : theme.crystal, 0.8);
-        });
+        }, 1);
 
         this.twinkles = Array.from({ length: 34 }, () => ({
             x: rng() * SPAN, y: 80 + rng() * 430, size: 2 + rng() * 3, speed: 0.6 + rng() * 1.6, phase: rng() * 7,
@@ -149,10 +158,9 @@ export class Background {
     draw(ctx: CanvasRenderingContext2D, camX: number, camY: number, time: number, still: boolean): void {
         const theme = this.theme;
         if (!theme) return;
-        drawLayer(ctx, this.sky, 0, 0);
         const cx = still ? 0 : camX;
         const cy = still ? 0 : camY;
-        this.tiled(ctx, this.far, cx * 0.12, -20 - cy * 0.05);
+        this.tiled(ctx, this.far, cx * 0.12, -SKY_TOP - cy * 0.05);
         for (const t of this.twinkles) {
             const x = ((t.x - cx * 0.2) % SPAN + SPAN) % SPAN - 100;
             if (x < -10 || x > VIEW_W + 10) continue;
@@ -160,7 +168,9 @@ export class Background {
             glow(ctx, theme.crystal, x, t.y - cy * 0.08, t.size * 4, pulse * pulse * 0.7);
         }
         this.tiled(ctx, this.mid, cx * 0.3, -40 - cy * 0.1);
-        this.tiled(ctx, this.near, cx * 0.55, -60 - cy * 0.08);
+        const nearY = -60 - cy * 0.08;
+        this.tiled(ctx, this.nearTop, cx * 0.55, nearY);
+        this.tiled(ctx, this.nearBottom, cx * 0.55, nearY + DEPTH - NEAR_BOTTOM);
     }
 
     private tiled(ctx: CanvasRenderingContext2D, layer: Layer | null, offset: number, y: number): void {

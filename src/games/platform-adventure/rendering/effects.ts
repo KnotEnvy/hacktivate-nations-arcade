@@ -2,7 +2,7 @@
 // except the flash.
 import { flashAlpha, ParticlePool } from '@/games/shared/fx/juice';
 import { monoFont } from '@/games/shared/hud/canvasUi';
-import { VIEW_H, VIEW_W } from '../core/config';
+import { VIEW_H, VIEW_W, ZOOM } from '../core/config';
 import { disc, fillPoly, glow, rgba, stroke } from './paint';
 
 const DOT = 0;
@@ -71,8 +71,8 @@ export class Effects {
         if (this.moteTimer > 0) return;
         this.moteTimer = 0.14;
         this.pool.spawn({
-            x: camX + Math.random() * VIEW_W,
-            y: camY + Math.random() * VIEW_H,
+            x: camX + (Math.random() * VIEW_W) / ZOOM,
+            y: camY + (Math.random() * VIEW_H) / ZOOM,
             vx: (Math.random() - 0.5) * 9,
             vy: -5 - Math.random() * 9,
             life: 2.5 + Math.random() * 2,

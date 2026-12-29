@@ -224,7 +224,7 @@ export function drawDialogue(
     prompt: string,
     skip: Rect,
 ): void {
-    const box = { x: 24, y: atTop ? 112 : VIEW_H - 214, w: VIEW_W - 48, h: 196 };
+    const box = { x: 24, y: dialogueTop(atTop), w: VIEW_W - 48, h: DIALOGUE_H };
     const color = SPEAKER_COLOR[line.speaker];
     panel(ctx, box, color, 'rgba(6,9,18,0.94)');
     const item = line.trigger.type === 'item_pickup' ? (line.trigger.itemType as CollectibleType) : undefined;
@@ -237,11 +237,14 @@ export function drawDialogue(
     // Long pages get slightly smaller type so they never leave the box
     const size = body.length > 190 ? 19 : 21;
     paragraph(ctx, body, box.x + 146, box.y + 58, box.w - 168, size, INK, 'left', visible);
-    text(ctx, prompt, box.x + box.w - 20, box.y + box.h - 18, 18, MUTED, 'sans', 'right');
+    text(ctx, prompt, box.x + box.w - 20, box.y + box.h - 18, 20, MUTED, 'sans', 'right');
     buttons(ctx, [{ label: 'Skip' }], [skip], -1);
 }
 
-export const dialogueSkip = (atTop: boolean): Rect => ({ x: 40, y: (atTop ? 112 : VIEW_H - 214) + 146, w: 112, h: 40 });
+const DIALOGUE_H = 214;
+const dialogueTop = (atTop: boolean): number => (atTop ? 112 : VIEW_H - DIALOGUE_H - 14);
+
+export const dialogueSkip = (atTop: boolean): Rect => ({ x: 40, y: dialogueTop(atTop) + 154, w: 112, h: 40 });
 
 export const choiceRects = (): Rect[] => column(3, 278, 600, 68, 12);
 

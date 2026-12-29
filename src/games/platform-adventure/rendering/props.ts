@@ -30,7 +30,13 @@ export function sigil(ctx: CanvasRenderingContext2D, color: GateColor, x: number
 export function drawTorch(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, theme: Theme): void {
     if (!onScreen(x, y)) return;
     const f = Math.sin(time * 11 + x) * 0.5 + Math.sin(time * 17.3 + y) * 0.5;
-    // A crystal in an iron sconce, burning with cold fire
+    // A crystal lantern on its chain, burning with cold fire
+    for (let i = 0; i < 6; i++) {
+        ctx.globalAlpha = 0.85 - i * 0.13;
+        ctx.fillStyle = '#4a5468';
+        ctx.fillRect(x - (i % 2 ? 2.5 : 1), y - 12 - i * 9, i % 2 ? 5 : 2, 7);
+    }
+    ctx.globalAlpha = 1;
     fillPoly(ctx, [[x - 8, y + 6], [x + 8, y + 6], [x + 3, y + 17], [x - 3, y + 17]], '#1a1d26');
     stroke(ctx, [[x - 9, y + 6], [x + 9, y + 6]], '#596070', 2.5);
     crystalShard(ctx, x, y + 6, 9, 17 + f * 3, theme.crystal, f * 0.08);
@@ -170,14 +176,19 @@ export function drawTrap(ctx: CanvasRenderingContext2D, trap: Trap, camX: number
     const y = trap.y - camY;
     if (!onScreen(x, y)) return;
     if (trap.type === 'spikes') {
-        const rise = 7 + trap.extended * 22;
+        const rise = 9 + trap.extended * 22;
+        // A red bed under pale steel: danger by shape and by colour
+        glow(ctx, '#ff5a4e', x + T / 2, y + T - 6, 30, 0.55);
         ctx.fillStyle = theme.rockDeep;
-        ctx.fillRect(x, y + T - 6, T, 6);
+        ctx.fillRect(x, y + T - 7, T, 7);
+        ctx.fillStyle = '#e0564c';
+        ctx.fillRect(x, y + T - 7, T, 2.5);
         for (let i = 0; i < 5; i++) {
             const h = rise * (i % 2 ? 0.8 : 1);
             const sx = x + 5 + i * 9.5;
-            fillPoly(ctx, [[sx - 4.5, y + T - 4], [sx, y + T - 4 - h], [sx + 4.5, y + T - 4]], trap.extended > 0.6 ? '#e8f6ff' : '#9fb4c8');
-            fillPoly(ctx, [[sx, y + T - 4 - h], [sx + 4.5, y + T - 4], [sx, y + T - 4]], '#5f7288');
+            fillPoly(ctx, [[sx - 4.5, y + T - 4], [sx, y + T - 4 - h], [sx + 4.5, y + T - 4]], trap.extended > 0.6 ? '#f4fbff' : '#c3d6ea');
+            fillPoly(ctx, [[sx, y + T - 4 - h], [sx + 4.5, y + T - 4], [sx, y + T - 4]], '#7d93ad');
+            disc(ctx, sx, y + T - 4 - h, 1.3, '#ffffff');
         }
         return;
     }

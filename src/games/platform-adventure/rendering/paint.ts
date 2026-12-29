@@ -15,12 +15,14 @@ export function makeLayer(
     height: number,
     paint: (ctx: CanvasRenderingContext2D) => void,
     scale = CACHE_SCALE,
+    opaque = false,
 ): Layer | null {
     if (typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(width * scale);
     canvas.height = Math.ceil(height * scale);
-    const ctx = canvas.getContext('2d');
+    // A layer with nothing behind it is much cheaper to put on screen
+    const ctx = canvas.getContext('2d', { alpha: !opaque });
     if (!ctx) return null;
     ctx.save();
     ctx.scale(scale, scale);

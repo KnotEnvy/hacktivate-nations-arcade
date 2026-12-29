@@ -156,7 +156,7 @@ export class HeroArt {
         this.scarf.update(dt, neckX, neckY, facing, player.vx, player.vy, time);
     }
 
-    draw(ctx: CanvasRenderingContext2D, player: Player, camX: number, camY: number, time: number, highContrast: boolean): void {
+    draw(ctx: CanvasRenderingContext2D, player: Player, camX: number, camY: number, time: number, highContrast: boolean, atRest = false): void {
         const x = player.centerX - camX;
         const y = player.feetY - camY;
         // Blink while the last hit still protects him
@@ -177,7 +177,9 @@ export class HeroArt {
             ctx.translate(-8 * t, -2 * t);
             ctx.rotate(-ease(t) * 1.45);
         }
-        const joints = drawFigure(ctx, dying ? { ...poseFor(player, time), armFront: [1.6, 0.3], armBack: [-1.2, 0.4] } : poseFor(player, time), KAEL, gearFor(player), time);
+        // Someone being spoken to stands and listens, wherever the words caught him
+        const pose = atRest && player.isGrounded ? breathingPose(time) : poseFor(player, time);
+        const joints = drawFigure(ctx, dying ? { ...pose, armFront: [1.6, 0.3], armBack: [-1.2, 0.4] } : pose, KAEL, gearFor(player), time);
         if (player.flashTimer > 0) glow(ctx, '#ffffff', 0, -26, 34, player.flashTimer * 8);
         if (player.state === 'item_raise') glow(ctx, '#ffffff', joints.tip[0], joints.tip[1], 30, 0.9);
         ctx.restore();

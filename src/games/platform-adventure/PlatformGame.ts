@@ -5,7 +5,7 @@ import { HitStop } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest } from '@/lib/types';
 import { CavernSound } from './audio/sfx';
-import { TIMER, VIEW_H, VIEW_W } from './core/config';
+import { TIMER, VIEW_H, VIEW_W, ZOOM } from './core/config';
 import { InputMapper, type Controls } from './core/input';
 import { emptyInventory, type PlayerInventory, type PlayerIntent } from './entities/Player';
 import { ALL_LEVELS } from './levels/LevelData';
@@ -18,7 +18,7 @@ import { CUT_SKIP, drawCutscene } from './rendering/cutscenes';
 import { Effects } from './rendering/effects';
 import { react, type Stage } from './rendering/feedback';
 import { drawHud, freshHud, updateHud, type HudState } from './rendering/hud';
-import { Scene } from './rendering/scene';
+import { drawTriumph, Scene } from './rendering/scene';
 import {
     BACK_RECT, choiceRects, dialogueSkip, drawChoice, drawDialogue, drawFall, drawIntroCard, drawLevelSelect,
     drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, fallRects, levelRects, nameRects, NUMERALS,
@@ -80,7 +80,7 @@ export class PlatformGame extends BaseGame {
     private readonly sound = new CavernSound(() => this.services);
     private readonly scene = new Scene();
     private readonly effects = new Effects();
-    private readonly camera = new Camera(VIEW_W, VIEW_H);
+    private readonly camera = new Camera(VIEW_W / ZOOM, VIEW_H / ZOOM);
     private readonly hitStop = new HitStop();
     private hud: HudState = freshHud();
 
@@ -234,7 +234,8 @@ export class PlatformGame extends BaseGame {
         this.report();
         const owl = session.world.owl;
         if (owl) this.effects.burst(owl.x, owl.y, '#ffd978', 70, 300, 'shard');
-        this.effects.flashScreen('#ffe29a', 0.6, 1.2);
+        session.player.startItemRaise();
+        this.effects.flashScreen('#ffe29a', 0.35, 0.5);
         this.sound.play('owl');
         this.music('epic_heroic');
         this.go('triumph');
@@ -538,7 +539,7 @@ export class PlatformGame extends BaseGame {
     }
 
     private dialogueAtTop(session: LevelSession): boolean {
-        return session.player.feetY - this.camera.getOffset().y > 360;
+        return (session.player.feetY - this.camera.getOffset().y) * ZOOM > 360;
     }
 
     private choose(session: LevelSession, controls: Controls): void {
@@ -648,7 +649,11 @@ export class PlatformGame extends BaseGame {
                 highContrast: settings.highContrast,
                 reducedMotion: settings.reducedMotion,
             });
+            ctx.save();
+            ctx.scale(ZOOM, ZOOM);
             this.effects.drawPopups(ctx, x, y);
+            ctx.restore();
+            if (this.screen === 'triumph') drawTriumph(ctx, session, x, y, this.age);
         } else if (this.screen !== 'cutscene') {
             this.drawBackdrop(ctx);
         }
