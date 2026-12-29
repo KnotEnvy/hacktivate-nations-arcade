@@ -26,26 +26,28 @@ export class TableRenderer {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    layout: GridLayout | null
+    layout: GridLayout | null,
+    bottom: number = BOTTOM_BAND
   ): void {
     const key = layout
-      ? `${w}x${h}:${layout.originX},${layout.originY},${layout.width},${layout.height}`
-      : `${w}x${h}:none`;
+      ? `${w}x${h}-${bottom}:${layout.originX},${layout.originY},${layout.width},${layout.height}`
+      : `${w}x${h}-${bottom}:none`;
     if (key !== this.key) {
       this.key = key;
-      this.cache = this.build(w, h, layout);
+      this.cache = this.build(w, h, layout, bottom);
     }
     if (this.cache) {
       ctx.drawImage(this.cache, 0, 0);
     } else {
-      this.paint(ctx, w, h, layout);
+      this.paint(ctx, w, h, layout, bottom);
     }
   }
 
   private build(
     w: number,
     h: number,
-    layout: GridLayout | null
+    layout: GridLayout | null,
+    bottom: number
   ): HTMLCanvasElement | null {
     try {
       if (typeof document === 'undefined') return null;
@@ -54,7 +56,7 @@ export class TableRenderer {
       canvas.height = h;
       const c = canvas.getContext('2d');
       if (!c) return null;
-      this.paint(c, w, h, layout);
+      this.paint(c, w, h, layout, bottom);
       return canvas;
     } catch {
       return null;
@@ -65,11 +67,12 @@ export class TableRenderer {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    layout: GridLayout | null
+    layout: GridLayout | null,
+    bottom: number
   ): void {
     ctx.save();
     const feltTop = TOP_BAND;
-    const feltBottom = h - BOTTOM_BAND;
+    const feltBottom = h - bottom;
     const cy = feltTop + (feltBottom - feltTop) * 0.42;
 
     // Baize, lit from above.
