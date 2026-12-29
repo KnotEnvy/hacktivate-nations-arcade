@@ -1,4 +1,5 @@
 // Readouts in the monitor's own lettering, drawn sharp over the tube.
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { VIEW } from '../data/constants';
 import { UPGRADES } from '../data/upgrades';
 import { mixFor, threatFor, type Extra } from '../data/threat';
@@ -84,7 +85,8 @@ export function drawHud(
   }
 
   // the closing ring says where; this says what to do about it
-  const blink = Math.floor(w.waveClock * 4) % 2 === 0;
+  const blink =
+    !getPlayerSettings().flashes || Math.floor(w.waveClock * 4) % 2 === 0;
   if (w.jammed) {
     beam.text('GUNS JAMMED', 400, 32, 24, INK.foe);
   } else if (w.loitering >= WARN_AT && blink) {
