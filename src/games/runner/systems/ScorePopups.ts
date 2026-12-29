@@ -40,6 +40,8 @@ export class ScorePopups {
   private readonly limit = 24;
   private width = 800;
   private height = 600;
+  /** Type scale, raised on a phone-sized screen. */
+  textScale = 1;
 
   setViewport(width: number, height: number): void {
     this.width = width;
@@ -99,7 +101,7 @@ export class ScorePopups {
       // Hold full opacity for the first half, then fade — a popup that starts
       // fading immediately reads as faint rather than as rising.
       const alpha = Math.min(1, t * 2);
-      const scale = 1 + p.punch * 0.5;
+      const scale = (1 + p.punch * 0.5) * this.textScale;
 
       ctx.save();
       ctx.globalAlpha = alpha;

@@ -19,6 +19,7 @@ import { HoverEnemy } from '../entities/HoverEnemy';
 import { Boss } from '../entities/Boss';
 import { Director, DirectorState, SpawnApi } from '../systems/Director';
 import { initGame, step, Harness } from '@/games/shared/gameTestHarness';
+import { quietCanvas } from '../testing/quietCanvas';
 
 /** The private surface these tests reach through. */
 interface RunnerInternals {
@@ -42,6 +43,7 @@ function internals(h: Harness): RunnerInternals {
 
 function startedGame(): { h: Harness; g: RunnerInternals } {
   const h = initGame(new RunnerGame());
+  quietCanvas(h);
   const g = internals(h);
   g.gameState = 'playing';
   return { h, g };
@@ -405,6 +407,7 @@ describe('boss fights are dodge-then-punish', () => {
 describe('the run holds together end to end', () => {
   it('survives a long unattended session without throwing', () => {
     const h = initGame(new RunnerGame());
+    quietCanvas(h);
     const g = internals(h);
     g.gameState = 'playing';
     // Five thousand frames covers theme changes, boss spawns and deaths.
@@ -413,6 +416,7 @@ describe('the run holds together end to end', () => {
 
   it('reports the stats the arcade reads back', () => {
     const h = initGame(new RunnerGame());
+    quietCanvas(h);
     internals(h).gameState = 'playing';
     step(h, 600);
 

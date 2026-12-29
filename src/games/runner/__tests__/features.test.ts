@@ -11,6 +11,7 @@ import { StageFeature, FEATURE_FOR_THEME } from '../entities/StageFeature';
 import { GrazeSystem } from '../systems/GrazeSystem';
 import { ScorePopups } from '../systems/ScorePopups';
 import { initGame, step, Harness } from '@/games/shared/gameTestHarness';
+import { quietCanvas } from '../testing/quietCanvas';
 
 const GROUND_Y = 550;
 
@@ -33,6 +34,7 @@ interface RunnerInternals {
 
 function startedGame(): { h: Harness; g: RunnerInternals } {
   const h = initGame(new RunnerGame());
+  quietCanvas(h);
   const g = h.game as unknown as RunnerInternals;
   g.gameState = 'playing';
   return { h, g };
