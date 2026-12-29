@@ -225,7 +225,6 @@ function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Them
   const open = doorOpening(m, t);
   const vertical = Math.abs(m.b.y - m.a.y) > Math.abs(m.b.x - m.a.x);
   const mx = (m.a.x + m.b.x) / 2;
-  const my = (m.a.y + m.b.y) / 2;
   const len = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y);
   // A lamp over the gap: a ring when shut, a tick when open.
   const lamp = (x: number, y: number) => {
