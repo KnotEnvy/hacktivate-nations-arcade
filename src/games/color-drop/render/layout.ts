@@ -49,7 +49,7 @@ export function tallLayout(height: number): Tall {
   const size = TALL_CELL * 8;
   const tray = {
     x: (800 - size) / 2,
-    y: 254 + Math.round(spare * 0.45),
+    y: 262 + Math.round(spare * 0.45),
     w: size,
     h: size,
   };
@@ -71,7 +71,7 @@ export function tallLayout(height: number): Tall {
     level: { x: 12, w: 170, ...top },
     goal: { x: 192, w: 416, ...top },
     moves: { x: 618, w: 170, ...top },
-    lineY: tray.y - 26,
+    lineY: tray.y - 22,
     score: { x: 12, w: 300, ...bottom },
     chain: { x: 322, w: 304, ...bottom },
     hint: { x: 636, w: 152, ...bottom },
