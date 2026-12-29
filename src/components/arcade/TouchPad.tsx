@@ -8,6 +8,8 @@ const STICK_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
 
 function Stick({ mode }: { mode: TouchControls['stick'] }) {
   const held = useRef(new Set<string>());
+  /** The finger steering; a second one on the pad is ignored. */
+  const finger = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -31,7 +33,9 @@ function Stick({ mode }: { mode: TouchControls['stick'] }) {
       }
     });
   };
-  const end = () => {
+  const end = (e: React.PointerEvent) => {
+    if (e.pointerId !== finger.current) return;
+    finger.current = null;
     held.current.forEach(releaseKey);
     held.current.clear();
     setKnob({ x: 0, y: 0 });
@@ -40,22 +44,27 @@ function Stick({ mode }: { mode: TouchControls['stick'] }) {
   return (
     <div
       aria-hidden
-      className="relative h-32 w-32 touch-none select-none rounded-full border border-line-strong bg-surface-2"
+      data-testid="touch-stick"
+      className="run-stick relative h-32 w-32 shrink-0 touch-none select-none rounded-full border border-line-strong bg-surface-2/85"
       onPointerDown={e => {
         e.preventDefault();
+        if (finger.current !== null) return;
+        finger.current = e.pointerId;
         e.currentTarget.setPointerCapture(e.pointerId);
         move(e);
       }}
       onPointerMove={e => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e);
+        if (e.pointerId === finger.current) move(e);
       }}
       onPointerUp={end}
       onPointerCancel={end}
+      onLostPointerCapture={end}
+      onContextMenu={e => e.preventDefault()}
     >
       <span
-        className="absolute left-1/2 top-1/2 h-14 w-14 rounded-full bg-surface-3 shadow-raised"
+        className="absolute left-1/2 top-1/2 h-[44%] w-[44%] rounded-full bg-surface-3 shadow-raised"
         style={{
-          transform: `translate(calc(-50% + ${knob.x * 34}px), calc(-50% + ${knob.y * 34}px))`,
+          transform: `translate(calc(-50% + ${knob.x * 60}%), calc(-50% + ${knob.y * 60}%))`,
         }}
       />
     </div>
@@ -63,9 +72,11 @@ function Stick({ mode }: { mode: TouchControls['stick'] }) {
 }
 
 function PadButton({ code, label }: { code: string; label: string }) {
+  const fingers = useRef(new Set<number>());
   const [down, setDown] = useState(false);
-  const end = () => {
-    if (down) releaseKey(code);
+  const end = (e: React.PointerEvent) => {
+    if (!fingers.current.delete(e.pointerId) || fingers.current.size) return;
+    releaseKey(code);
     setDown(false);
   };
   return (
@@ -73,16 +84,20 @@ function PadButton({ code, label }: { code: string; label: string }) {
       type="button"
       tabIndex={-1}
       className={`h-16 min-w-16 touch-none select-none rounded-full border border-line-strong px-3 text-xs font-bold text-ink ${
-        down ? 'bg-brand' : 'bg-surface-2'
+        down ? 'bg-brand' : 'bg-surface-2/85'
       }`}
       onPointerDown={e => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        if (!down) pressKey(code);
-        setDown(true);
+        if (fingers.current.size === 0) {
+          pressKey(code);
+          setDown(true);
+        }
+        fingers.current.add(e.pointerId);
       }}
       onPointerUp={end}
       onPointerCancel={end}
+      onLostPointerCapture={end}
       onContextMenu={e => e.preventDefault()}
     >
       {label}
@@ -96,10 +111,10 @@ export function TouchPad({ controls }: { controls: TouchControls }) {
   return (
     <div
       data-testid="touch-pad"
-      className="hidden items-center justify-between gap-4 border-t border-line px-4 py-4 [@media(pointer:coarse)]:flex"
+      className="run-pad hidden items-center justify-between gap-4 border-t border-line px-4 py-4 [@media(pointer:coarse)]:flex"
     >
       {controls.stick === 'none' ? <span /> : <Stick mode={controls.stick} />}
-      <div className="flex max-w-[60%] flex-wrap justify-end gap-3">
+      <div className="run-buttons flex max-w-[60%] flex-wrap justify-end gap-3">
         {controls.buttons.map(button => (
           <PadButton key={button.code} {...button} />
         ))}

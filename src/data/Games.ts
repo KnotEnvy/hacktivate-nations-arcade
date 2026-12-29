@@ -318,12 +318,13 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'rhythm-challenge',
     title: 'Rhythm Challenge',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    thumbnail: '/games/rhythm-challenge/rhythm-challenge-thumb.svg',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 280,
     tier: 4,
     category: 'Arcade',
     tagline: 'Hit every beat on time',
-    description: 'Coming soon!',
+    description:
+      'Nine original records, three venues and one crowd to win over. Tap, hold and slide on the beat.',
   },
 ];

@@ -17,6 +17,8 @@ export interface Achievement {
 }
 
 export class AchievementService {
+  /** The most recently initialised service, for dialogs opened without one. */
+  static current: AchievementService | null = null;
   private achievements: Achievement[] = [];
   private unlockedAchievements: Set<string> = new Set();
   private listeners: Array<(achievements: Achievement[]) => void> = [];
@@ -25,6 +27,7 @@ export class AchievementService {
   init(): void {
     this.setupAchievements();
     this.loadProgress();
+    AchievementService.current = this;
   }
 
   private setupAchievements(): void {
