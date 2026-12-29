@@ -88,6 +88,12 @@ gameLoader.registerGame('puzzle-quest', async () => {
   const { PuzzleQuestGame } = await import('./puzzle-quest/PuzzleQuestGame');
   return new PuzzleQuestGame();
 });
+gameLoader.registerGame('target-shooter', async () => {
+  const { TargetShooterGame } = await import(
+    './target-shooter/TargetShooterGame'
+  );
+  return new TargetShooterGame();
+});
 
 gameLoader.registerGame('ice-hockey', async () => {
   const { IceHockeyGame } = await import('./ice-hockey/IceHockeyGame');
