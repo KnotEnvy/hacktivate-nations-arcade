@@ -9,6 +9,7 @@ import { ALL_LEVELS } from '../levels/LevelData';
 import { SECRETS } from '../levels/secrets';
 import { PlatformGame, type Screen } from '../PlatformGame';
 import type { LevelSession } from '../systems/level';
+import type { LifetimeStats } from '../systems/persistence';
 import type { Run } from '../systems/run';
 import { LevelWorld } from '../world/LevelWorld';
 import { DT, findRoute, playerAt, reachDoor, reachPlate, reachPoint, type Spot, type Step } from './navigator';
@@ -20,6 +21,7 @@ interface Internals {
     screen: Screen;
     session: LevelSession | null;
     run: Run;
+    stats: LifetimeStats;
 }
 
 export interface BotOptions {
@@ -27,6 +29,8 @@ export interface BotOptions {
     gemsIn?: number[];
     /** Never draw the blade in the first chamber. */
     pacifist?: boolean;
+    /** Only parry until this many blocks are on record. */
+    parries?: number;
 }
 
 interface Goal {
@@ -51,6 +55,8 @@ export class Bot {
     private strikeWait = 0;
     private stuck = 0;
     private screenFrames = 0;
+    private balked = 0;
+    private passBy = 0;
     private lastScreen: Screen | null = null;
 
     constructor(private readonly options: BotOptions = {}) {
@@ -140,8 +146,20 @@ export class Bot {
         }
         const player = session.player;
         if (!player.isAlive) return;
+        const pit = session.world.traps.find(t => t.type === 'spikes' &&
+            player.right > t.x && player.left < t.x + TILE_SIZE && player.bottom > t.y + 24 && player.top < t.y + TILE_SIZE);
+        if (pit) {
+            // Jump out, towards whichever side is nearer firm ground
+            const beside = (dir: number): boolean => session.world.traps.some(t => t.type === 'spikes' && t.y === pit.y && t.x === pit.x + dir * TILE_SIZE);
+            this.plan = [];
+            this.step = null;
+            this.keys.add(beside(1) && !beside(-1) ? 'ArrowLeft' : 'ArrowRight');
+            if (this.frames % 30 < 24) this.keys.add('KeyC');
+            return;
+        }
 
-        const threat = this.threat(session);
+        this.passBy = Math.max(0, this.passBy - DT);
+        const threat = this.passBy > 0 ? null : this.threat(session);
         if (threat) {
             this.plan = [];
             this.step = null;
@@ -165,11 +183,32 @@ export class Bot {
         return best;
     }
 
+    /** Would a step that way put a boot on spikes or under a blade? */
+    private hazard(session: LevelSession, dir: number): boolean {
+        const p = session.player;
+        const x = p.centerX + dir * 30;
+        return session.world.traps.some(t => t.type !== 'loose_floor' &&
+            x > t.x - 6 && x < t.x + TILE_SIZE + 6 && p.feetY >= t.y - 1 && p.feetY <= t.y + TILE_SIZE + 1);
+    }
+
+    private walkKey(session: LevelSession, dir: number): void {
+        if (!this.hazard(session, dir)) {
+            this.keys.add(dir > 0 ? 'ArrowRight' : 'ArrowLeft');
+            return;
+        }
+        // A stand-off over a pit: stop waiting and jump past
+        this.balked += DT;
+        if (this.balked > 1.5) {
+            this.balked = 0;
+            this.passBy = 3;
+        }
+    }
+
     private fight(session: LevelSession, guard: Guard): void {
         const p = session.player;
         const dx = guard.centerX - p.centerX;
+        const side = dx > 0 ? 1 : -1;
         const toward = dx > 0 ? 'ArrowRight' : 'ArrowLeft';
-        const away = dx > 0 ? 'ArrowLeft' : 'ArrowRight';
         const gap = Math.abs(dx);
         const peaceful = this.options.pacifist === true && session.index === 0;
         const useBlade = p.inventory.hasBlade && !peaceful;
@@ -187,21 +226,22 @@ export class Bot {
             const unblockable = guard.attackVariant === 'bash' || guard.attackVariant === 'charge' || guard.attackVariant === 'spin';
             if (useBlade && !unblockable) {
                 if (swinging || guard.windupProgress > 0.55) this.keys.add('KeyX');
-                if ((p.facingRight ? 1 : -1) !== Math.sign(dx)) this.keys.add(toward);
+                if ((p.facingRight ? 1 : -1) !== side) this.keys.add(toward);
             } else if (gap < 100) {
-                this.keys.add(away);
+                this.walkKey(session, -side);
             }
             return;
         }
-        if ((p.facingRight ? 1 : -1) !== Math.sign(dx) && p.state !== 'attack') {
+        if ((p.facingRight ? 1 : -1) !== side && p.state !== 'attack') {
             this.keys.add(toward);
             return;
         }
         const reach = useBlade ? 40 : 28;
         if (gap > reach) {
-            this.keys.add(toward);
+            this.walkKey(session, side);
             return;
         }
+        if (useBlade && this.state.stats.totalBlocksEver < (this.options.parries ?? 0)) return;
         const open = guard.state === 'stunned' || guard.state === 'recovering' || !guard.isBlocking;
         if (open && this.strikeWait <= 0 && p.state !== 'attack') {
             this.keys.add('KeyZ');
@@ -210,7 +250,7 @@ export class Bot {
     }
 
     private goals(session: LevelSession): Goal[] {
-        const { world, guards, index, player } = session;
+        const { world, guards, index } = session;
         const goals: Goal[] = [];
         for (const plate of world.plates) {
             goals.push({ name: `plate ${plate.color}`, done: () => plate.pressed, reach: () => reachPlate(plate.tileX, plate.tileY) });
@@ -235,7 +275,6 @@ export class Bot {
         } else {
             goals.push({ name: 'door', done: () => false, reach: () => reachDoor(world) });
         }
-        void player;
         return goals;
     }
 
@@ -319,5 +358,3 @@ export class Bot {
         if (intent.guardHeld || intent.guardPressed) this.keys.add('KeyX');
     }
 }
-
-export const tile = (n: number): number => n * TILE_SIZE;
