@@ -101,13 +101,14 @@ export function renderStateScreen(ctx: CanvasRenderingContext2D, hits: UiHits, v
       renderClassSelect(ctx, hits, ALL_CLASS_IDS, drafts.classIndex, id => {
         const known = progression.heroFor(id);
         return known
-          ? { name: known.name, level: known.level, lineage: LINEAGES[known.lineage].name }
+          ? { name: known.name, level: known.level, lineage: LINEAGES[known.lineage].name, line: known.lineage }
           : null;
       });
       break;
     case 'lineageSelect':
       if (drafts.pendingClass) {
-        renderLineageSelect(ctx, hits, ALL_LINEAGE_IDS, drafts.lineageIndex, CLASSES[drafts.pendingClass].name);
+        const { pendingClass } = drafts;
+        renderLineageSelect(ctx, hits, ALL_LINEAGE_IDS, drafts.lineageIndex, CLASSES[pendingClass].name, pendingClass);
       }
       break;
     case 'relic':

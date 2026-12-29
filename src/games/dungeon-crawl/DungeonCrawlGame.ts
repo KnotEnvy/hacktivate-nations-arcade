@@ -1635,6 +1635,7 @@ export class DungeonCrawlGame extends BaseGame {
       drawLastlight(ctx, this.tiles, this.town, live, this.biome, this.gameTime);
     }
     for (const pickup of this.pickupItems) this.tiles.drawPickup(ctx, pickup, this.gameTime);
+    this.tiles.drawFallen(ctx, this.gameTime);
     for (const enemy of this.enemies) this.tiles.drawEnemy(ctx, enemy, this.gameTime);
     if (this.hireling?.alive && !this.inTownWorld()) {
       this.tiles.drawHireling(ctx, this.hireling, this.gameTime); // Wave O
@@ -1644,7 +1645,8 @@ export class DungeonCrawlGame extends BaseGame {
     this.tiles.drawProjectiles(ctx, this.projectiles);
     this.combat.renderEffects(ctx, this.gameTime);
 
-    if (this.state !== 'recap') this.tiles.drawPlayer(ctx, this.player, this.gameTime);
+    if (this.state === 'recap') this.tiles.drawHeroFallen(ctx, this.player, this.gameTime);
+    else this.tiles.drawPlayer(ctx, this.player, this.gameTime);
     this.particles.render(ctx);
     this.floatingText.render(ctx); // Wave L — combat numbers ride world space
     ctx.restore();

@@ -10,11 +10,14 @@ import { STATS } from '../data/stats';
 import type { DraftPick } from '../progression/ProgressionController';
 import { drawChoiceScreen } from '../ui/choiceScreen';
 import type { UiHits } from '../ui/hits';
+import { heroFigure } from './figures/heroes';
 
 export interface RosterLine {
   name: string;
   level: number;
   lineage?: string;
+  /** The bloodline's id, for the likeness. */
+  line?: LineageId;
 }
 
 const PICK_KEYS = 'UP/DOWN choose · SPACE takes it · 1-4';
@@ -44,7 +47,7 @@ export function renderClassSelect(
     }),
     selected,
     detail: {
-      icon: def.icon,
+      portrait: heroFigure(def.id, hero?.line ?? 'human'),
       color: def.color,
       heading: def.name,
       blocks: [
@@ -65,6 +68,7 @@ export function renderLineageSelect(
   ids: readonly LineageId[],
   selected: number,
   className: string,
+  classId: ClassId,
 ): void {
   const def = LINEAGES[ids[selected]];
   const nudge = (id: LineageId): string => {
@@ -85,7 +89,7 @@ export function renderLineageSelect(
     })),
     selected,
     detail: {
-      icon: def.icon,
+      portrait: heroFigure(classId, def.id),
       color: def.color,
       heading: def.name,
       blocks: [
