@@ -23,6 +23,11 @@ export function AccessibleDialog({
   testId,
 }: AccessibleDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  // Parents pass a new function each render; focus must not jump back for it.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -33,7 +38,7 @@ export function AccessibleDialog({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        close.current();
         return;
       }
       if (event.key !== 'Tab' || !dialog) return;
@@ -60,7 +65,7 @@ export function AccessibleDialog({
       document.removeEventListener('keydown', handleKeyDown);
       previousFocus?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div

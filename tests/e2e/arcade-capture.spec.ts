@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -13,12 +13,24 @@ const OUT = path.resolve(process.cwd(), process.env.CAPTURE_OUT ?? '.captures/ar
 const ONLY = (process.env.CAPTURE_GAMES ?? '').split(',').map(s => s.trim()).filter(Boolean);
 const wanted = (id: string) => ONLY.length === 0 || ONLY.includes(id);
 
-const GAMES = [
-  'runner', 'snake', 'minesweeper', 'breakout', 'memory', 'tapdodge',
-  'puzzle', 'color-drop', 'tower-builder', 'mini-golf', 'bubble',
-  'space', 'asteroids', 'frog-hop', 'bowling', 'speed-racer',
-  'platform-adventure', 'dungeon-crawl',
-];
+// Whatever is registered, so a new game is captured without editing a list.
+const registry = fs
+  .readFileSync(path.resolve(process.cwd(), 'src/games/registry.ts'), 'utf8')
+  .replace(/^\s*\/\/.*$/gm, '');
+const GAMES = [...registry.matchAll(/registerGame\('([a-z0-9-]+)'/g)].map(match => match[1]);
+
+// Playwright's default caret hiding edits inputs; done before React hydrates,
+// that shows up as a hydration error (Next's "1 Issue" badge).
+const UNTOUCHED = { caret: 'initial' } as const;
+
+const collectErrors = (page: Page) => {
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  return errors;
+};
 
 for (const id of GAMES.filter(wanted)) {
   test(`frames: ${id}`, async ({ page }) => {
@@ -29,7 +41,7 @@ for (const id of GAMES.filter(wanted)) {
     await page.goto(`/dev/game?game=${id}&seed=1337`);
     await page.waitForFunction(() => window.__gc?.ready === true);
     const canvas = page.locator('[data-testid="game-capture-canvas"]');
-    const shot = (name: string) => canvas.screenshot({ path: path.join(dir, `${name}.png`) });
+    const shot = (name: string) => canvas.screenshot({ path: path.join(dir, `${name}.png`), ...UNTOUCHED });
 
     await page.evaluate(() => (window as any).__gc.step(45)); // eslint-disable-line @typescript-eslint/no-explicit-any
     await shot('1-open');
@@ -51,24 +63,49 @@ for (const id of GAMES.filter(wanted)) {
   });
 }
 
+const SIZES = [
+  ['desktop', { viewport: { width: 1440, height: 900 } }],
+  ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }],
+  ['landscape', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }],
+] as const;
+
 if (wanted('shell')) {
-  for (const [size, viewport] of [
-    ['desktop', { width: 1440, height: 900 }],
-    ['phone', { width: 390, height: 844 }],
-  ] as const) {
-    test(`shell: ${size}`, async ({ page }) => {
-      const dir = path.join(OUT, 'shell');
+  const dir = path.join(OUT, 'shell');
+
+  for (const [size, options] of SIZES) {
+    test(`shell: ${size}`, async ({ browser, baseURL }) => {
       fs.mkdirSync(dir, { recursive: true });
-      await page.setViewportSize(viewport);
+      const context = await browser.newContext({ ...options, baseURL });
+      const page = await context.newPage();
+      const errors = collectErrors(page);
+      const shot = (name: string, fullPage = false) =>
+        page.screenshot({ path: path.join(dir, `${size}-${name}.png`), fullPage, ...UNTOUCHED });
+
       await page.goto('/dev/hub-preview');
       await expect(page.getByTestId('game-library')).toBeVisible();
-      await page.screenshot({ path: path.join(dir, `${size}-hub.png`), fullPage: true });
-      await page.getByRole('button', { name: 'Run shell' }).click();
-      await expect(page.getByTestId('game-shell')).toBeVisible();
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: path.join(dir, `${size}-run.png`) });
+      await page.waitForLoadState('networkidle');
+      await shot('hub', true);
       await page.getByRole('button', { name: 'Sign-in gate' }).click();
-      await page.screenshot({ path: path.join(dir, `${size}-gate.png`) });
+      await shot('gate');
+
+      await page.goto('/dev/play?game=snake&music=0');
+      const shell = page.getByTestId('game-shell');
+      await expect(shell).toHaveAttribute('data-run-state', 'ready');
+      await shot('ready');
+      await page.getByRole('button', { name: 'Start run' }).click();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(900);
+      await shot('playing');
+      await page.keyboard.press('Escape');
+      await expect(shell).toHaveAttribute('data-run-state', 'paused');
+      await shot('paused');
+      await page.getByRole('button', { name: 'End run' }).click();
+      await expect(page.getByTestId('run-results')).toBeVisible();
+      await page.waitForTimeout(1200);
+      await shot('results');
+
+      expect(errors).toEqual([]);
+      await context.close();
     });
   }
 }

@@ -29,25 +29,32 @@ function defaults(): PlayerSettings {
   };
 }
 
+/** Only what the player chose; everything else keeps following the system. */
+let choices: Record<string, unknown> | null = null;
+
+function readChoices(): Record<string, unknown> {
+  if (choices) return choices;
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    choices =
+      raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  } catch {
+    // Unreadable settings fall back to the defaults.
+    choices = {};
+  }
+  return choices;
+}
+
 export function getPlayerSettings(): PlayerSettings {
   if (cached) return cached;
   const base = defaults();
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<
-      string,
-      unknown
-    >;
-    for (const key of ['reducedMotion', 'flashes', 'highContrast'] as const) {
-      if (typeof raw[key] === 'boolean') base[key] = raw[key];
-    }
-    if (
-      typeof raw.screenShake === 'number' &&
-      Number.isFinite(raw.screenShake)
-    ) {
-      base.screenShake = Math.max(0, Math.min(1, raw.screenShake));
-    }
-  } catch {
-    // Unreadable settings fall back to the defaults.
+  const raw = readChoices();
+  for (const key of ['reducedMotion', 'flashes', 'highContrast'] as const) {
+    const value = raw[key];
+    if (typeof value === 'boolean') base[key] = value;
+  }
+  if (typeof raw.screenShake === 'number' && Number.isFinite(raw.screenShake)) {
+    base.screenShake = Math.max(0, Math.min(1, raw.screenShake));
   }
   if (base.reducedMotion) base.screenShake = 0;
   cached = base;
@@ -55,15 +62,27 @@ export function getPlayerSettings(): PlayerSettings {
 }
 
 export function updatePlayerSettings(patch: Partial<PlayerSettings>): void {
-  const next = { ...getPlayerSettings(), ...patch };
-  if (next.reducedMotion) next.screenShake = 0;
-  cached = next;
+  choices = { ...readChoices(), ...patch };
+  cached = null;
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(choices));
   } catch {
     // Private mode: the choice still applies to this visit.
   }
   listeners.forEach(fn => fn());
+}
+
+// Follow the system preference when it changes mid-visit.
+if (
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function'
+) {
+  window
+    .matchMedia('(prefers-reduced-motion: reduce)')
+    ?.addEventListener?.('change', () => {
+      cached = null;
+      listeners.forEach(fn => fn());
+    });
 }
 
 export function onPlayerSettingsChange(fn: () => void): () => void {
@@ -76,4 +95,5 @@ export function onPlayerSettingsChange(fn: () => void): () => void {
 /** For tests. */
 export function resetPlayerSettingsCache(): void {
   cached = null;
+  choices = null;
 }

@@ -127,7 +127,12 @@ export function playRecipe(
       env.disconnect();
       if (--live === 0) tail.disconnect();
     };
-    source.start(t0);
+    // Start noise at a random point so repeats do not sound stamped out.
+    if (layer.wave === 'noise') {
+      (source as AudioBufferSourceNode).start(t0, Math.random() * 0.5);
+    } else {
+      source.start(t0);
+    }
     source.stop(t2 + 0.02);
   }
   return end;

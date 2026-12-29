@@ -102,6 +102,7 @@ export interface Database {
           achievement_id: string;
           progress: number | null;
           unlocked_at: string | null;
+          reward_awarded: number | null;
           updated_at: string;
         };
         Insert: {
@@ -109,6 +110,7 @@ export interface Database {
           achievement_id: string;
           progress?: number | null;
           unlocked_at?: string | null;
+          reward_awarded?: number | null;
           updated_at?: string;
         };
         Update: {
@@ -116,6 +118,7 @@ export interface Database {
           achievement_id?: string;
           progress?: number | null;
           unlocked_at?: string | null;
+          reward_awarded?: number | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -132,6 +135,7 @@ export interface Database {
           progress: number;
           reward: number;
           completed_at: string | null;
+          claimed_at: string | null;
           expires_at: string;
           updated_at: string;
         };
@@ -146,6 +150,7 @@ export interface Database {
           progress?: number;
           reward?: number;
           completed_at?: string | null;
+          claimed_at?: string | null;
           expires_at: string;
           updated_at?: string;
         };
@@ -160,6 +165,7 @@ export interface Database {
           progress?: number;
           reward?: number;
           completed_at?: string | null;
+          claimed_at?: string | null;
           expires_at?: string;
           updated_at?: string;
         };
@@ -183,6 +189,24 @@ export interface Database {
           game_id?: string;
           payload?: Json;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      session_receipts: {
+        Row: {
+          user_id: string;
+          mutation_id: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          mutation_id: string;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          mutation_id?: string;
+          created_at?: string;
         };
         Relationships: [];
       };
@@ -239,6 +263,30 @@ export interface Database {
       };
     };
     Functions: {
+      /** 005. Returns the jsonb described in 005_progression_rewards.sql. */
+      commit_arcade_session: {
+        Args: {
+          _user_id: string;
+          _mutation_id: string;
+          _expected_games_played: number;
+          _game_id: string;
+          _score: number;
+          _reward: number;
+          _bonus_coins: number;
+          _play_seconds: number;
+          _level: number;
+          _experience: number;
+          _stats: Json;
+          _settings: Json;
+          _achievements?: Json;
+          _challenges?: Json;
+        };
+        Returns: Json;
+      };
+      grant_arcade_achievements: {
+        Args: { _user_id: string; _achievements: Json };
+        Returns: Json;
+      };
       commit_trusted_game_session: {
         Args: {
           _user_id: string;

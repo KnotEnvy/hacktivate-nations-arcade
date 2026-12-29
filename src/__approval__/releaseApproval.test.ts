@@ -44,6 +44,7 @@ const EXPECTED_PLAYABLE_GAME_IDS = [
   'minesweeper',
   'platform-adventure',
   'puzzle',
+  'rhythm-challenge',
   'runner',
   'snake',
   'space',
@@ -67,13 +68,15 @@ const speedRacerSession = {
 };
 
 describe('release approval checks', () => {
-  it('keeps the release catalog at the expected 18 playable games and 9 coming-soon games', () => {
+  it('keeps the release catalog at the expected 27 games, playable or coming soon', () => {
     const ids = AVAILABLE_GAMES.map(game => game.id);
 
     expect(new Set(ids).size).toBe(AVAILABLE_GAMES.length);
     expect(AVAILABLE_GAMES).toHaveLength(27);
-    expect(PLAYABLE_GAME_CATALOG).toHaveLength(18);
-    expect(COMING_SOON_GAME_CATALOG).toHaveLength(9);
+    expect(PLAYABLE_GAME_CATALOG).toHaveLength(EXPECTED_PLAYABLE_GAME_IDS.length);
+    expect(COMING_SOON_GAME_CATALOG).toHaveLength(
+      AVAILABLE_GAMES.length - EXPECTED_PLAYABLE_GAME_IDS.length
+    );
   });
 
   it('keeps the registry and playable catalog in sync', () => {
@@ -124,7 +127,7 @@ describe('release approval checks', () => {
     expect(isGameUnlocked('snake', [0], ['snake'])).toBe(true);
     expect(isGameUnlocked('speed-racer', [0, 1, 2], [])).toBe(false);
     expect(isGameUnlocked('speed-racer', [0, 1, 2], ['speed-racer'])).toBe(true);
-    expect(isGameUnlocked(COMING_SOON_GAME_CATALOG[0].id, [0, 1, 2, 3, 4], [COMING_SOON_GAME_CATALOG[0].id])).toBe(false);
+    expect(isGameUnlocked('not-registered', [0, 1, 2, 3, 4], ['not-registered'])).toBe(false);
 
     expect(getTierUnlockCost(0)).toBe(TIER_UNLOCK_COSTS[0]);
     expect(getNextGameUnlockCost(0, 0)).toBe(TIER_GAME_COST_INCREMENTS[0]);
@@ -171,7 +174,7 @@ describe('release approval checks', () => {
     })).toBe(170);
     expect(() =>
       validateTrustedGameSession({
-        gameId: COMING_SOON_GAME_CATALOG[0].id,
+        gameId: 'not-registered',
         score: 100,
         pickups: 1,
       })

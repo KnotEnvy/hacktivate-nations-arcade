@@ -96,6 +96,9 @@ export abstract class BaseGame implements GameModule {
 
   destroy(): void {
     if (this.isRunning) {
+      // Leaving the cabinet is not a defeat: no game-over sting.
+      this.endGameSound = null;
+      this.endGameOutcome = 'abandoned';
       this.endGame();
     }
     this.onDestroy?.();

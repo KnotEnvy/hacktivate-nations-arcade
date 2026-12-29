@@ -3,7 +3,7 @@
 
 import dynamic from 'next/dynamic';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { GameModule } from '@/lib/types';
+import type { GameModule, GameScore } from '@/lib/types';
 import { gameLoader } from '@/games/registry';
 import { CurrencyService } from '@/services/CurrencyService';
 import { ChallengeService, Challenge } from '@/services/ChallengeService';
@@ -26,7 +26,10 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { StatTile } from '@/components/ui/StatTile';
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
 import { useArcadeUnlockState } from '@/hooks/useArcadeUnlockState';
-import { useArcadeSupabaseSync } from '@/hooks/useArcadeSupabaseSync';
+import { useArcadeSupabaseSync, type SyncEvents } from '@/hooks/useArcadeSupabaseSync';
+import { useArcadeRunRecorder } from '@/hooks/useArcadeRunRecorder';
+import { TrustedProgressionRequestError } from '@/services/SupabaseArcadeService';
+import { isDailyMultiplierActive } from '@/lib/challenges';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import {
   PLAYABLE_GAME_CATALOG,
@@ -80,123 +83,6 @@ const ThemedGameCanvas = dynamic(
   { ssr: false }
 );
 
-interface GameEndData {
-  score?: number;
-  coinsEarned?: number;
-  distance?: number;
-  speed?: number;
-  combo?: number;
-  jumps?: number;
-  powerupsUsed?: number;
-  powerupTypesUsed?: string[];
-  linesCleared?: number;
-  level?: number;
-  tetrisCount?: number;
-  uniqueThemes?: number;
-  timePlayedMs?: number;
-  pickups?: number;
-  wave?: number;
-  waves_completed?: number;
-  bosses_defeated?: number;
-  max_stage?: number;
-  enemies_destroyed?: number;
-  powerups_collected?: number;
-  survival_time?: number;
-  totalKills?: number;
-  matches_made?: number;
-  perfect_levels?: number;
-  fast_completion?: number;
-  fast_tables?: number;
-  levels_completed?: number;
-  cells_cleared?: number;
-  games_won?: number;
-  fast_win?: number;
-  bricks_broken?: number;
-  levels_cleared?: number;
-  total_bricks_broken?: number;
-  // Speed Racer
-  van_pickups?: number;
-  powerups_used?: number;
-  sections_cleared?: number;
-  civilians_lost?: number;
-  pacifist_distance?: number;
-  choppers_killed?: number;
-  perfect_sections?: number;
-  unique_sections_visited?: number;
-  shots_fired?: number;
-  // Dungeon Crawl
-  depth?: number;
-  enemies_slain?: number;
-  gold_collected?: number;
-  bosses_slain?: number;
-  relics_collected?: number;
-  rooms_explored?: number;
-  daggers_thrown?: number;
-  mimics_found?: number;
-  perfect_floors?: number;
-  keys_used?: number;
-  potions_used?: number;
-  elites_slain?: number;
-  items_bought?: number;
-  gold_spent?: number;
-  unique_bosses?: number;
-  dashes_used?: number;
-  fighter_depth?: number;
-  thief_depth?: number;
-  cleric_depth?: number;
-  mage_depth?: number;
-  abilities_used?: number;
-  undead_slain?: number;
-  unique_slain?: number;
-  scrolls_used?: number;
-  character_level?: number;
-  xp_earned?: number;
-  levels_gained?: number;
-  boons_chosen?: number;
-  quests_completed?: number;
-  gold_banked?: number;
-  sagas_completed?: number;
-  secrets_found?: number;
-  nests_cleared?: number;
-  spells_learned?: number;
-  spells_cast?: number;
-  items_found?: number;
-  chests_opened?: number;
-  traps_disarmed?: number;
-  foes_routed?: number;
-  curses_suffered?: number;
-  curses_lifted?: number;
-  planes_walked?: number;
-  lords_slain?: number;
-}
-
-const TRUSTED_SESSION_CORE_FIELDS = new Set([
-  'score',
-  'pickups',
-  'coinsEarned',
-  'timePlayedMs',
-]);
-
-const getTrustedSessionMetrics = (gameData: GameEndData): Record<string, number> => {
-  const metrics: Record<string, number> = {};
-
-  Object.entries(gameData as Record<string, unknown>).forEach(([key, value]) => {
-    if (TRUSTED_SESSION_CORE_FIELDS.has(key)) {
-      return;
-    }
-
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
-      metrics[key] = value;
-    }
-  });
-
-  if (Array.isArray(gameData.powerupTypesUsed)) {
-    metrics.powerup_types = gameData.powerupTypesUsed.length;
-  }
-
-  return metrics;
-};
-
 const LOCAL_STORAGE_KEYS = [
   'hacktivate-unlocks-v2',
   'hacktivate-unlocked-tiers',
@@ -226,6 +112,7 @@ export function ArcadeHub() {
   const [audioManager, setAudioManager] = useState<AudioManager | null>(null);
   const audioManagerRef = useRef<AudioManager | null>(null);
   const audioLoadPromiseRef = useRef<Promise<AudioManager> | null>(null);
+  const syncEventsRef = useRef<SyncEvents>({});
   const schedulePlayerSyncRef = useRef<
     (overrides?: { unlockedTiers?: number[]; unlockedGames?: string[] }) => void
   >(() => {});
@@ -356,70 +243,6 @@ export function ArcadeHub() {
     schedulePlayerSync: schedulePlayerSyncAdapter,
   });
 
-  const applyLocalAchievementRewards = useCallback(
-    (achievementIds: string[]) => {
-      achievementIds.forEach(achievementId => {
-        const achievement = achievementService
-          .getAchievements()
-          .find(entry => entry.id === achievementId);
-        if (achievement) {
-          currencyService.addCoins(
-            achievement.reward,
-            `achievement_${achievement.id}`
-          );
-        }
-      });
-    },
-    [achievementService, currencyService]
-  );
-
-  const applyTrustedAchievementUnlocks = useCallback(
-    (achievementIds: string[]) => {
-      if (achievementIds.length === 0) {
-        return;
-      }
-
-      const currentUnlockedIds = achievementService.getUnlockedAchievementIds();
-      const currentUnlockedSet = new Set(currentUnlockedIds);
-      const nextUnlockedIds = Array.from(
-        new Set([...currentUnlockedIds, ...achievementIds])
-      );
-      const newlyUnlockedIds = achievementIds.filter(
-        achievementId => !currentUnlockedSet.has(achievementId)
-      );
-
-      if (newlyUnlockedIds.length === 0) {
-        return;
-      }
-
-      runWhileHydratingRef.current(() => {
-        achievementService.setUnlockedAchievements(
-          nextUnlockedIds.map(id => ({ id }))
-        );
-        userService.updateStats({
-          achievementsUnlocked: nextUnlockedIds.length,
-        });
-      });
-
-      newlyUnlockedIds.forEach(achievementId => {
-        const achievement = achievementService
-          .getAchievements()
-          .find(entry => entry.id === achievementId);
-        if (!achievement) {
-          return;
-        }
-
-        playUiSound('success');
-        addNotification(
-          'achievement',
-          achievement.title,
-          `+${achievement.reward} coins`
-        );
-      });
-    },
-    [achievementService, addNotification, playUiSound, userService]
-  );
-
   const resetLocalState = useCallback(() => {
     runWhileHydratingRef.current(() => {
       LOCAL_STORAGE_KEYS.forEach(key => localStorage.removeItem(key));
@@ -427,7 +250,7 @@ export function ArcadeHub() {
       saveUnlockState([0], Array.from(DEFAULT_UNLOCKED_GAME_IDS), { sync: false });
       challengeService.init();
       achievementService.init();
-      userService.init();
+      userService.resetToDefaults();
       setChallenges(challengeService.getChallenges());
       setCurrentCoins(0);
       setNotifications([]);
@@ -465,9 +288,43 @@ export function ArcadeHub() {
     unlocksRef,
     saveUnlockState,
     resetLocalState,
+    syncEventsRef,
   });
   schedulePlayerSyncRef.current = schedulePlayerSync;
   runWhileHydratingRef.current = runWhileHydrating;
+
+  const {
+    recordRun,
+    applySessionResult,
+    reportRejected,
+    reportProblem,
+    unlockAchievements,
+    problem,
+    dismissProblem,
+  } = useArcadeRunRecorder({
+    session,
+    supabaseService,
+    achievementService,
+    challengeService,
+    currencyService,
+    userService,
+    runWhileHydrating,
+    reconcileTrustedBalance,
+    queueSyncOperation,
+    notify: addNotification,
+    playSound: playUiSound,
+  });
+  const announceUnlockAchievements = useCallback(
+    (ids: string[]) => {
+      unlockAchievements(ids, reward => `+${reward} coins`);
+    },
+    [unlockAchievements]
+  );
+  syncEventsRef.current = {
+    onSessionRecorded: applySessionResult,
+    onSessionRejected: reportRejected,
+    onAchievementsGranted: announceUnlockAchievements,
+  };
 
   useEffect(() => {
     if (!session || isAccountHydrating || !showHub) {
@@ -517,47 +374,8 @@ export function ArcadeHub() {
       userService.updateProfile({ totalCoins: newCoins });
 
       if (delta > 0) {
-        const stats = userService.getStats();
-        const updated = stats.coinsEarned + delta;
-        userService.updateStats({ coinsEarned: updated });
-        achievementService.checkAchievement('total_coins_earned', updated);
-      }
-
-      // Check achievements for total coins on hand
-      const newAchievements = achievementService.checkAchievement('total_coins', newCoins);
-      if (newAchievements.length === 0) {
-        return;
-      }
-
-      newAchievements.forEach(achievement => {
-        playUiSound('success');
-        addNotification('achievement', achievement.title, `+${achievement.reward} coins!`);
-      });
-
-      if (supabaseService && session?.access_token) {
-        void supabaseService
-          .claimAchievements(
-            newAchievements.map(achievement => achievement.id),
-            { accessToken: session.access_token }
-          )
-          .then(result => {
-            reconcileTrustedBalance(result.balance);
-          })
-          .catch(error => {
-            console.warn('Trusted achievement claim failed:', error);
-            queueSyncOperation({
-              kind: 'trusted-achievement-claim',
-              payload: {
-                achievementIds: newAchievements.map(achievement => achievement.id),
-              },
-            });
-            applyLocalAchievementRewards(
-              newAchievements.map(achievement => achievement.id)
-            );
-          });
-      } else {
-        newAchievements.forEach(achievement => {
-          currencyService.addCoins(achievement.reward, `achievement_${achievement.id}`);
+        userService.updateStats({
+          coinsEarned: userService.getStats().coinsEarned + delta,
         });
       }
     });
@@ -567,14 +385,7 @@ export function ArcadeHub() {
     achievementService,
     challengeService,
     currencyService,
-    addNotification,
-    applyLocalAchievementRewards,
-    playUiSound,
     isHydratingRef,
-    reconcileTrustedBalance,
-    queueSyncOperation,
-    session,
-    supabaseService,
     userService,
   ]);
 
@@ -627,6 +438,12 @@ export function ArcadeHub() {
     });
     return unsubscribe;
   }, [challengeService]);
+
+  useEffect(() => {
+    currencyService.setBonusMultiplier(
+      isDailyMultiplierActive(challenges) ? ECONOMY.DAILY_CHALLENGE_MULTIPLIER : 1
+    );
+  }, [challenges, currencyService]);
 
   useEffect(() => {
     const seen = localStorage.getItem('hacktivate-onboarding-shown');
@@ -696,16 +513,28 @@ export function ArcadeHub() {
         // Stop hub rotation and transition to game-specific music
         manager.stopHubMusicRotation();
         manager.playGameMusic(gameId, 'primary', 2.0);
-        
-        // Track game start
-        const gamesPlayed = userService.getStats().gamesPlayed + 1;
-        userService.updateStats({ gamesPlayed });
-        challengeService.updateProgress(gameId, 'games_played', 1);
-        achievementService.checkAchievement('games_played', gamesPlayed);
       }
     } catch (error) {
       console.error('Failed to load game:', error);
     }
+  };
+
+  /**
+   * True when the server answered and refused or could not do the unlock, so it
+   * must not be applied locally. False when it could not be reached at all.
+   */
+  const handleUnlockRefusal = (
+    error: unknown,
+    operation: Parameters<typeof queueSyncOperation>[0]
+  ) => {
+    if (!(error instanceof TrustedProgressionRequestError)) return false;
+    if ([400, 404, 409, 413, 422].includes(error.status)) {
+      reportProblem(error.message);
+    } else {
+      queueSyncOperation(operation);
+      reportProblem('The server is busy. Your unlock will be retried.');
+    }
+    return true;
   };
 
   const handleTierUnlock = async (tier: number, cost: number) => {
@@ -732,12 +561,12 @@ export function ArcadeHub() {
         reconcileTrustedBalance(result.balance);
         saveUnlockState(result.unlockedTiers, result.unlockedGames);
         addNotification('achievement', 'Tier Unlocked!', `Tier ${tier} is now open`);
+        announceUnlockAchievements(result.achievementIds ?? []);
       } catch (error) {
         console.warn('Trusted tier unlock failed:', error);
-        queueSyncOperation({
-          kind: 'trusted-tier-unlock',
-          payload: { tier },
-        });
+        const operation = { kind: 'trusted-tier-unlock' as const, payload: { tier } };
+        if (handleUnlockRefusal(error, operation)) return;
+        queueSyncOperation(operation);
         applyLocalUnlock();
       }
       return;
@@ -763,13 +592,6 @@ export function ArcadeHub() {
         playUiSound('unlock');
         const newGames = [...unlockedGames, gameId];
         saveUnlockState(unlockedTiers, newGames);
-
-        const paidUnlocked = newGames.filter(id => !isDefaultUnlockedGame(id)).length;
-        achievementService.checkAchievement('games_unlocked', paidUnlocked);
-        if (newGames.length >= PLAYABLE_GAME_CATALOG.length) {
-          achievementService.checkAchievement('all_games_unlocked', 1);
-        }
-
         addNotification('achievement', 'Game Unlocked!', `${game.title} is now available`);
       }
     };
@@ -782,22 +604,13 @@ export function ArcadeHub() {
         playUiSound('unlock');
         reconcileTrustedBalance(result.balance);
         saveUnlockState(result.unlockedTiers, result.unlockedGames);
-
-        const paidUnlocked = result.unlockedGames.filter(
-          id => !isDefaultUnlockedGame(id)
-        ).length;
-        achievementService.checkAchievement('games_unlocked', paidUnlocked);
-        if (result.unlockedGames.length >= PLAYABLE_GAME_CATALOG.length) {
-          achievementService.checkAchievement('all_games_unlocked', 1);
-        }
-
         addNotification('achievement', 'Game Unlocked!', `${game.title} is now available`);
+        announceUnlockAchievements(result.achievementIds ?? []);
       } catch (error) {
         console.warn('Trusted game unlock failed:', error);
-        queueSyncOperation({
-          kind: 'trusted-game-unlock',
-          payload: { gameId },
-        });
+        const operation = { kind: 'trusted-game-unlock' as const, payload: { gameId } };
+        if (handleUnlockRefusal(error, operation)) return;
+        queueSyncOperation(operation);
         applyLocalUnlock();
       }
       return;
@@ -810,8 +623,7 @@ export function ArcadeHub() {
     applyLocalUnlock();
   };
 
-  const handleBackToHub = () => {
-    playUiSound('click');
+  const leaveGame = () => {
     // Leaving a game is a natural save point — mirror any changed local
     // save (e.g. the Dungeon Crawl roster) to the cloud.
     if (selectedGameId) {
@@ -828,331 +640,29 @@ export function ArcadeHub() {
     }
   };
 
-  const handleChallengeComplete = useCallback(
-    (challenge: Challenge) => {
-      if (!session) {
-        setShowAuthModal(true);
-        return;
+  const handleBackToHub = () => {
+    playUiSound('click');
+    // Leaving mid-run records it, exactly as "End run" would.
+    const game = currentGame;
+    if (selectedGameId && game?.finishRun && !game.isGameOver?.()) {
+      if ((game.getScore?.().timePlayedMs ?? 0) > 0) {
+        game.finishRun();
+        const result = game.getScore?.();
+        if (result) recordRun(selectedGameId, result);
       }
+    }
+    leaveGame();
+  };
 
-      const applyDailyChallengeBonus = () => {
-        if (!challengeService.areAllDailyChallengesCompleted()) {
-          return;
-        }
-
-        playUiSound('powerup');
-        currencyService.setBonusMultiplier(ECONOMY.DAILY_CHALLENGE_MULTIPLIER);
-        addNotification(
-          'challenge',
-          'All Daily Challenges Complete!',
-          `Coins are now multiplied by ${ECONOMY.DAILY_CHALLENGE_MULTIPLIER}x`
-        );
-      };
-
-      if (supabaseService && session?.access_token) {
-        void supabaseService
-          .claimChallenge(challenge.id, challenge.progress, {
-            accessToken: session.access_token,
-          })
-          .then(result => {
-            playUiSound('success');
-            addNotification(
-              'challenge',
-              'Challenge Complete!',
-              `${challenge.title} - +${result.rewardAwarded} coins`
-            );
-            reconcileTrustedBalance(result.balance);
-            if (!result.alreadyClaimed) {
-              const current = userService.getStats().challengesCompleted;
-              userService.updateStats({ challengesCompleted: current + 1 });
-            }
-            applyDailyChallengeBonus();
-          })
-          .catch(error => {
-            console.warn('Trusted challenge claim failed:', error);
-            queueSyncOperation({
-              kind: 'trusted-challenge-claim',
-              payload: {
-                challengeId: challenge.id,
-                progress: challenge.progress,
-              },
-            });
-            const current = userService.getStats().challengesCompleted;
-            const modifiers = userService.getPerkModifiers();
-            const reward = Math.floor(
-              challenge.reward * modifiers.challengeRewardMultiplier
-            );
-            playUiSound('success');
-            addNotification(
-              'challenge',
-              'Challenge Complete!',
-              `${challenge.title} - +${reward} coins`
-            );
-            currencyService.addCoins(reward, `challenge_${challenge.id}`);
-            userService.updateStats({ challengesCompleted: current + 1 });
-            applyDailyChallengeBonus();
-          });
-        return;
-      }
-
-      queueSyncOperation({
-        kind: 'trusted-challenge-claim',
-        payload: {
-          challengeId: challenge.id,
-          progress: challenge.progress,
-        },
-      });
-      const current = userService.getStats().challengesCompleted;
-      const modifiers = userService.getPerkModifiers();
-      const reward = Math.floor(
-        challenge.reward * modifiers.challengeRewardMultiplier
-      );
-      playUiSound('success');
-      addNotification(
-        'challenge',
-        'Challenge Complete!',
-        `${challenge.title} - +${reward} coins`
-      );
-      currencyService.addCoins(reward, `challenge_${challenge.id}`);
-      userService.updateStats({ challengesCompleted: current + 1 });
-      applyDailyChallengeBonus();
-    },
-    [
-      addNotification,
-      challengeService,
-      currencyService,
-      playUiSound,
-      queueSyncOperation,
-      reconcileTrustedBalance,
-      session,
-      supabaseService,
-      userService,
-    ]
-  );
-
-  // Track completed challenges even when the DailyChallenges
-  // component isn't mounted by subscribing at the hub level.
-  useEffect(() => {
-    const unsubscribe = challengeService.onChallengeCompleted(
-      handleChallengeComplete
-    );
-    return unsubscribe;
-  }, [challengeService, handleChallengeComplete]);
-
-  const handleGameEnd = (gameData?: GameEndData) => {
+  const handleGameEnd = (gameData?: GameScore) => {
     if (!gameData || !selectedGameId) return;
     if (!session?.access_token || !supabaseService) {
       setShowAuthModal(true);
-      handleBackToHub();
+      leaveGame();
       return;
     }
-    
-    const stats = userService.getStats();
-    const profile = userService.getProfile();
-    const previousLevel = profile.level;
-    const modifiers = userService.getPerkModifiers();
-    
-    // Calculate experience gained
-    const baseExperience = Math.floor((gameData.score || 0) / 10) + (gameData.coinsEarned || 0);
-    const experienceGained = Math.floor(baseExperience * modifiers.xpMultiplier);
-    const levelResult = userService.addExperience(experienceGained);
-    
-    if (levelResult.leveledUp) {
-      playUiSound('powerup');
-      addNotification('levelup', 'Level Up!', `You reached level ${levelResult.newLevel}!`);
 
-      const unlockedPerks = UserService.getNewPerks(previousLevel, levelResult.newLevel);
-      unlockedPerks.forEach((perk) => {
-        addNotification('levelup', `Perk Unlocked: ${perk.name}`, perk.description);
-      });
-
-      const unlockedMilestones = UserService.getNewMilestones(previousLevel, levelResult.newLevel);
-      unlockedMilestones.forEach((milestone) => {
-        addNotification('levelup', milestone.title, milestone.description);
-        currencyService.addCoins(milestone.bonusCoins, `milestone_level_${milestone.level}`);
-      });
-    }
-    
-    // Update user stats
-    const totalCoinsEarned = stats.coinsEarned + (gameData.coinsEarned || 0);
-    const newStats = {
-      totalDistance: Math.max(stats.totalDistance, gameData.distance || 0),
-      maxSpeed: Math.max(stats.maxSpeed, gameData.speed || 0),
-      maxCombo: Math.max(stats.maxCombo, gameData.combo || 0),
-      totalJumps: stats.totalJumps + (gameData.jumps || 0),
-      powerupsUsed: stats.powerupsUsed + (gameData.powerupsUsed || 0),
-      coinsEarned: totalCoinsEarned
-    };
-    userService.updateStats(newStats);
-    const updatedStats = userService.getStats();
-    
-    // Update play time
-    const playTimeSeconds = Math.floor((gameData.timePlayedMs || 0) / 1000);
-    userService.updateProfile({ 
-      totalPlayTime: profile.totalPlayTime + playTimeSeconds 
-    });
-    
-    // Update challenges
-    if (selectedGameId === 'runner') {
-      challengeService.updateProgress('runner', 'distance', gameData.distance || 0);
-      challengeService.updateProgress('runner', 'speed', gameData.speed || 0);
-      challengeService.updateProgress('runner', 'coins_collected', gameData.pickups || 0);
-      challengeService.updateProgress('runner', 'combo', gameData.combo || 0);
-      challengeService.updateProgress('runner', 'powerups_used', gameData.powerupsUsed || 0);
-    }
-    if (selectedGameId === 'speed-racer') {
-      challengeService.updateProgress('speed-racer', 'distance', gameData.distance || 0);
-      challengeService.updateProgress('speed-racer', 'speed', gameData.speed || 0);
-      challengeService.updateProgress('speed-racer', 'combo', gameData.combo || 0);
-      challengeService.updateProgress('speed-racer', 'enemies_destroyed', gameData.enemies_destroyed || 0);
-      challengeService.updateProgress('speed-racer', 'powerups_used', gameData.powerups_used || 0);
-      challengeService.updateProgress('speed-racer', 'van_pickups', gameData.van_pickups || 0);
-      challengeService.updateProgress('speed-racer', 'sections_cleared', gameData.sections_cleared || 0);
-    }
-    
-    // Cross-game challenges
-    challengeService.updateProgress('', 'score', gameData.score || 0);
-    challengeService.updateProgress('', 'coins_earned', gameData.coinsEarned || 0);
-    challengeService.updateProgress('', 'time_played', playTimeSeconds);
-    
-    // Check achievements and handle rewards
-    const survivalSeconds = Math.floor((gameData.timePlayedMs || 0) / 1000);
-
-    const newlyUnlocked = [
-      ...achievementService.checkAchievement('distance', gameData.distance || 0, selectedGameId),
-      ...achievementService.checkAchievement('max_speed', gameData.speed || 0, selectedGameId),
-      ...achievementService.checkAchievement('max_combo', gameData.combo || 0, selectedGameId),
-      ...achievementService.checkAchievement(
-        'total_playtime',
-        profile.totalPlayTime + playTimeSeconds
-      ),
-      ...achievementService.checkAchievement('total_coins_earned', totalCoinsEarned),
-      ...achievementService.checkAchievement('jumps', gameData.jumps || 0, selectedGameId),
-      ...achievementService.checkAchievement('total_jumps', updatedStats.totalJumps),
-      ...achievementService.checkAchievement('powerups_total', updatedStats.powerupsUsed),
-      ...(gameData.powerupTypesUsed
-        ? achievementService.checkAchievement(
-            'powerup_types',
-            gameData.powerupTypesUsed.length,
-            selectedGameId
-          )
-        : []),
-      ...achievementService.checkAchievement('lines_cleared', gameData.linesCleared || 0, selectedGameId),
-      ...achievementService.checkAchievement('puzzle_level', gameData.level || 0, selectedGameId),
-      ...achievementService.checkAchievement('score', gameData.score || 0, selectedGameId),
-      ...achievementService.checkAchievement('tetris_count', gameData.tetrisCount || 0, selectedGameId),
-      ...achievementService.checkAchievement('unique_themes', gameData.uniqueThemes || 0, selectedGameId),
-      ...achievementService.checkAchievement('games_played', updatedStats.gamesPlayed),
-      ...(selectedGameId === 'space'
-        ? [
-            ...achievementService.checkAchievement('waves_completed', gameData.waves_completed || gameData.wave || 0, selectedGameId),
-            ...achievementService.checkAchievement('bosses_defeated', gameData.bosses_defeated || 0, selectedGameId),
-            ...achievementService.checkAchievement('max_stage', gameData.max_stage || gameData.level || 0, selectedGameId),
-            ...achievementService.checkAchievement('enemies_destroyed', gameData.enemies_destroyed || gameData.totalKills || 0, selectedGameId),
-            ...achievementService.checkAchievement('powerups_collected', gameData.powerups_collected || 0, selectedGameId),
-            ...achievementService.checkAchievement('survival_time', survivalSeconds, selectedGameId),
-          ]
-        : []),
-      ...(selectedGameId === 'memory'
-        ? [
-            ...achievementService.checkAchievement('matches_made', gameData.matches_made || 0, selectedGameId),
-            ...achievementService.checkAchievement('perfect_levels', gameData.perfect_levels || 0, selectedGameId),
-            ...(gameData.fast_completion ? achievementService.checkAchievement('fast_completion', gameData.fast_completion, selectedGameId) : []),
-            ...achievementService.checkAchievement('fast_tables', gameData.fast_tables || 0, selectedGameId),
-            ...achievementService.checkAchievement('levels_completed', gameData.levels_completed || 0, selectedGameId),
-          ]
-        : []),
-      ...(selectedGameId === 'breakout'
-        ? [
-            ...achievementService.checkAchievement('bricks_broken', gameData.bricks_broken || 0, selectedGameId),
-            ...achievementService.checkAchievement('levels_cleared', gameData.levels_cleared || 0, selectedGameId),
-            ...achievementService.checkAchievement('powerups_collected', gameData.powerups_collected || 0, selectedGameId),
-            ...achievementService.checkAchievement('total_bricks_broken', gameData.total_bricks_broken || 0, selectedGameId),
-          ]
-        : []),
-      ...(selectedGameId === 'minesweeper'
-        ? [
-            ...achievementService.checkAchievement('cells_cleared', gameData.cells_cleared || 0, selectedGameId),
-            ...achievementService.checkAchievement('games_won', gameData.games_won || 0, selectedGameId),
-            ...(gameData.fast_win
-              ? achievementService.checkAchievement('fast_win', gameData.fast_win, selectedGameId)
-              : []),
-          ]
-        : []),
-      ...(selectedGameId === 'speed-racer'
-        ? [
-            ...achievementService.checkAchievement('enemies_destroyed', gameData.enemies_destroyed || 0, selectedGameId),
-            ...achievementService.checkAchievement('van_pickups', gameData.van_pickups || 0, selectedGameId),
-            ...achievementService.checkAchievement('powerups_used', gameData.powerups_used || 0, selectedGameId),
-            ...achievementService.checkAchievement('sections_cleared', gameData.sections_cleared || 0, selectedGameId),
-            ...achievementService.checkAchievement('pacifist_distance', gameData.pacifist_distance || 0, selectedGameId),
-            ...achievementService.checkAchievement('perfect_sections', gameData.perfect_sections || 0, selectedGameId),
-            ...achievementService.checkAchievement('choppers_killed', gameData.choppers_killed || 0, selectedGameId),
-            ...achievementService.checkAchievement('unique_sections_visited', gameData.unique_sections_visited || 0, selectedGameId),
-          ]
-        : [])
-    ];
-
-    const trustedAchievementIds: string[] = [];
-    newlyUnlocked.forEach((achievement) => {
-      playUiSound('success');
-      addNotification(
-        'achievement',
-        achievement.title,
-        `+${achievement.reward} coins`
-      );
-      trustedAchievementIds.push(achievement.id);
-    });
-
-    if (newlyUnlocked.length > 0) {
-      const current = userService.getStats().achievementsUnlocked;
-      userService.updateStats({ achievementsUnlocked: current + newlyUnlocked.length });
-    }
-
-    const trustedSessionMetrics = getTrustedSessionMetrics(gameData);
-
-    // Persist score and economy-sensitive rewards through the trusted server path.
-    void (async () => {
-      const clientMutationId =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-      try {
-        const sessionResult = await supabaseService.recordTrustedGameSession(
-          {
-            gameId: selectedGameId,
-            score: gameData.score || 0,
-            pickups: gameData.pickups || 0,
-            timePlayedMs: gameData.timePlayedMs || 0,
-            metrics: trustedSessionMetrics,
-            clientMutationId,
-          },
-          {
-            accessToken: session.access_token,
-          }
-        );
-        reconcileTrustedBalance(sessionResult.balance);
-        applyTrustedAchievementUnlocks(sessionResult.achievementIds ?? []);
-      } catch (error) {
-        console.warn('Trusted session sync failed:', error);
-        queueSyncOperation({
-          kind: 'trusted-session-record',
-          payload: {
-            gameId: selectedGameId,
-            score: gameData.score || 0,
-            pickups: gameData.pickups || 0,
-            timePlayedMs: gameData.timePlayedMs || 0,
-            metrics: trustedSessionMetrics,
-            clientMutationId,
-          },
-        });
-        if (trustedAchievementIds.length > 0) {
-          applyLocalAchievementRewards(trustedAchievementIds);
-        }
-      }
-    })();
-
+    recordRun(selectedGameId, gameData);
     // A finished session is a save point for games with cloud-synced saves.
     pushGameSave(selectedGameId);
   };
@@ -1259,8 +769,8 @@ export function ArcadeHub() {
             <CompactPlayerBadge
               userService={userService}
               onOpenProfile={() => {
-                playUiSound('click');
-                setShowHub(true);
+                if (currentGame) handleBackToHub();
+                else playUiSound('click');
                 setActiveTab('profile');
               }}
             />
@@ -1301,6 +811,17 @@ export function ArcadeHub() {
       />
 
       <main className="mx-auto max-w-7xl" data-testid="arcade-hub">
+        {problem && (
+          <div
+            role="alert"
+            className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-3 rounded-control border border-bad/30 bg-bad-dim px-4 py-3 text-sm text-bad"
+          >
+            <span>{problem}</span>
+            <Button size="sm" variant="ghost" onClick={dismissProblem}>
+              Dismiss
+            </Button>
+          </div>
+        )}
         {showAccountLoading ? (
           <AccountLoading />
         ) : showAuthUnavailable ? (

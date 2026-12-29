@@ -26,6 +26,9 @@ export type IconName =
   | 'more'
   | 'help'
   | 'audio'
+  | 'muted'
+  | 'expand'
+  | 'shrink'
   | 'sparkle'
   | 'clock'
   | 'cloud'
@@ -126,6 +129,14 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="M14.8 9.4a3.6 3.6 0 0 1 0 5.2M17.4 6.8a7.2 7.2 0 0 1 0 10.4" />
     </>
   ),
+  muted: (
+    <>
+      <path d="M11 5.5 6.8 9H4.2v6h2.6L11 18.5v-13Z" />
+      <path d="m15 9.5 5 5M20 9.5l-5 5" />
+    </>
+  ),
+  expand: <path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15" />,
+  shrink: <path d="M4.5 9H9V4.5M19.5 9H15V4.5M4.5 15H9v4.5M19.5 15H15v4.5" />,
   sparkle: (
     <path d="m12 4 1.7 4.6L18.5 10l-4.8 1.4L12 16l-1.7-4.6L5.5 10l4.8-1.4L12 4Z" />
   ),
