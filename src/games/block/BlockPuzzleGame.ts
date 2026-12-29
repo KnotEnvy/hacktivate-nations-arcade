@@ -1,877 +1,672 @@
-// src/games/puzzle/BlockPuzzleGame.ts
+// Block Puzzle: seven shapes of backlit glass in a lacquered cabinet. This
+// class runs the cabinet's screens and turns input into commands; the rules
+// live in logic/, the pictures in render/.
+
+import { createRng } from '@/games/shared/fx/juice';
 import { BaseGame } from '@/games/shared/BaseGame';
-import { GameManifest, GameScore } from '@/lib/types';
-import { Vector2 } from '@/games/shared/utils/Vector2';
-import { EnvironmentSystem, EnvironmentTheme } from './systems/EnvironmentSystem';
-import { ComboSystem } from './systems/ComboSystem';
-import { ParticleSystem } from './systems/ParticleSystem';
-import { ScreenShake } from './systems/ScreenShake';
+import { PressTracker } from '@/games/shared/input/PressTracker';
+import { displayFont, sansFont } from '@/games/shared/hud/canvasUi';
+import type { GameManifest } from '@/lib/types';
+import { SFX, type SfxName } from './audio/sfx';
+import { AutoRepeat } from './input/autoRepeat';
+import { Gestures, type Gesture } from './input/gestures';
+import { COLS, stackHeight } from './logic/board';
+import {
+  MODE_IDS,
+  MODES,
+  dailyKey,
+  sprintBonus,
+  type ModeId,
+} from './logic/modes';
+import { Round, type Command, type RoundEvent } from './logic/round';
+import { Backdrop } from './render/backdrop';
+import { Fx } from './render/fx';
+import { clock, drawHud } from './render/hud';
+import {
+  CHANGE_MODE,
+  MODE_CARDS,
+  drawMenu,
+  drawReady,
+  drawSummary,
+  inRect,
+  type Summary,
+} from './render/screens';
+import { INK, LEFT, MOODS, WELL, moodIndex } from './render/theme';
+import { Tiles } from './render/tiles';
+import { WellView, cellX, cellY, type WellLook } from './render/well';
+import { createBlockSave, parseBlockSave, type BlockSave } from './state/save';
 
-type BlockColor = 'red' | 'blue' | 'green' | 'yellow' | 'purple' | 'orange' | 'cyan';
-type GameState = 'playing' | 'paused' | 'gameOver' | 'lineClearing' | 'dying';
+export type BlockState = 'menu' | 'ready' | 'playing' | 'ending' | 'over';
+type Finish = 'topOut' | 'time' | 'sprint';
 
-interface Block {
-  color: BlockColor;
-  locked: boolean;
-}
-
-interface FallingPiece {
-  shapeName: keyof typeof PIECE_SHAPES; // <-- ADD THIS LINE
-  shape: boolean[][];
-  color: BlockColor;
-  position: Vector2;
-  rotation: number;
-}
-
-// Tetris-like piece shapes
-const PIECE_SHAPES = {
-  I: [[true, true, true, true]],
-  O: [[true, true], [true, true]],
-  T: [[false, true, false], [true, true, true]],
-  S: [[false, true, true], [true, true, false]],
-  Z: [[true, true, false], [false, true, true]],
-  J: [[true, false, false], [true, true, true]],
-  L: [[false, false, true], [true, true, true]]
+const READY_TIME = 0.9;
+const ENDING_TIME = 1.6;
+const DANGER_HEIGHT = 15;
+const LEFT_KEYS = ['ArrowLeft', 'KeyA'] as const;
+const RIGHT_KEYS = ['ArrowRight', 'KeyD'] as const;
+const SOFT_KEYS = ['ArrowDown', 'KeyS'] as const;
+const CW_KEYS = ['ArrowUp', 'KeyW', 'KeyX'] as const;
+const HOLD_KEYS = ['KeyC', 'ShiftLeft', 'ShiftRight'] as const;
+const MODE_KEYS = ['KeyM', 'Backspace'] as const;
+const CODES = [
+  ...LEFT_KEYS,
+  ...RIGHT_KEYS,
+  ...SOFT_KEYS,
+  ...CW_KEYS,
+  ...HOLD_KEYS,
+  ...MODE_KEYS,
+  'KeyZ',
+  'Space',
+  'Enter',
+];
+const HOLD_AREA = { x: LEFT.x, y: 16, w: LEFT.w, h: 118 };
+const ROW_NAMES = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'PRISM'];
+const GESTURE_COMMAND: Record<Gesture, Command> = {
+  left: 'left',
+  right: 'right',
+  soft: 'sink',
+  turn: 'cw',
+  drop: 'drop',
+  hold: 'hold',
 };
-
-const COLORS: BlockColor[] = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'cyan'];
 
 export class BlockPuzzleGame extends BaseGame {
   manifest: GameManifest = {
     id: 'puzzle',
     title: 'Block Puzzle',
     thumbnail: '/games/puzzle/puzzle-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 75,
-    tier: 1, // Unlocked at 2000 coins
-    description: 'Drop and arrange falling blocks to clear lines!'
+    tier: 1,
+    description:
+      'Stack panes of backlit glass. Hold, twist and chain your clears across four modes.',
   };
 
-  // Game board
-  private boardWidth: number = 10;
-  private boardHeight: number = 20;
-  private board: (Block | null)[][] = [];
-  private blockSize: number = 27; // scaled down so board fits default canvas
-  
-  // Game state
-  private currentPiece: FallingPiece | null = null;
-  private nextPiece: FallingPiece | null = null;
-  private gameState: GameState = 'playing';
-  private level: number = 1;
-  private linesCleared: number = 0;
-  private dropTimer: number = 0;
-  private dropInterval: number = 1000; // ms
-  private lastDropTime: number = 0;
+  protected renderBaseHud = false;
 
-  // Timed mode
-  private timeLimit: number = 120; // seconds
-  private timeRemaining: number = 120;
-
-  private environmentSystem: EnvironmentSystem = new EnvironmentSystem();
-  private comboSystem: ComboSystem = new ComboSystem();
-  private particleSystem: ParticleSystem = new ParticleSystem();
-  private screenShake: ScreenShake = new ScreenShake();
-  private maxCombo: number = 0;
-  private tetrisCount: number = 0;
-  private themesEncountered: Set<EnvironmentTheme> = new Set();
-
-  // Death animation
-  private deathTimer: number = 0;
-  private readonly deathDuration: number = 2.0;
-
-  // Board position (used for particles)
-  private readonly boardX: number = 80;
-  private readonly boardY: number = 50;
-  
-  // Input handling
-  private inputCooldown: { [key: string]: number } = {};
-  private inputDelay: number = 150; // ms
-  private readonly SOFT_DROP_DELAY = 50;
-  private holdPiece: FallingPiece | null = null;
-  private hasSwappedThisTurn: boolean = false;
-
-  
-  // Visual effects
-  private clearingLines: number[] = [];
-  private clearAnimationTime: number = 0;
-  private clearAnimationDuration: number = 500; // ms
-  
-  // Scoring
-  private scoreMultipliers = {
-    single: 100,
-    double: 300,
-    triple: 500,
-    tetris: 800
-  };
-    private readonly WALL_KICK_TESTS: Vector2[] = [
-    new Vector2(0, 0),   // No kick (initial test)
-    new Vector2(-1, 0),  // Kick left 1
-    new Vector2(1, 0),   // Kick right 1
-    new Vector2(0, 1),   // Kick down 1 (useful for floor kicks)
-    new Vector2(-1, 1),  //
-    new Vector2(1, 1),   //
-    ];
-
+  private gameState: BlockState = 'menu';
+  private mode: ModeId = 'climb';
+  private selected = 0;
+  private round: Round | null = null;
+  private readonly tracker = new PressTracker();
+  private readonly repeat = new AutoRepeat();
+  private readonly gestures = new Gestures();
+  private readonly tiles = new Tiles();
+  private readonly wellView = new WellView(this.tiles);
+  private backdrop = new Backdrop();
+  private readonly fx = new Fx();
+  private store = createBlockSave();
+  private save: BlockSave = parseBlockSave(null);
+  private readonly moods = new Set<number>();
+  private today = 0;
+  private time = 0;
+  private played = 0;
+  private readyLeft = 0;
+  private ending = 0;
+  private finish: Finish | null = null;
+  private scorePulse = 0;
+  private banner = 0;
+  private beat = 0;
+  private touch = false;
+  /** False until one frame has been sampled, so a held key is not a press. */
+  private armed = false;
+  private lastMouse = { x: -1, y: -1 };
 
   protected onInit(): void {
-    // Initialize empty board
-    this.board = Array(this.boardHeight).fill(null).map(() =>
-      Array(this.boardWidth).fill(null)
-    );
-    
-    // Create first pieces
-    this.currentPiece = this.generateRandomPiece();
-    this.nextPiece = this.generateRandomPiece();
-    
-    // Position current piece at top center
-    if (this.currentPiece) {
-      this.currentPiece.position = new Vector2(
-        Math.floor(this.boardWidth / 2) - 1,
-        0
-      );
-    }
-    
-    this.lastDropTime = Date.now();
-    this.timeRemaining = this.timeLimit;
-    this.comboSystem.reset();
-    this.environmentSystem.updateTheme(this.level);
-    this.tetrisCount = 0;
-    this.themesEncountered = new Set([this.environmentSystem.getCurrentTheme()]);
+    this.endGameSound = null;
+    this.store = createBlockSave();
+    this.save = this.store.load();
+    this.today = dailyKey(new Date());
+    this.touch =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    this.mode = this.save.lastMode;
+    this.selected = MODE_IDS.indexOf(this.mode);
+    this.toMenu();
   }
 
   protected onUpdate(dt: number): void {
-    // Update visual systems always
-    this.particleSystem.update(dt);
-    this.screenShake.update(dt);
-
-    if (this.gameState === 'gameOver') return;
-
-    // Handle dying state
-    if (this.gameState === 'dying') {
-      this.deathTimer += dt;
-      if (this.deathTimer >= this.deathDuration) {
-        this.gameState = 'gameOver';
-        this.endGame();
-      }
+    this.tracker.update(this.services.input, CODES, dt);
+    if (this.tracker.isTouch()) this.touch = true;
+    this.time += dt;
+    this.scorePulse = Math.max(0, this.scorePulse - dt * 4);
+    this.banner = Math.max(0, this.banner - dt);
+    this.backdrop.update(dt);
+    this.fx.update(dt);
+    if (!this.armed) {
+      this.armed = true;
       return;
     }
+    if (this.gameState === 'menu') this.updateMenu();
+    else if (this.gameState === 'ready') this.updateReady(dt);
+    else if (this.gameState === 'playing') this.updatePlaying(dt);
+    else if (this.gameState === 'ending') this.updateEnding(dt);
+  }
 
-    const currentTime = Date.now();
+  private sfx(name: SfxName, rate = 1, volume = 1, pan = 0): void {
+    this.services.audio.playSfx(SFX[name], { rate, volume, pan });
+  }
 
-    // Update timer for challenge mode
-    this.timeRemaining -= dt;
-    if (this.timeRemaining <= 0) {
-      this.triggerGameOver();
+  private pressed(codes: readonly string[]): boolean {
+    return this.tracker.anyJustPressed(codes);
+  }
+
+  private down(codes: readonly string[]): boolean {
+    return codes.some(code => this.tracker.isDown(code));
+  }
+
+  private tappedIn(rect: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }): boolean {
+    return (
+      this.tracker.pointerJustReleased() &&
+      inRect(this.tracker.pointerDownPosition(), rect) &&
+      inRect(this.tracker.pointerPosition(), rect)
+    );
+  }
+
+  private toMenu(): void {
+    this.gameState = 'menu';
+    this.round = null;
+    this.gestures.cancel();
+    this.fx.reset();
+    this.backdrop.set(0);
+  }
+
+  private updateMenu(): void {
+    let next = this.selected;
+    if (this.pressed(LEFT_KEYS) || this.pressed(RIGHT_KEYS)) next ^= 1;
+    if (this.pressed(['ArrowUp', 'KeyW']) || this.pressed(SOFT_KEYS)) next ^= 2;
+    const mouse = this.services.input.getMousePosition();
+    const moved = mouse.x !== this.lastMouse.x || mouse.y !== this.lastMouse.y;
+    this.lastMouse = mouse;
+    MODE_CARDS.forEach((card, i) => {
+      if (moved && inRect(mouse, card)) next = i;
+    });
+    if (next !== this.selected) {
+      this.selected = next;
+      this.sfx('move');
+    }
+    const tapped = MODE_CARDS.findIndex(card => this.tappedIn(card));
+    if (tapped >= 0) this.choose(MODE_IDS[tapped]);
+    else if (this.pressed(['Space', 'Enter']))
+      this.choose(MODE_IDS[this.selected]);
+  }
+
+  private choose(mode: ModeId): void {
+    this.mode = mode;
+    this.selected = MODE_IDS.indexOf(mode);
+    this.save.lastMode = mode;
+    this.store.store(this.save);
+    this.sfx('choose');
+    this.begin();
+  }
+
+  private begin(): void {
+    this.today = dailyKey(new Date());
+    const seed =
+      this.mode === 'daily' ? this.today : Math.floor(Math.random() * 2 ** 31);
+    this.round = new Round(createRng(seed));
+    this.gameState = 'ready';
+    this.readyLeft = READY_TIME;
+    this.played = 0;
+    this.ending = 0;
+    this.finish = null;
+    this.score = 0;
+    this.pickups = 0;
+    this.banner = 0;
+    this.moods.clear();
+    this.moods.add(0);
+    this.fx.reset();
+    this.backdrop.set(0);
+    this.repeat.reset();
+    this.gestures.cancel();
+    this.sfx('tick');
+  }
+
+  private wantsMenu(): boolean {
+    return this.pressed(MODE_KEYS);
+  }
+
+  private updateReady(dt: number): void {
+    if (this.wantsMenu() || this.tappedIn(CHANGE_MODE)) {
+      this.toMenu();
       return;
     }
+    // A direction held through the countdown arrives already charged.
+    this.repeat.update(dt, this.down(LEFT_KEYS), this.down(RIGHT_KEYS));
+    this.readyLeft -= dt;
+    if (this.readyLeft > 0) return;
+    this.gameState = 'playing';
+    this.sfx('go');
+    this.react(this.round!.start());
+  }
 
-    // Update combo timer
-    this.comboSystem.update(dt);
-    
-    // Handle line clearing animation
-    if (this.gameState === 'lineClearing') {
-      this.clearAnimationTime += dt * 1000;
-      if (this.clearAnimationTime >= this.clearAnimationDuration) {
-        this.completeLineClear();
-      }
+  private commands(dt: number): Command[] {
+    const out: Command[] = [];
+    const steps = this.repeat.update(
+      dt,
+      this.down(LEFT_KEYS),
+      this.down(RIGHT_KEYS)
+    );
+    for (let i = 0; i < Math.abs(steps); i++) {
+      out.push(steps < 0 ? 'left' : 'right');
+    }
+    if (this.pressed(CW_KEYS) || this.tracker.rightJustPressed()) {
+      out.push(this.tracker.rightJustPressed() ? 'ccw' : 'cw');
+    }
+    if (this.tracker.justPressed('KeyZ')) out.push('ccw');
+    if (this.pressed(HOLD_KEYS)) out.push('hold');
+    if (this.tracker.justPressed('Space')) out.push('drop');
+
+    const at = this.tracker.pointerPosition();
+    const gestures: Gesture[] = [];
+    if (this.tracker.pointerJustPressed()) {
+      if (inRect(at, HOLD_AREA)) out.push('hold');
+      else this.gestures.down(at.x, at.y, this.time);
+    }
+    if (this.tracker.pointerDown()) {
+      gestures.push(...this.gestures.move(at.x, at.y, this.time));
+    } else if (this.tracker.pointerJustReleased()) {
+      gestures.push(...this.gestures.move(at.x, at.y, this.time));
+      gestures.push(...this.gestures.up(this.time));
+    }
+    out.push(...gestures.map(g => GESTURE_COMMAND[g]));
+    return out;
+  }
+
+  private updatePlaying(dt: number): void {
+    const round = this.round!;
+    // Changing your mind is free until the first piece has landed.
+    if (round.pieces === 0 && this.wantsMenu()) {
+      this.toMenu();
       return;
     }
-    
-    // Handle input with cooldowns
-    this.handleInput(currentTime);
-    
-    // Handle automatic piece dropping
-    if (currentTime - this.lastDropTime > this.dropInterval) {
-      this.dropPiece();
-      this.lastDropTime = currentTime;
+    const commands = this.commands(dt);
+    const limit = MODES[this.mode].timeLimit;
+    this.played += dt;
+    if (limit && this.played >= limit) {
+      this.played = limit;
+      this.end('time');
+      return;
+    }
+    this.react(round.update(dt, commands, this.down(SOFT_KEYS)));
+    this.sync();
+    if (round.over) this.end('topOut');
+    else if (round.lines >= (MODES[this.mode].lineGoal ?? Infinity)) {
+      this.end('sprint');
+    } else this.warn(dt);
+  }
+
+  private sync(): void {
+    const round = this.round!;
+    if (round.score - this.score > 90) this.scorePulse = 1;
+    this.score = round.score;
+    this.pickups = round.lines;
+  }
+
+  private dangerLevel(): number {
+    if (!this.round || this.gameState !== 'playing') return 0;
+    const height = stackHeight(this.round.board);
+    if (height < DANGER_HEIGHT) return 0;
+    return 0.5 + 0.5 * Math.sin(this.time * 7);
+  }
+
+  private warn(dt: number): void {
+    if (stackHeight(this.round!.board) < DANGER_HEIGHT) {
+      this.beat = 0;
+      return;
+    }
+    this.beat -= dt;
+    if (this.beat <= 0) {
+      this.beat = 1.1;
+      this.sfx('heartbeat');
     }
   }
 
-    private handleInput(currentTime: number): void {
-    if (!this.currentPiece) return;
-    
-    const input = this.services.input;
+  private learn(key: keyof BlockSave['learned']): void {
+    if (this.save.learned[key]) return;
+    this.save.learned[key] = true;
+    this.store.store(this.save);
+  }
 
-    
-    // Hard drop (space) - HIGHEST PRIORITY
-    if (input.isKeyPressed('Space')) {
-        if (!this.inputCooldown['hardDrop'] || currentTime - this.inputCooldown['hardDrop'] > this.inputDelay) {
-        this.hardDrop(); 
-        this.inputCooldown['hardDrop'] = currentTime;
-        }
-    } 
-    // Rotate
-    else if (input.isKeyPressed('ArrowUp') || input.isKeyPressed('KeyW') || input.isActionPressed()) {
-        if (!this.inputCooldown['rotate'] || currentTime - this.inputCooldown['rotate'] > this.inputDelay) {
-        this.rotatePiece();
-        this.inputCooldown['rotate'] = currentTime;
-        }
-    }
-    else if (input.isKeyPressed('KeyC') || input.isKeyPressed('ShiftLeft')) {
-        if (!this.inputCooldown['hold'] || currentTime - this.inputCooldown['hold'] > this.inputDelay) {
-            this.swapWithHoldPiece();
-            this.inputCooldown['hold'] = currentTime;
-        }
-    }
+  private pan(): number {
+    const piece = this.round?.piece;
+    return piece ? ((piece.x + 1 - COLS / 2) / COLS) * 1.2 : 0;
+  }
 
-    // Move left
-    else if (input.isKeyPressed('ArrowLeft') || input.isKeyPressed('KeyA')) {
-        if (!this.inputCooldown['left'] || currentTime - this.inputCooldown['left'] > this.inputDelay) {
-        this.movePiece(-1, 0);
-        this.inputCooldown['left'] = currentTime;
-        }
+  private react(events: RoundEvent[]): void {
+    const jitter = () => 0.96 + Math.random() * 0.08;
+    for (const e of events) {
+      if (e.type === 'move') {
+        this.learn('move');
+        this.sfx('move', jitter(), 1, this.pan());
+      } else if (e.type === 'rotate') {
+        this.learn('turn');
+        this.sfx('turn', (e.kicked ? 1.12 : 1) * jitter(), 1, this.pan());
+      } else if (e.type === 'soft') {
+        this.sfx('soft', jitter());
+      } else if (e.type === 'denied') {
+        this.sfx('deny');
+      } else if (e.type === 'hold') {
+        this.learn('hold');
+        this.sfx('hold');
+      } else if (e.type === 'hardDrop') {
+        this.learn('drop');
+        this.fx.hardDrop(e.cells, e.distance, e.kind);
+        this.sfx('slam', jitter(), 0.9);
+      } else if (e.type === 'lock') {
+        this.fx.lock(e.cells);
+        this.sfx('lock', jitter());
+      } else if (e.type === 'clear') {
+        this.celebrate(e);
+      } else if (e.type === 'twist') {
+        this.fx.say('TWIST', `+${e.points.toLocaleString('en-US')}`, '#dcc0ff');
+        this.sfx('twist');
+      } else if (e.type === 'levelUp') {
+        this.moods.add(moodIndex(e.level));
+        this.backdrop.set(moodIndex(e.level));
+        this.banner = 1.3;
+        this.sfx('levelUp');
+      } else if (e.type === 'spawn') {
+        this.gestures.pieceChanged();
+      }
     }
-    // Move right
-    else if (input.isKeyPressed('ArrowRight') || input.isKeyPressed('KeyD')) {
-        if (!this.inputCooldown['right'] || currentTime - this.inputCooldown['right'] > this.inputDelay) {
-        this.movePiece(1, 0);
-        this.inputCooldown['right'] = currentTime;
-        }
-    }
-    // Fast drop (soft drop)
-    else if (input.isKeyPressed('ArrowDown') || input.isKeyPressed('KeyS')) {
-        if (!this.inputCooldown['drop'] || currentTime - this.inputCooldown['drop'] > this.SOFT_DROP_DELAY) {
-        this.dropPiece();
-        this.inputCooldown['drop'] = currentTime;
-        }
-    }
-    }
+  }
 
-  private generateRandomPiece(): FallingPiece {
-    const shapeKeys = Object.keys(PIECE_SHAPES) as (keyof typeof PIECE_SHAPES)[];
-  const randomShapeName = shapeKeys[Math.floor(Math.random() * shapeKeys.length)]; 
-    const color = COLORS[Math.floor(Math.random() * COLORS.length)];
-    
-    return {
-      shapeName: randomShapeName,
+  private celebrate(e: Extract<RoundEvent, { type: 'clear' }>): void {
+    const lines = e.rows.length;
+    const { award } = e;
+    this.fx.clear(e.rows, e.contents);
 
-      shape: PIECE_SHAPES[randomShapeName],
+    let title = e.twist ? `TWIST ${ROW_NAMES[lines]}` : ROW_NAMES[lines];
+    let color = e.twist ? '#dcc0ff' : lines === 4 ? '#ffe4d2' : '#ffffff';
+    if (e.perfect) {
+      title = 'CLEAN GLASS';
+      color = '#baffea';
+    }
+    const extra =
+      award.afterglow > 1
+        ? '  AFTERGLOW'
+        : award.combo > 1
+          ? `  COMBO x${award.combo}`
+          : '';
+    const loud = e.perfect || lines === 4 || !!e.twist;
+    this.fx.say(
+      title,
+      `+${award.points.toLocaleString('en-US')}${extra}`,
       color,
-      position: new Vector2(0, 0),
-      rotation: 0
+      loud
+    );
+    if (loud) {
+      this.fx.blaze();
+      this.fx.sparkle(WELL.x + WELL.w / 2, cellY(e.rows[0]), color, 46, 360);
+    }
+    for (const row of e.rows) {
+      this.fx.sparkle(cellX(0), cellY(row) + 14, '#ffffff', 6, 160);
+      this.fx.sparkle(cellX(COLS), cellY(row) + 14, '#ffffff', 6, 160);
+    }
+
+    const rate = 1 + Math.min(award.combo - 1, 8) * 0.06;
+    if (lines === 4) this.sfx('prism', rate);
+    else this.sfx(lines === 1 ? 'row1' : lines === 2 ? 'row2' : 'row3', rate);
+    if (e.twist) this.sfx('twist');
+    if (award.afterglow > 1) this.sfx('afterglow');
+    if (e.perfect) this.sfx('perfect');
+  }
+
+  private end(finish: Finish): void {
+    const round = this.round!;
+    this.gameState = 'ending';
+    this.finish = finish;
+    this.ending = 0;
+    this.gestures.cancel();
+    this.endGameOutcome = finish === 'topOut' ? 'died' : 'completed';
+    if (finish === 'sprint') {
+      const bonus = sprintBonus(this.played);
+      round.score += bonus;
+      this.fx.say(
+        '40 ROWS',
+        `+${bonus.toLocaleString('en-US')} time`,
+        '#baffea',
+        true
+      );
+      this.fx.blaze();
+    } else if (finish === 'time') {
+      this.fx.say('TIME', '', '#ffffff', true);
+    } else {
+      this.fx.say('STACKED OUT', '', '#ff8a8e', true);
+      this.fx.shake.add(0.6);
+    }
+    this.sfx(finish === 'topOut' ? 'topOut' : 'finish');
+    this.sync();
+  }
+
+  private updateEnding(dt: number): void {
+    this.ending += dt;
+    if (this.ending < ENDING_TIME) return;
+    this.gameState = 'over';
+    this.endGame();
+  }
+
+  /** Keeps the best results; runs once for every run that ends. */
+  private record(): void {
+    const round = this.round;
+    if (!round) return;
+    if (this.mode === 'climb') {
+      this.save.bestClimb = Math.max(this.save.bestClimb, round.score);
+    } else if (this.mode === 'dash') {
+      this.save.bestDash = Math.max(this.save.bestDash, round.score);
+    } else if (this.mode === 'daily') {
+      if (this.save.dailyKey !== this.today) this.save.dailyBest = 0;
+      this.save.dailyKey = this.today;
+      this.save.dailyBest = Math.max(this.save.dailyBest, round.score);
+    } else if (this.finish === 'sprint') {
+      this.save.bestSprint = this.save.bestSprint
+        ? Math.min(this.save.bestSprint, this.played)
+        : this.played;
+    }
+    this.store.store(this.save);
+  }
+
+  protected onGameEnd(): void {
+    this.record();
+    const round = this.round;
+    const sprinted = this.finish === 'sprint';
+    // Metric names are matched by achievements and challenges.
+    this.extendedGameData = {
+      lines_cleared: round?.lines ?? 0,
+      puzzle_level: round?.level ?? 0,
+      tetris_count: round?.quads ?? 0,
+      unique_themes: round ? this.moods.size : 0,
+      max_combo: round?.scorer.maxCombo ?? 0,
+      twists: round?.twists ?? 0,
+      perfect_clears: round?.perfects ?? 0,
+      afterglow_best: round?.scorer.bestAfterglow ?? 0,
+      sprint_finished: sprinted ? 1 : 0,
+      daily_lines: this.mode === 'daily' ? (round?.lines ?? 0) : 0,
     };
   }
 
-  private movePiece(dx: number, dy: number): boolean {
-    if (!this.currentPiece) return false;
-    
-    const newPosition = new Vector2(
-      this.currentPiece.position.x + dx,
-      this.currentPiece.position.y + dy
-    );
-    
-    if (this.isValidPosition(this.currentPiece.shape, newPosition)) {
-      this.currentPiece.position = newPosition;
-      this.services.audio.playSound('click');
-      return true;
-    }
-    
-    return false;
+  private look(): WellLook {
+    const round = this.round;
+    const dark =
+      this.finish === 'topOut' ? Math.floor((this.ending / 1.2) * 22) : 0;
+    return {
+      mood: moodIndex(round?.level ?? 1),
+      slide: this.fx.slide,
+      slideT: this.fx.slideT,
+      danger: this.dangerLevel(),
+      time: this.time,
+      darkRows: Math.max(0, Math.min(20, dark)),
+      flare: this.fx.flare,
+    };
   }
 
-private rotatePiece(): boolean {
-  if (!this.currentPiece) return false;
-
-  const rotatedShape = this.rotateShape(this.currentPiece.shape);
-
-  for (const kick of this.WALL_KICK_TESTS) {
-    const newPosition = new Vector2(
-      this.currentPiece.position.x + kick.x,
-      this.currentPiece.position.y + kick.y
-    );
-
-    if (this.isValidPosition(rotatedShape, newPosition)) {
-      this.currentPiece.shape = rotatedShape;
-      this.currentPiece.position = newPosition; 
-      this.currentPiece.rotation = (this.currentPiece.rotation + 1) % 4;
-      this.services.audio.playSound('click');
-      return true; 
+  private drawBoard(ctx: CanvasRenderingContext2D): void {
+    const round = this.round!;
+    const look = this.look();
+    ctx.save();
+    this.fx.shake.apply(ctx);
+    this.wellView.drawCase(ctx, look);
+    this.fx.drawUnder(ctx);
+    this.wellView.drawStack(ctx, round.board, look);
+    if (this.gameState === 'playing') {
+      this.wellView.drawFalling(ctx, round, look);
     }
-  }
-  return false;
-}
-
-  private rotateShape(shape: boolean[][]): boolean[][] {
-    const rows = shape.length;
-    const cols = shape[0].length;
-    const rotated: boolean[][] = Array(cols).fill(null).map(() => Array(rows).fill(false));
-    
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        rotated[c][rows - 1 - r] = shape[r][c];
-      }
+    this.fx.drawOver(ctx);
+    this.drawBanner(ctx);
+    this.fx.drawPopup(ctx);
+    if (this.gameState === 'ready') {
+      drawReady(ctx, this.mode, this.readyLeft, this.touch);
     }
-    
-    return rotated;
-  }
-  private swapWithHoldPiece(): void {
-    if (this.hasSwappedThisTurn) {
-        this.services.audio.playSound('error'); 
-        return;
-    }
-
-    if (this.holdPiece === null) {
-        // First time holding: store current piece and spawn the next one
-        this.holdPiece = this.currentPiece;
-        this.spawnNextPiece();
-    } else {
-        // Subsequent holds: swap the pieces
-        const temp = this.currentPiece;
-        this.currentPiece = this.holdPiece;
-        this.holdPiece = temp;
-
-        // Reset the newly swapped piece to the top
-        if (this.currentPiece) {
-        this.currentPiece.position = new Vector2(
-            Math.floor(this.boardWidth / 2) - 1,
-            0
-        );
-        // If the new piece spawns in an invalid spot (rare), it's game over
-        if (!this.isValidPosition(this.currentPiece.shape, this.currentPiece.position)) {
-            this.gameState = 'gameOver';
-        }
-        }
-    }
-  
-  // Set the flag to prevent another swap until a piece is locked
-  this.hasSwappedThisTurn = true;
-  this.services.audio.playSound('powerup');
-}
-
-
-  private isValidPosition(shape: boolean[][], position: Vector2): boolean {
-    for (let r = 0; r < shape.length; r++) {
-      for (let c = 0; c < shape[r].length; c++) {
-        if (shape[r][c]) {
-          const boardX = position.x + c;
-          const boardY = position.y + r;
-          
-          // Check boundaries
-          if (boardX < 0 || boardX >= this.boardWidth || 
-              boardY < 0 || boardY >= this.boardHeight) {
-            return false;
-          }
-          
-          // Check collision with existing blocks
-          if (this.board[boardY][boardX] !== null) {
-            return false;
-          }
-        }
-      }
-    }
-    
-    return true;
-   }
-
-    private dropPiece(): boolean {
-    if (!this.currentPiece) return false;
-    
-    const canDrop = this.movePiece(0, 1);
-    if (!canDrop) {
-        this.lockPiece();
-    }
-    return canDrop;
-    }
-
-
-    private hardDrop(): void {
-    if (!this.currentPiece) return;
-
-    let dropDistance = 0;
-    while (this.dropPiece()) {
-        dropDistance++;
-    }
-
-    this.score += dropDistance * 2;
-
-    // Visual effects for hard drop
-    if (dropDistance > 2 && this.currentPiece) {
-      const colors = this.environmentSystem.getBlockColors();
-      const color = colors[this.currentPiece.color];
-      const x = this.boardX + (this.currentPiece.position.x + 1) * this.blockSize;
-      const y = this.boardY + this.currentPiece.position.y * this.blockSize;
-      this.particleSystem.createHardDropTrail(x, y, dropDistance * this.blockSize, color);
-      this.screenShake.shake(3, 0.1);
-    }
-
-    this.services.audio.playSound('click');
-    }
-
-  private lockPiece(): void {
-    if (!this.currentPiece) return;
-
-    const colors = this.environmentSystem.getBlockColors();
-    const pieceColor = colors[this.currentPiece.color];
-
-    // Place piece on board
-    for (let r = 0; r < this.currentPiece.shape.length; r++) {
-      for (let c = 0; c < this.currentPiece.shape[r].length; c++) {
-        if (this.currentPiece.shape[r][c]) {
-          const bx = this.currentPiece.position.x + c;
-          const by = this.currentPiece.position.y + r;
-
-          if (by >= 0 && by < this.boardHeight &&
-              bx >= 0 && bx < this.boardWidth) {
-            this.board[by][bx] = {
-              color: this.currentPiece.color,
-              locked: true
-            };
-
-            // Lock burst effect for each block
-            const x = this.boardX + bx * this.blockSize + this.blockSize / 2;
-            const y = this.boardY + by * this.blockSize + this.blockSize / 2;
-            this.particleSystem.createLockBurst(x, y, pieceColor);
-          }
-        }
-      }
-    }
-
-    this.services.audio.playSound('click');
-    
-    // Check for completed lines
-    const completedLines = this.findCompletedLines();
-    if (completedLines.length > 0) {
-      this.startLineClear(completedLines);
-    } else {
-      this.comboSystem.reset();
-      this.spawnNextPiece();
-    }
+    ctx.restore();
   }
 
-  private findCompletedLines(): number[] {
-    const completed: number[] = [];
-    
-    for (let row = 0; row < this.boardHeight; row++) {
-      if (this.board[row].every(cell => cell !== null)) {
-        completed.push(row);
-      }
-    }
-    
-    return completed;
-  }
-
-  private startLineClear(lines: number[]): void {
-    this.clearingLines = lines;
-    this.clearAnimationTime = 0;
-    this.gameState = 'lineClearing';
-
-    const colors = this.environmentSystem.getBlockColors();
-    const colorValues = Object.values(colors);
-
-    // Create line clear particles for each line
-    for (const row of lines) {
-      this.particleSystem.createLineClearExplosion(
-        this.boardX,
-        this.boardY,
-        row,
-        this.boardWidth,
-        this.blockSize,
-        colorValues
-      );
-    }
-
-    // Screen shake based on lines cleared
-    const shakeIntensity = lines.length === 4 ? 10 : lines.length * 2;
-    this.screenShake.shake(shakeIntensity, 0.2 + lines.length * 0.05);
-
-    // Play sound based on number of lines
-    if (lines.length === 4) {
-      this.services.audio.playSound('powerup'); // Tetris!
-      this.particleSystem.createTetrisCelebration(this.canvas.width, this.canvas.height);
-    } else {
-      this.services.audio.playSound('coin');
-    }
-  }
-
-  private completeLineClear(): void {
-    const linesCount = this.clearingLines.length;
-    if (linesCount === 0) return; // Safety check
-
-    // Create a new board containing only the rows that were NOT cleared.
-    const newBoard = this.board.filter((_, rowIndex) => {
-        return !this.clearingLines.includes(rowIndex);
-    });
-
-    // Create the new empty rows that will be added to the top.
-    const newEmptyRows: (Block | null)[][] = Array(linesCount).fill(null).map(() => 
-        Array(this.boardWidth).fill(null)
-    );
-
-    // Combine the new empty rows with the remaining rows.
-    this.board = [...newEmptyRows, ...newBoard];
-    
-    // Update score and stats
-    this.linesCleared += linesCount;
-    if (linesCount === 4) {
-      this.tetrisCount++;
-    }
-    const scoreKey = linesCount === 1 ? 'single' :
-                     linesCount === 2 ? 'double' :
-                     linesCount === 3 ? 'triple' : 'tetris';
-    const baseScore = this.scoreMultipliers[scoreKey] * this.level;
-    const multiplier = this.comboSystem.addClear(linesCount);
-    const lineScore = baseScore * multiplier;
-    this.score += lineScore;
-    if (this.comboSystem.getCombo() > this.maxCombo) {
-      this.maxCombo = this.comboSystem.getCombo();
-    }
-    this.pickups += linesCount;
-
-    // Score popup
-    const popupX = this.boardX + (this.boardWidth * this.blockSize) / 2;
-    const popupY = this.boardY + this.clearingLines[0] * this.blockSize;
-    const popupText = linesCount === 4 ? `TETRIS! +${lineScore}` :
-                      multiplier > 1 ? `${linesCount}x COMBO! +${lineScore}` :
-                      `+${lineScore}`;
-    const popupColor = linesCount === 4 ? '#FBBF24' :
-                       linesCount >= 3 ? '#10B981' :
-                       multiplier > 1 ? '#8B5CF6' : '#FFFFFF';
-
-    if (linesCount === 4 || multiplier > 1) {
-      this.particleSystem.addLargeScorePopup(popupX, popupY, popupText, popupColor);
-    } else {
-      this.particleSystem.addScorePopup(popupX, popupY, popupText, popupColor);
-    }
-    
-    // Level up every 10 lines
-    this.level = Math.floor(this.linesCleared / 10) + 1;
-    this.dropInterval = Math.max(50, 1000 * Math.pow(0.95, this.level - 1));
-    this.environmentSystem.updateTheme(this.level);
-    this.themesEncountered.add(this.environmentSystem.getCurrentTheme());
-    
-    // Reset state
-    this.clearingLines = [];
-    this.gameState = 'playing';
-    
-    this.spawnNextPiece();
-  }
-
-  private spawnNextPiece(): void {
-    this.hasSwappedThisTurn = false;
-    this.currentPiece = this.nextPiece;
-    this.nextPiece = this.generateRandomPiece();
-
-    if (this.currentPiece) {
-      this.currentPiece.position = new Vector2(
-        Math.floor(this.boardWidth / 2) - 1,
-        0
-      );
-
-      // Check game over
-      if (!this.isValidPosition(this.currentPiece.shape, this.currentPiece.position)) {
-        this.triggerGameOver();
-      }
-    }
-  }
-
-  private triggerGameOver(): void {
-    this.gameState = 'dying';
-    this.deathTimer = 0;
-    this.services.audio.playSound('game_over');
-
-    // Game over explosion effect
-    this.particleSystem.createGameOverExplosion(
-      this.boardX,
-      this.boardY,
-      this.boardWidth,
-      this.boardHeight,
-      this.blockSize
-    );
-    this.screenShake.shake(12, 0.5);
+  /** Outline text only, below the pieces' entry, so it never hides a fall. */
+  private drawBanner(ctx: CanvasRenderingContext2D): void {
+    if (this.banner <= 0 || !this.round) return;
+    const mood = MOODS[moodIndex(this.round.level)];
+    const x = WELL.x + WELL.w / 2;
+    const y = WELL.y + 270;
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.92, this.banner * 1.5);
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(8, 5, 14, 0.85)';
+    ctx.font = displayFont(30, 800);
+    ctx.strokeText(`LEVEL ${this.round.level}`, x, y);
+    ctx.fillStyle = INK;
+    ctx.fillText(`LEVEL ${this.round.level}`, x, y);
+    ctx.font = sansFont(19, 700);
+    ctx.strokeText(mood.name, x, y + 28);
+    ctx.fillStyle = mood.lamp;
+    ctx.fillText(mood.name, x, y + 28);
+    ctx.restore();
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
-    const shake = this.screenShake.getOffset();
-
-    ctx.save();
-    ctx.translate(shake.x, shake.y);
-
-    // Clear background with theme gradient
-    this.environmentSystem.drawBackground(
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    this.backdrop.draw(ctx);
+    if (this.gameState === 'menu' || !this.round) {
+      drawMenu(ctx, this.tiles, {
+        selected: this.selected,
+        save: this.save,
+        today: this.today,
+        touch: this.touch,
+        time: this.time,
+      });
+      return;
+    }
+    this.drawBoard(ctx);
+    drawHud(
       ctx,
-      this.canvas.width,
-      this.canvas.height
+      this.tiles,
+      {
+        round: this.round,
+        mode: this.mode,
+        seconds: this.played,
+        timeLeft: MODES[this.mode].timeLimit
+          ? MODES[this.mode].timeLimit! - this.played
+          : null,
+        save: this.save,
+        touch: this.touch,
+        scorePulse: this.scorePulse,
+      },
+      this.today
     );
-
-    // Draw board background with subtle glow
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-    ctx.shadowBlur = 20;
-    ctx.fillStyle = this.environmentSystem.getBoardColor();
-    ctx.fillRect(this.boardX, this.boardY, this.boardWidth * this.blockSize, this.boardHeight * this.blockSize);
-    ctx.restore();
-
-    ctx.strokeStyle = this.environmentSystem.getGridColor();
-    ctx.lineWidth = 1;
-    
-    // Draw grid
-    for (let x = 0; x <= this.boardWidth; x++) {
-      ctx.beginPath();
-      ctx.moveTo(this.boardX + x * this.blockSize, this.boardY);
-      ctx.lineTo(this.boardX + x * this.blockSize, this.boardY + this.boardHeight * this.blockSize);
-      ctx.stroke();
-    }
-
-    for (let y = 0; y <= this.boardHeight; y++) {
-      ctx.beginPath();
-      ctx.moveTo(this.boardX, this.boardY + y * this.blockSize);
-      ctx.lineTo(this.boardX + this.boardWidth * this.blockSize, this.boardY + y * this.blockSize);
-      ctx.stroke();
-    }
-
-    // Draw locked blocks
-    for (let row = 0; row < this.boardHeight; row++) {
-      for (let col = 0; col < this.boardWidth; col++) {
-        const block = this.board[row][col];
-        if (block) {
-          const x = this.boardX + col * this.blockSize;
-          const y = this.boardY + row * this.blockSize;
-
-          // Flash effect for clearing lines
-          let alpha = 1.0;
-          if (this.clearingLines.includes(row)) {
-            alpha = 0.5 + 0.5 * Math.sin(this.clearAnimationTime * 0.02);
-          }
-
-          this.drawBlock(ctx, x, y, block.color, alpha);
-        }
-      }
-    }
-
-    // Draw current falling piece
-    if (this.currentPiece && this.gameState !== 'gameOver' && this.gameState !== 'dying') {
-      this.drawPiece(ctx, this.currentPiece, this.boardX, this.boardY);
-    }
-
-    // Draw ghost piece (preview of where piece will land)
-    if (this.currentPiece && this.gameState === 'playing') {
-      this.drawGhostPiece(ctx, this.boardX, this.boardY);
-    }
-
-    // Draw next piece preview
-    this.drawNextPiece(ctx);
-
-    // Draw UI
-    this.drawUI(ctx);
-
-    // Render particles on top
-    this.particleSystem.render(ctx);
-
-    // Death overlay
-    if (this.gameState === 'dying') {
-      const alpha = Math.min(0.7, this.deathTimer / this.deathDuration);
-      ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-      ctx.fillStyle = '#EF4444';
-      ctx.font = 'bold 32px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText('GAME OVER', this.canvas.width / 2, this.canvas.height / 2);
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '18px Arial';
-      ctx.fillText(`Final Score: ${this.score}`, this.canvas.width / 2, this.canvas.height / 2 + 35);
-      ctx.fillText(`Lines: ${this.linesCleared} | Level: ${this.level}`, this.canvas.width / 2, this.canvas.height / 2 + 60);
-    }
-
-    ctx.restore();
   }
 
-  private drawBlock(ctx: CanvasRenderingContext2D, x: number, y: number, color: BlockColor, alpha: number = 1.0): void {
-    const colors = this.environmentSystem.getBlockColors();
-    
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    
-    // Main block
-    ctx.fillStyle = colors[color];
-    ctx.fillRect(x + 1, y + 1, this.blockSize - 2, this.blockSize - 2);
-    
-    // Highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-    ctx.fillRect(x + 1, y + 1, this.blockSize - 2, 8);
-    
-    // Shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-    ctx.fillRect(x + 1, y + this.blockSize - 9, this.blockSize - 2, 8);
-    
-    ctx.restore();
-  }
-
-  private drawPiece(ctx: CanvasRenderingContext2D, piece: FallingPiece, boardX: number, boardY: number): void {
-    for (let r = 0; r < piece.shape.length; r++) {
-      for (let c = 0; c < piece.shape[r].length; c++) {
-        if (piece.shape[r][c]) {
-          const x = boardX + (piece.position.x + c) * this.blockSize;
-          const y = boardY + (piece.position.y + r) * this.blockSize;
-          this.drawBlock(ctx, x, y, piece.color);
-        }
-      }
+  private summary(): Summary {
+    const round = this.round;
+    if (!round) {
+      return {
+        title: 'BLOCK PUZZLE',
+        color: INK,
+        stats: [],
+        next: 'Pick a mode to play',
+      };
     }
-  }
-
-    private drawGhostPiece(ctx: CanvasRenderingContext2D, boardX: number, boardY: number): void {
-    if (!this.currentPiece) return;
-
-    // Create a temporary clone of the piece to find its landing spot
-    const ghostPiece = {
-        ...this.currentPiece,
-        position: new Vector2(this.currentPiece.position.x, this.currentPiece.position.y)
+    const finish = this.finish;
+    const title =
+      finish === 'sprint'
+        ? 'SPRINT COMPLETE'
+        : finish === 'time'
+          ? 'TIME'
+          : finish === 'topOut'
+            ? 'STACKED OUT'
+            : 'RUN ENDED';
+    const num = (n: number) => n.toLocaleString('en-US');
+    const stats: [string, string][] = [
+      ['ROWS', num(round.lines)],
+      finish === 'sprint'
+        ? ['TIME', clock(this.played)]
+        : ['LEVEL', num(round.level)],
+      ['BEST COMBO', `x${round.scorer.maxCombo}`],
+      ['PRISMS', num(round.quads)],
+      ['TWISTS', num(round.twists)],
+      ['MODE', MODES[this.mode].name],
+    ];
+    const best =
+      this.mode === 'climb'
+        ? this.save.bestClimb
+        : this.mode === 'dash'
+          ? this.save.bestDash
+          : this.save.dailyBest;
+    const next =
+      this.mode === 'sprint'
+        ? finish === 'sprint'
+          ? `Best ${clock(this.save.bestSprint)}. Next: shave a second.`
+          : `${Math.max(0, 40 - round.lines)} rows short of the flag. Go again.`
+        : this.mode === 'climb'
+          ? `Next: level ${round.level + 1} at ${round.level * 10} rows`
+          : round.score >= best && round.score > 0
+            ? 'New best! Now beat it.'
+            : `Best to beat: ${num(best)}`;
+    return {
+      title,
+      color: finish === 'topOut' ? '#ff8a8e' : '#baffea',
+      stats,
+      next,
     };
-
-    // Drop the ghost piece down until it hits something
-    while (this.isValidPosition(ghostPiece.shape, new Vector2(ghostPiece.position.x, ghostPiece.position.y + 1))) {
-        ghostPiece.position.y++;
-    }
-
-    const ghostY = ghostPiece.position.y; // This is the final Y position
-
-    ctx.save();
-    ctx.globalAlpha = 0.4;
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 10;
-    for (let r = 0; r < this.currentPiece.shape.length; r++) {
-      for (let c = 0; c < this.currentPiece.shape[r].length; c++) {
-        if (this.currentPiece.shape[r][c]) {
-          const x = boardX + (this.currentPiece.position.x + c) * this.blockSize;
-          const y = boardY + (ghostY + r) * this.blockSize;
-          this.drawBlock(ctx, x, y, this.currentPiece.color, 0.3);
-        }
-      }
-    }
-    ctx.restore();
   }
 
-  private drawNextPiece(ctx: CanvasRenderingContext2D): void {
-    if (!this.nextPiece) return;
-    
-    const previewX = 400;
-    const previewY = 80;
-    
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '16px Arial';
-    ctx.fillText('Next:', previewX, previewY - 10);
-    
-    for (let r = 0; r < this.nextPiece.shape.length; r++) {
-      for (let c = 0; c < this.nextPiece.shape[r].length; c++) {
-        if (this.nextPiece.shape[r][c]) {
-          const x = previewX + c * 20;
-          const y = previewY + r * 20;
-          this.drawBlock(ctx, x, y, this.nextPiece.color);
-        }
-      }
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    this.backdrop.draw(ctx);
+    if (this.round) {
+      ctx.save();
+      // The stack stays lit under the summary so the last well can be read.
+      const look = { ...this.look(), danger: 0, darkRows: 0 };
+      this.wellView.drawCase(ctx, look);
+      this.wellView.drawStack(ctx, this.round.board, look);
+      ctx.restore();
     }
-  }
-
-  private drawUI(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '18px Arial';
-    
-    const uiX = 400;
-    let uiY = 150;
-    
-    ctx.fillText(`Score: ${this.score}`, uiX, uiY);
-    uiY += 25;
-    ctx.fillText(`Level: ${this.level}`, uiX, uiY);
-    uiY += 25;
-    ctx.fillText(`Lines: ${this.linesCleared}`, uiX, uiY);
-    uiY += 25;
-    ctx.fillText(`Theme: ${this.environmentSystem.getCurrentTheme()}`, uiX, uiY);
-    uiY += 25;
-    ctx.fillText(`Time: ${Math.ceil(this.timeRemaining)}s`, uiX, uiY);
-    uiY += 25;
-    if (this.comboSystem.getCombo() > 1) {
-      ctx.fillText(`Combo: ${this.comboSystem.getCombo()}x`, uiX, uiY);
-    }
-    
-    // Controls
-    ctx.font = '12px Arial';
-    ctx.fillStyle = '#aaaaaa';
-    uiY = 300;
-    ctx.fillText('Controls:', uiX, uiY);
-    uiY += 15;
-    ctx.fillText('← → : Move', uiX, uiY);
-    uiY += 15;
-    ctx.fillText('↑ : Rotate', uiX, uiY);
-    uiY += 15;
-    ctx.fillText('↓ : Soft drop', uiX, uiY);
-    uiY += 15;
-    ctx.fillText('Space: Hard drop', uiX, uiY);
+    drawSummary(ctx, this.summary());
   }
 
   protected onPause(): void {
-    this.gameState = 'paused';
+    this.gestures.cancel();
   }
 
   protected onResume(): void {
-    if (this.gameState === 'paused') {
-      this.gameState = 'playing';
-      this.lastDropTime = Date.now(); // Reset drop timer
-    }
+    this.armed = false;
+    this.repeat.reset();
+    this.tracker.reset();
   }
 
   protected onRestart(): void {
-    this.board = Array(this.boardHeight).fill(null).map(() =>
-      Array(this.boardWidth).fill(null)
-    );
-    this.currentPiece = this.generateRandomPiece();
-    this.nextPiece = this.generateRandomPiece();
-    this.gameState = 'playing';
-    this.level = 1;
-    this.linesCleared = 0;
-    this.dropInterval = 1000;
-    this.clearingLines = [];
-    this.clearAnimationTime = 0;
-    this.lastDropTime = Date.now();
-    this.timeRemaining = this.timeLimit;
-    this.comboSystem.reset();
-    this.maxCombo = 0;
-    this.environmentSystem.updateTheme(this.level);
-    this.tetrisCount = 0;
-    this.themesEncountered = new Set([this.environmentSystem.getCurrentTheme()]);
-    this.deathTimer = 0;
-    this.particleSystem.clear();
-    this.screenShake.stop();
-
-    if (this.currentPiece) {
-      this.currentPiece.position = new Vector2(
-        Math.floor(this.boardWidth / 2) - 1,
-        0
-      );
-    }
-  }
-
-  getScore() {
-    return {
-      ...super.getScore(),
-      level: this.level,
-      linesCleared: this.linesCleared,
-      tetrisCount: this.tetrisCount,
-      uniqueThemes: this.themesEncountered.size,
-      gameState: this.gameState,
-      maxCombo: this.maxCombo
-    };
-  }
-
-  isGameOver(): boolean {
-    return this.gameState === 'gameOver' || this.gameState === 'dying';
-  }
-
-  protected onGameEnd(finalScore: GameScore): void {
-    this.extendedGameData = {
-      lines_cleared: this.linesCleared,
-      puzzle_level: this.level,
-      tetris_count: this.tetrisCount,
-      unique_themes: this.themesEncountered.size,
-      max_combo: this.maxCombo
-    };
-
-    this.services?.analytics?.trackGameSpecificStat?.('puzzle', 'lines_cleared', this.linesCleared);
-    this.services?.analytics?.trackGameSpecificStat?.('puzzle', 'puzzle_level', this.level);
-    this.services?.analytics?.trackGameSpecificStat?.('puzzle', 'tetris_count', this.tetrisCount);
-    this.services?.analytics?.trackGameSpecificStat?.('puzzle', 'unique_themes', this.themesEncountered.size);
-    this.services?.analytics?.trackGameSpecificStat?.('puzzle', 'max_combo', this.maxCombo);
-
-    super.onGameEnd?.(finalScore);
+    this.extendedGameData = null;
+    this.armed = false;
+    this.tracker.reset();
+    this.backdrop = new Backdrop();
+    this.endGameOutcome = 'died';
+    this.begin();
   }
 }

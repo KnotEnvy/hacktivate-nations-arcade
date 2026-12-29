@@ -1,0 +1,143 @@
+// Tickets that come and go over the tray: what the level wants, that it is set,
+// that the moves ran out, and the run's summary.
+
+import { displayFont, sansFont } from '@/games/shared/hud/canvasUi';
+import type { LevelSpec } from '../logic/levels';
+import { CREAM, INK, TRAY } from './layout';
+import { RED, goalIcon, goalTitle, ticket } from './hud';
+
+type Ctx = CanvasRenderingContext2D;
+
+const CX = TRAY.x + TRAY.size / 2;
+
+function heading(
+  ctx: Ctx,
+  text: string,
+  y: number,
+  color = INK,
+  size = 34
+): void {
+  ctx.font = displayFont(size, 800);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, CX, y, TRAY.size - 90);
+}
+
+function line(ctx: Ctx, text: string, y: number, color = INK, size = 20): void {
+  ctx.font = sansFont(size, 700);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, CX, y, TRAY.size - 90);
+}
+
+const need = (spec: LevelSpec): string =>
+  spec.goal.need.toLocaleString('en-US') +
+  (spec.goal.kind === 'score'
+    ? ' points'
+    : spec.goal.kind === 'collect'
+      ? ' to collect'
+      : ' layers to break');
+
+/** The next level's order. `slide` runs 0 to 1 as it arrives. */
+export function drawOrder(
+  ctx: Ctx,
+  spec: LevelSpec,
+  slide: number,
+  prompt: string
+): void {
+  const y = 150 - (1 - slide) * (1 - slide) * 60;
+  ctx.globalAlpha = Math.min(1, slide * 1.6);
+  ticket(ctx, CX - 180, y, 360, 290);
+  heading(ctx, `LEVEL ${spec.level}`, y + 56);
+  goalIcon(ctx, spec.goal, CX, y + 112, 1.3);
+  heading(ctx, goalTitle(spec.goal), y + 180, INK, 24);
+  line(ctx, need(spec), y + 212);
+  line(
+    ctx,
+    `in ${spec.moves} moves${spec.prism ? ', with a free prism' : ''}`,
+    y + 240
+  );
+  line(ctx, prompt, y + 272, '#8a2f55', 18);
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+}
+
+export function drawBanner(
+  ctx: Ctx,
+  title: string,
+  detail: string,
+  slide: number
+): void {
+  ctx.globalAlpha = Math.min(1, slide * 1.6);
+  const y = 236;
+  ticket(ctx, CX - 190, y, 380, detail ? 120 : 92);
+  heading(ctx, title, y + 58, INK, 34);
+  if (detail) line(ctx, detail, y + 94, '#8a2f55');
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+}
+
+/** The first-level nudge, under the top rim. */
+export function drawCoach(ctx: Ctx, text: string): void {
+  ticket(ctx, CX - 190, TRAY.y + 10, 380, 48);
+  line(ctx, text, TRAY.y + 41);
+  ctx.textAlign = 'left';
+}
+
+export function drawShortfall(
+  ctx: Ctx,
+  spec: LevelSpec,
+  have: number,
+  slide: number
+): void {
+  ctx.fillStyle = `rgba(20, 3, 16, ${0.45 * slide})`;
+  ctx.fillRect(TRAY.x, TRAY.y, TRAY.size, TRAY.size);
+  ctx.globalAlpha = Math.min(1, slide * 1.6);
+  ticket(ctx, CX - 190, 200, 380, 200);
+  heading(ctx, 'OUT OF MOVES', 258, RED);
+  goalIcon(ctx, spec.goal, CX - 110, 314);
+  ctx.font = displayFont(28, 800);
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    `${Math.max(0, spec.goal.need - have).toLocaleString('en-US')} short`,
+    CX - 62,
+    324
+  );
+  line(ctx, `${goalTitle(spec.goal)} on level ${spec.level}`, 378);
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+}
+
+export interface Summary {
+  title: string;
+  stats: [string, string][];
+  next: string;
+}
+
+/** Sits high; the shell's results card docks below it. */
+export function drawSummary(ctx: Ctx, summary: Summary): void {
+  ctx.fillStyle = 'rgba(20, 3, 16, 0.55)';
+  ctx.fillRect(0, 0, 800, 600);
+  ticket(ctx, 130, 40, 540, 270);
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(36, 800);
+  ctx.fillStyle = RED;
+  ctx.fillText(summary.title, 400, 96, 500);
+  summary.stats.forEach(([name, value], i) => {
+    const x = 220 + (i % 3) * 180;
+    const y = 132 + Math.floor(i / 3) * 68;
+    ctx.font = sansFont(16, 800);
+    ctx.fillStyle = '#7a4a68';
+    ctx.fillText(name, x, y);
+    ctx.font = displayFont(28, 800);
+    ctx.fillStyle = INK;
+    ctx.fillText(value, x, y + 32, 165);
+  });
+  ctx.fillStyle = INK;
+  ctx.fillRect(170, 262, 460, 34);
+  ctx.font = sansFont(19, 700);
+  ctx.fillStyle = CREAM;
+  ctx.fillText(summary.next, 400, 285, 450);
+  ctx.textAlign = 'left';
+}
