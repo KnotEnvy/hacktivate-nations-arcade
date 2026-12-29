@@ -41,7 +41,7 @@ export function label(
   x: number,
   y: number,
   color = MUTED,
-  size = 16
+  size = 19
 ): void {
   ctx.font = sansFont(size, 700);
   ctx.fillStyle = color;
@@ -89,7 +89,7 @@ function holdPlaque(
   plaque(ctx, x, 16, w, 118);
   label(ctx, 'HOLD', x + 16, 42);
   ctx.textAlign = 'right';
-  label(ctx, touch ? 'swipe up' : 'C', x + w - 16, 42, '#8c86a0', 15);
+  label(ctx, touch ? 'swipe up' : 'C', x + w - 16, 42, '#8c86a0', 17);
   ctx.textAlign = 'left';
   if (round.held) {
     ctx.globalAlpha = round.holdUsed ? 0.35 : 1;
@@ -103,13 +103,13 @@ function levelPlaque(ctx: Ctx, model: HudModel): void {
   const { round, mode } = model;
   const mood = MOODS[(round.level - 1) % MOODS.length];
   plaque(ctx, x, 148, w, 166, mood.lamp);
-  label(ctx, MODES[mode].name, x + 16, 176, mood.lamp, 18);
+  label(ctx, MODES[mode].name, x + 16, 176, mood.lamp, 22);
   label(ctx, 'LEVEL', x + 16, 206);
   ctx.font = displayFont(52, 800);
   ctx.fillStyle = INK;
   ctx.fillText(String(round.level), x + 14, 262);
   ctx.textAlign = 'right';
-  label(ctx, mood.name, x + w - 16, 206, MUTED, 15);
+  label(ctx, mood.name, x + w - 16, 206, MUTED, 17);
   ctx.textAlign = 'left';
   // Ten little lamps fill toward the next level.
   const lit = round.lines % LINES_PER_LEVEL;
@@ -155,7 +155,7 @@ function scorePlaque(ctx: Ctx, model: HudModel, today: number): void {
   ctx.fillStyle = model.scorePulse > 0.05 ? '#ffffff' : INK;
   ctx.textAlign = 'right';
   ctx.fillText(text, x + w - 16, 86);
-  ctx.font = sansFont(15, 600);
+  ctx.font = sansFont(17, 600);
   ctx.fillStyle = MUTED;
   ctx.fillText(
     `${model.mode === 'sprint' ? 'Best time' : 'Best'} ${bestLine(model.mode, model.save, today)}`,
@@ -222,7 +222,7 @@ function hints(ctx: Ctx, model: HudModel): void {
   const { x, w } = LEFT;
   const left = HINTS.filter(h => !model.save.learned[h.key]);
   if (!left.length) return;
-  const h = 16 + left.length * 28;
+  const h = 16 + left.length * 30;
   const y = 584 - h;
   plaque(ctx, x, y, w, h);
   left.forEach((hint, i) => {
@@ -230,9 +230,9 @@ function hints(ctx: Ctx, model: HudModel): void {
       ctx,
       model.touch ? hint.touch : hint.keys,
       x + 16,
-      y + 30 + i * 28,
+      y + 30 + i * 30,
       INK,
-      17
+      19
     );
   });
 }

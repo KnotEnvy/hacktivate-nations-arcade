@@ -153,7 +153,8 @@ export class Stage {
 
   /** The id of the drop resting in a cell, if one is. */
   idAt(p: Pos): number | null {
-    return this.at(p)?.id ?? null;
+    const s = this.at(p);
+    return s && !s.falling ? s.id : null;
   }
 
   /** Trade two drops' places; `back` sends them home again. */

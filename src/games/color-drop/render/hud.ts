@@ -43,9 +43,10 @@ function caption(
   y: number,
   color = FAINT
 ): void {
-  ctx.font = sansFont(16, 800);
+  ctx.font = sansFont(19, 800);
   ctx.fillStyle = color;
-  ctx.fillText(text, x, y);
+  // Long goals ("COLLECT TRIANGLES") squeeze to stay on the card.
+  ctx.fillText(text, x, y, SIDE.w - 26);
 }
 
 export const goalTitle = (goal: Goal): string =>
@@ -198,7 +199,7 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   const low = m.moves <= 5 && !done;
   ticket(ctx, x, 316, w, 108);
   caption(ctx, 'MOVES', x + 16, 344, low ? RED : FAINT);
-  if (low) caption(ctx, 'LAST FEW', x + 104, 344, RED);
+  if (low && m.moves > 0) caption(ctx, 'LAST FEW', x + 104, 344, RED);
   ctx.textAlign = 'center';
   const beat = low ? 1 + 0.06 * Math.max(0, Math.sin(m.time * 7)) : 1;
   ctx.font = displayFont(Math.round(58 * beat), 800);
@@ -210,7 +211,7 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   caption(ctx, 'SCORE', x + 16, 462);
   if (m.best) {
     ctx.textAlign = 'right';
-    ctx.font = sansFont(13, 700);
+    ctx.font = sansFont(15, 700);
     ctx.fillStyle = FAINT;
     ctx.fillText(`best ${m.best.toLocaleString('en-US')}`, x + w - 14, 462);
     ctx.textAlign = 'left';
@@ -223,14 +224,15 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   caption(ctx, 'HEAT', x + 16, 548);
   ctx.textAlign = 'right';
   ctx.font = displayFont(22, 800);
-  ctx.fillStyle = m.combo > 1 ? RED : 'rgba(59, 20, 49, 0.35)';
-  ctx.fillText(m.combo > 1 ? `x${m.combo}` : '-', x + w - 16, 550);
+  ctx.fillStyle = m.combo > 1 ? '#8a2f55' : 'rgba(59, 20, 49, 0.35)';
+  ctx.fillText(`x${Math.max(1, m.combo)}`, x + w - 16, 550);
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(59, 20, 49, 0.14)';
   roundRectPath(ctx, x + 16, 562, w - 32, 10, 5);
   ctx.fill();
   if (m.combo > 0 && m.heat > 0) {
-    ctx.fillStyle = m.combo >= 7 ? RED : m.combo >= 3 ? '#f2642a' : '#f59a3a';
+    ctx.fillStyle =
+      m.combo >= 7 ? '#c2186b' : m.combo >= 3 ? '#8a2f55' : '#b4769a';
     roundRectPath(ctx, x + 16, 562, Math.max(10, (w - 32) * m.heat), 10, 5);
     ctx.fill();
   }

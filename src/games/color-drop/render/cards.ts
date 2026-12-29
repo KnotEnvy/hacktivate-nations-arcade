@@ -111,6 +111,8 @@ export function drawShortfall(
 
 export interface Summary {
   title: string;
+  /** Red is kept for trouble. */
+  failed: boolean;
   stats: [string, string][];
   next: string;
 }
@@ -122,12 +124,12 @@ export function drawSummary(ctx: Ctx, summary: Summary): void {
   ticket(ctx, 130, 40, 540, 270);
   ctx.textAlign = 'center';
   ctx.font = displayFont(36, 800);
-  ctx.fillStyle = RED;
+  ctx.fillStyle = summary.failed ? RED : INK;
   ctx.fillText(summary.title, 400, 96, 500);
   summary.stats.forEach(([name, value], i) => {
     const x = 220 + (i % 3) * 180;
     const y = 132 + Math.floor(i / 3) * 68;
-    ctx.font = sansFont(16, 800);
+    ctx.font = sansFont(19, 800);
     ctx.fillStyle = '#7a4a68';
     ctx.fillText(name, x, y);
     ctx.font = displayFont(28, 800);

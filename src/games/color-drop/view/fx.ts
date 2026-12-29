@@ -303,6 +303,26 @@ export class Fx {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.lineJoin = 'round';
+    // The shout sits high and goes down first, so a payout stays readable.
+    const w = this.word;
+    if (w) {
+      const t = w.age / w.life;
+      const pop = getPlayerSettings().reducedMotion
+        ? 1
+        : 1 + Math.max(0, 0.16 - w.age) * 2.6;
+      ctx.save();
+      ctx.globalAlpha = t < 0.75 ? 1 : (1 - t) / 0.25;
+      ctx.translate(TRAY.x + TRAY.size / 2, TRAY.y + TRAY.size * 0.2);
+      ctx.rotate(-0.05);
+      ctx.scale(pop, pop);
+      ctx.font = displayFont(w.size, 800);
+      ctx.lineWidth = 9;
+      ctx.strokeStyle = 'rgba(30, 4, 24, 0.92)';
+      ctx.strokeText(w.text, 0, 0, TRAY.size - 24);
+      ctx.fillStyle = w.color;
+      ctx.fillText(w.text, 0, 0, TRAY.size - 24);
+      ctx.restore();
+    }
     for (const f of this.floats) {
       const t = f.age / f.life;
       ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
@@ -312,23 +332,6 @@ export class Fx {
       ctx.strokeText(f.text, f.x, f.y - t * 34);
       ctx.fillStyle = '#fff4e4';
       ctx.fillText(f.text, f.x, f.y - t * 34);
-    }
-    const w = this.word;
-    if (w) {
-      const t = w.age / w.life;
-      const pop = getPlayerSettings().reducedMotion
-        ? 1
-        : 1 + Math.max(0, 0.16 - w.age) * 2.6;
-      ctx.globalAlpha = t < 0.75 ? 1 : (1 - t) / 0.25;
-      ctx.translate(TRAY.x + TRAY.size / 2, TRAY.y + TRAY.size * 0.4);
-      ctx.rotate(-0.05);
-      ctx.scale(pop, pop);
-      ctx.font = displayFont(w.size, 800);
-      ctx.lineWidth = 9;
-      ctx.strokeStyle = 'rgba(30, 4, 24, 0.92)';
-      ctx.strokeText(w.text, 0, 0, TRAY.size - 24);
-      ctx.fillStyle = w.color;
-      ctx.fillText(w.text, 0, 0, TRAY.size - 24);
     }
     ctx.restore();
     ctx.textAlign = 'left';

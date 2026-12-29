@@ -12,7 +12,7 @@ export const MODES: Record<ModeId, Mode> = {
   climb: { name: 'CLIMB', blurb: 'Endless. Faster every 10 rows.' },
   dash: { name: 'DASH', blurb: 'Two minutes. Score big.', timeLimit: 120 },
   sprint: { name: 'SPRINT', blurb: 'Clear 40 rows, fast.', lineGoal: 40 },
-  daily: { name: 'DAILY', blurb: 'Same pieces for everyone.', timeLimit: 120 },
+  daily: { name: 'DAILY', blurb: 'Shared pieces. 2 minutes.', timeLimit: 120 },
 };
 
 export const LINES_PER_LEVEL = 10;

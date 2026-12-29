@@ -3,7 +3,10 @@ import type { Pos } from '../logic/board';
 export const CELL = 64;
 export const TRAY = { x: 32, y: 52, size: CELL * 8 };
 export const SIDE = { x: 574, w: 206 };
+/** The lamp on the level card. */
 export const HINT_BUTTON = { x: 718, y: 50, w: 52, h: 52 };
+/** The whole card asks for a hint, so a thumb can find it. */
+export const HINT_AREA = { x: SIDE.x, y: 40, w: SIDE.w, h: 80 };
 
 export const centre = (p: Pos): { x: number; y: number } => ({
   x: TRAY.x + p.c * CELL + CELL / 2,

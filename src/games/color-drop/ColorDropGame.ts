@@ -33,7 +33,7 @@ import { HEAT_WORDS, drawHud } from './render/hud';
 import {
   CELL,
   CREAM,
-  HINT_BUTTON,
+  HINT_AREA,
   PLUM,
   TRAY,
   cellAt,
@@ -51,7 +51,7 @@ import { Stage, type Cue } from './view/stage';
 export type ColorState = 'playing' | 'won' | 'order' | 'ending' | 'over';
 
 /** Seconds of quiet before a chain cools. */
-const COOL_TIME = 2.5;
+const COOL_TIME = 2;
 const BANNER_TIME = 1.1;
 const ORDER_TIME = 2.6;
 /** A ticket cannot be dismissed by the press that was already on its way. */
@@ -59,7 +59,7 @@ const ORDER_GUARD = 0.35;
 const ENDING_TIME = 2.2;
 const BUFFER_TIME = 1.5;
 const IDLE_HINT = 6;
-const DRAG = 22;
+const DRAG = 26;
 
 const ARROWS = {
   ArrowUp: [-1, 0],
@@ -343,10 +343,10 @@ export class ColorDropGame extends BaseGame {
       this.keyboard = false;
       this.drag = null;
       if (
-        at.x >= HINT_BUTTON.x &&
-        at.x <= HINT_BUTTON.x + HINT_BUTTON.w &&
-        at.y >= HINT_BUTTON.y &&
-        at.y <= HINT_BUTTON.y + HINT_BUTTON.h
+        at.x >= HINT_AREA.x &&
+        at.x <= HINT_AREA.x + HINT_AREA.w &&
+        at.y >= HINT_AREA.y &&
+        at.y <= HINT_AREA.y + HINT_AREA.h
       ) {
         this.showHint(true);
         return;
@@ -688,6 +688,7 @@ export class ColorDropGame extends BaseGame {
     const short = run.spec.goal.need - run.have;
     return {
       title: run.outOfMoves ? 'OUT OF MOVES' : 'RUN ENDED',
+      failed: run.outOfMoves,
       stats: [
         ['LEVEL', num(run.level)],
         ['ORDERS FILLED', num(run.stats.levelsCleared)],

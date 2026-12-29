@@ -154,7 +154,7 @@ export function drawMenu(ctx: Ctx, tiles: Tiles, model: MenuModel): void {
     ctx.font = displayFont(28, 800);
     ctx.fillStyle = INK;
     ctx.fillText(MODES[id].name, r.x + 82, r.y - lift + 46);
-    ctx.font = sansFont(17, 600);
+    ctx.font = sansFont(19, 600);
     ctx.fillStyle = MUTED;
     ctx.fillText(MODES[id].blurb, r.x + 82, r.y - lift + 76, r.w - 94);
     ctx.fillStyle = color;
@@ -225,7 +225,7 @@ export function drawSummary(ctx: Ctx, summary: Summary): void {
   summary.stats.forEach(([name, value], i) => {
     const x = 220 + (i % 3) * 180;
     const y = 138 + Math.floor(i / 3) * 66;
-    ctx.font = sansFont(16, 700);
+    ctx.font = sansFont(19, 700);
     ctx.fillStyle = MUTED;
     ctx.fillText(name, x, y);
     ctx.font = displayFont(28, 700);
