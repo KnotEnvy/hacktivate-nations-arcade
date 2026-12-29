@@ -49,8 +49,8 @@ export const DIFFICULTY: Record<
   adept: {
     name: 'Adept',
     text: 'Foes hit hard. Plan every stroke.',
-    hp: 1.25,
-    dmg: 1.35,
+    hp: 1.15,
+    dmg: 1.15,
     ink: 0,
   },
 };

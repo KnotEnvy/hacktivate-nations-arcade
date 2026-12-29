@@ -38,6 +38,8 @@ export interface RegionReport {
   /** Mean share of party health left after a win. */
   health: number;
   losses: number;
+  /** Fights the stand-in never won, in five tries. */
+  walls: string[];
 }
 
 export function simulateCampaign(
@@ -58,6 +60,7 @@ export function simulateCampaign(
       bossTurns: 0,
       health: 0,
       losses: 0,
+      walls: [] as string[],
     };
     // Road first, taking each side path as soon as it opens.
     const order = [...region.nodes].sort((a, b) => {
@@ -95,7 +98,10 @@ export function simulateCampaign(
           report.turns += bout.turns;
           if (node.kind === 'boss') report.bossTurns = bout.turns;
           report.health += bout.health;
-          if (bout.result !== 'win') report.losses++;
+          if (bout.result !== 'win') {
+            report.losses++;
+            report.walls.push(`${node.id} ${node.foes.join('+')}`);
+          }
           claim(save, node, bout.xp, oilForBattle(region.index, node.foes.length));
           break;
         }

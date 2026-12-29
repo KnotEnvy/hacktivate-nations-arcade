@@ -1,4 +1,5 @@
 import { TextDecoder, TextEncoder } from 'util';
+import { createRng } from '@/games/shared/fx/juice';
 import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
 import { PuzzleRpgGame } from '../PuzzleRpgGame';
 import { definition } from '../definition';
@@ -47,6 +48,8 @@ function toFirstFight(h: Harness, game: PuzzleRpgGame): void {
 }
 
 beforeEach(() => {
+  // Fight seeds come from Math.random: pin them so no run is won by luck.
+  jest.spyOn(Math, 'random').mockImplementation(createRng(1337));
   localStorage.clear();
   held.clear();
   mouse.down = false;
@@ -77,6 +80,38 @@ describe('the game in the cabinet', () => {
     press(h, 'Space');
     step(h, 300);
     expect(screen().state.turn).toBe(2);
+  });
+
+  it('drops a half-drawn stroke when the game is paused', () => {
+    const { h, game } = boot();
+    toFirstFight(h, game);
+    const screen = () => game.screen as unknown as { path: number[]; mode: string; state: { turn: number } };
+    Object.assign(mouse, { x: 250, y: 322, down: true });
+    step(h, 2);
+    mouse.x = 310;
+    step(h, 2);
+    game.pause();
+    mouse.down = false;
+    game.resume();
+    step(h, 3);
+    expect(screen().path).toEqual([]);
+    expect(screen().state.turn).toBe(1);
+  });
+
+  it('starts the next stroke from a finger already down when the turn ends', () => {
+    const { h, game } = boot();
+    toFirstFight(h, game);
+    const screen = () => game.screen as unknown as { path: number[]; playback: unknown; autoTurn(): void };
+    screen().autoTurn();
+    step(h, 2);
+    expect(screen().playback).not.toBeNull();
+    Object.assign(mouse, { x: 250, y: 322, down: true });
+    step(h, 300);
+    expect(name(game)).toBe('BattleScreen');
+    expect(screen().playback).toBeNull();
+    expect(screen().path).toEqual([0]);
+    mouse.down = false;
+    step(h, 2);
   });
 
   it('resumes the same fight after play again, and ignores a key still held', () => {

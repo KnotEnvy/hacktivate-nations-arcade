@@ -12,7 +12,7 @@ export const INK = {
   deep: '#07060b',
   paper: '#efe6d2',
   paperDim: '#b9b0a0',
-  faint: '#8b8478',
+  faint: '#989184',
   black: '#14111a',
   lamp: '#ffc477',
   lampHot: '#ffe7b8',

@@ -151,9 +151,15 @@ export class PuzzleScreen extends Screen {
     const first = !save.solved.includes(at.id);
     if (first) save.solved.push(at.id);
     if (clean && first) save.stats.cleanPuzzles++;
-    this.host.award((250 + 25 * Math.round((puzzleXp(at.id) - 24) / 3)) * (clean ? 1 : 0.5));
     const node = at.node === 'tower' ? undefined : NODE_BY_ID.get(at.node);
-    if (node) {
+    // A room already lit pays nothing again, or hints would print experience.
+    const replay = Boolean(node && save.cleared.includes(node.id));
+    if (!replay) {
+      this.host.award((250 + 25 * Math.round((puzzleXp(at.id) - 24) / 3)) * (clean ? 1 : 0.5));
+    }
+    if (replay) {
+      this.lines = [{ value: 'This room was already lit.', color: INK.paperDim }];
+    } else if (node) {
       this.lines = rewardLines(claim(save, node, puzzleReward(at.id, at.node), 12 + node.region * 6));
     } else {
       const xp = puzzleReward(at.id, at.node);
@@ -255,6 +261,7 @@ export class PuzzleScreen extends Screen {
       } else this.tap(cell);
       return;
     }
+    if (this.grab && !input.down && !input.released) this.grab = null;
     if (this.grab) {
       const dx = input.x - this.grab.x;
       const dy = input.y - this.grab.y;
@@ -589,19 +596,17 @@ export class PuzzleScreen extends Screen {
         this.drawScreen(ctx, x, y, s, c === 'm' ? '/' : '\\', 'half');
       } else if (c === 'r' || c === 'u') {
         const colour = c === 'r' ? '#ff5a48' : '#4aa4ff';
-        ctx.fillStyle = alpha(colour, 0.5);
-        ctx.fillRect(x - s * 0.3, y - s * 0.3, s * 0.6, s * 0.6);
-        ctx.strokeStyle = colour;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x - s * 0.3, y - s * 0.3, s * 0.6, s * 0.6);
+        // A torn square of dyed paper hung on a cord.
+        brush(ctx, [[x, y - s * 0.48], [x, y - s * 0.3]], 2, '#cfc3a4', cell, 0);
+        const torn: Point[] = [[-0.3, -0.32], [0.02, -0.29], [0.31, -0.33], [0.27, 0.02], [0.32, 0.3], [-0.02, 0.27], [-0.31, 0.32], [-0.27, -0.01]].map(([px, py]) => [x + px * s, y + py * s] as Point);
+        poly(ctx, torn, alpha(colour, 0.55));
+        brush(ctx, [...torn, torn[0]], 3.4, colour, cell + 1, 0.4);
         text(ctx, c === 'r' ? 'R' : 'B', x, y + 5, { size: 14, align: 'center', weight: 800 });
       } else if ('LRUX'.includes(c)) {
         const hues = light.lit.get(cell);
         const on = c === 'R' ? !!hues?.has('red') : c === 'U' ? !!hues?.has('blue') : !!hues;
         if (c === 'X') {
-          // A moth lantern: winged, and it wants the night.
-          for (const side of [-1, 1]) blot(ctx, x + side * s * 0.3, y - s * 0.06, s * 0.19, s * 0.24, hues ? '#e0564a' : '#8d86a8', cell + side, 0.2);
-          blot(ctx, x, y, s * 0.17, s * 0.27, hues ? '#ffdfb0' : '#14111c', cell, 0.04);
+          this.drawMoth(ctx, x, y, s, Boolean(hues), cell);
           if (hues) this.cross(ctx, x, y, s * 0.18);
         } else {
           if (on) glow(ctx, x, y, s * 0.95, c === 'R' ? '#ff5a48' : c === 'U' ? '#4aa4ff' : INK.lamp, 0.9);
@@ -615,6 +620,20 @@ export class PuzzleScreen extends Screen {
       }
       if (state.placed[cell]) this.drawScreen(ctx, x, y, s, state.placed[cell], 'spare');
     });
+  }
+
+  /** A moth roosting on a dark lantern: it must stay that way. */
+  private drawMoth(ctx: Ctx, x: number, y: number, s: number, woken: boolean, seed: number): void {
+    paperLantern(ctx, x, y + s * 0.04, s * 0.2, false);
+    const wing = woken ? '#e0564a' : '#d9d0ee';
+    const at = (dx: number, dy: number): Point => [x + dx * s, y + dy * s];
+    for (const side of [-1, 1]) {
+      poly(ctx, [at(0, -0.06), at(side * 0.42, -0.3), at(side * 0.36, -0.06), at(side * 0.22, 0.04)], wing);
+      poly(ctx, [at(0, 0.02), at(side * 0.3, 0.1), at(side * 0.2, 0.28), at(side * 0.05, 0.18)], wing);
+      circle(ctx, x + side * s * 0.27, y - s * 0.14, s * 0.045, '#2a2238');
+      brush(ctx, [at(side * 0.02, -0.14), at(side * 0.12, -0.34), at(side * 0.2, -0.38)], 1.8, wing, seed + side, 0);
+    }
+    brush(ctx, [at(0, -0.16), at(0, 0.18)], s * 0.09, '#2a2238', seed, 0);
   }
 
   private drawWards(ctx: Ctx): void {

@@ -413,6 +413,18 @@ export class BattleScreen extends Screen {
       return;
     }
     this.guide();
+    // A finger that came down early starts its stroke the moment it can.
+    const { input } = this.host;
+    if (input.down) this.begin(input.x, input.y);
+  }
+
+  private begin(x: number, y: number): void {
+    const cell = cellAtPoint(x, y, 0.5);
+    this.cancel();
+    if (cell === null || !this.extend(cell)) return;
+    this.downAt = { x, y };
+    this.cursor = cell;
+    this.mode = 'drag';
   }
 
   private pointer(): void {
@@ -439,13 +451,13 @@ export class BattleScreen extends Screen {
           this.read();
           return;
         }
-        this.cancel();
       }
-      this.cancel();
-      if (this.extend(cell)) this.mode = 'drag';
+      this.begin(input.x, input.y);
       return;
     }
     if (this.mode === 'drag') {
+      // A pause or a lost touch ends the drag without a release: drop it.
+      if (!input.down && !input.released) return this.cancel();
       if (input.down) this.sweep(input.prevX, input.prevY, input.x, input.y);
       if (input.released) {
         const moved = Math.hypot(input.x - this.downAt.x, input.y - this.downAt.y) > 12;
