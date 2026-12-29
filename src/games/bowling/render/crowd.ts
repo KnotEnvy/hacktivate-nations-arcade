@@ -1,6 +1,7 @@
 // Regulars in the lounges either side of the masking unit. They bob, and they
 // throw their arms up when you earn it.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Ctx } from './camera';
 
 const SEATS = [30, 74, 118, 148, 652, 686, 728, 770];
@@ -12,9 +13,10 @@ const HAIR = ['#2a1710', '#b5462c', '#e2b14e', '#45332a', '#d9d4cc'];
 export function drawCrowd(ctx: Ctx, time: number, mood: number): void {
   const cheer = Math.max(0, mood);
   const groan = Math.max(0, -mood);
+  const calm = getPlayerSettings().reducedMotion;
   SEATS.forEach((x, i) => {
-    const bob = Math.sin(time * (1.3 + (i % 3) * 0.25) + i * 2.1) * 1.2;
-    const hop = cheer * Math.abs(Math.sin(time * 9 + i)) * 9;
+    const bob = calm ? 0 : Math.sin(time * (1.3 + (i % 3) * 0.25) + i * 2.1) * 1.2;
+    const hop = calm ? 0 : cheer * Math.abs(Math.sin(time * 9 + i)) * 9;
     const y = 180 - hop + bob + groan * 4;
     ctx.fillStyle = SHIRTS[i];
     ctx.beginPath();
