@@ -195,7 +195,7 @@ const drowned: Paint = (p, o) => {
   p.bar(skin, 7 + tip, -22 + bob, handX, handY, 5.4, 3.8);
   p.gem(skin, handX + 0.4, handY, 3.4, 3.8, 6);
   const drip = (o.t + 0.3) % 1;
-  p.poly('#c6f2e4', 15 + tip, -3 + lift + drip * 4, 16.4 + tip, lift + drip * 4, 15 + tip, 1 + lift + drip * 4, 13.6 + tip, lift + drip * 4);
+  p.poly('#c6f2e4', 15 + tip, -8 + lift + drip * 4, 16.4 + tip, -5 + lift + drip * 4, 15 + tip, -4 + lift + drip * 4, 13.6 + tip, -5 + lift + drip * 4);
 };
 
 const wight: Paint = (p, o) => {

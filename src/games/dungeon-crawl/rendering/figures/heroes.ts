@@ -334,7 +334,8 @@ function mage(p: Pen, o: Pose, b: Build, line: LineageId): void {
   p.poly('#2b3a80', hx - r * 2.55, by + r * 0.28, hx - r * 1.1, by - r * 0.3, hx + r * 1.1, by - r * 0.3, hx + r * 2.45, by - r * 0.22, hx + r * 1.2, by + r * 0.3, hx - r * 0.9, by + r * 0.34);
   bloodFace(p, line, g);
   const [ax, ay] = g.handF;
-  if (o.armed) weapon(p, 'staff', ax, ay, -Math.PI / 2 + 0.1);
+  // Gripped high enough that the butt of it never goes into the floor.
+  if (o.armed) weapon(p, 'staff', ax, Math.min(ay, -16), -Math.PI / 2 + 0.1);
   p.poly('#4a62c8', g.shF[0] - W * 0.25, g.shF[1] - 1, g.shF[0] + W * 0.4, g.shF[1], ax + 1, ay - 3, ax - 1, ay + 4.5);
   p.gem(INK.skin, ax, ay, W * 0.3, W * 0.3, 6);
 }

@@ -345,9 +345,9 @@ const sentry: Paint = (p, o) => {
   const y = -29 + wave(o.t) * 1.4 - o.wind * 3;
   const g = o.step * 3;
   // A globe of light on three thin legs.
-  p.line(INK.brassShade, 2.6, x - 2, y + 9, x - 9 - g, -10, x - 12 - g, 0);
-  p.line(INK.brassShade, 2.6, x + 1, y + 9, x + 1 + g * 0.5, -9, x + g, 0);
-  p.line(brass, 2.8, x + 3, y + 9, x + 10 + g, -10, x + 13 + g, 0);
+  p.line(INK.brassShade, 2.6, x - 2, y + 9, x - 9 - g, -10, x - 12 - g, -1);
+  p.line(INK.brassShade, 2.6, x + 1, y + 9, x + 1 + g * 0.5, -9, x + g, -1);
+  p.line(brass, 2.8, x + 3, y + 9, x + 10 + g, -10, x + 13 + g, -1);
   const r = 7.4 + o.wind * 2.4 - o.hurt * 1.6 + o.hit;
   p.gem('#ffd98a', x, y, r, r, 12, 0.26);
   p.gem('#fff6d8', x + 1.6, y - 1.2, r * 0.55, r * 0.55, 8);

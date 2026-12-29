@@ -15,8 +15,8 @@ const slime: Paint = (p, o) => {
   const wide = 1 + squash - o.wind * 0.22 + o.hit * 0.3 + o.hurt * 0.15;
   const x = o.hit * 7 - o.hurt * 3;
   const at = (...pts: number[]): number[] => pts.map((v, i) => (i % 2 ? v * tall : v * wide + x));
-  p.poly('#62c24a', ...at(-18, 0, -16, -8, -12, -16, -5, -20, 1, -27, 4, -20, 11, -17, 16, -9, 19, -2, 14, 1, 7, -1, 1, 2, -8, 0, -13, 1));
-  p.poly('#3c8a34', ...at(-18, 0, -16, -8, -12, -16, -5, -20, -9, -11, -9, -3, 7, -3, 19, -2, 14, 1, 7, -1, 1, 2, -8, 0, -13, 1));
+  p.poly('#62c24a', ...at(-18, -1, -16, -8, -12, -16, -5, -20, 1, -27, 4, -20, 11, -17, 16, -9, 19, -3, 14, 0, 7, -2, 1, 0, -8, -1, -13, 0));
+  p.poly('#3c8a34', ...at(-18, -1, -16, -8, -12, -16, -5, -20, -9, -11, -9, -3, 7, -3, 19, -3, 14, 0, 7, -2, 1, 0, -8, -1, -13, 0));
   p.poly('#a6ec7c', ...at(-2, -18, 1, -23, 4, -17, 10, -14, 4, -15));
   // Its last meal, still being digested.
   p.gem('#d9e8b0', -5 * wide + x, -8 * tall, 4.4, 4);
@@ -25,7 +25,7 @@ const slime: Paint = (p, o) => {
   p.dot('#2c5a22', -3 * wide + x, -8.2 * tall, 1.3);
   p.eye(INK.soot, 6 * wide + x, -10 * tall, 4, 4.4);
   p.eye(INK.soot, 12.6 * wide + x, -9 * tall, 3.2, 3.8);
-  if (o.act === 'windup' || o.act === 'strike') p.poly(INK.soot, x + 4, -5 * tall, x + 15, -5 * tall, x + 10, -5 * tall + 3 + o.hit * 4);
+  if (o.act === 'windup' || o.act === 'strike') p.poly(INK.soot, x + 4, -5 * tall, x + 15, -5 * tall, x + 10, Math.min(0, -5 * tall + 3 + o.hit * 4));
 };
 
 const slimeMini: Paint = (p, o) => {

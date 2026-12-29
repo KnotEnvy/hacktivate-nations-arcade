@@ -155,7 +155,7 @@ const graveWarden: Draw = (p, o, k, body, s) => {
   p.box(k.helmColor, bx - 8, by + 8, 12, 14);
   p.box(k.crackColor, bx - 5.6, by + 10.6, 7.2, 8.8);
   // The spade: a long haft and a broad blade.
-  const [fx, fy] = hand(s, x + 16, top + 10, [x + 27, -36]);
+  const [fx, fy] = hand(s, x + 16, top + 10, [x + 27, -42]);
   p.bar(body, x + 14, top + 9, fx, fy, 9, 7);
   const a = s.arm > 0 ? mix(1.45, -1.9, s.arm) : mix(1.45, 0.45, -s.arm);
   const ex = fx + Math.cos(a) * 24;
@@ -207,7 +207,7 @@ const underscribe: Draw = (p, o, k, body, s) => {
     p.line(k.helmColor, 1.2, px - 3.4, py + 2.6, px + 2.6, py + 3.6);
   }
   // Ink that never stops running.
-  p.poly(body, x - 12, top, x - 18, -22, x - 26, -2, x - 14, -5, x - 9, 4, x - 3, -6, x + 5, 3, x + 10, -5, x + 22, 0, x + 17, -24, x + 12, top);
+  p.poly(body, x - 12, top, x - 18, -22, x - 26, -2, x - 14, -5, x - 9, 0, x - 3, -6, x + 5, -1, x + 10, -5, x + 22, 0, x + 17, -24, x + 12, top);
   p.poly(k.helmColor, x - 12, top, x - 18, -22, x - 26, -2, x - 14, -5, x - 6, -28);
   p.line(k.crackColor, 1.8, x - 2, top + 14, x + 3, -32, x - 1, -20, x + 4, -10);
   // A tall hood and a face of blank page.
@@ -235,7 +235,7 @@ const floodCantor: Draw = (p, o, k, body, s) => {
   const top = -64 - s.up * 1.4;
   const roll = s.sway;
   // A standing column of black water on its own wave.
-  p.poly(k.helmColor, x - 38, 1, x - 30, -9, x - 20, -5, x - 12, -14, x + 12, -12, x + 22, -6, x + 31, -12, x + 38, 1, x + 16, 4, x - 16, 4);
+  p.poly(k.helmColor, x - 38, -3, x - 30, -11, x - 20, -7, x - 12, -15, x + 12, -13, x + 22, -8, x + 31, -13, x + 38, -3, x + 16, 0, x - 16, 0);
   p.poly(body, x - 20, -2, x - 14 - roll, -22, x - 19, -38, x - 10 + roll, top, x + 12 + roll, top, x + 19, -38, x + 13 - roll, -22, x + 20, -2);
   p.poly(k.helmColor, x - 20, -2, x - 14 - roll, -22, x - 19, -38, x - 10 + roll, top, x - 5, -34, x - 7, -2);
   for (const [fx, fy] of [[-24, -8], [-4, -14], [24, -9], [8, -28]]) {
@@ -475,6 +475,8 @@ export function bossFigure(kit: BossKit, enraged: boolean): Figure {
       h: 130,
       d: 14,
       death: 'melt',
+      // The two lords with no feet to stand on.
+      hover: kit.id === 'hollow-king' || kit.id === 'the-quiet-beyond',
       paint: (p, o) => DRAW[kit.id](p, o, kit, body, stance(o)),
     };
     made.set(id, figure);
