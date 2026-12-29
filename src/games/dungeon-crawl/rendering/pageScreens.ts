@@ -186,13 +186,16 @@ export function renderRecap(ctx: CanvasRenderingContext2D, hits: UiHits, recap: 
     color: PALETTE.textDim,
     maxLines: 2,
   });
-  const heroLine = recap.retired
-    ? 'HERO RETIRED. The class awaits a new legend.'
+  const fate: Array<[string, string]> = recap.retired
+    ? [['HERO RETIRED. The class awaits a new legend.', PALETTE.emberBright]]
     : recap.hasHero
-      ? 'YOUR HERO ENDURES: XP and boons are kept.'
-      : '';
-  if (heroLine) label(ctx, heroLine, 400, y + 10, { align: 'center', color: PALETTE.emberBright });
-  y += 56;
+      ? [
+          ['KEPT: level, XP, training, spells, treasury, gear, stash', PALETTE.emberBright],
+          ['LOST: gold carried, relics and finds from this run', '#ff8a8a'],
+        ]
+      : [];
+  fate.forEach(([text, color], i) => label(ctx, text, 400, y + 6 + i * 24, { align: 'center', color }));
+  y += 62;
 
   const cells: Array<[string, string]> = [
     ['DEPTH', `FLOOR ${stats.depth}`],

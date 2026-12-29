@@ -27,6 +27,8 @@ export interface Widget extends Rect {
   info?: () => string;
   /** Outline on hover: for things painted into the scene. */
   spot?: boolean;
+  /** Where the keyboard ring goes, when the face is smaller than the target. */
+  ring?: Rect;
 }
 
 export interface View {
@@ -50,6 +52,19 @@ export type ScreenId =
   | 'challenges'
   | 'help'
   | 'confirm';
+
+/** Something that cannot be taken back without asking first. */
+export interface Question {
+  title: string;
+  lines: string[];
+  no: string;
+  yes: string;
+  /** Saying yes loses nothing. */
+  safe?: boolean;
+  /** Where saying no returns to. */
+  back: ScreenId;
+  run: () => void;
+}
 
 export type Tool = 'hand' | 'seed' | 'water' | 'soil';
 export type SoilChoice = 'compost' | keyof Nutrients | 'dig';
@@ -77,6 +92,11 @@ export interface App {
   sfx(name: SfxName, rate?: number): void;
   start(mode: ModeId, challenge?: ChallengeId): void;
   resumeFarm(mode: ModeId): void;
+  readonly question: Question | null;
+  ask(question: Question): void;
+  /** The farm a slot held before it was last replaced, if one was kept. */
+  spare(mode: ModeId): Farm | null;
+  restore(mode: ModeId): void;
   /** Bank the score and close this arcade run. */
   rest(): void;
   sleep(): void;

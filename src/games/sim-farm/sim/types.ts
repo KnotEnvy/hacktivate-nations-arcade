@@ -15,6 +15,7 @@ export const SEASON_DAYS = 12;
 export const YEAR_DAYS = SEASON_DAYS * 4;
 export const CAMPAIGN_DAYS = YEAR_DAYS * 3;
 export const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
+export const PEST_NEWS = 'Pests in the beds! Tap them away';
 
 export const WEATHERS = [
   'sun',

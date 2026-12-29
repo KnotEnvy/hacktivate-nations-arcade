@@ -6,6 +6,7 @@
 import { Shake } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { Transport } from '../audio/clock';
+import { LOOKAHEAD } from '../audio/scheduler';
 import {
   CHEER,
   CLICK,
@@ -25,6 +26,7 @@ import {
 import { SONGS, songById } from '../content/songs';
 import { chordTones } from '../content/theory';
 import type { Palette, SongDef } from '../content/types';
+import type { SfxRecipe } from '@/services/sfxSynth';
 import type { RawEvent } from '../input/router';
 import { stocked } from '../render/cover';
 import { Highway, laneLayout, scrollSpeed } from '../render/highway';
@@ -90,6 +92,11 @@ export class PlayScreen implements Screen {
   private first = 0;
   private countBeats = 4;
   private beat = 0.5;
+  /**
+   * Metronome ticks not yet due, in song time. A tick handed to the sound
+   * player cannot be called back, so each waits here until just before it.
+   */
+  private ticks: Array<{ t: number; recipe: SfxRecipe; volume: number }> = [];
 
   private songTime = 0;
   private lastAudio: number | null = null;
@@ -213,21 +220,32 @@ export class PlayScreen implements Screen {
 
   /** Count in and start the music from the top of what was built. */
   private begin(): void {
-    const { app } = this;
     this.countBeats = 60 / this.beat > 140 ? 8 : 4;
     const from = this.first - this.countBeats * this.beat;
     this.start(from, 0.25);
     this.songTime = from;
     this.resumeAt = -Infinity;
-    for (let k = this.countBeats; k >= 1; k--) {
-      app.rig.sfxAt(
-        k === this.countBeats ? CLICK_HIGH : CLICK,
-        this.transport.audioTime(this.first - k * this.beat),
-        0.7
-      );
-    }
+    this.countIn(from);
     this.highway.reset();
     this.deltas = [];
+  }
+
+  /** The ticks before the first beat, or those still ahead of `from`. */
+  private countIn(from: number): void {
+    this.ticks = [];
+    for (let k = this.countBeats; k >= 1; k--) {
+      const t = this.first - k * this.beat;
+      if (t < from - 1e-6) continue;
+      const recipe = k === this.countBeats ? CLICK_HIGH : CLICK;
+      this.ticks.push({ t, recipe, volume: 0.7 });
+    }
+  }
+
+  private queueTicks(): void {
+    while (this.ticks.length && this.ticks[0].t <= this.songTime + LOOKAHEAD) {
+      const { t, recipe, volume } = this.ticks.shift()!;
+      this.app.rig.sfxAt(recipe, this.transport.audioTime(t), volume);
+    }
   }
 
   private start(from: number, lead: number): void {
@@ -250,12 +268,14 @@ export class PlayScreen implements Screen {
     this.resumeAt = Math.max(at, this.resumeAt);
     this.run.judge.regrip(at + 0.35);
     this.letGo();
-    for (let k = 2; k >= 1; k--) {
-      const t = at - k * this.beat;
-      if (t > from) {
-        this.app.rig.sfxAt(CLICK, this.transport.audioTime(t), 0.6);
-      }
+    // Stopped during the count-in: count in again. Otherwise, two beats.
+    if (at < this.first) {
+      this.countIn(from);
+      return;
     }
+    this.ticks = [2, 1]
+      .map(k => ({ t: at - k * this.beat, recipe: CLICK, volume: 0.6 }))
+      .filter(tick => tick.t > from);
   }
 
   private letGo(): void {
@@ -498,6 +518,7 @@ export class PlayScreen implements Screen {
     }
     this.lastAudio = audio;
     this.songTime = this.transport.songTime(audio);
+    this.queueTicks();
     app.rig.pump(this.songTime, t => this.transport.audioTime(t));
 
     const judgeTime = this.songTime - this.offset();
@@ -712,7 +733,10 @@ export class PlayScreen implements Screen {
         until > 0 && until <= this.countBeats * this.beat + 0.05
           ? Math.ceil(until / this.beat)
           : null,
-      resuming: this.resumeAt > time + 0.05,
+      resumingIn:
+        this.resumeAt > time + 0.05
+          ? Math.ceil((this.resumeAt - time) / this.beat)
+          : null,
       hint:
         this.hint &&
         hintText(this.hint.kind, this.app.touch, app.settings.keys),

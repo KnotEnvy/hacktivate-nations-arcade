@@ -6,14 +6,51 @@
 
 1. Confirm which project you are connected to, get the owner's approval, and verify a database backup.
 2. Try the change on a disposable project first.
-3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005` and `007` are missing, in that order (`006`, if present, keeps its place in the sequence). There is no `supabase/migrations` folder, so `supabase db push` won't apply them.
+3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006` and `007` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them.
 4. Run the permission check below.
 
 `005` (rewards, XP, unlock fix) keeps all data and is safe to run again. Run it again after any rerun of `003` or `004`, which restore older functions.
 
-`007` (daily challenges) keeps all data, is safe to run again, and may be applied before or after the code. It adds `leaderboard_scores.arrival` (`live` for a score sent as the run ended, `late` for one from the offline queue, empty for older rows) and two server-only functions: `assign_daily_challenges`, which locks the account so two first logins store one set, and `commit_arcade_session_checked`, which labels a run's scores. Without it the app works the same, except that new scores are not labelled. It needs `005`. No score is hidden either way.
+**Apply `005` first, then deploy the code.** The previous release keeps working on a `005` database. The new code on a database without it still saves runs and keeps their achievement and challenge coins and XP on hold in `player_state.settings.heldRewards`; the player's first run after `005` pays them. It refuses purchases and spends nothing.
 
-**Apply `005` first, then deploy the code.** The previous release keeps working on a `005` database. The new code on a database without it still saves runs, but pays no achievement or challenge coins, saves no XP and refuses purchases.
+### Save revisions (`006`)
+
+`006` lets the server refuse a save that would replace newer progress. It needs `004`, changes no save, deletes nothing and is safe to run again, before or after `005`. It adds:
+
+- `revision` and `write_id` to `game_saves`, and the function `save_game`, which only writes when the browser names the current revision.
+- `game_save_copies`: the save a player chose not to keep, or that a browser still running older code wrote over (at most one an hour). It keeps the ten newest per player and game. Players can read their own.
+
+It works with either release, so the order against the deploy does not matter. Without it, the app compares save times just before it writes, which leaves a gap of a moment in which a second device can be missed.
+
+To give a player an older save back, find it in `game_save_copies` and set `game_saves.payload` to its payload; the trigger moves the revision on, so their browser takes it. Get the owner's approval first.
+
+To undo it, run this. It drops the kept copies, so export `game_save_copies` first if any are needed. Saves stay as they are.
+
+```sql
+-- Undo 006
+begin;
+drop trigger if exists game_saves_track_revision on public.game_saves;
+drop function if exists public.save_game(text, jsonb, bigint, text, boolean);
+drop function if exists public.track_game_save_revision();
+drop function if exists public.keep_game_save_copy(public.game_saves);
+drop table if exists public.game_save_copies;
+alter table public.game_saves drop column if exists revision, drop column if exists write_id;
+notify pgrst, 'reload schema';
+commit;
+```
+
+### Daily challenges and score labels (`007`)
+
+`007` keeps all data, is safe to run again, and may be applied before or after the code. It adds `leaderboard_scores.arrival` (`live` for a score sent as the run ended, `late` for one from the offline queue, empty for older rows) and two server-only functions: `assign_daily_challenges`, which locks the account so two first logins store one set, and `commit_arcade_session_checked`, which labels a run's scores. Without it the app works the same, except that new scores are not labelled. It needs `005`. No score is hidden either way.
+
+### When a part is missing
+
+If the database lacks something the code needs, the server log says `[progression] ACTION NEEDED` and names the migration. Nothing is dropped: runs stay queued in the player's browser, or their bonus rewards are held. To see who is owed:
+
+```sql
+select user_id, settings->'heldRewards' as held
+from public.player_state where settings ? 'heldRewards';
+```
 
 `commit_trusted_game_session` is defined only in `001`. If the live copy is wrong (for example, `column reference "balance" is ambiguous`), read the deployed definition and write a small new migration for that function. Don't rerun `001`.
 
@@ -31,11 +68,13 @@ from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prosecdef order by 1;
 ```
 
-Expect ten rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `upsert_game_save` and `upsert_leaderboard_score` (eight before `007`, six before `005`). Every value should be false except `signed_in` for `upsert_game_save`.
+Expect twelve rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (ten before `007`). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
 
 ## Deploying
 
 - Vercel deploys `master` to production and other branches as previews. Each environment has its own variables; check that they point at the intended Supabase project.
 - Allow each domain's `/auth/callback` in Supabase Auth.
 - If a real key was ever exposed, rotate it.
-- Before promoting, check by hand on a preview that uses a disposable project: one finished game pays once and survives a reload, an unlock purchase survives a reload, a queued offline result replays once, a second account doesn't inherit the first one's queue, and direct browser writes to the read-only tables are refused.
+- **Before inviting anyone outside the team, set up custom SMTP** in Supabase Auth, with a verified sending domain. Without it, hosted Supabase sends email only to members of the project's organization (others get "Email address not authorized") and only about two messages an hour, on every plan. Sign-up confirmation, magic links and invites all depend on it. Then raise the Auth email rate limit and prove each email arrives at an outside address. See [Send emails with custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
+- Passing sign-in tests on a local Supabase does not prove hosted Auth: email delivery, redirect addresses, rate limits and session settings differ. Repeat them on the hosted test project.
+- Before promoting, check by hand on a preview that uses a disposable project: one finished game pays once and survives a reload, an unlock purchase survives a reload, a queued offline result replays once, a second account doesn't inherit the first one's queue or saves, two devices that both changed a save are asked which to keep, and direct browser writes to the read-only tables are refused.

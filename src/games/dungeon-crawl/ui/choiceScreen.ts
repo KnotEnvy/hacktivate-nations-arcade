@@ -107,7 +107,11 @@ export function drawList(
 ): void {
   if (rows.length === 0) return;
   const space = bottom - top;
-  const rowH = Math.max(LIST.rowMin, Math.min(LIST.rowMax, Math.floor(space / rows.length)));
+  // A long name over its tag is three lines, and needs the full row.
+  const tall = rows.some(r => r.tag !== undefined && wrap(ctx, r.name, w - 54, 20, true).length > 1);
+  const rowH = tall
+    ? LIST.rowMax
+    : Math.max(LIST.rowMin, Math.min(LIST.rowMax, Math.floor(space / rows.length)));
   const visible = Math.min(rows.length, Math.floor(space / rowH));
   const first = Math.max(0, Math.min(rows.length - visible, selected - Math.floor(visible / 2)));
   for (let slot = 0; slot < visible; slot++) {
@@ -128,9 +132,15 @@ export function drawList(
     const textX = x + 46;
     const color = on ? PALETTE.textWarm : '#d3bfa0';
     let lines = wrap(ctx, row.name, w - 54, 20, true);
+    const tagColor = row.tagColor ?? PALETTE.textDim;
     if (row.tag !== undefined && lines.length === 1) {
       label(ctx, lines[0], textX, mid - 3, { size: 20, bold: true, color });
-      label(ctx, row.tag, textX, mid + 19, { size: 20, color: row.tagColor ?? PALETTE.textDim });
+      label(ctx, row.tag, textX, mid + 19, { size: 20, color: tagColor });
+    } else if (row.tag !== undefined) {
+      lines.slice(0, 2).forEach((line, n) =>
+        label(ctx, line, textX, mid - 11 + n * 19, { size: 20, bold: true, color }),
+      );
+      label(ctx, row.tag, textX, mid + 26, { size: 20, color: tagColor });
     } else {
       lines = lines.slice(0, 2);
       const start = mid + 7 - (lines.length - 1) * 11;

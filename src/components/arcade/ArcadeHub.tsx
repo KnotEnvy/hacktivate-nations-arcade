@@ -2,7 +2,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import type { GameModule, GameScore } from '@/lib/types';
 import { gameLoader } from '@/games/registry';
 import { CurrencyService } from '@/services/CurrencyService';
@@ -17,8 +17,10 @@ import { CurrencyDisplay } from './CurrencyDisplay';
 import { CompactPlayerBadge, UserProfile } from './UserProfiles';
 import { HubHeader, type ArcadeTab } from './HubHeader';
 import { HubNotifications, type HubNotification } from './HubNotifications';
+import { SaveGate } from './SaveGate';
 import { SyncStatus } from './SyncStatus';
 import { AccountLoading, AuthUnavailable, SignInGate } from './HubGate';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { MenuItem } from '@/components/ui/Menu';
@@ -28,8 +30,10 @@ import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
 import { useArcadeUnlockState } from '@/hooks/useArcadeUnlockState';
 import { useArcadeSupabaseSync, type SyncEvents } from '@/hooks/useArcadeSupabaseSync';
 import { useArcadeRunRecorder } from '@/hooks/useArcadeRunRecorder';
-import { TrustedProgressionRequestError } from '@/services/SupabaseArcadeService';
 import { useDailyChallengeRollover } from '@/hooks/useDailyChallengeRollover';
+import { purchaseName, useArcadePurchases } from '@/hooks/useArcadePurchases';
+import { useSaveGate } from '@/hooks/useSaveGate';
+import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
 import { isDailyMultiplierActive } from '@/lib/challenges';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import {
@@ -94,7 +98,6 @@ const LOCAL_STORAGE_KEYS = [
   'hacktivate-challenges',
   'hacktivate-coins',
   'hacktivate-analytics',
-  'hacktivate-supabase-sync-outbox-v1',
 ];
 
 export function ArcadeHub() {
@@ -200,17 +203,6 @@ export function ArcadeHub() {
     }
   }, [session, showAuthModal]);
 
-  useEffect(() => {
-    if (!session && !showHub) {
-      setShowHub(true);
-      setCurrentGame(null);
-      setSelectedGameId(null);
-      setActiveTab('games');
-      audioManagerRef.current?.stopHubMusicRotation();
-      audioManagerRef.current?.stopMusic(0.2);
-    }
-  }, [session, showHub]);
-
   const ensureAudioInitialized = useCallback(async () => {
     const manager = await getAudioManager();
 
@@ -246,7 +238,7 @@ export function ArcadeHub() {
 
   const resetLocalState = useCallback(() => {
     runWhileHydratingRef.current(() => {
-      LOCAL_STORAGE_KEYS.forEach(key => localStorage.removeItem(key));
+      LOCAL_STORAGE_KEYS.forEach(key => removeDevice(key));
       currencyService.resetCoins();
       saveUnlockState([0], Array.from(DEFAULT_UNLOCKED_GAME_IDS), { sync: false });
       challengeService.init();
@@ -266,18 +258,25 @@ export function ArcadeHub() {
 
   const {
     supabaseService,
-    pendingSyncCount,
-    isSyncingPending,
     isAccountHydrating,
     isBrowserOffline,
     syncDiagnostics,
     isHydratingRef,
     runWhileHydrating,
     schedulePlayerSync,
-    queueSyncOperation,
+    keepReceipt,
+    deliver,
+    cancelDelivery,
+    refreshAccount,
+    accountProblem,
     retryPendingSyncs,
     reconcileTrustedBalance,
     pushGameSave,
+    prepareGameSave,
+    setActiveGame,
+    saveStatus,
+    resolveSaveConflict,
+    restoreSaveCopy,
     guestSaveOffers,
     resolveGuestSaveOffer,
   } = useArcadeSupabaseSync({
@@ -298,6 +297,8 @@ export function ArcadeHub() {
 
   const {
     recordRun,
+    startPlaying,
+    finishOpenRun,
     applySessionResult,
     reportRejected,
     reportProblem,
@@ -306,14 +307,15 @@ export function ArcadeHub() {
     dismissProblem,
   } = useArcadeRunRecorder({
     session,
-    supabaseService,
     achievementService,
     challengeService,
     currencyService,
     userService,
     runWhileHydrating,
     reconcileTrustedBalance,
-    queueSyncOperation,
+    keepReceipt,
+    deliver,
+    refreshAccount,
     notify: addNotification,
     playSound: playUiSound,
   });
@@ -323,9 +325,29 @@ export function ArcadeHub() {
     },
     [unlockAchievements]
   );
+  const announceUnlock = useCallback(
+    (title: string, message: string, achievementIds: string[]) => {
+      playUiSound('unlock');
+      addNotification('achievement', title, message);
+      announceUnlockAchievements(achievementIds);
+    },
+    [addNotification, announceUnlockAchievements, playUiSound]
+  );
+  const { buy, newPrice, dismissNewPrice, onRefusedLater } = useArcadePurchases({
+    currencyService,
+    unlocksRef,
+    saveUnlockState,
+    reconcileTrustedBalance,
+    deliver,
+    cancelDelivery,
+    refreshAccount,
+    onUnlocked: announceUnlock,
+    reportProblem,
+  });
   syncEventsRef.current = {
     onSessionRecorded: applySessionResult,
     onSessionRejected: reportRejected,
+    onUnlockRefused: onRefusedLater,
     onAchievementsGranted: announceUnlockAchievements,
   };
 
@@ -449,10 +471,10 @@ export function ArcadeHub() {
   }, [challenges, currencyService]);
 
   useEffect(() => {
-    const seen = localStorage.getItem('hacktivate-onboarding-shown');
+    const seen = readDevice('hacktivate-onboarding-shown');
     if (!seen) {
       setShowOnboarding(true);
-      localStorage.setItem('hacktivate-onboarding-shown', 'true');
+      writeDevice('hacktivate-onboarding-shown', 'true');
     }
   }, []);
 
@@ -500,15 +522,19 @@ export function ArcadeHub() {
     return false;
   }, [playUiSound, session]);
 
-  const handleGameSelect = async (gameId: string) => {
-    try {
-      if (!requireSignedIn()) return;
-      const manager = await ensureAudioInitialized();
-      manager.playSound('click');
-      if (!isGameImplemented(gameId)) return;
-      if (!isGameUnlocked(gameId, unlockedTiers, unlockedGames)) return;
-      const game = await gameLoader.loadGame(gameId);
-      if (game) {
+  const ownerId = session?.user.id;
+  const ownerRef = useRef(ownerId);
+  ownerRef.current = ownerId;
+  const openGame = useCallback(
+    async (gameId: string) => {
+      const owner = ownerRef.current;
+      try {
+        const manager = await ensureAudioInitialized();
+        const game = await gameLoader.loadGame(gameId);
+        if (!game || ownerRef.current !== owner) return;
+        // Both come first: the game reads its save as soon as it is on screen.
+        setActiveGame(gameId);
+        startPlaying();
         setCurrentGame(game);
         setSelectedGameId(gameId);
         setShowHub(false);
@@ -516,114 +542,60 @@ export function ArcadeHub() {
         // Stop hub rotation and transition to game-specific music
         manager.stopHubMusicRotation();
         manager.playGameMusic(gameId, 'primary', 2.0);
-      }
-    } catch (error) {
-      console.error('Failed to load game:', error);
-    }
-  };
-
-  /**
-   * True when the server answered and refused or could not do the unlock, so it
-   * must not be applied locally. False when it could not be reached at all.
-   */
-  const handleUnlockRefusal = (
-    error: unknown,
-    operation: Parameters<typeof queueSyncOperation>[0]
-  ) => {
-    if (!(error instanceof TrustedProgressionRequestError)) return false;
-    if ([400, 404, 409, 413, 422].includes(error.status)) {
-      reportProblem(error.message);
-    } else {
-      queueSyncOperation(operation);
-      reportProblem('The server is busy. Your unlock will be retried.');
-    }
-    return true;
-  };
-
-  const handleTierUnlock = async (tier: number, cost: number) => {
-    if (!requireSignedIn()) return;
-    if (!hasImplementedGamesInTier(tier)) return;
-
-    const applyLocalUnlock = () => {
-      if (currencyService.spendCoins(cost, `unlock_tier_${tier}`)) {
-        if (!unlockedTiers.includes(tier)) {
-          playUiSound('unlock');
-          const newTiers = [...unlockedTiers, tier].sort((a, b) => a - b);
-          saveUnlockState(newTiers, unlockedGames);
-          addNotification('achievement', 'Tier Unlocked!', `Tier ${tier} is now open`);
-        }
-      }
-    };
-
-    if (supabaseService && session?.access_token) {
-      try {
-        const result = await supabaseService.unlockTierTrusted(tier, {
-          accessToken: session.access_token,
-        });
-        playUiSound('unlock');
-        reconcileTrustedBalance(result.balance);
-        saveUnlockState(result.unlockedTiers, result.unlockedGames);
-        addNotification('achievement', 'Tier Unlocked!', `Tier ${tier} is now open`);
-        announceUnlockAchievements(result.achievementIds ?? []);
       } catch (error) {
-        console.warn('Trusted tier unlock failed:', error);
-        const operation = { kind: 'trusted-tier-unlock' as const, payload: { tier } };
-        if (handleUnlockRefusal(error, operation)) return;
-        queueSyncOperation(operation);
-        applyLocalUnlock();
+        console.error('Failed to load game:', error);
+        reportProblem('That game could not be opened. Check your connection and try again.');
       }
-      return;
-    }
+    },
+    [ensureAudioInitialized, reportProblem, setActiveGame, startPlaying]
+  );
 
-    queueSyncOperation({
-      kind: 'trusted-tier-unlock',
-      payload: { tier },
-    });
-    applyLocalUnlock();
+  const saveGate = useSaveGate({
+    ownerId,
+    prepareGameSave,
+    resolveSaveConflict,
+    resolveGuestSaveOffer,
+    onReady: gameId => void openGame(gameId),
+  });
+
+  const handleGameSelect = async (gameId: string) => {
+    if (!requireSignedIn()) return;
+    if (!isGameImplemented(gameId)) return;
+    if (!isGameUnlocked(gameId, unlockedTiers, unlockedGames)) return;
+    void ensureAudioInitialized()
+      .then(manager => manager.playSound('click'))
+      .catch(error => console.warn('Audio is not available:', error));
+    await saveGate.check(gameId);
   };
 
-  const handleGameUnlock = async (gameId: string, cost: number) => {
+  const handleTierUnlock = (tier: number, cost: number) => {
+    if (!requireSignedIn()) return;
+    if (!hasImplementedGamesInTier(tier) || unlockedTiers.includes(tier)) return;
+    void buy({ kind: 'tier', tier, cost });
+  };
+
+  const handleGameUnlock = (gameId: string, cost: number) => {
     if (!requireSignedIn()) return;
     const game = AVAILABLE_GAMES.find(g => g.id === gameId);
     if (!game) return;
     if (!isGameImplemented(gameId)) return;
     if (!unlockedTiers.includes(game.tier)) return;
     if (unlockedGames.includes(gameId) || isDefaultUnlockedGame(gameId)) return;
+    void buy({ kind: 'game', gameId, cost });
+  };
 
-    const applyLocalUnlock = () => {
-      if (currencyService.spendCoins(cost, `unlock_${gameId}`)) {
-        playUiSound('unlock');
-        const newGames = [...unlockedGames, gameId];
-        saveUnlockState(unlockedTiers, newGames);
-        addNotification('achievement', 'Game Unlocked!', `${game.title} is now available`);
-      }
-    };
-
-    if (supabaseService && session?.access_token) {
-      try {
-        const result = await supabaseService.unlockGameTrusted(gameId, {
-          accessToken: session.access_token,
-        });
-        playUiSound('unlock');
-        reconcileTrustedBalance(result.balance);
-        saveUnlockState(result.unlockedTiers, result.unlockedGames);
-        addNotification('achievement', 'Game Unlocked!', `${game.title} is now available`);
-        announceUnlockAchievements(result.achievementIds ?? []);
-      } catch (error) {
-        console.warn('Trusted game unlock failed:', error);
-        const operation = { kind: 'trusted-game-unlock' as const, payload: { gameId } };
-        if (handleUnlockRefusal(error, operation)) return;
-        queueSyncOperation(operation);
-        applyLocalUnlock();
-      }
+  /** Leaving mid-run records it, exactly as "End run" would. */
+  const endRun = () => {
+    if (!selectedGameId || !currentGame) return;
+    const played = (currentGame.getScore?.().timePlayedMs ?? 0) > 0;
+    if (currentGame.finishRun && !currentGame.isGameOver?.() && played) {
+      currentGame.finishRun();
+      const result = currentGame.getScore?.();
+      if (result) recordRun(selectedGameId, result);
       return;
     }
-
-    queueSyncOperation({
-      kind: 'trusted-game-unlock',
-      payload: { gameId },
-    });
-    applyLocalUnlock();
+    // It ended a moment ago and the shell has not noticed yet.
+    finishOpenRun(selectedGameId, currentGame.getScore?.());
   };
 
   const leaveGame = () => {
@@ -636,6 +608,12 @@ export function ArcadeHub() {
     setCurrentGame(null);
     setSelectedGameId(null);
     setActiveTab('games');
+  };
+
+  const handleBackToHub = () => {
+    playUiSound('click');
+    endRun();
+    leaveGame();
 
     // Return to hub music with auto-rotation
     if (audioInitializedRef.current) {
@@ -643,31 +621,58 @@ export function ArcadeHub() {
     }
   };
 
-  const handleBackToHub = () => {
-    playUiSound('click');
-    // Leaving mid-run records it, exactly as "End run" would.
-    const game = currentGame;
-    if (selectedGameId && game?.finishRun && !game.isGameOver?.()) {
-      if ((game.getScore?.().timePlayedMs ?? 0) > 0) {
-        game.finishRun();
-        const result = game.getScore?.();
-        if (result) recordRun(selectedGameId, result);
-      }
+  const handleSignOut = () => {
+    // While still signed in, so the run can reach the account first.
+    if (!showHub) {
+      endRun();
+      leaveGame();
     }
-    leaveGame();
+    void signOut();
   };
+
+  // The account changed under a running game: signed out elsewhere, or someone
+  // else signed in. The run belongs to whoever started it. A layout effect, so
+  // that it runs before the game is torn down.
+  const leaveForNewOwner = useRef(() => {});
+  leaveForNewOwner.current = () => {
+    if (showHub) return;
+    endRun();
+    leaveGame();
+    audioManagerRef.current?.stopHubMusicRotation();
+    audioManagerRef.current?.stopMusic(0.2);
+  };
+  useLayoutEffect(() => {
+    leaveForNewOwner.current();
+  }, [ownerId]);
+
+  // After the game has gone, its save may be replaced again.
+  useEffect(() => {
+    if (showHub) setActiveGame(null);
+  }, [setActiveGame, showHub]);
 
   const handleGameEnd = (gameData?: GameScore) => {
     if (!gameData || !selectedGameId) return;
-    if (!session?.access_token || !supabaseService) {
+    recordRun(selectedGameId, gameData);
+    if (!session?.access_token) {
       setShowAuthModal(true);
       leaveGame();
       return;
     }
-
-    recordRun(selectedGameId, gameData);
     // A finished session is a save point for games with cloud-synced saves.
     pushGameSave(selectedGameId);
+  };
+
+  const handleRestoreCopy = (gameId: string, keptAt: string) => {
+    const result = restoreSaveCopy(gameId, keptAt);
+    if (result === 'done') {
+      addNotification('challenge', 'Save brought back', 'The save it replaced is kept too.');
+    } else {
+      reportProblem(
+        result === 'no-space'
+          ? 'This browser has no room left to keep both copies, so nothing was changed.'
+          : 'That copy could not be brought back just now. Nothing was changed.'
+      );
+    }
   };
 
   const resetProgress = () => {
@@ -743,7 +748,7 @@ export function ArcadeHub() {
         authDisabled={authDisabled}
         playerName={welcomeName}
         onOpenAuth={() => setShowAuthModal(true)}
-        onSignOut={() => signOut()}
+        onSignOut={handleSignOut}
         onOpenHelp={() => setShowOnboarding(true)}
         onOpenAudio={() => {
           void ensureAudioInitialized().then(manager => {
@@ -754,13 +759,15 @@ export function ArcadeHub() {
         syncSlot={
           session ? (
             <SyncStatus
-              pendingCount={pendingSyncCount}
-              isSyncing={isSyncingPending}
               isOffline={isBrowserOffline}
               diagnostics={syncDiagnostics}
+              saves={saveStatus}
+              inGame={!showHub}
               onRetry={() => {
                 void retryPendingSyncs();
               }}
+              onChoose={gameId => void saveGate.check(gameId, false)}
+              onRestore={handleRestoreCopy}
             />
           ) : null
         }
@@ -822,6 +829,20 @@ export function ArcadeHub() {
             <span>{problem}</span>
             <Button size="sm" variant="ghost" onClick={dismissProblem}>
               Dismiss
+            </Button>
+          </div>
+        )}
+        {accountProblem && showHub && session && !showAccountLoading && (
+          <div
+            role="alert"
+            className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-3 rounded-control border border-bad/30 bg-bad-dim px-4 py-3 text-sm text-bad"
+          >
+            <span>
+              Your account could not be loaded, so the coins and unlocks shown may be out of
+              date. Nothing has been lost.
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => void retryPendingSyncs()}>
+              Retry
             </Button>
           </div>
         )}
@@ -993,6 +1014,44 @@ export function ArcadeHub() {
         )}
       </main>
 
+      {saveGate.gate && session && showHub && (
+        <SaveGate
+          gate={saveGate.gate}
+          onClose={saveGate.close}
+          onRetry={saveGate.retry}
+          onPlayHere={saveGate.playHere}
+          onAnswerOffer={saveGate.answerOffer}
+          onPick={side => void saveGate.pick(side)}
+        />
+      )}
+      {newPrice && session && showHub && (
+        <AccessibleDialog
+          titleId="new-price-title"
+          testId="new-price"
+          onClose={dismissNewPrice}
+          className="w-full max-w-md rounded-panel border border-line bg-surface p-6 shadow-pop"
+        >
+          <h2 id="new-price-title" className="text-xl font-bold text-ink">
+            The price has changed
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+            {purchaseName(newPrice)} now costs {formatCoins(newPrice.cost)} coins. Nothing
+            has been spent. Do you still want it?
+          </p>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button
+              variant="coin"
+              disabled={currentCoins < newPrice.cost}
+              onClick={() => void buy(newPrice)}
+            >
+              Unlock for {formatCoins(newPrice.cost)}
+            </Button>
+            <Button variant="ghost" onClick={dismissNewPrice}>
+              Not now
+            </Button>
+          </div>
+        </AccessibleDialog>
+      )}
       {showOnboarding && (
         <OnboardingOverlay onClose={() => setShowOnboarding(false)} />
       )}

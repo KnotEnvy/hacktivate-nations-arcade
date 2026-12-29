@@ -494,11 +494,11 @@ describe('expedition + victory flow', () => {
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    held.add('Digit1');
+    held.add('Digit1').add('Space');
     h.game.update(1 / 60); // pick fighter -> the bloodline page
     held.clear();
     h.game.update(1 / 60); // releasing arms the lineage digits
-    held.add('Digit1');
+    held.add('Digit1').add('Space');
     h.game.update(1 / 60); // forge a HUMAN (card 1) -> town
     held.clear();
     h.game.update(1 / 60);

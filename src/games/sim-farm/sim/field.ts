@@ -24,7 +24,7 @@ import {
   underGlass,
   waterCost,
 } from './rules';
-import type { Farm, FarmEvent, Result, Tile, Weather } from './types';
+import { PEST_NEWS, type Farm, type FarmEvent, type Result, type Tile, type Weather } from './types';
 
 const fail = (why: string): Result => ({ ok: false, why, events: [] });
 const done = (events: FarmEvent[]): Result => ({ ok: true, events });
@@ -324,7 +324,7 @@ export function nightOnField(farm: Farm, weather: Weather): FarmEvent[] {
   if (parched) {
     events.push({ t: 'news', text: `${parched} dried out`, tone: 'bad' });
   }
-  if (pests) events.push({ t: 'news', text: 'Pests about', tone: 'bad' });
+  if (pests) events.push({ t: 'news', text: PEST_NEWS, tone: 'bad' });
   // Crows go for unguarded grain.
   if (farm.upgrades.scarecrow < 1 && season !== 3 && nextRandom(farm) < 0.07) {
     const target = ownedTiles(farm).find(i => {

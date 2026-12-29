@@ -1,6 +1,6 @@
 // Bringing the server's set of daily tasks into this browser.
 
-import { getChallengeTemplate } from '@/lib/challenges';
+import { getChallengeTemplate, isSwappedOut } from '@/lib/challenges';
 import type { Database } from '@/lib/supabase.types';
 import type { Challenge, ChallengeService } from '@/services/ChallengeService';
 import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
@@ -35,7 +35,9 @@ export const loadDailyChallenges = (
     .then(result => result.challenges)
     .catch(error => {
       console.warn('Daily challenges could not be requested:', error);
-      return service.fetchChallenges(userId, { accessToken });
+      return service
+        .fetchChallenges(userId, { accessToken })
+        .then(rows => rows.filter(row => !isSwappedOut(row)));
     });
 
 /** Show the server's set, or keep today's local stand-in when there is none. */

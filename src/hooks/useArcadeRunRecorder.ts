@@ -1,7 +1,9 @@
 'use client';
 
-// The one path a finished run takes. The server decides what it is worth; the
-// browser only estimates when the server cannot be reached.
+// The one path a finished run takes. A receipt with the run's permanent id is on
+// this device before the game clears anything, and stays until the server
+// confirms it. The server decides what the run is worth; the browser only
+// estimates when the server cannot be reached.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -20,30 +22,28 @@ import type { AchievementService } from '@/services/AchievementService';
 import type { SoundName } from '@/services/AudioManager';
 import type { ChallengeService } from '@/services/ChallengeService';
 import type { CurrencyService } from '@/services/CurrencyService';
-import {
-  TrustedProgressionRequestError,
-  type SupabaseArcadeService,
-  type TrustedWalletMutationResult,
-} from '@/services/SupabaseArcadeService';
-import type { SupabaseSyncOutbox } from '@/services/SupabaseSyncOutbox';
+import { onRunDecided } from '@/services/runReceipts';
+import type { TrustedWalletMutationResult } from '@/services/SupabaseArcadeService';
+import type { Delivery, OutboxOperation } from '@/services/SupabaseSyncOutbox';
 import { UserService } from '@/services/UserServices';
 
 export interface ArcadeRunRecorderOptions {
   session: Session | null;
-  supabaseService: SupabaseArcadeService | null;
   achievementService: AchievementService;
   challengeService: ChallengeService;
   currencyService: CurrencyService;
   userService: UserService;
   runWhileHydrating: (callback: () => void) => void;
   reconcileTrustedBalance: (balance: number) => void;
-  queueSyncOperation: (operation: Parameters<SupabaseSyncOutbox['enqueue']>[0]) => void;
+  /** Store an operation without sending it yet. */
+  keepReceipt: (operation: OutboxOperation, ownerId: string) => void;
+  /** Store an operation, then try to send it. Answers what became of it. */
+  deliver: (operation: OutboxOperation, ownerId?: string) => Promise<Delivery>;
+  /** Take balance and unlocks from the server again. */
+  refreshAccount: () => Promise<boolean>;
   notify: (type: 'achievement' | 'challenge' | 'levelup', title: string, message: string) => void;
   playSound: (sound: SoundName) => void;
 }
-
-/** Statuses the server answers when a run will never be accepted. */
-const REJECTED_STATUSES = [400, 413, 422];
 
 type Run = TrustedGameSessionInput & {
   pickups: number;
@@ -57,23 +57,79 @@ const createMutationId = () =>
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
+const buildRun = (
+  gameId: string,
+  data: GameScore,
+  tracked: Record<string, number>,
+  clientMutationId: string,
+  /** When it was played: the server counts daily tasks for that day. */
+  finishedAt: number
+): Run => ({
+  gameId,
+  score: data.score || 0,
+  pickups: data.pickups || 0,
+  timePlayedMs: data.timePlayedMs || 0,
+  metrics: collectSessionMetrics(gameId, data, tracked),
+  clientMutationId,
+  finishedAt,
+});
+
 export function useArcadeRunRecorder({
   session,
-  supabaseService,
   achievementService,
   challengeService,
   currencyService,
   userService,
   runWhileHydrating,
   reconcileTrustedBalance,
-  queueSyncOperation,
+  keepReceipt,
+  deliver,
+  refreshAccount,
   notify,
   playSound,
 }: ArcadeRunRecorderOptions) {
   const [problem, setProblem] = useState<string | null>(null);
   const announcedChallenges = useRef(new Set<string>());
   const ownerId = session?.user?.id;
-  useEffect(() => setProblem(null), [ownerId]);
+  const signedIn = useRef(ownerId);
+  useEffect(() => {
+    signedIn.current = ownerId;
+    setProblem(null);
+  }, [ownerId]);
+  /** Who started playing: a run is theirs even if someone else signs in. */
+  const player = useRef<string | undefined>(undefined);
+  /** The run a game has announced and the shell has not handed over yet. */
+  const openRun = useRef<{ gameId: string; id: string; finishedAt: number } | null>(null);
+
+  const startPlaying = useCallback(() => {
+    player.current = signedIn.current;
+    openRun.current = null;
+  }, []);
+
+  useEffect(
+    () =>
+      onRunDecided((gameId, data) => {
+        const owner = player.current ?? signedIn.current;
+        if (!owner) return;
+        if (openRun.current?.gameId !== gameId) {
+          openRun.current = { gameId, id: createMutationId(), finishedAt: Date.now() };
+        }
+        keepReceipt(
+          {
+            kind: 'trusted-session-record',
+            payload: buildRun(
+              gameId,
+              data,
+              achievementService.peekRunMetrics(gameId),
+              openRun.current.id,
+              openRun.current.finishedAt
+            ),
+          },
+          owner
+        );
+      }),
+    [achievementService, keepReceipt]
+  );
 
   /** Unlock these locally and announce the ones that are new on this device. */
   const unlockAchievements = useCallback(
@@ -181,6 +237,15 @@ export function useArcadeRunRecorder({
       result.challengeRewards?.forEach(paid =>
         announceChallenge(paid.challengeId, paid.title, ` - +${paid.reward} coins`)
       );
+      if (result.rewardsHeld) {
+        setProblem(
+          'Your run is saved. Its bonus rewards are on hold while the arcade is updated, and will be paid after a later run.'
+        );
+      } else if (result.challengesClosed) {
+        setProblem(
+          'Your run is saved and paid. It was played on an earlier day, so it did not count toward daily challenges.'
+        );
+      }
     },
     [announceChallenge, raiseLevel, reconcileTrustedBalance, unlockAchievements, updateChallenges]
   );
@@ -290,42 +355,51 @@ export function useArcadeRunRecorder({
 
   const reportRejected = useCallback(
     (reason: string) => {
-      setProblem(`Run not saved: ${reason}`);
+      console.warn('Run refused:', reason);
+      setProblem('That run was not accepted, so it was not saved or paid.');
       // Drop anything shown for that run by taking the server's balance again.
-      if (supabaseService && session?.access_token) {
-        void supabaseService
-          .bootstrapTrusted({ accessToken: session.access_token })
-          .then(({ wallet }) => reconcileTrustedBalance(wallet.balance))
-          .catch(error => console.warn('Balance refresh failed:', error));
-      }
+      void refreshAccount();
     },
-    [reconcileTrustedBalance, session?.access_token, supabaseService]
+    [refreshAccount]
   );
 
   const recordRun = useCallback(
     (gameId: string, data: GameScore) => {
-      const accessToken = session?.access_token;
-      if (!accessToken || !supabaseService) return;
+      const owner = player.current ?? signedIn.current;
+      if (!owner) return;
+      const open = openRun.current?.gameId === gameId ? openRun.current : null;
+      const id = open?.id ?? createMutationId();
+      const finishedAt = open?.finishedAt ?? Date.now();
+      openRun.current = null;
 
-      const run: Run = {
+      const run = buildRun(
         gameId,
-        score: data.score || 0,
-        pickups: data.pickups || 0,
-        timePlayedMs: data.timePlayedMs || 0,
-        metrics: collectSessionMetrics(
-          gameId,
-          data,
-          achievementService.takeRunMetrics(gameId)
-        ),
-        clientMutationId: createMutationId(),
-        finishedAt: Date.now(),
-      };
+        data,
+        achievementService.takeRunMetrics(gameId),
+        id,
+        finishedAt
+      );
       const coins = data.coinsEarned || 0;
       setProblem(null);
 
-      void supabaseService
-        .recordTrustedGameSession(run, { accessToken })
-        .then(result => {
+      void deliver({ kind: 'trusted-session-record', payload: run }, owner)
+        .then(delivery => {
+          // Someone else is signed in: none of this belongs on their screen.
+          if (signedIn.current !== owner) return;
+          if (delivery.status === 'refused') {
+            reportRejected(delivery.error.message);
+            return;
+          }
+          if (delivery.status === 'waiting') {
+            // Kept until the game is unlocked: show nothing for it yet.
+            if (delivery.held) {
+              setProblem(`Run not saved yet: ${delivery.held}`);
+              return;
+            }
+            applyOffline(run, coins);
+            return;
+          }
+          const result = delivery.result as TrustedWalletMutationResult;
           if (!result.duplicate) {
             addLocalStats(run);
             // Added here as well as on the server, so the bar still moves in a
@@ -340,24 +414,7 @@ export function useArcadeRunRecorder({
           }
           applySessionResult(result);
         })
-        .catch(error => {
-          console.warn('Trusted session sync failed:', error);
-          if (
-            error instanceof TrustedProgressionRequestError &&
-            REJECTED_STATUSES.includes(error.status)
-          ) {
-            reportRejected(error.message);
-            return;
-          }
-          queueSyncOperation({ kind: 'trusted-session-record', payload: run });
-          // 409: the server does not have this game's unlock. It may be queued
-          // ahead of the run, so keep the run, but show nothing for it yet.
-          if (error instanceof TrustedProgressionRequestError && error.status === 409) {
-            setProblem(`Run not saved yet: ${error.message}`);
-            return;
-          }
-          applyOffline(run, coins);
-        });
+        .catch(error => console.error('Could not show the run’s result:', error));
     },
     [
       achievementService,
@@ -366,16 +423,24 @@ export function useArcadeRunRecorder({
       announceChallenge,
       applyOffline,
       applySessionResult,
+      deliver,
       localChallengeProgress,
-      queueSyncOperation,
       reportRejected,
-      session?.access_token,
-      supabaseService,
     ]
+  );
+
+  /** Hand over a run that ended just before the player left the game. */
+  const finishOpenRun = useCallback(
+    (gameId: string, data: GameScore | undefined) => {
+      if (data && openRun.current?.gameId === gameId) recordRun(gameId, data);
+    },
+    [recordRun]
   );
 
   return {
     recordRun,
+    startPlaying,
+    finishOpenRun,
     applySessionResult,
     reportRejected,
     reportProblem: setProblem,

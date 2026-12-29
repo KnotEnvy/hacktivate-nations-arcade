@@ -21,7 +21,8 @@ function newStage(): Stage {
 function startFirstSong(stage: Stage) {
   const chart = chartOf('paper-lantern', 'easy');
   stage.press('Enter');
-  const origin = (stage.clicks.at(-1) as number) + chart.beat;
+  // Four ticks count the song in; the first is always queued by now.
+  const origin = stage.clicks[0] + 4 * chart.beat;
   return { ...chart, origin };
 }
 
@@ -74,8 +75,9 @@ describe('playing a set', () => {
       ++count % 40 === 0 ? 0.3 + (count % 3) * 0.1 : stage.jitter();
 
     /** The rewind clicks twice before `at`: find the song again by ear. */
-    const resync = (at: number) => {
-      const next = (stage.clicks.at(-1) as number) + beat - at;
+    const resync = (at: number, heard: number) => {
+      for (let i = 0; i < 100 && stage.clicks.length === heard; i++) stage.run(0.05);
+      const next = stage.clicks[heard] + 2 * beat - at;
       stage.perform(notes, next, HABIT, at - 1.55);
       return next;
     };
@@ -88,17 +90,18 @@ describe('playing a set', () => {
     stage.game.pause();
     stage.stopPlaying();
     stage.perf += 7;
+    let heard = stage.clicks.length;
     stage.game.resume();
-    stage.run(0.01);
-    const second = resync(paused);
+    const second = resync(paused, heard);
     stage.run(55 - stage.songTime(second), hitching);
 
     // The browser stops giving frames without saying anything.
     const froze = stage.songTime(second);
     stage.stopPlaying();
     stage.perf += 2.5;
+    heard = stage.clicks.length;
     stage.run(0.01);
-    const third = resync(froze);
+    const third = resync(froze, heard);
     expect(third - second).toBeGreaterThan(2.5);
     stage.run(timeline.end + 6 - stage.songTime(third), hitching);
 

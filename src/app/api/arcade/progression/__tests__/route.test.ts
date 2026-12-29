@@ -219,6 +219,7 @@ describe('POST /api/arcade/progression', () => {
       ['a null challenge', { action: 'sync-challenges', challenges: [null] }],
       ['a fractional tier', { action: 'unlock-tier', tier: 1.5 }],
       ['an object game id', { action: 'unlock-game', gameId: {} }],
+      ['a negative price', { action: 'unlock-game', gameId: 'memory', expectedCost: -1 }],
     ])('are refused before any write: %s', async (_name, body) => {
       const result = await send(body);
       expect(result.status).toBe(400);
@@ -395,9 +396,19 @@ describe('POST /api/arcade/progression', () => {
         rewardAwarded: 115,
         duplicate: false,
         achievementIds: ['first_jump'],
+        rewardsHeld: true,
         diagnostics: { challengeUpdatesApplied: 0, mutationId: 'mut-1' },
       });
-      expect(commits(database)[1][1]).toMatchObject({
+      // Nothing it could not pay is dropped, and the owner is told.
+      const trusted = commits(database)[1][1];
+      const { heldRewards } = trusted._next_settings as {
+        heldRewards: { coins: number; experience: number };
+      };
+      const coins = Number(trusted._reward_awarded);
+      expect(heldRewards.coins).toBeGreaterThanOrEqual(50);
+      expect(heldRewards.experience).toBe(coins + Math.min(360, 2 * coins));
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('ACTION NEEDED'));
+      expect(trusted).toMatchObject({
         _client_mutation_id: 'mut-1',
         _next_games_played: 1,
         // The old function appends the new id itself; earlier ids must survive.
@@ -407,6 +418,30 @@ describe('POST /api/arcade/progression', () => {
         }),
       });
     });
+  });
+
+  test('the first run after migration 005 pays what was held, once', async () => {
+    const yesterday = createDailyChallengeId(dayFromNow(-1), 'cross_high_scorer');
+    const now = createDailyChallengeId(today, 'cross_high_scorer');
+    const heldRewards = {
+      coins: 80,
+      experience: 1000,
+      challenges: [
+        { challengeId: yesterday, reward: 200 },
+        // 005 pays today's by itself.
+        { challengeId: now, reward: 200 },
+      ],
+    };
+    const database = createFakeDatabase({
+      playerState: { settings: { heldRewards } },
+      rpc: { commit_arcade_session: [committed()] },
+    });
+    await send(run(), database);
+    const args = commits(database)[0][1];
+    expect(args._bonus_coins).toBe(280);
+    const coins = Number(args._reward);
+    expect(args._experience).toBe(1000 + coins + Math.min(360, 2 * coins));
+    expect(args._settings).toMatchObject({ heldRewards: null });
   });
 
   describe('challenges', () => {
@@ -476,6 +511,27 @@ describe('POST /api/arcade/progression', () => {
       });
       const result = await send(unlock, database);
       expect(result.body).toMatchObject({ balance: 650, achievementIds: ['spender'] });
+    });
+
+    test.each([
+      ['game', { ...unlock, expectedCost: 1 }, 200],
+      ['tier', { action: 'unlock-tier', tier: 1, expectedCost: 1 }, 2000],
+    ])('refuse a %s at a price the player did not see', async (_kind, body, cost) => {
+      const database = createFakeDatabase({
+        wallet: { balance: 50000 },
+        playerState: { unlocked_games: ['runner', 'snake'] },
+        rpc: {
+          apply_trusted_unlock_purchase: [purchased],
+          grant_arcade_achievements: [{ data: { achievementIds: [], balance: 500 } }],
+        },
+      });
+      const result = await send(body, database);
+      expect(result.status).toBe(409);
+      expect(result.body).toMatchObject({ code: 'price_changed', cost });
+      expect(database.rpc).not.toHaveBeenCalled();
+
+      expect((await send({ ...body, expectedCost: cost }, database)).status).toBe(200);
+      expect(database.rpc.mock.calls[0][1]._cost).toBe(cost);
     });
 
     test.each([

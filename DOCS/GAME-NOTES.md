@@ -6,6 +6,7 @@
 - The run shell owns pause (P and Escape). A game that needs one of those keys lists its `pauseKeys` in its `definition.ts`. Crystal Caverns has its own Escape menu; ask before removing it.
 - `src/games/<folder>/definition.ts` holds what the platform needs: controls, touch buttons, server score limits, achievements, `save: true`. The server imports it, so it must not import game code.
 - Canvas size always reads 800×600; the real backing store can be up to twice that. `getImageData` and `drawImage(canvas, …)` see real pixels.
+- A save belongs to the account that loaded it. Use `GameSave`, never a storage key of your own, and clear anything the save still owes (`unpaid`) only in `onGameEnd`: the platform has a receipt for the run by then.
 - Use only self-made or openly licensed assets (CC BY 4.0 or freer).
 - A key still held from the shell's Start button must not act on a game's first screen.
 - Achievement metrics must be numbers on the game-end payload. Only the server's unlock is permanent.
@@ -24,10 +25,16 @@
 - Never take back what a hero earned, and never raise an existing achievement's `value`.
 - Dice notation appears only on the hit-die labels. The thief's skill percentages are the only probabilities on screen.
 - Feature-complete since 2026-08-04. New content needs the owner's direction; polish doesn't.
+- In a draft, 1–4 only moves the cursor; Space or Enter takes it. The Quest Board turns its page with Left and Right.
 - Waiting on the owner (new content): few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two.
+
+## Sim Farm
+
+- Nothing writes over a farm without asking. The one it replaces is kept (one per mode) in the `sim-farm-spare` save, on this device only and not cloud-synced: three farms plus three spares would not fit one 64 KB save.
 
 ## Crystal Caverns
 
+- Its old device-wide `crystal-caverns-*` keys are only read, to offer that progress to an account. Don't write or delete them.
 - Story canon is in `CRYSTAL_CAVERNS_STORY.md`. Any cutscene must be skippable.
 - Not built: Level 2's braziers and mirrors, the Captain's Journal, and separate final lines for each Level 4 choice (the story document has none).
 - The Captain's speech in the game differs from the story document; the game's version stands until the owner decides.

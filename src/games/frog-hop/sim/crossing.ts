@@ -171,6 +171,11 @@ export class Crossing {
     return !c.filled && !(c.guard >= GUARD.rise && c.guard < GUARD.leave);
   }
 
+  /** Forget a hop waiting for the frog to land: its moment has passed. */
+  dropQueuedHop(): void {
+    this.queued = null;
+  }
+
   skipCleared(): void {
     if (this.phase === 'cleared' && this.phaseT >= CLEARED_SKIP_AFTER) {
       this.phaseT = CLEARED_TIME;

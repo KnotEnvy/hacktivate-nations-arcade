@@ -54,8 +54,6 @@ export class DraftFlow {
   /** Wave I — the forge's lineage pick (HUD renders from these). */
   pendingClass: ClassId | null = null;
   lineageIndex = 0;
-  /** Digits must be RELEASED once after the class pick before they forge. */
-  private lineageArmed = false;
   /** Level-up draft cards + cursor (HUD renders from these). */
   choices: DraftPick[] = [];
   index = 0;
@@ -71,7 +69,6 @@ export class DraftFlow {
     this.classIndex = 0;
     this.pendingClass = null;
     this.lineageIndex = 0;
-    this.lineageArmed = false;
     this.choices = [];
     this.index = 0;
     this.returnState = 'playing';
@@ -105,10 +102,7 @@ export class DraftFlow {
 
     this.relicIndex = this.host.draftNav(this.relicIndex, 3);
 
-    const confirm =
-      input.isKeyPressed('Space') || input.isKeyPressed('Enter') || input.isKeyPressed('KeyJ');
-    const directPick = [0, 1, 2].some(i => input.isKeyPressed(`Digit${i + 1}`));
-    if ((confirm && !this.host.confirmWas()) || directPick) {
+    if (this.confirmed(input)) {
       this.host.grantRelic(this.relicChoices[this.relicIndex]);
       return 'descend';
     }
@@ -122,10 +116,7 @@ export class DraftFlow {
 
     this.classIndex = this.host.draftNav(this.classIndex, ALL_CLASS_IDS.length);
 
-    const confirm =
-      input.isKeyPressed('Space') || input.isKeyPressed('Enter') || input.isKeyPressed('KeyJ');
-    const directPick = ALL_CLASS_IDS.some((_, i) => input.isKeyPressed(`Digit${i + 1}`));
-    if ((confirm && !this.host.confirmWas()) || directPick) {
+    if (this.confirmed(input)) {
       const def = CLASSES[ALL_CLASS_IDS[this.classIndex]];
       const progression = this.host.progression();
       // v4.1 — resume this class's hero...
@@ -136,7 +127,6 @@ export class DraftFlow {
       // ...or, Wave I, choose a bloodline before the forge lights.
       this.pendingClass = def.id;
       this.lineageIndex = 0;
-      this.lineageArmed = false;
       this.host.playSound('success', 0.45);
       return 'lineageSelect';
     }
@@ -150,21 +140,22 @@ export class DraftFlow {
 
     this.lineageIndex = this.host.draftNav(this.lineageIndex, ALL_LINEAGE_IDS.length);
 
-    // A digit held over from the class pick must release before it can forge.
-    const anyDigit = ALL_LINEAGE_IDS.some((_, i) => input.isKeyPressed(`Digit${i + 1}`));
-    if (!this.lineageArmed) {
-      if (!anyDigit) this.lineageArmed = true;
-      return null;
-    }
-
-    const confirm =
-      input.isKeyPressed('Space') || input.isKeyPressed('Enter') || input.isKeyPressed('KeyJ');
-    if ((confirm && !this.host.confirmWas()) || anyDigit) {
+    if (this.confirmed(input)) {
       this.enterTown(this.pendingClass, false);
       this.pendingClass = null;
       return 'town';
     }
     return null;
+  }
+
+  /**
+   * A fresh press of a confirm key. A number key only moves the cursor, so
+   * the chosen card can be read before it is taken.
+   */
+  private confirmed(input: DraftInput): boolean {
+    const down =
+      input.isKeyPressed('Space') || input.isKeyPressed('Enter') || input.isKeyPressed('KeyJ');
+    return down && !this.host.confirmWas();
   }
 
   /** Resume or forge the hero, arm the player, and step into Lastlight. */
@@ -224,10 +215,7 @@ export class DraftFlow {
 
     this.index = this.host.draftNav(this.index, this.choices.length);
 
-    const confirm =
-      input.isKeyPressed('Space') || input.isKeyPressed('Enter') || input.isKeyPressed('KeyJ');
-    const directPick = this.choices.some((_, i) => input.isKeyPressed(`Digit${i + 1}`));
-    if ((confirm && !this.host.confirmWas()) || directPick) {
+    if (this.confirmed(input)) {
       const progression = this.host.progression();
       const player = this.host.player();
       const pick = this.choices[this.index];

@@ -230,6 +230,17 @@ describe('the daily set', () => {
     expect(database.tables.challenge_assignments).toHaveLength(4);
   });
 
+  test('never returns a swapped-out task, even to a clock that is behind', async () => {
+    const soon = new Date(Date.parse(String(assignment('runner_marathon').expires_at)) - 1);
+    const database = createDatabase({}, [
+      assignment('speedracer_distance_haul', { expires_at: soon.toISOString() }),
+    ]);
+    const result = await ask(database);
+
+    expect(result.body.challenges).toHaveLength(3);
+    expect(gamesOf(result.body.challenges)).not.toContain('speed-racer');
+  });
+
   test('never stores tasks a browser chose', async () => {
     const database = createDatabase();
     const result = await send(

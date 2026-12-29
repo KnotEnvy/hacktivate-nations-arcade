@@ -9,6 +9,7 @@ import {
   getChallengeTemplateId,
   getDailyChallengeExpiresAt,
   getDayKey,
+  isSwappedOut,
   pickDailyChallenges,
 } from '@/lib/challenges';
 import { sanitizeUnlockedGameIds } from '@/lib/gameCatalog';
@@ -34,7 +35,9 @@ const readDay = async (client: Client, userId: string, dayKey: string) => {
     .eq('user_id', userId)
     .gte('expires_at', new Date().toISOString());
   check('load challenges', error);
-  return (data ?? []).filter(row => row.challenge_id.startsWith(`daily-${dayKey}-`));
+  return (data ?? []).filter(
+    row => row.challenge_id.startsWith(`daily-${dayKey}-`) && !isSwappedOut(row)
+  );
 };
 
 /** Today's assignments, creating whatever is missing of the three. */

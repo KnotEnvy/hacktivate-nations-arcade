@@ -4,14 +4,28 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { DEFAULT_UNLOCKED_GAME_IDS } from '@/lib/unlocks';
+import { setSaveOwner } from '@/games/shared/save/GameSave';
+import { onSlotSaved } from '@/games/shared/save/saveSlot';
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import { loadDailyChallenges, showDailyChallenges } from '@/services/dailyChallengeSync';
-import { GameSaveSync, type GuestSaveOffer } from '@/services/GameSaveSync';
+import {
+  EMPTY_SAVE_STATUS,
+  GameSaveSync,
+  type ChoiceResult,
+  type GuestSaveOffer,
+  type PrepareResult,
+  type SaveStatus,
+} from '@/services/GameSaveSync';
 import type {
   SupabaseArcadeService,
+  TrustedProgressionRequestError,
   TrustedWalletMutationResult,
 } from '@/services/SupabaseArcadeService';
 import {
   SupabaseSyncOutbox,
+  type Delivery,
+  type OutboxOperation,
+  type StoredOutboxOperation,
   type SyncOutboxDiagnostics,
 } from '@/services/SupabaseSyncOutbox';
 import type { AchievementService } from '@/services/AchievementService';
@@ -26,7 +40,13 @@ type UnlockSyncOverrides = {
   unlockedGames?: string[];
 };
 
-type SyncOperation = Parameters<SupabaseSyncOutbox['enqueue']>[0];
+/** A save goes to the account this long after the game writes it... */
+const SAVE_PUSH_DELAY_MS = 4_000;
+/** ...and at most this often while the game goes on. */
+const SAVE_PUSH_GAP_MS = 20_000;
+const RETRY_INTERVAL_MS = 15_000;
+/** Loading the account longer than this counts as failed; it is tried again. */
+const HYDRATE_TIMEOUT_MS = 15_000;
 
 interface UnlockState {
   tiers: number[];
@@ -37,6 +57,10 @@ interface UnlockState {
 export interface SyncEvents {
   onSessionRecorded?: (result: TrustedWalletMutationResult) => void;
   onSessionRejected?: (reason: string) => void;
+  onUnlockRefused?: (
+    entry: StoredOutboxOperation,
+    error: TrustedProgressionRequestError
+  ) => void;
   onAchievementsGranted?: (achievementIds: string[]) => void;
 }
 
@@ -66,10 +90,25 @@ interface UseArcadeSupabaseSyncResult {
   isHydratingRef: MutableRefObject<boolean>;
   runWhileHydrating: (callback: () => void) => void;
   schedulePlayerSync: (overrides?: UnlockSyncOverrides) => void;
-  queueSyncOperation: (operation: SyncOperation) => void;
+  queueSyncOperation: (operation: OutboxOperation) => void;
+  /** Store an unfinished run without sending it. */
+  keepReceipt: (operation: OutboxOperation, ownerId: string) => void;
+  /** Store an operation, try to send it, and say what became of it. */
+  deliver: (operation: OutboxOperation, ownerId?: string) => Promise<Delivery>;
+  cancelDelivery: (match: (entry: StoredOutboxOperation) => boolean) => void;
+  /** Take balance and unlocks from the server. False when it is out of reach. */
+  refreshAccount: () => Promise<boolean>;
+  /** The account could not be loaded: what is shown may be out of date. */
+  accountProblem: boolean;
   retryPendingSyncs: () => Promise<void>;
   reconcileTrustedBalance: (balance: number) => void;
   pushGameSave: (gameId?: string) => void;
+  /** Call before a game reads its save. */
+  prepareGameSave: (gameId: string) => Promise<PrepareResult>;
+  setActiveGame: (gameId: string | null) => void;
+  saveStatus: SaveStatus;
+  resolveSaveConflict: (gameId: string, pick: 'here' | 'other') => Promise<ChoiceResult>;
+  restoreSaveCopy: (gameId: string, keptAt: string) => ChoiceResult;
   guestSaveOffers: GuestSaveOffer[];
   resolveGuestSaveOffer: (gameId: string, adopt: boolean) => void;
 }
@@ -98,13 +137,18 @@ export function useArcadeSupabaseSync({
   );
   const saveUnlockStateRef = useRef(saveUnlockState);
   const syncTimeoutRef = useRef<number | null>(null);
-  const flushOutboxInProgressRef = useRef(false);
+  const flushesRef = useRef(0);
   const isHydratingRef = useRef(false);
   const hasHydratedRef = useRef(false);
+  /** Counts balances taken from a run or purchase, to spot an older one. */
+  const balancesRef = useRef(0);
   // Set when this browser's cache belonged to someone else.
   const foreignCacheOwnerRef = useRef<string | null>(null);
   const [guestSaveOffers, setGuestSaveOffers] = useState<GuestSaveOffer[]>([]);
   const lastSaveReconcileOwnerRef = useRef<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>(EMPTY_SAVE_STATUS);
+  const [accountProblem, setAccountProblem] = useState(false);
+  const [hydrateAttempt, setHydrateAttempt] = useState(0);
 
   const gameSaveSync = useMemo(
     () => (session?.user.id ? new GameSaveSync(session.user.id) : null),
@@ -121,8 +165,16 @@ export function useArcadeSupabaseSync({
     saveUnlockStateRef.current = saveUnlockState;
   }, [saveUnlockState]);
 
+  useEffect(() => {
+    if (!gameSaveSync) {
+      setSaveStatus(EMPTY_SAVE_STATUS);
+      return;
+    }
+    return gameSaveSync.onStatus(setSaveStatus);
+  }, [gameSaveSync]);
+
   const enqueueSyncOnly = useCallback(
-    (operation: SyncOperation) => {
+    (operation: OutboxOperation) => {
       syncOutbox.enqueue(operation);
       setPendingSyncCount(syncOutbox.getPendingCount());
     },
@@ -146,7 +198,8 @@ export function useArcadeSupabaseSync({
       void overrides;
       if (!supabaseService || !session) return;
       const accessToken = session.access_token;
-      if (!accessToken || isHydratingRef.current) return;
+      // Before the account has loaded, this browser only has placeholders.
+      if (!accessToken || isHydratingRef.current || !hasHydratedRef.current) return;
 
       if (syncTimeoutRef.current) {
         clearTimeout(syncTimeoutRef.current);
@@ -183,6 +236,7 @@ export function useArcadeSupabaseSync({
 
   const reconcileTrustedBalance = useCallback(
     (balance: number) => {
+      balancesRef.current += 1;
       runWhileHydrating(() => {
         currencyService.setBalance(balance);
         userService.updateProfile({ totalCoins: balance });
@@ -199,6 +253,67 @@ export function useArcadeSupabaseSync({
     },
     [gameSaveSync, session?.access_token, supabaseService]
   );
+
+  const prepareGameSave = useCallback(
+    async (gameId: string): Promise<PrepareResult> => {
+      if (!gameSaveSync?.isSynced(gameId)) return { state: 'ready' };
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (!supabaseService || !session?.access_token || offline) {
+        return { state: 'unreachable' };
+      }
+      return gameSaveSync.prepare(supabaseService, session.access_token, gameId);
+    },
+    [gameSaveSync, session?.access_token, supabaseService]
+  );
+
+  const setActiveGame = useCallback(
+    (gameId: string | null) => gameSaveSync?.setActiveGame(gameId),
+    [gameSaveSync]
+  );
+
+  const resolveSaveConflict = useCallback(
+    async (gameId: string, pick: 'here' | 'other'): Promise<ChoiceResult> => {
+      if (!gameSaveSync || !supabaseService || !session?.access_token) return 'unreachable';
+      return gameSaveSync.resolveConflict(supabaseService, session.access_token, gameId, pick);
+    },
+    [gameSaveSync, session?.access_token, supabaseService]
+  );
+
+  const restoreSaveCopy = useCallback(
+    (gameId: string, keptAt: string): ChoiceResult => {
+      const result = gameSaveSync?.restoreCopy(gameId, keptAt) ?? 'unreachable';
+      if (result === 'done') pushGameSave(gameId);
+      return result;
+    },
+    [gameSaveSync, pushGameSave]
+  );
+
+  // Games save as they are played: send that on, a little behind.
+  useEffect(() => {
+    if (!gameSaveSync) return;
+    const timers = new Map<string, number>();
+    const lastPush = new Map<string, number>();
+    const stop = onSlotSaved(slot => {
+      const gameId = gameSaveSync.noteSaved(slot);
+      if (!gameId || timers.has(gameId)) return;
+      const wait = Math.max(
+        SAVE_PUSH_DELAY_MS,
+        (lastPush.get(gameId) ?? 0) + SAVE_PUSH_GAP_MS - Date.now()
+      );
+      timers.set(
+        gameId,
+        window.setTimeout(() => {
+          timers.delete(gameId);
+          lastPush.set(gameId, Date.now());
+          pushGameSave(gameId);
+        }, wait)
+      );
+    });
+    return () => {
+      stop();
+      timers.forEach(timer => clearTimeout(timer));
+    };
+  }, [gameSaveSync, pushGameSave]);
 
   const resolveGuestSaveOffer = useCallback(
     (gameId: string, adopt: boolean) => {
@@ -251,28 +366,31 @@ export function useArcadeSupabaseSync({
     const pushOnHide = () => {
       void gameSaveSync.pushIfChanged(supabaseService, accessToken);
     };
+    const pushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') pushOnHide();
+    };
     window.addEventListener('pagehide', pushOnHide);
+    document.addEventListener('visibilitychange', pushWhenHidden);
     return () => {
       window.removeEventListener('pagehide', pushOnHide);
+      document.removeEventListener('visibilitychange', pushWhenHidden);
     };
   }, [gameSaveSync, session?.access_token, supabaseService]);
 
   const flushPendingSyncs = useCallback(async () => {
-    if (
-      !supabaseService ||
-      !session?.access_token ||
-      flushOutboxInProgressRef.current
-    ) {
+    if (!supabaseService || !session?.access_token) {
+      syncOutbox.releaseWaiters();
       return;
     }
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsBrowserOffline(true);
       setIsSyncingPending(false);
+      syncOutbox.releaseWaiters();
       return;
     }
 
-    flushOutboxInProgressRef.current = true;
+    flushesRef.current += 1;
     setIsSyncingPending(true);
 
     try {
@@ -280,16 +398,18 @@ export function useArcadeSupabaseSync({
         onBalanceReconciled: reconcileTrustedBalance,
         onSessionRecorded: result => syncEventsRef?.current.onSessionRecorded?.(result),
         onSessionRejected: reason => syncEventsRef?.current.onSessionRejected?.(reason),
+        onUnlockRefused: (entry, error) =>
+          syncEventsRef?.current.onUnlockRefused?.(entry, error),
         onAchievementsGranted: ids => syncEventsRef?.current.onAchievementsGranted?.(ids),
         onUnlockStateReconciled: (tiers, games) => {
           saveUnlockStateRef.current(tiers, games, { sync: false });
         },
       });
     } finally {
-      flushOutboxInProgressRef.current = false;
+      flushesRef.current -= 1;
       setPendingSyncCount(syncOutbox.getPendingCount());
       setSyncDiagnostics(syncOutbox.getDiagnostics());
-      setIsSyncingPending(false);
+      setIsSyncingPending(flushesRef.current > 0);
     }
   }, [
     reconcileTrustedBalance,
@@ -300,7 +420,7 @@ export function useArcadeSupabaseSync({
   ]);
 
   const queueSyncOperation = useCallback(
-    (operation: SyncOperation) => {
+    (operation: OutboxOperation) => {
       enqueueSyncOnly(operation);
 
       if (
@@ -314,17 +434,88 @@ export function useArcadeSupabaseSync({
     [enqueueSyncOnly, flushPendingSyncs, session?.access_token, supabaseService]
   );
 
+  const keepReceipt = useCallback(
+    (operation: OutboxOperation, ownerId: string) => {
+      syncOutbox.enqueue(operation, { draft: true, ownerId });
+    },
+    [syncOutbox]
+  );
+
+  const deliver = useCallback(
+    (operation: OutboxOperation, ownerId?: string): Promise<Delivery> => {
+      const entry = syncOutbox.enqueue(operation, { ownerId });
+      // Someone else's run waits until they sign in again.
+      if (entry.ownerId !== session?.user.id) return Promise.resolve({ status: 'waiting' });
+      const delivery = syncOutbox.waitFor(entry.id);
+      void flushPendingSyncs();
+      return delivery;
+    },
+    [flushPendingSyncs, session?.user.id, syncOutbox]
+  );
+
+  const cancelDelivery = useCallback(
+    (match: (entry: StoredOutboxOperation) => boolean) => {
+      syncOutbox.getItems().filter(match).forEach(entry => syncOutbox.cancel(entry.id));
+    },
+    [syncOutbox]
+  );
+
+  const refreshAccount = useCallback(async (): Promise<boolean> => {
+    if (!supabaseService || !session?.access_token) return false;
+    const owner = session.user.id;
+    try {
+      const { wallet, playerState } = await supabaseService.bootstrapTrusted({
+        accessToken: session.access_token,
+      });
+      if (readDevice(LOCAL_OWNER_KEY) !== owner) return true;
+      reconcileTrustedBalance(wallet.balance);
+      saveUnlockStateRef.current(
+        playerState?.unlocked_tiers ?? [0],
+        playerState?.unlocked_games ?? [],
+        { sync: false }
+      );
+      return true;
+    } catch (error) {
+      console.warn('Account refresh failed:', error);
+      return false;
+    }
+  }, [reconcileTrustedBalance, session, supabaseService]);
+
   const retryPendingSyncs = useCallback(async () => {
+    if (accountProblem) setHydrateAttempt(attempt => attempt + 1);
+    pushGameSave();
     await flushPendingSyncs();
-  }, [flushPendingSyncs]);
+  }, [accountProblem, flushPendingSyncs, pushGameSave]);
+  const retryRef = useRef(retryPendingSyncs);
+  useEffect(() => {
+    retryRef.current = retryPendingSyncs;
+  }, [retryPendingSyncs]);
 
   useEffect(() => {
     const unsubscribe = syncOutbox.onChanged(queue => {
       setPendingSyncCount(queue.length);
       setSyncDiagnostics(syncOutbox.getDiagnostics());
     });
-    return unsubscribe;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key?.includes('sync-op')) syncOutbox.refresh();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', onStorage);
+    };
   }, [syncOutbox]);
+
+  // The browser refused to store something and the account does not have it yet:
+  // closing this page is the one thing that would lose it.
+  const wouldLose =
+    syncDiagnostics.onlyInMemory || saveStatus.problems.some(({ onDevice }) => !onDevice);
+  useEffect(() => {
+    if (!wouldLose) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [wouldLose]);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -350,23 +541,28 @@ export function useArcadeSupabaseSync({
       setIsSyncingPending(false);
       return;
     }
+    // The account loads first, so its older figures cannot land on top of what a
+    // replayed run or purchase brings back.
+    if (isAccountHydrating) return;
 
     void flushPendingSyncs();
 
     const flushOnReconnect = () => {
-      void flushPendingSyncs();
+      void retryRef.current();
     };
     const interval = window.setInterval(() => {
-      void flushPendingSyncs();
-    }, 15000);
+      if (flushesRef.current === 0) void retryRef.current();
+    }, RETRY_INTERVAL_MS);
 
     window.addEventListener('online', flushOnReconnect);
     return () => {
       window.removeEventListener('online', flushOnReconnect);
       window.clearInterval(interval);
     };
-  }, [flushPendingSyncs, session?.access_token, supabaseService]);
+  }, [flushPendingSyncs, isAccountHydrating, session?.access_token, supabaseService]);
 
+  // Only a service that never loaded is worth loading again.
+  const serviceAttempt = supabaseService ? 0 : hydrateAttempt;
   useEffect(() => {
     let mounted = true;
     if (!session) {
@@ -388,8 +584,9 @@ export function useArcadeSupabaseSync({
         setSupabaseService(new serviceModule.SupabaseArcadeService(client));
       } catch (error) {
         console.warn('Supabase unavailable; staying offline:', error);
-        setSupabaseService(null);
         if (mounted) {
+          setSupabaseService(null);
+          setAccountProblem(true);
           setIsAccountHydrating(false);
         }
       }
@@ -399,10 +596,11 @@ export function useArcadeSupabaseSync({
     return () => {
       mounted = false;
     };
-  }, [session]);
+  }, [serviceAttempt, session]);
 
   useEffect(() => {
     hasHydratedRef.current = false;
+    setAccountProblem(false);
     setIsAccountHydrating(Boolean(session?.user.id));
   }, [session?.user.id]);
 
@@ -411,12 +609,13 @@ export function useArcadeSupabaseSync({
       return;
     }
     const nextOwner = session.user.id;
-    const storedOwner = localStorage.getItem(LOCAL_OWNER_KEY);
+    const storedOwner = readDevice(LOCAL_OWNER_KEY);
+    setSaveOwner(nextOwner);
     if (!storedOwner || storedOwner !== nextOwner) {
       foreignCacheOwnerRef.current = nextOwner;
       resetLocalState();
     }
-    localStorage.setItem(LOCAL_OWNER_KEY, nextOwner);
+    writeDevice(LOCAL_OWNER_KEY, nextOwner);
   }, [resetLocalState, session?.user.id]);
 
   useEffect(() => {
@@ -430,9 +629,17 @@ export function useArcadeSupabaseSync({
     if (hasHydratedRef.current) return;
 
     let active = true;
+    const balancesBefore = balancesRef.current;
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      active = false;
+      isHydratingRef.current = false;
+      setAccountProblem(true);
+      setIsAccountHydrating(false);
+    }, HYDRATE_TIMEOUT_MS);
     const hydrate = async () => {
+      // A retry stays in the background: a game may be running by then.
       isHydratingRef.current = true;
-      setIsAccountHydrating(true);
       try {
         const userId = session.user.id;
         const fallbackUsername =
@@ -522,12 +729,19 @@ export function useArcadeSupabaseSync({
           const games = Array.from(
             new Set([...DEFAULT_UNLOCKED_GAME_IDS, ...(hydratedPlayerState.unlocked_games ?? [])])
           );
-          saveUnlockState(tiers, games, { sync: false });
+          if (balancesRef.current === balancesBefore) {
+            saveUnlockState(tiers, games, { sync: false });
+          }
           challengeService.setPlayer(userId, games);
         }
 
-        currencyService.setBalance(hydratedWallet.balance);
-        nextProfile = { ...nextProfile, totalCoins: hydratedWallet.balance };
+        // A run or purchase confirmed while this loaded has the newer figure.
+        const newest = balancesRef.current === balancesBefore;
+        if (newest) currencyService.setBalance(hydratedWallet.balance);
+        nextProfile = {
+          ...nextProfile,
+          totalCoins: newest ? hydratedWallet.balance : currencyService.getCurrentCoins(),
+        };
 
         if (achievementRows.length > 0) {
           achievementService.setUnlockedAchievements(
@@ -554,14 +768,17 @@ export function useArcadeSupabaseSync({
 
         userService.setProfile(nextProfile);
         userService.setStats(nextStats);
+        hasHydratedRef.current = true;
+        setAccountProblem(false);
       } catch (error) {
         console.warn('Supabase hydration failed:', error);
+        if (active) setAccountProblem(true);
       } finally {
+        clearTimeout(timer);
         if (!active) {
           return;
         }
         isHydratingRef.current = false;
-        hasHydratedRef.current = true;
         setIsAccountHydrating(false);
       }
     };
@@ -569,11 +786,13 @@ export function useArcadeSupabaseSync({
     void hydrate();
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [
     achievementService,
     challengeService,
     currencyService,
+    hydrateAttempt,
     saveUnlockState,
     session,
     supabaseService,
@@ -613,9 +832,19 @@ export function useArcadeSupabaseSync({
     runWhileHydrating,
     schedulePlayerSync,
     queueSyncOperation,
+    keepReceipt,
+    deliver,
+    cancelDelivery,
+    refreshAccount,
+    accountProblem,
     retryPendingSyncs,
     reconcileTrustedBalance,
     pushGameSave,
+    prepareGameSave,
+    setActiveGame,
+    saveStatus,
+    resolveSaveConflict,
+    restoreSaveCopy,
     guestSaveOffers,
     resolveGuestSaveOffer,
   };

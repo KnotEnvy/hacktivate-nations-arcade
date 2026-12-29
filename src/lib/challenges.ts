@@ -406,6 +406,13 @@ export const getDailyChallengeExpiresAt = (challengeId: string): string | null =
   return new Date(Date.UTC(year, month - 1, day + 1)).toISOString();
 };
 
+/**
+ * A task swapped out of its day keeps its row but was expired early. Told by
+ * the day's own end, not by the clock, which the database and server may not share.
+ */
+export const isSwappedOut = (row: { challenge_id: string; expires_at?: string }): boolean =>
+  Date.parse(row.expires_at ?? '') < Date.parse(getDailyChallengeExpiresAt(row.challenge_id) ?? '');
+
 /** The UTC day a moment falls in: `YYYY-MM-DD`. */
 export const getDayKey = (now: Date = new Date()): string => now.toISOString().slice(0, 10);
 

@@ -1,4 +1,5 @@
 // ===== src/services/ChallengeService.ts =====
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import {
   type ChallengeRequirement,
   applyChallengeProgress,
@@ -79,7 +80,7 @@ export class ChallengeService {
 
   private loadChallenges(): void {
     this.challenges = [];
-    const saved = localStorage.getItem('hacktivate-challenges');
+    const saved = readDevice('hacktivate-challenges');
     if (saved) {
       try {
         const data = JSON.parse(saved) as StoredChallenge[];
@@ -98,7 +99,7 @@ export class ChallengeService {
   }
 
   private saveChallenges(): void {
-    localStorage.setItem('hacktivate-challenges', JSON.stringify(this.challenges));
+    writeDevice('hacktivate-challenges', JSON.stringify(this.challenges));
   }
 
   private cleanupExpiredChallenges(): void {
