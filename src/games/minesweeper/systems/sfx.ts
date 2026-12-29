@@ -1,0 +1,123 @@
+// Fieldmark's own sounds: enamel keys, a stake driven into soft ground, a
+// relay switch, survey chimes. Played with AudioManager.playSfx.
+
+import type { SfxRecipe } from '@/services/sfxSynth';
+
+export const SFX = {
+  /** A tile opening: a small enamel tick. */
+  open: {
+    layers: [
+      { wave: 'triangle', freq: 1850, to: 1400, decay: 0.028, gain: 0.3 },
+      {
+        wave: 'noise',
+        decay: 0.018,
+        gain: 0.12,
+        filter: { type: 'highpass', freq: 3800 },
+      },
+    ],
+  },
+  /** A button on the instrument. */
+  key: {
+    layers: [
+      { wave: 'square', freq: 520, to: 340, decay: 0.035, gain: 0.14 },
+      {
+        wave: 'noise',
+        decay: 0.025,
+        gain: 0.16,
+        filter: { type: 'bandpass', freq: 2200, q: 2 },
+      },
+    ],
+  },
+  /** A flag stake seating. */
+  flag: {
+    layers: [
+      { wave: 'sine', freq: 210, to: 90, decay: 0.12, gain: 0.45 },
+      {
+        wave: 'noise',
+        decay: 0.06,
+        gain: 0.2,
+        filter: { type: 'lowpass', freq: 900 },
+      },
+      { wave: 'triangle', freq: 880, delay: 0.015, decay: 0.05, gain: 0.14 },
+    ],
+  },
+  unflag: {
+    layers: [{ wave: 'sine', freq: 300, to: 620, decay: 0.07, gain: 0.26 }],
+  },
+  /** The flag-mode relay: two clacks. */
+  switch: {
+    layers: [
+      {
+        wave: 'noise',
+        decay: 0.02,
+        gain: 0.3,
+        filter: { type: 'bandpass', freq: 1500, q: 3 },
+      },
+      {
+        wave: 'noise',
+        delay: 0.045,
+        decay: 0.03,
+        gain: 0.26,
+        filter: { type: 'bandpass', freq: 2700, q: 3 },
+      },
+    ],
+  },
+  /** A wide cascade: air sweeping up across the field. */
+  cascade: {
+    layers: [
+      {
+        wave: 'noise',
+        attack: 0.04,
+        decay: 0.26,
+        gain: 0.2,
+        filter: { type: 'bandpass', freq: 500, to: 3600, q: 1.6 },
+      },
+    ],
+  },
+  /** A chord that cannot open yet: a dull knock. */
+  peek: {
+    layers: [
+      { wave: 'sine', freq: 180, to: 130, decay: 0.09, gain: 0.4 },
+      { wave: 'triangle', freq: 260, delay: 0.07, decay: 0.08, gain: 0.2 },
+    ],
+  },
+  /** The last safe tile: a survey chime. */
+  clear: {
+    layers: [
+      { wave: 'sine', freq: 784, decay: 0.18, gain: 0.22 },
+      { wave: 'sine', freq: 1175, delay: 0.07, decay: 0.22, gain: 0.2 },
+      { wave: 'sine', freq: 1568, delay: 0.14, decay: 0.36, gain: 0.18 },
+    ],
+  },
+  boom: {
+    layers: [
+      { wave: 'sine', freq: 130, to: 32, decay: 0.55, gain: 0.55 },
+      {
+        wave: 'noise',
+        decay: 0.42,
+        gain: 0.42,
+        filter: { type: 'lowpass', freq: 2600, to: 180 },
+      },
+    ],
+  },
+  /** The close of a cleared field. */
+  fanfare: {
+    layers: [
+      { wave: 'triangle', freq: 523, decay: 0.14, gain: 0.24 },
+      { wave: 'triangle', freq: 659, delay: 0.11, decay: 0.14, gain: 0.24 },
+      { wave: 'triangle', freq: 784, delay: 0.22, decay: 0.14, gain: 0.24 },
+      { wave: 'triangle', freq: 1047, delay: 0.33, decay: 0.5, gain: 0.26 },
+      { wave: 'sine', freq: 1568, delay: 0.33, decay: 0.5, gain: 0.12 },
+    ],
+  },
+  /** The close of a lost one. */
+  over: {
+    layers: [
+      { wave: 'triangle', freq: 392, decay: 0.2, gain: 0.26 },
+      { wave: 'triangle', freq: 311, delay: 0.17, decay: 0.2, gain: 0.26 },
+      { wave: 'triangle', freq: 208, to: 175, delay: 0.34, decay: 0.55, gain: 0.3 },
+    ],
+  },
+} satisfies Record<string, SfxRecipe>;
+
+export type SfxName = keyof typeof SFX;
