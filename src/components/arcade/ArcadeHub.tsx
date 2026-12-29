@@ -48,7 +48,7 @@ import { useArcadeRunRecorder } from '@/hooks/useArcadeRunRecorder';
 import { useDailyChallengeRollover } from '@/hooks/useDailyChallengeRollover';
 import { purchaseName, useArcadePurchases } from '@/hooks/useArcadePurchases';
 import { useSaveGate } from '@/hooks/useSaveGate';
-import { removeDevice } from '@/lib/deviceStorage';
+import { readDevice, removeDevice } from '@/lib/deviceStorage';
 import { isDailyMultiplierActive } from '@/lib/challenges';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import {
@@ -1272,6 +1272,9 @@ export function ArcadeHub() {
       {showAuthModal && (
         <AuthModal
           open={showAuthModal}
+          // Written the first time anyone signs in on this device, and kept
+          // after they sign out.
+          initialMode={readDevice('hacktivate-session-owner') ? 'signin' : 'signup'}
           onClose={() => setShowAuthModal(false)}
           onMagicLink={handleEmailSignIn}
           onPasswordSignIn={(email, password) =>

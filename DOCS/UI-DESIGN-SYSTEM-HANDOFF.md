@@ -14,3 +14,10 @@ A 4:3 picture on an upright phone is about 390 × 290 CSS px. A game can ask for
 4. Touch positions arrive in canvas units, so map them through the same offset and scale you draw with.
 
 Do not set the canvas's size or CSS from a game. `src/games/block` is the example: `render/layout.ts` holds the tall layout, `fitScreen` in `BlockPuzzleGame.ts` picks it, and `useUprightCanvas.ts` is the shell's half.
+
+## Front door
+
+- Play comes before statistics. The featured card leads with a real save ("Continue: Spring, year 2"), then a score to beat. Never invent a score or a sample row.
+- A new account picks its free game, so do not assume it owns `runner`: ask `ownedGameIds` or the unlock state's `starter`.
+- `public/previews/` holds four-second recordings of the six free games. Record them again with `scripts/capture-previews.mjs` (needs the dev server and ffmpeg) after one of those games changes its look. Reduced motion and data saver get the still.
+- Warm only the game the player is likely to open next, and nothing under data saver.
