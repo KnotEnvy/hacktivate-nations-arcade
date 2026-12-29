@@ -1,5 +1,5 @@
 // ===== src/hooks/useGameModule.ts =====
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameModule, Services } from '@/lib/types';
 import { useInput } from '@/hooks/useInput';
 import type { AudioManager } from '@/services/AudioManager';
@@ -97,8 +97,9 @@ export function useGameModule(
     };
   }, [isInitialized, isRunning, game, canvas, input]);
 
-  const startGame = () => setIsRunning(true);
-  const stopGame = () => setIsRunning(false);
+  const startGame = useCallback(() => setIsRunning(true), []);
+  // Stable: the shell's score poll depends on it.
+  const stopGame = useCallback(() => setIsRunning(false), []);
   const pauseGame = () => {
     setIsRunning(false);
     game?.pause?.();
