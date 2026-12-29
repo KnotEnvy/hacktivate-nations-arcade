@@ -116,7 +116,7 @@ export const SFX = {
   tag: { layers: [...anvil(987, 0.3, 0.2), ...anvil(1318, 0.45, 0.2, 0.09)] },
   checkpoint: { layers: [...anvil(440, 0.7, 0.24), ...anvil(659, 0.8, 0.2, 0.16)] },
   telegraph: { layers: [{ wave: 'square', freq: 660, to: 880, decay: 0.13, gain: 0.07, filter: { type: 'lowpass', freq: 3000 } }] },
-  warning: { layers: [...anvil(370, 0.18, 0.24), ...anvil(370, 0.18, 0.24, 0.16)] },
+  warning: { warning: true, layers: [...anvil(370, 0.18, 0.24), ...anvil(370, 0.18, 0.24, 0.16)] },
   slam: { layers: [thump(90, 30, 0.3, 0.8), { wave: 'noise', decay: 0.2, gain: 0.4, filter: { type: 'lowpass', freq: 900, to: 90 } }, ...anvil(110, 0.35, 0.16)] },
   crumble: { layers: [{ wave: 'noise', decay: 0.35, gain: 0.34, filter: { type: 'lowpass', freq: 1600, to: 200 } }, ...anvil(170, 0.2, 0.12)] },
   whistle: {

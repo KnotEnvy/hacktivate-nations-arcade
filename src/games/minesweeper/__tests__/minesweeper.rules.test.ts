@@ -52,6 +52,7 @@ import type {
 import type { HudView } from '../systems/HudRenderer';
 import type { KeyCursor } from '../systems/KeyCursor';
 import type { ParticleSystem } from '../systems/ParticleSystem';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 /** The private surface these tests reach through. */
 interface Internals {
@@ -330,7 +331,7 @@ describe('the victory beat (bug: a win ended the run the same frame)', () => {
     seconds(r, 0.5);
     clickCell(r, 8, 8);
     expect(r.g.bestTimeSec).not.toBeNull();
-    expect(localStorage.getItem('minesweeper_best_easy')).not.toBeNull();
+    expect(new OwnedBests('minesweeper').read('minesweeper_best_easy')).not.toBeNull();
     seconds(r, 1.2);
     const banner = r.g.hudView().banner;
     expect(banner?.kind).toBe('clear');
@@ -344,7 +345,11 @@ describe('the death beat', () => {
   it('holds for 2s after a mine before endGame, and pays only the tiles', () => {
     const r = rig({ seed: 11 });
     clickCell(r, 4, 4);
-    const opened = r.g.board.safeOpened;
+    const first = r.g.board.safeOpened;
+    const next = hiddenSafe(r.g.board)!;
+    clickCell(r, next.row, next.col);
+    const opened = r.g.board.safeOpened - first;
+    expect(opened).toBeGreaterThan(0);
     const mine = hiddenMine(r.g.board)!;
     clickCell(r, mine.row, mine.col);
     expect(r.g.gameState).toBe('dying');
@@ -463,13 +468,16 @@ describe('a run started, ended early or abandoned', () => {
   it('End run mid-field still reports the tiles opened', () => {
     const r = rig({ seed: 11 });
     clickCell(r, 4, 4);
+    const first = r.g.board.safeOpened;
+    const next = hiddenSafe(r.g.board)!;
+    clickCell(r, next.row, next.col);
     const opened = r.g.board.safeOpened;
     r.game.finishRun();
     expect(r.game.getScore()).toMatchObject({
       cells_cleared: opened,
       games_won: 0,
       fast_win: 0,
-      score: opened * 10,
+      score: (opened - first) * 10,
     });
     expect(r.sounds).toHaveBeenLastCalledWith(SFX.over);
   });

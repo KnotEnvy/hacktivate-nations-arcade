@@ -15,6 +15,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { UI, edgeVignette, withAlpha } from '@/games/shared/hud/canvasUi';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Coin } from './entities/Coin';
@@ -26,6 +27,7 @@ import { Backdrop, rgba } from './systems/Backdrop';
 import { ComboSystem } from './systems/ComboSystem';
 import { Controls, Intents } from './systems/Controls';
 import { isSmallScreen, isTouchScreen } from './systems/device';
+import { Lesson } from './systems/Lesson';
 import { FEVER_LEVELS, FeverSystem } from './systems/FeverSystem';
 import { HudRenderer, HudState, Popup } from './systems/HudRenderer';
 import { icon } from './systems/icons';
@@ -76,6 +78,11 @@ export const NEAR_MISS_SCALE = 0.7;
 export const SLOW_POWER_SCALE = 0.6;
 export const MAX_LIVES = 3;
 export const HOP_BUFFER = 3;
+/**
+ * Coins and gems count only this long after the last hop, jump or duck, so a
+ * parked ship earns next to nothing.
+ */
+export const IDLE_PAYS_FOR = 10;
 
 /** Economy: points per world second (times fever), and per event. */
 export const SURVIVAL_POINTS = 20;
@@ -142,6 +149,9 @@ export class TapDodgeGame extends BaseGame {
   private shake = new ScreenShake();
   private hud = new HudRenderer();
   private recap = new RecapRenderer();
+  private lesson = new Lesson();
+  /** Run time of the last hop, jump or duck. */
+  private lastActed = -Infinity;
 
   private lives = MAX_LIVES;
   /** Seconds of live play: never the READY card, a pause or the recap. */
@@ -149,6 +159,7 @@ export class TapDodgeGame extends BaseGame {
   private scoreAcc = 0;
   private gemsTaken = 0;
   private best = 0;
+  private readonly bests = new OwnedBests('tapdodge');
   private bestAtStart = 0;
   private hopQueue: number[] = [];
   private steer: number | null = null;
@@ -169,12 +180,7 @@ export class TapDodgeGame extends BaseGame {
   protected onInit(): void {
     // The game plays its own ending in onGameEnd.
     this.endGameSound = null;
-    try {
-      const saved = localStorage.getItem(BEST_KEY);
-      this.best = saved ? parseInt(saved, 10) || 0 : 0;
-    } catch {
-      this.best = 0;
-    }
+    this.best = parseInt(this.bests.read(BEST_KEY) ?? '', 10) || 0;
     this.resetRun();
   }
 
@@ -218,6 +224,8 @@ export class TapDodgeGame extends BaseGame {
     this.zoneFlip = 1;
     this.droneTimer = 0;
     this.stats = null;
+    this.lesson.reset();
+    this.lastActed = -Infinity;
     this.jumps = 0;
     this.powersTaken = 0;
     this.powerKinds.clear();
@@ -270,8 +278,15 @@ export class TapDodgeGame extends BaseGame {
     // The press that started the run is spent: it does not also hop.
     if (fromPress) this.controls.consumePress();
     this.zoneFlip = 0;
-    this.backdrop.paint(ZONES[0].name, ZONES[0].accent, 'ZONE 1');
+    // Painted behind the lesson's crate, not under it.
+    this.backdrop.paint(ZONES[0].name, ZONES[0].accent, 'ZONE 1', false, 170);
+    this.openLesson();
     this.sound('start');
+  }
+
+  private openLesson(): void {
+    this.placeRow(this.spawner.open(this.player.lane), SPAWN_Y);
+    this.lesson.start(this.obstacles[this.obstacles.length - 1]);
   }
 
   // ================================================================= play
@@ -322,11 +337,16 @@ export class TapDodgeGame extends BaseGame {
 
     if (this.gameState === 'play') {
       this.addPoints(SURVIVAL_POINTS * this.fever.multiplier() * wdt);
+      this.lesson.update(dt);
+      const next = this.lesson.settle();
+      if (next === 'again') this.openLesson();
+      else if (next === 'done') this.spawner.resume();
     }
   }
 
   private applyControls(): void {
     let hopped = 0;
+    const lane = this.player.lane;
     if (this.steer !== null) {
       const from = this.player.lane;
       if (this.player.steerTo(this.steer)) hopped = this.player.lane - from;
@@ -335,6 +355,11 @@ export class TapDodgeGame extends BaseGame {
     while (this.hopQueue.length > 0) {
       const dir = this.hopQueue.shift() ?? 0;
       if (this.player.hop(dir)) hopped = dir;
+    }
+    if (this.player.lane !== lane) {
+      this.lastActed = this.runTime;
+      const escaped = this.lesson.claim(lane, this.player.lane);
+      if (escaped) this.nearMiss(escaped, this.player.hitbox());
     }
     if (hopped !== 0) {
       this.particles.puff(
@@ -348,6 +373,7 @@ export class TapDodgeGame extends BaseGame {
     if (this.pendingDodge && this.player.startDodge(this.pendingDodge.kind)) {
       const jumped = this.pendingDodge.kind === 'jump';
       if (jumped) this.jumps++;
+      this.lastActed = this.runTime;
       this.sound(jumped ? 'jump' : 'duck');
       this.pendingDodge = null;
     }
@@ -447,7 +473,8 @@ export class TapDodgeGame extends BaseGame {
       } else if (intersects(ship, box)) {
         if (!o.touched) {
           o.touched = true;
-          if (!ghost) this.takeHit();
+          if (o === this.lesson.crate) this.lessonBump(o);
+          else if (!ghost) this.takeHit();
         }
       } else if (!o.touched) {
         o.closest = Math.min(o.closest, rectGap(ship, box));
@@ -496,6 +523,16 @@ export class TapDodgeGame extends BaseGame {
       o.touched = true;
       this.takeHit();
     }
+  }
+
+  /** Flying into the lesson's crate breaks the crate, not the hull. */
+  private lessonBump(o: Obstacle): void {
+    o.destroyed = true;
+    this.lesson.bumped();
+    this.player.setInvulnerable(0.6);
+    this.particles.sparks(this.player.x, this.player.y, HAZARD.signal, 8);
+    this.shake.shake(5, 0.2);
+    this.sound('shield');
   }
 
   private takeHit(): void {
@@ -573,9 +610,14 @@ export class TapDodgeGame extends BaseGame {
   }
 
   private collectPickups(ship: Rect): void {
+    const banks = this.runTime - this.lastActed <= IDLE_PAYS_FOR;
     for (const c of this.coins) {
       if (c.collected || !intersects(ship, c.hitbox())) continue;
       c.collected = true;
+      if (!banks) {
+        this.unbanked(c.x, c.y);
+        continue;
+      }
       this.pickups++;
       this.combo.addCoin();
       this.addPoints(COIN_POINTS);
@@ -586,6 +628,10 @@ export class TapDodgeGame extends BaseGame {
     for (const g of this.gems) {
       if (g.collected || !intersects(ship, g.hitbox())) continue;
       g.collected = true;
+      if (!banks) {
+        this.unbanked(g.x, g.y);
+        continue;
+      }
       this.gemsTaken++;
       this.pickups++;
       this.addPoints(GEM_POINTS);
@@ -608,6 +654,11 @@ export class TapDodgeGame extends BaseGame {
         type: p.type,
       });
     }
+  }
+
+  /** A pickup that drifted into a parked ship. */
+  private unbanked(x: number, y: number): void {
+    this.popup(x, y - 16, 'MOVE TO EARN', '', UI.inkMuted);
   }
 
   private collideBolts(): void {
@@ -799,13 +850,9 @@ export class TapDodgeGame extends BaseGame {
   }
 
   protected onGameEnd(finalScore: GameScore): void {
-    try {
-      const prev = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
-      if (finalScore.score > prev) {
-        localStorage.setItem(BEST_KEY, String(finalScore.score));
-      }
-    } catch {
-      // Private mode or storage full: the best just is not remembered.
+    const prev = parseInt(this.bests.read(BEST_KEY) ?? '', 10) || 0;
+    if (finalScore.score > prev) {
+      this.bests.write(BEST_KEY, String(finalScore.score));
     }
     this.best = Math.max(this.best, finalScore.score);
     // Leaving the cabinet is not a defeat: no sting then.
@@ -946,6 +993,9 @@ export class TapDodgeGame extends BaseGame {
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
     this.hud.renderPopups(ctx, this.popups, isSmallScreen());
     this.hud.renderBands(ctx, this.hudState());
+    if (this.gameState === 'play') {
+      this.lesson.render(ctx, this.player, this.view());
+    }
     if (this.gameState === 'ready') {
       this.hud.renderReady(
         ctx,

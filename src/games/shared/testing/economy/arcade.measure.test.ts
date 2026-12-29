@@ -305,13 +305,15 @@ measure('memory', (level, seed) => {
 
 // ---- Minesweeper: from the scoring rules ------------------------------------
 // One run is one field: 10 a safe cell opened; a win adds the clear bonus, 10
-// a second under par, and one pickup per standing flag.
+// a second under par, and one pickup per standing flag. The first press's
+// opening (`OPENING` cells) is scored only by a win.
 
 const MINES = {
   beginner: { field: 'easy', win: 0.45, winSeconds: 110, lossSeconds: 55, opened: 0.45, flags: 0.6 },
   average: { field: 'medium', win: 0.5, winSeconds: 270, lossSeconds: 140, opened: 0.45, flags: 0.7 },
   good: { field: 'medium', win: 0.8, winSeconds: 150, lossSeconds: 90, opened: 0.5, flags: 0.8 },
 } as const;
+const OPENING = { easy: 38, medium: 49 } as const;
 
 measure('minesweeper', (level, seed) => {
   const skill = MINES[level];
@@ -327,5 +329,6 @@ measure('minesweeper', (level, seed) => {
     };
   }
   const seconds = skill.lossSeconds * (0.5 + rng());
-  return { score: Math.round(safe * skill.opened * (0.4 + rng() * 1.2)) * 10, pickups: 0, seconds };
+  const past = safe - OPENING[skill.field];
+  return { score: Math.round(past * skill.opened * (0.4 + rng() * 1.2)) * 10, pickups: 0, seconds };
 }, 200);

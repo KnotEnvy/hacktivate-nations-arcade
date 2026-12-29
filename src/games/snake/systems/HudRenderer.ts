@@ -75,6 +75,8 @@ export interface HudState {
   compact?: boolean;
   /** Prompts say swipe and tap, never keys. */
   touch?: boolean;
+  /** Seconds until a replay starts itself; null when it waits to be asked. */
+  countdown?: number | null;
 }
 
 const RIGHT = BOARD_X + BOARD_W;
@@ -321,15 +323,18 @@ function drawControlHints(
   ctx.textAlign = 'right';
   ctx.font = sansFont(12, 600);
   ctx.fillStyle = PAL.sage;
-  ctx.fillText('Your first turn starts the run', RIGHT, cy - 1);
-  rail(
-    ctx,
-    RIGHT - 150,
-    cy + 7,
-    150,
-    Math.min(1, s.stateTime / READY_AUTO_START),
-    PAL.tide
-  );
+  ctx.fillText(openingLine(s), RIGHT, s.countdown ? cy - 1 : cy + 4);
+  if (s.countdown) {
+    rail(ctx, RIGHT - 150, cy + 7, 150, s.stateTime / READY_AUTO_START, PAL.tide);
+  }
+}
+
+/** What starts the run, in the words for this screen. */
+function openingLine(s: HudState): string {
+  if (s.countdown) {
+    return `${s.touch ? 'Swipe' : 'Turn'} now, or it starts in ${s.countdown}`;
+  }
+  return `Your first ${s.touch ? 'swipe' : 'turn'} starts the run`;
 }
 
 // ------------------------------------------------------ in-board cards ----
@@ -343,7 +348,11 @@ export function drawReadyCard(
   appear: number,
   alpha: number,
   progress: number,
-  screen: { compact?: boolean; touch?: boolean } = {}
+  screen: {
+    compact?: boolean;
+    touch?: boolean;
+    countdown?: number | null;
+  } = {}
 ): void {
   if (alpha <= 0) return;
   const big = screen.compact === true;
@@ -352,7 +361,8 @@ export function drawReadyCard(
   const cx = BOARD_X + BOARD_W / 2;
   const rise = (1 - ease.outBack(appear)) * 18;
   const x = cx - w / 2;
-  const y = BOARD_Y + 58 + rise;
+  // The taller phone card sits higher, clear of the hatchling it is about.
+  const y = BOARD_Y + (big ? 6 : 58) + rise;
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha * Math.min(1, appear * 2)));
   roundRectPath(ctx, x, y, w, h, 12);
@@ -393,8 +403,17 @@ export function drawReadyCard(
   ctx.fillText(how, cx, y + (big ? 138 : 90));
   ctx.font = sansFont(big ? 22 : 13, 500);
   ctx.fillStyle = PAL.sage;
-  ctx.fillText("Eat, grow, don't bite yourself.", cx, y + (big ? 170 : 110));
-  rail(ctx, x + 28, y + h - 18, w - 56, progress, withAlpha(PAL.tide, 0.8));
+  if (screen.countdown) {
+    ctx.fillStyle = PAL.sprout;
+    ctx.fillText(
+      `Or it starts by itself in ${screen.countdown}`,
+      cx,
+      y + (big ? 170 : 110)
+    );
+    rail(ctx, x + 28, y + h - 18, w - 56, progress, withAlpha(PAL.tide, 0.8));
+  } else {
+    ctx.fillText("Eat, grow, don't bite yourself.", cx, y + (big ? 170 : 110));
+  }
   ctx.restore();
 }
 
@@ -504,6 +523,8 @@ function drawTopHudCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
 
   const fx = 594;
   const live = s.combo > 1;
+  // Named like its neighbours: a bare ring says nothing.
+  tag('FEAST', fx - 19);
   ctx.lineWidth = 4;
   ctx.strokeStyle = withAlpha(PAL.sage, 0.18);
   ctx.beginPath();
@@ -544,19 +565,17 @@ function drawCompactHint(
   ctx.textAlign = 'center';
   ctx.font = sansFont(22, 700);
   ctx.fillStyle = PAL.bone;
-  ctx.fillText(
-    s.touch ? 'Your first swipe starts the run' : 'Your first turn starts the run',
-    BOARD_X + BOARD_W / 2,
-    cy + 5
-  );
-  rail(
-    ctx,
-    BOARD_X + BOARD_W / 2 - 100,
-    cy + 15,
-    200,
-    Math.min(1, s.stateTime / READY_AUTO_START),
-    PAL.tide
-  );
+  ctx.fillText(openingLine(s), BOARD_X + BOARD_W / 2, cy + 5);
+  if (s.countdown) {
+    rail(
+      ctx,
+      BOARD_X + BOARD_W / 2 - 100,
+      cy + 15,
+      200,
+      s.stateTime / READY_AUTO_START,
+      PAL.tide
+    );
+  }
 }
 
 /** A power-up pod: name and seconds, or just the icon and seconds. */

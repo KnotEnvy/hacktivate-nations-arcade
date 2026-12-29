@@ -85,6 +85,11 @@ export function makeCard(
 /** The two rails: HUD on top, power-ups and the hint line on the bottom. */
 export const TOP_BAND = 56;
 export const BOTTOM_BAND = 60;
+/** A phone keeps only a lip of rail: PEEK and HINT stand beside the cards. */
+export const COMPACT_BOTTOM_BAND = 16;
+
+export const bottomBand = (compact: boolean): number =>
+  compact ? COMPACT_BOTTOM_BAND : BOTTOM_BAND;
 
 export interface GridLayout {
   rows: number;
@@ -108,10 +113,11 @@ export function computeLayout(
   rows: number,
   cols: number,
   canvasW: number,
-  canvasH: number
+  canvasH: number,
+  bottom: number = BOTTOM_BAND
 ): GridLayout {
   const areaW = canvasW - PAD * 2;
-  const areaH = canvasH - TOP_BAND - BOTTOM_BAND - PAD * 2;
+  const areaH = canvasH - TOP_BAND - bottom - PAD * 2;
   const gap = rows >= 6 ? 8 : rows >= 5 ? 9 : 12;
 
   let cardH = Math.min(MAX_CARD_H, (areaH - (rows - 1) * gap) / rows);
@@ -128,7 +134,7 @@ export function computeLayout(
   const height = rows * cardH + (rows - 1) * gap;
   const originX = Math.round((canvasW - width) / 2);
   const originY = Math.round(
-    TOP_BAND + (canvasH - TOP_BAND - BOTTOM_BAND - height) / 2
+    TOP_BAND + (canvasH - TOP_BAND - bottom - height) / 2
   );
   return { rows, cols, cardW, cardH, gap, originX, originY, width, height };
 }

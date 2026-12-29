@@ -20,7 +20,7 @@ import {
   trackedWidth,
   withAlpha,
 } from '@/games/shared/hud/canvasUi';
-import { BOTTOM_BAND, TOP_BAND } from '../entities/Card';
+import { BOTTOM_BAND, bottomBand, TOP_BAND } from '../entities/Card';
 import {
   arrowGlyph,
   cardPairMark,
@@ -32,7 +32,13 @@ import {
   rhombus,
 } from './glyphs';
 import { P } from './palette';
-import { clockText, Mode, TableResult } from './rules';
+import {
+  clockText,
+  HINT_COST,
+  Mode,
+  PEEK_COST,
+  TableResult,
+} from './rules';
 
 export interface Rect {
   x: number;
@@ -83,9 +89,20 @@ export interface Placard {
 }
 
 const LABEL = P.textMuted;
+/**
+ * The phone's PEEK and HINT, tall in the margins beside the cards: the canvas
+ * shows at under half size there, and 44 css px takes about 100 of these.
+ */
+const PLATE = { w: 132, h: 124, inset: 8 };
 /** The phone mode card. */
 const CARD_W = 712;
 const CARD_H = 430;
+
+/** What an assist would take right now: the score never goes below zero. */
+function price(cost: number, score: number): string {
+  const paid = Math.min(cost, score);
+  return paid === 0 ? 'free' : `\u2212${paid}`;
+}
 
 export class HudRenderer {
   /** Phone layout: the same rails and cards, set in type of 20px and up. */
@@ -96,6 +113,10 @@ export class HudRenderer {
     private height: number
   ) {}
 
+  private band(): number {
+    return bottomBand(this.compact);
+  }
+
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
@@ -104,11 +125,13 @@ export class HudRenderer {
   /** Where the two power-up plates sit (also their touch targets). */
   plates(): { peek: Rect; hint: Rect } {
     if (this.compact) {
-      const top = this.height - BOTTOM_BAND + 4;
-      const size = { y: top, w: 250, h: 52 };
+      const { w, h, inset } = PLATE;
+      const y = Math.round(
+        TOP_BAND + (this.height - TOP_BAND - this.band() - h) / 2
+      );
       return {
-        peek: { x: this.width / 2 - 258, ...size },
-        hint: { x: this.width / 2 + 8, ...size },
+        peek: { x: inset, y, w, h },
+        hint: { x: this.width - inset - w, y, w, h },
       };
     }
     const y = this.height - BOTTOM_BAND + 13;
@@ -141,8 +164,9 @@ export class HudRenderer {
 
   /**
    * Phone rails: score, table, moves, clock, pairs and streak across the
-   * top; PEEK and HINT as two large plates below. The best and the dealer's
-   * line are left off: neither can be read at that size alongside these.
+   * top; PEEK and HINT as two large plates beside the cards. The best and the
+   * dealer's line are left off: neither can be read at that size alongside
+   * these.
    */
   private renderCompactRails(
     ctx: CanvasRenderingContext2D,
@@ -192,7 +216,7 @@ export class HudRenderer {
     const cooling = s.hintCooldown > 0;
     this.compactPlate(ctx, peek, {
       title: 'PEEK',
-      sub: s.peekUsed ? 'used' : '\u221230, once',
+      sub: s.peekUsed ? 'used' : `${price(PEEK_COST, s.score)}, once`,
       ready: !s.peekUsed && s.powersOpen,
       icon: (x, y, c) => eye(ctx, x, y, 28, c),
     });
@@ -200,7 +224,7 @@ export class HudRenderer {
       title: 'HINT',
       sub: cooling
         ? `ready in ${Math.ceil(s.hintCooldown)}s`
-        : '\u221215, a pair',
+        : `${price(HINT_COST, s.score)}, a pair`,
       ready: !cooling && s.powersOpen,
       icon: (x, y, c) => lamp(ctx, x, y + 1, 28, c, !cooling),
     });
@@ -226,14 +250,15 @@ export class HudRenderer {
       : 'rgba(244, 234, 216, 0.2)';
     ctx.lineWidth = 2;
     ctx.stroke();
-    o.icon(r.x + 34, r.y + r.h / 2, o.ready ? P.rose : P.textMuted);
-    ctx.textAlign = 'left';
-    ctx.font = sansFont(23, 800);
+    const mid = r.x + r.w / 2;
+    o.icon(mid, r.y + 34, o.ready ? P.rose : P.textMuted);
+    ctx.textAlign = 'center';
+    ctx.font = sansFont(26, 800);
     ctx.fillStyle = o.ready ? P.text : P.textMuted;
-    ctx.fillText(o.title, r.x + 66, r.y + 23);
+    ctx.fillText(o.title, mid, r.y + 80);
     ctx.font = sansFont(20, 500);
     ctx.fillStyle = P.textMuted;
-    ctx.fillText(o.sub, r.x + 66, r.y + 45);
+    ctx.fillText(o.sub, mid, r.y + 108);
     ctx.restore();
   }
 
@@ -410,7 +435,9 @@ export class HudRenderer {
     const { peek, hint } = this.plates();
     this.plate(ctx, peek, {
       title: 'PEEK',
-      sub: s.peekUsed ? 'used this table' : '\u221230 · once a table',
+      sub: s.peekUsed
+        ? 'used this table'
+        : `${price(PEEK_COST, s.score)} · once a table`,
       key: 'P',
       ready: !s.peekUsed && s.powersOpen,
       hover: s.hover === 'peek',
@@ -423,7 +450,7 @@ export class HudRenderer {
       title: 'HINT',
       sub: cooling
         ? `ready in ${Math.ceil(s.hintCooldown)}s`
-        : '\u221215 · shows a pair',
+        : `${price(HINT_COST, s.score)} · shows a pair`,
       key: 'H',
       ready: !cooling && s.powersOpen,
       hover: s.hover === 'hint',
@@ -526,6 +553,27 @@ export class HudRenderer {
 
   // ============================================================= placards ==
 
+  private placardMiddle(): number {
+    return TOP_BAND + (this.height - TOP_BAND - this.band()) / 2;
+  }
+
+  private placardHeight(p: Placard): number {
+    const z = this.compact
+      ? { base: 100, step: 30, bonus: 34, tag: 40 }
+      : { base: 70, step: 19, bonus: 22, tag: 28 };
+    return (
+      z.base +
+      p.lines.length * z.step +
+      (p.bonus ? z.bonus : 0) +
+      (p.tag ? z.tag : 0)
+    );
+  }
+
+  /** The top edge of a placard laid in the middle of the table. */
+  placardTop(p: Placard): number {
+    return Math.round(this.placardMiddle() - this.placardHeight(p) / 2);
+  }
+
   /** An ivory placard laid on the baize, printed in ink. */
   renderPlacard(ctx: CanvasRenderingContext2D, p: Placard, cy?: number): void {
     if (p.alpha <= 0) return;
@@ -540,10 +588,8 @@ export class HudRenderer {
           line: 22,
           eyebrow: 20,
           step: 30,
-          base: 100,
           first: 108,
           bonus: 34,
-          tag: 40,
           min: 440,
         }
       : {
@@ -551,10 +597,8 @@ export class HudRenderer {
           line: 12,
           eyebrow: 9,
           step: 19,
-          base: 70,
           first: 76,
           bonus: 22,
-          tag: 28,
           min: 260,
         };
     ctx.font = displayFont(z.title);
@@ -566,13 +610,9 @@ export class HudRenderer {
       w = Math.max(w, ctx.measureText(p.bonus).width);
     }
     w = Math.min(this.width - 16, Math.max(z.min, w + 64));
-    const h =
-      z.base +
-      p.lines.length * z.step +
-      (p.bonus ? z.bonus : 0) +
-      (p.tag ? z.tag : 0);
+    const h = this.placardHeight(p);
     const x = Math.round(this.width / 2 - w / 2);
-    const midY = cy ?? TOP_BAND + (this.height - TOP_BAND - BOTTOM_BAND) / 2;
+    const midY = cy ?? this.placardMiddle();
     const y = Math.round(midY - h / 2);
 
     this.paper(ctx, x, y, w, h);
@@ -683,7 +723,7 @@ export class HudRenderer {
   ): void {
     ctx.save();
     ctx.fillStyle = 'rgba(8, 3, 7, 0.45)';
-    ctx.fillRect(0, TOP_BAND, this.width, this.height - TOP_BAND - BOTTOM_BAND);
+    ctx.fillRect(0, TOP_BAND, this.width, this.height - TOP_BAND - this.band());
     if (this.compact) {
       this.compactModeCard(ctx, selected, touch, bests);
       ctx.restore();
@@ -777,7 +817,7 @@ export class HudRenderer {
   }
 
   private compactCardY(): number {
-    return TOP_BAND + (this.height - TOP_BAND - BOTTOM_BAND - CARD_H) / 2;
+    return TOP_BAND + (this.height - TOP_BAND - this.band() - CARD_H) / 2;
   }
 
   private compactModeCard(
