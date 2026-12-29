@@ -7,10 +7,10 @@ import type { SfxName } from '../audio/sfx';
 import { ANIMALS } from '../content/farm';
 import { GOODS, type GoodId } from '../content/goods';
 import { GOALS } from '../content/town';
-import { dab, type Ctx } from '../render/brush';
+import { dab, place, type Ctx } from '../render/brush';
 import { coinIcon, goodIcon } from '../render/icons';
 import { card, text, textWidth } from '../render/kit';
-import { SPOTS, TILE_H, TILE_W, tileX, tileY, type Rect } from '../render/layout';
+import { SPOTS, tileRect, type Rect } from '../render/layout';
 import type { Farm, FarmEvent, Tone } from '../sim/types';
 
 interface Float {
@@ -75,6 +75,12 @@ export class Fx {
     this.shake.reset();
     this.wag = 0;
     this.flash = 0;
+  }
+
+  /** Words and coins belong to the screen they rose from. */
+  leaveScreen(): void {
+    this.floats.length = 0;
+    this.coins.length = 0;
   }
 
   say(value: string, tone: Tone): void {
@@ -143,8 +149,7 @@ export class Fx {
       this.sfx(name, rate);
     };
     if ('tile' in event) {
-      const x = tileX(event.tile) + TILE_W / 2;
-      const y = tileY(event.tile) + TILE_H / 2;
+      const [x, y] = centre(tileRect(event.tile, farm.land));
       switch (event.t) {
         case 'till':
           this.burst(x, y + 8, '#7a5132', 10, 0);
@@ -309,7 +314,7 @@ export class Fx {
       const k = c.t * c.t;
       const x = c.x + (PURSE.x - c.x) * k;
       const y = c.y + (PURSE.y - c.y) * k - Math.sin(c.t * Math.PI) * 60;
-      ctx.drawImage(coin.canvas, x - 13, y - 13, 26, 26);
+      place(ctx, coin.canvas, x - 13, y - 13, 26, 26);
     }
     for (const f of this.floats) {
       ctx.globalAlpha = Math.min(1, f.life * 2);
@@ -319,7 +324,7 @@ export class Fx {
       ctx.beginPath();
       ctx.ellipse(x + w / 2, f.y, w / 2 + 12, 17, 0, 0, Math.PI * 2);
       ctx.fill();
-      if (f.good) ctx.drawImage(goodIcon(f.good).canvas, x - 2, f.y - 16, 32, 32);
+      if (f.good) place(ctx, goodIcon(f.good).canvas, x - 2, f.y - 16, 32, 32);
       text(ctx, f.value, x + (f.good ? 32 : 0), f.y + 1, {
         size: 21,
         weight: 800,
@@ -332,11 +337,11 @@ export class Fx {
   drawToast(ctx: Ctx, y: number): void {
     const toast = this.toast;
     if (!toast) return;
-    const w = Math.min(500, textWidth(ctx, toast.text, 20, 800) + 46);
+    const w = Math.min(560, textWidth(ctx, toast.text, 22, 800) + 46);
     const style = toast.tone === 'bad' ? 'bad' : toast.tone === 'good' ? 'good' : 'paper';
-    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, 38, style);
-    text(ctx, toast.text, 400, y + 19, {
-      size: 20,
+    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, 40, style);
+    text(ctx, toast.text, 400, y + 20, {
+      size: 22,
       weight: 800,
       align: 'center',
       max: w - 24,

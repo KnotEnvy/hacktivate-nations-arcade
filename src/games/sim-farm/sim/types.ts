@@ -162,6 +162,8 @@ export interface Farm {
   nextId: number;
   goals: Partial<Record<GoalId, GoalProgress>>;
   rep: number;
+  /** Orders delivered in a row without missing one. */
+  streak: number;
   ledger: Ledger;
   yearGoals: number;
   totals: Totals;
@@ -216,7 +218,8 @@ export type Command =
   | { c: 'make' | 'auto'; recipe: RecipeId }
   | { c: 'hire' | 'fire'; helper: HelperId }
   | { c: 'accept' | 'decline' | 'deliver'; id: number }
-  | { c: 'give' | 'pay'; goal: GoalId }
+  | { c: 'give'; goal: GoalId }
+  | { c: 'pay'; goal: GoalId; money?: number }
   | { c: 'sleep' }
   | { c: 'closeReport' };
 

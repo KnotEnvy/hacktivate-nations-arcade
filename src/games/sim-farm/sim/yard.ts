@@ -9,6 +9,7 @@ import {
   type RecipeId,
 } from '../content/farm';
 import { GOODS, type GoodId } from '../content/goods';
+import { suggestedAsks } from './advice';
 import { held, store, take } from './barn';
 import {
   byreSize,
@@ -184,8 +185,14 @@ export function startAutoJobs(farm: Farm): void {
   const order = [...farm.auto].sort(
     (a, b) => RECIPES[b].takes.length - RECIPES[a].takes.length
   );
+  // Workshops never eat what the suggested project is waiting to be given.
+  const pledged = new Map(suggestedAsks(farm));
   for (const id of order) {
-    while (make(farm, id).ok) {
+    const spares = () =>
+      RECIPES[id].takes.every(
+        ([good, qty]) => held(farm, good) - (pledged.get(good) ?? 0) >= qty
+      );
+    while (spares() && make(farm, id).ok) {
       // Fill the free slots.
     }
   }

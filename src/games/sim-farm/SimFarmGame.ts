@@ -13,7 +13,7 @@ import { card, clearCardCache, focusRing, text, textWidth } from './render/kit';
 import { drawLife } from './render/life';
 import { paintScene, sceneKey, type SceneSpec } from './render/scenery';
 import { drawNight, drawWeather } from './render/sky';
-import { canSow, seasonOf } from './sim/rules';
+import { canSow, seasonOf, yearOf } from './sim/rules';
 import { parseSave, type SaveData } from './sim/save';
 import type { Farm, FarmEvent } from './sim/types';
 import type { View, Widget } from './ui/app';
@@ -22,6 +22,7 @@ import { estateView } from './ui/estate';
 import { farmView } from './ui/farmView';
 import { Fx } from './ui/fx';
 import { marketView } from './ui/market';
+import { nextCard } from './ui/nextStep';
 import {
   challengesView,
   confirmView,
@@ -62,6 +63,7 @@ const KEYS = [
   'KeyT',
   'KeyF',
   'KeyB',
+  'KeyG',
   'KeyN',
   'KeyZ',
   'KeyO',
@@ -83,6 +85,8 @@ interface Drag {
 
 const specOf = (farm: Farm): SceneSpec => ({
   season: seasonOf(farm.day),
+  // The village grows as the years go by.
+  year: farm.challenge ? 1 : Math.min(3, yearOf(farm.day)),
   land: farm.land,
   house: farm.upgrades.house,
   coop: farm.upgrades.coop,
@@ -101,6 +105,8 @@ const specOf = (farm: Farm): SceneSpec => ({
   lanterns: farm.goals.lanterns?.done === true,
   fair: farm.goals.fair?.done === true,
   granary: farm.goals.granary?.done === true,
+  clinic: farm.goals.clinic?.done === true,
+  banquet: farm.goals.banquet?.done === true,
 });
 
 export class SimFarmGame extends BaseGame {
@@ -133,6 +139,7 @@ export class SimFarmGame extends BaseGame {
   private clock = 0;
   private shownMoney = 0;
   private shownFarm: Farm | null = null;
+  private shownScreen = '';
   private stormClock = 4;
   private lastPointer = { x: -1, y: -1 };
   /** Where the last press happened, for coins and complaints. */
@@ -285,10 +292,13 @@ export class SimFarmGame extends BaseGame {
         });
         if (this.lesson()) {
           view.widgets.push(
-            button('skip', SKIP_RECT, { label: 'Skip', size: 17 }, () =>
+            button('skip', SKIP_RECT, { label: 'Skip', size: 22 }, () =>
               app.finishLessons()
             )
           );
+        } else {
+          const next = nextCard(app);
+          if (next) view.widgets.push(next);
         }
         return view;
       }
@@ -461,6 +471,7 @@ export class SimFarmGame extends BaseGame {
       this.audio.play('tap');
       this.rebuild();
     }
+    if (t.justPressed('KeyG')) press('next');
     if (t.justPressed('KeyN')) press('sleep');
     if (t.justPressed('KeyZ')) press('fast');
     if (t.justPressed('KeyO')) press('lens');
@@ -495,6 +506,7 @@ export class SimFarmGame extends BaseGame {
 
     if (t.pointerJustPressed()) {
       this.keyboard = false;
+      this.session.touch = t.isTouch();
       const widget = this.widgetAt(p.x, p.y);
       this.hover = widget?.id ?? null;
       if (widget) {
@@ -603,6 +615,10 @@ export class SimFarmGame extends BaseGame {
         this.fx.shake.add(0.2);
       }
     }
+    if (app.screen !== this.shownScreen) {
+      this.shownScreen = app.screen;
+      this.fx.leaveScreen();
+    }
     if (app.teaching && app.screen === 'town') app.townSeen = true;
     if (app.teaching && app.screen === 'farm' && !lessonFor(app, app.townSeen)) {
       app.finishLessons();
@@ -672,9 +688,9 @@ export class SimFarmGame extends BaseGame {
     const widget = this.view.widgets.find(w => w.id === id);
     const value = widget?.info?.();
     if (!value) return;
-    const w = Math.min(520, textWidth(ctx, value, 19, 700) + 40);
-    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, 34, 'slip');
-    text(ctx, value, 400, y + 17, { size: 19, align: 'center', max: w - 20 });
+    const w = Math.min(560, textWidth(ctx, value, 21, 700) + 40);
+    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, 38, 'slip');
+    text(ctx, value, 400, y + 19, { size: 21, align: 'center', max: w - 20 });
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
@@ -704,8 +720,11 @@ export class SimFarmGame extends BaseGame {
         if (this.keyboard && this.focus === 'skip') this.paintCursor(ctx);
       }
       if (!night) {
-        if (this.fx.toast) this.fx.drawToast(ctx, lesson ? 146 : 68);
-        else if (!lesson) this.paintInfo(ctx, app.farm.challenge ? 98 : 68);
+        // News sits under the lesson or the farm card, whichever is up.
+        const card = view.widgets.some(w => w.id === 'next');
+        const under = lesson ? 164 : card ? 140 : 68;
+        if (this.fx.toast) this.fx.drawToast(ctx, under);
+        else if (!lesson) this.paintInfo(ctx, under);
       }
     } else {
       this.paintCursor(ctx);

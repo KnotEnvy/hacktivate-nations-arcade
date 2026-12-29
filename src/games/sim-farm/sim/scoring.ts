@@ -4,13 +4,17 @@
 import type { Farm } from './types';
 
 /**
- * Points for a season's takings: generous to a small farm, flattening for a
- * big one so late-game fortunes do not swamp the arcade's coins.
+ * Points for a season's takings: triple while the farm is small, then one for
+ * one, then half as much again for a great season, so better farming shows.
+ * Runs are capped by time played, not here.
  */
 export function revenuePoints(revenue: number): number {
   const r = Math.max(0, revenue);
-  return r <= 400 ? r * 3 : 1200 + 100 * (Math.sqrt(r) - 20);
+  if (r <= 400) return r * 3;
+  return 800 + r + Math.max(0, r - GREAT_SEASON) * 0.5;
 }
+
+const GREAT_SEASON = 4000;
 
 export function addPoints(farm: Farm, points: number): void {
   const whole = Math.max(0, Math.round(points));

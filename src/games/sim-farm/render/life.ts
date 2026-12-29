@@ -1,7 +1,9 @@
 // Everything in the yard that moves: stock, helpers, the dog, smoke and sails.
 
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { ownedRect, seasonOf } from '../sim/rules';
+import { GOALS, type GoalId } from '../content/town';
+import { seasonOf } from '../sim/rules';
+import { openGoals, progressOf } from '../sim/town';
 import type { Farm } from '../sim/types';
 import {
   brushLine,
@@ -9,11 +11,13 @@ import {
   makeLayer,
   paintBlob,
   stampBlob,
+  blit,
+  place,
   type Ctx,
   type Layer,
 } from './brush';
 import { cow, dog, hen, hive, sheep, walker } from './creatures';
-import { FIELD_X, FIELD_Y, TILE_H, TILE_W } from './layout';
+import { fieldRect } from './layout';
 import { SAILS, SMOKE } from './scenery';
 
 const stamp = (
@@ -24,7 +28,7 @@ const stamp = (
   flip = false
 ): void => {
   if (!flip) {
-    ctx.drawImage(layer.canvas, x, y, layer.w, layer.h);
+    blit(ctx, layer, x, y);
     return;
   }
   ctx.save();
@@ -91,7 +95,7 @@ function herd(ctx: Ctx, farm: Farm, time: number): void {
 function hives(ctx: Ctx, farm: Farm, time: number, season: number): void {
   for (let i = 0; i < farm.animals.hive; i++) {
     const x = 12 + i * 28;
-    ctx.drawImage(hive().canvas, x, 305, 28, 40);
+    place(ctx, hive().canvas, x, 305, 28, 40);
     if (season === 3) continue;
     for (let b = 0; b < 3; b++) {
       const a = time * (2.2 + b * 0.4) + i + b * 2.1;
@@ -105,18 +109,17 @@ function hives(ctx: Ctx, farm: Farm, time: number, season: number): void {
 }
 
 function helpers(ctx: Ctx, farm: Farm, time: number, still: boolean): void {
-  const rect = ownedRect(farm.land);
-  const left = FIELD_X + rect.col * TILE_W;
-  const right = left + rect.cols * TILE_W;
-  const bottom = FIELD_Y + rect.rows * TILE_H;
+  const field = fieldRect(farm.land);
+  const right = field.x + field.w;
+  const reach = field.h - 52;
   const step = !still && Math.floor(time * 5) % 2 === 0;
   farm.helpers.forEach((id, i) => {
     // Each keeps to their own stretch of the field's edge.
     const t = still ? 0.5 : (Math.sin(time * 0.23 + i * 1.9) + 1) / 2;
     if (id === 'pip') {
-      stamp(ctx, walker(id, step), left - 34, FIELD_Y + t * (bottom - FIELD_Y - 52), false);
+      stamp(ctx, walker(id, step), field.x - 34, field.y + t * reach, false);
     } else if (id === 'bram') {
-      stamp(ctx, walker(id, step), right + 1, FIELD_Y + t * (bottom - FIELD_Y - 52), true);
+      stamp(ctx, walker(id, step), right + 1, field.y + t * reach, true);
     } else if (id === 'nell') {
       stamp(ctx, walker(id, step), 670 + t * 40, 188, Math.cos(time * 0.23 + i * 1.9) < 0);
     } else {
@@ -148,12 +151,11 @@ function sprinklers(
   time: number,
   still: boolean
 ): void {
-  const rect = ownedRect(farm.land);
-  const y = FIELD_Y + rect.rows * TILE_H - 1;
-  const span = rect.cols * TILE_W;
+  const field = fieldRect(farm.land);
+  const y = field.y + field.h - 1;
   const count = farm.upgrades.sprinkler;
   for (let i = 0; i < count; i++) {
-    const x = FIELD_X + rect.col * TILE_W + (span * (i + 1)) / (count + 1);
+    const x = field.x + (field.w * (i + 1)) / (count + 1);
     brushLine(ctx, x, y + 5, x, y - 5, 3.4, '#b9842c');
     dab(ctx, x, y - 6, 10, 5, 0, '#e0b04a');
     if (still) continue;
@@ -208,6 +210,51 @@ export interface LifeState {
   wag: number;
 }
 
+/** Where each project's landmark will stand. */
+const SITES: Record<GoalId, readonly [number, number]> = {
+  bridge: [424, 156],
+  bakery: [352, 140],
+  school: [392, 140],
+  fair: [452, 141],
+  windmill: [560, 146],
+  clinic: [503, 141],
+  banquet: [219, 141],
+  lanterns: [300, 142],
+  granary: [610, 142],
+};
+
+/** Stakes, a pennant and a filling board wherever the town has made a start. */
+function buildingSites(ctx: Ctx, farm: Farm, time: number): void {
+  for (const id of openGoals(farm)) {
+    const progress = progressOf(farm, id);
+    if (progress.done) continue;
+    const goal = GOALS[id];
+    const parts = goal.asks.map(
+      ([good, need]) => Math.min(1, (progress.given[good] ?? 0) / need)
+    );
+    if (goal.money) parts.push(Math.min(1, progress.paid / goal.money));
+    const share = parts.reduce((sum, v) => sum + v, 0) / parts.length;
+    if (share <= 0) continue;
+    const [x, y] = SITES[id];
+    brushLine(ctx, x - 17, y + 12, x - 17, y - 16, 3, '#7a5432');
+    brushLine(ctx, x + 17, y + 12, x + 17, y - 8, 3, '#7a5432');
+    brushLine(ctx, x - 17, y - 6, x + 17, y - 6, 1.6, '#b08a5c');
+    const flutter = Math.sin(time * 3 + x) * 2;
+    ctx.fillStyle = '#e0563f';
+    ctx.beginPath();
+    ctx.moveTo(x - 16, y - 17);
+    ctx.lineTo(x - 2, y - 13 + flutter);
+    ctx.lineTo(x - 16, y - 9);
+    ctx.fill();
+    ctx.fillStyle = '#4a3426';
+    ctx.fillRect(x - 16, y + 3, 32, 9);
+    ctx.fillStyle = '#fff1cc';
+    ctx.fillRect(x - 14, y + 5, 28, 5);
+    ctx.fillStyle = '#4f8a3a';
+    ctx.fillRect(x - 14, y + 5, 28 * share, 5);
+  }
+}
+
 export function drawLife(
   ctx: Ctx,
   farm: Farm,
@@ -243,6 +290,7 @@ export function drawLife(
     }
     dab(ctx, SAILS.x, SAILS.y, 7, 7, 0, '#4a3426');
   }
+  buildingSites(ctx, farm, t);
   if (farm.upgrades.scarecrow) scarecrow(ctx, t);
   if (farm.upgrades.sprinkler) sprinklers(ctx, farm, time, still);
   hives(ctx, farm, t, season);

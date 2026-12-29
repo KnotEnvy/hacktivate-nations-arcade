@@ -1,8 +1,9 @@
 import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
 import { definition } from '../definition';
 import { SimFarmGame } from '../SimFarmGame';
-import { tileX, tileY } from '../render/layout';
+import { tileRect } from '../render/layout';
 import { ownedTiles } from '../sim/rules';
+import { CAMPAIGN_DAYS } from '../sim/types';
 import type { View } from '../ui/app';
 import { runScoreFor, type Session } from '../ui/session';
 
@@ -18,9 +19,27 @@ interface Pad {
   shows(id: string): boolean;
 }
 
+/**
+ * The shared canvas stub records every call, which makes a long game crawl.
+ * Nothing here reads the calls, so swap them for plain functions.
+ */
+function quiet(ctx: CanvasRenderingContext2D): void {
+  const stub = ctx as unknown as Record<string, unknown>;
+  const gradient = { addColorStop: () => {} };
+  for (const [name, value] of Object.entries(stub)) {
+    if (typeof value !== 'function') continue;
+    stub[name] = /Gradient$/.test(name)
+      ? () => gradient
+      : name === 'measureText'
+        ? () => ({ width: 0 })
+        : () => undefined;
+  }
+}
+
 /** The real game, driven through the input service it reads. */
 function play(): Pad {
   const h = initGame(new SimFarmGame());
+  quiet(h.ctx);
   const game = h.game as SimFarmGame;
   const state = { x: 0, y: 0, down: false, keys: new Set<string>() };
   const input = h.services.input as unknown as Record<string, unknown>;
@@ -73,7 +92,11 @@ function play(): Pad {
   };
 }
 
-const centre = (tile: number): [number, number] => [tileX(tile) + 33, tileY(tile) + 31];
+const centre = (tile: number): [number, number] => {
+  // Every test farm here starts on the first parcel.
+  const r = tileRect(tile, 0);
+  return [r.x + r.w / 2, r.y + r.h / 2];
+};
 
 const sleep = (pad: Pad) => {
   pad.widget('sleep');
@@ -147,6 +170,48 @@ describe('playing Sim Farm', () => {
     pad.widget('soil-compost');
     pad.widget('lens');
     expect(pad.session.screen).toBe('farm');
+  });
+
+  // On an upright phone the picture is 390 px wide: 20 is the smallest size
+  // that can still be read there.
+  it('writes nothing smaller than 20 on any screen', () => {
+    const pad = play();
+    const sizes = new Set<number>();
+    Object.defineProperty(pad.h.ctx, 'font', {
+      configurable: true,
+      get: () => '',
+      set: (value: string) => {
+        sizes.add(Number(/([\d.]+)px/.exec(value)?.[1] ?? 0));
+      },
+    });
+    pad.widget('help');
+    pad.widget('close');
+    pad.widget('new');
+    pad.widget('skip');
+    firstCrop(pad);
+    for (const lens of ['water', 'soil']) {
+      pad.widget('lens');
+      expect(pad.session.lens).toBe(lens);
+    }
+    pad.widget('lens');
+    pad.widget('tool-seed');
+    pad.widget('close');
+    for (const [screen, tabs] of [
+      ['go-town', 3],
+      ['go-estate', 4],
+      ['go-market', 2],
+    ] as const) {
+      pad.widget(screen);
+      for (let tab = 0; tab < tabs; tab++) pad.widget(`tab${tab}`);
+      pad.widget('close');
+    }
+    // The last night of the story: report, then the ending.
+    pad.session.farm.day = CAMPAIGN_DAYS - 1;
+    sleep(pad);
+    expect(pad.session.screen).toBe('report');
+    pad.widget('onward');
+    expect(pad.session.screen).toBe('over');
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(20);
   });
 
   it('stops each season with a report that can end the run', () => {

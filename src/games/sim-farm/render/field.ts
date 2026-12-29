@@ -14,9 +14,15 @@ import {
 } from '../sim/rules';
 import type { Farm, Tile } from '../sim/types';
 import type { Lens } from '../ui/app';
-import { brushLine, dab, stampBlob, type Ctx } from './brush';
+import {
+  brushLine,
+  dab,
+  stampBlob,
+  place,
+  type Ctx,
+} from './brush';
 import { toolIcon } from './icons';
-import { TILE_H, TILE_W, tileX, tileY } from './layout';
+import { TILE_H, TILE_W, tileX, tileY, zoomField } from './layout';
 import { INK, PALETTES, RED } from './palette';
 import {
   cropSprite,
@@ -50,7 +56,7 @@ function ground(ctx: Ctx, farm: Farm, i: number, season: number): void {
       palette.soil,
       palette.soilWet
     );
-    ctx.drawImage(layer.canvas, x, y, TILE_W, TILE_H);
+    place(ctx, layer.canvas, x, y, TILE_W, TILE_H);
     return;
   }
   // Fallow grass, still waiting for the spade.
@@ -77,7 +83,7 @@ function outlookMark(ctx: Ctx, tile: Tile, i: number, seed: CropId): void {
   if (value >= 0.97) {
     stampBlob(ctx, x, y, 11, 11, '#e9f3c4', 7);
     const icon = toolIcon('check');
-    ctx.drawImage(icon.canvas, x - 9, y - 9, 18, 18);
+    place(ctx, icon.canvas, x - 9, y - 9, 18, 18);
   } else if (value < 0.72) {
     stampBlob(ctx, x, y, 11, 11, '#f7d8cc', 9);
     brushLine(ctx, x - 5, y - 5, x + 5, y + 5, 3.4, RED);
@@ -105,7 +111,7 @@ function waterLens(ctx: Ctx, tile: Tile, i: number): void {
     }
   }
   const drops = Math.ceil(tile.water / 2);
-  ctx.font = sansFont(19, 800);
+  ctx.font = sansFont(22, 800);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   stampBlob(ctx, x + TILE_W / 2, y + TILE_H / 2, 16, 14, '#fff6dd', 11);
@@ -124,20 +130,20 @@ function soilLens(ctx: Ctx, tile: Tile, i: number): void {
   const y = tileY(i);
   ctx.fillStyle = 'rgba(250,240,214,0.93)';
   ctx.fillRect(x + 3, y + 3, TILE_W - 6, TILE_H - 6);
-  ctx.font = sansFont(13, 800);
+  ctx.font = sansFont(20, 800);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   NUTRIENTS.forEach((nutrient, k) => {
-    const bx = x + 10 + k * 17;
+    const bx = x + 7 + k * 19;
     const value = tile.soil[nutrient.key];
-    const h = (value / 100) * 34;
+    const h = (value / 100) * 30;
     ctx.fillStyle = 'rgba(61,42,34,0.14)';
-    ctx.fillRect(bx, y + 7, 13, 34);
+    ctx.fillRect(bx, y + 6, 13, 30);
     ctx.fillStyle = value < 30 ? RED : nutrient.color;
-    ctx.fillRect(bx, y + 41 - h, 13, h);
+    ctx.fillRect(bx, y + 36 - h, 13, h);
     // Each nutrient has its own grain: bars, dots, slashes.
     ctx.fillStyle = 'rgba(255,248,226,0.85)';
-    for (let py = y + 39; py > y + 41 - h; py -= 6) {
+    for (let py = y + 34; py > y + 36 - h; py -= 6) {
       if (k === 0) ctx.fillRect(bx + 1, py, 11, 1.6);
       else if (k === 1) ctx.fillRect(bx + 5, py - 1, 3, 3);
       else {
@@ -146,14 +152,16 @@ function soilLens(ctx: Ctx, tile: Tile, i: number): void {
       }
     }
     ctx.fillStyle = value < 30 ? RED : INK;
-    ctx.fillText(nutrient.label, bx + 6.5, y + 50);
+    ctx.fillText(nutrient.label, bx + 6.5, y + 48);
   });
 }
+
+const LEAN_STEP = 2.5;
 
 /** How far a standing crop bends: only rain and storms move the field. */
 function lean(farm: Farm, i: number, time: number): number {
   const weather = farm.sky[0].w;
-  const gust = weather === 'storm' ? 0.07 : weather === 'rain' ? 0.025 : 0;
+  const gust = weather === 'storm' ? 0.07 : weather === 'rain' ? 0.03 : 0;
   if (!gust || getPlayerSettings().reducedMotion) return 0;
   return (Math.sin(time * 2.4 + i * 0.7) + 0.5) * gust;
 }
@@ -168,27 +176,23 @@ function plant(ctx: Ctx, farm: Farm, i: number, look: FieldLook): void {
     : cropSprite(tile.crop, growthStage(tile), i % 3);
   const still = getPlayerSettings().reducedMotion;
   const pop = still ? 0 : look.pop[i];
-  const wilting = !tile.dead && tile.dry > 0;
+  // A thirsty plant droops: the same picture, shorter.
+  const droop = !tile.dead && tile.dry > 0 ? 0.82 : 1;
+  const top = y + (SPRITE_H - 6) * (1 - droop);
+  const height = SPRITE_H * droop;
   const sway = tile.dead ? 0 : lean(farm, i, look.time);
-  // A still plant is a plain copy, which is far cheaper than a skewed one.
-  if (pop <= 0 && !wilting && !sway) {
-    ctx.drawImage(layer.canvas, x, y, SPRITE_W, SPRITE_H);
+  if (pop > 0) {
+    const squash = Math.sin(pop * 18) * pop * 0.35;
+    ctx.save();
+    ctx.translate(x + SPRITE_W / 2, y + SPRITE_H - 6);
+    ctx.scale(1 + squash * 0.6, (1 - squash) * droop);
+    ctx.drawImage(layer.canvas, -SPRITE_W / 2, -SPRITE_H + 6, SPRITE_W, SPRITE_H);
+    ctx.restore();
     return;
   }
-  const squash = pop > 0 ? Math.sin(pop * 18) * pop * 0.35 : 0;
-  ctx.save();
-  ctx.translate(x + SPRITE_W / 2, y + SPRITE_H - 6);
-  ctx.transform(1, 0, -sway, 1, 0, 0);
-  ctx.scale(1 + squash * 0.6, (1 - squash) * (wilting ? 0.82 : 1));
-  if (wilting) ctx.globalAlpha = 0.85;
-  ctx.drawImage(
-    layer.canvas,
-    -SPRITE_W / 2,
-    -SPRITE_H + 6,
-    SPRITE_W,
-    SPRITE_H
-  );
-  ctx.restore();
+  // Bent in a few steps only, because each is a painted copy of its own.
+  const bend = Math.round((sway * SPRITE_H) / LEAN_STEP) * LEAN_STEP;
+  place(ctx, layer.canvas, x, top, SPRITE_W, height, bend);
 }
 
 function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
@@ -208,7 +212,7 @@ function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
   if (tile.pest) {
     stampBlob(ctx, x + 51, y + 13 + bob, 13, 13, '#fff6dd', 15);
     const bug = toolIcon('bug');
-    ctx.drawImage(bug.canvas, x + 40, y + 2 + bob, 22, 22);
+    place(ctx, bug.canvas, x + 40, y + 2 + bob, 22, 22);
   } else if (tile.crop && tile.water === 0 && !isRipe(tile) && !underGlass(farm, i)) {
     // Thirsty: an empty drop, outlined in red.
     const cx = x + 52;
@@ -259,6 +263,8 @@ function glasshouse(ctx: Ctx, farm: Farm): void {
 
 export function drawField(ctx: Ctx, farm: Farm, look: FieldLook): void {
   const season = seasonOf(farm.day);
+  ctx.save();
+  zoomField(ctx, farm.land);
   for (let i = 0; i < farm.tiles.length; i++) {
     if (owns(farm, i)) ground(ctx, farm, i, season);
   }
@@ -280,6 +286,7 @@ export function drawField(ctx: Ctx, farm: Farm, look: FieldLook): void {
       }
     }
   }
+  ctx.restore();
 }
 
 /** Why this tile looks as it does, for the line under the cursor. */

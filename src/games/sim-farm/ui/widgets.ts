@@ -1,6 +1,6 @@
 // Buttons, panels and tabs shared by every screen.
 
-import type { Ctx, Layer } from '../render/brush';
+import { place, type Ctx, type Layer } from '../render/brush';
 import { toolIcon } from '../render/icons';
 import { card, text, textWidth, type CardStyle } from '../render/kit';
 import type { Rect } from '../render/layout';
@@ -14,7 +14,7 @@ export const art = (
   y: number,
   size: number
 ): void => {
-  ctx.drawImage(layer.canvas, x, y, size, size);
+  place(ctx, layer.canvas, x, y, size, size);
 };
 
 export interface ButtonLook {
@@ -43,7 +43,7 @@ export function paintButton(
   card(ctx, r.x, r.y + down, r.w, r.h - 4, style);
   const color =
     style === 'night' || style === 'go' ? '#fffaf0' : look.off ? INK_SOFT : INK;
-  const size = look.size ?? 19;
+  const size = look.size ?? 21;
   const cy = r.y + down + (r.h - 4) / 2;
   if (look.off) ctx.globalAlpha = 0.6;
   if (look.stack) {
@@ -78,7 +78,7 @@ export function paintButton(
   }
   ctx.globalAlpha = 1;
   if (label) {
-    text(ctx, label, x + width / 2, look.sub ? cy - 8 : cy + 1, {
+    text(ctx, label, x + width / 2, look.sub ? cy - 11 : cy + 1, {
       size,
       color,
       align: 'center',
@@ -87,8 +87,8 @@ export function paintButton(
     });
   }
   if (look.sub) {
-    text(ctx, look.sub, x + width / 2, cy + 13, {
-      size: 15,
+    text(ctx, look.sub, x + width / 2, cy + 14, {
+      size: 20,
       color,
       align: 'center',
       weight: 600,
@@ -126,8 +126,8 @@ export function paintPanel(ctx: Ctx, title: string, rect: Rect = PANEL): void {
 export function closeButton(app: App, rect: Rect = PANEL): Widget {
   return button(
     'close',
-    { x: rect.x + rect.w - 66, y: rect.y + 8, w: 56, h: 54 },
-    { icon: toolIcon('close'), iconSize: 30 },
+    { x: rect.x + rect.w - 96, y: rect.y + 4, w: 90, h: 90 },
+    { icon: toolIcon('close'), iconSize: 40 },
     () => app.back(),
     false
   );
@@ -144,7 +144,7 @@ export function tabs(
   return labels.map((label, i) =>
     button(
       `tab${i}`,
-      { x: x + i * (w + 8), y, w, h: 48 },
+      { x: x + i * (w + 8), y, w, h: 70 },
       { label, style: app.tab === i ? 'active' : 'button' },
       () => {
         app.tab = i;
@@ -164,24 +164,24 @@ export function pager(
   if (pages <= 1) return [];
   app.page = Math.max(0, Math.min(app.page, pages - 1));
   return [
-    button('prev', { x, y, w: 92, h: 48 }, { label: 'Back', off: app.page === 0 }, () => {
+    button('prev', { x, y, w: 96, h: 68 }, { label: 'Back', off: app.page === 0 }, () => {
       app.page = Math.max(0, app.page - 1);
     }),
     {
       id: 'pageno',
-      x: x + 96,
+      x: x + 100,
       y,
       w: 68,
-      h: 48,
+      h: 68,
       draw: ctx =>
-        text(ctx, `${app.page + 1}/${pages}`, x + 130, y + 22, {
+        text(ctx, `${app.page + 1}/${pages}`, x + 134, y + 32, {
           align: 'center',
-          size: 18,
+          size: 22,
         }),
     },
     button(
-      'next',
-      { x: x + 168, y, w: 92, h: 48 },
+      'more-pages',
+      { x: x + 172, y, w: 96, h: 68 },
       { label: 'More', off: app.page >= pages - 1 },
       () => {
         app.page = Math.min(pages - 1, app.page + 1);

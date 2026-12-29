@@ -8,7 +8,7 @@ import { card, text, textWidth, wrap } from '../render/kit';
 import type { Rect } from '../render/layout';
 import { INK, INK_SOFT } from '../render/palette';
 import { goalsDone } from '../sim/town';
-import { GOAL_IDS } from '../content/town';
+import { GOAL_IDS, GOALS } from '../content/town';
 import { SEASON_DAYS, SEASON_NAMES, type Farm } from '../sim/types';
 import { yearOf } from '../sim/rules';
 import type { App, View, Widget } from './app';
@@ -27,7 +27,7 @@ export function logo(ctx: Ctx, x: number, y: number, time: number): void {
   ctx.fillStyle = '#ffe9b0';
   ctx.fillText('Sim Farm', x, y - 6);
   text(ctx, 'a year in the valley, then two more', x, y + 42, {
-    size: 17,
+    size: 20,
     align: 'center',
     color: '#fff4d8',
     weight: 700,
@@ -84,16 +84,16 @@ export function titleView(app: App, hooks: TitleHooks): View {
   const widgets: Widget[] = entries.map(([id, label, sub, press], i) =>
     button(
       id,
-      { x: 260, y: 224 + i * 76, w: 280, h: 72 },
-      { label, sub, size: 25, style: i === 0 ? 'go' : 'button' },
+      { x: 240, y: 208 + i * 96, w: 320, h: 92 },
+      { label, sub, size: 27, style: i === 0 ? 'go' : 'button' },
       press
     )
   );
   widgets.push(
     button(
       'help',
-      { x: 690, y: 524, w: 100, h: 66 },
-      { label: 'How', size: 19, icon: toolIcon('book') },
+      { x: 672, y: 500, w: 120, h: 92 },
+      { label: 'How', size: 22, icon: toolIcon('book') },
       () => app.go('help')
     )
   );
@@ -109,13 +109,13 @@ export function confirmView(app: App): View {
     widgets: [
       button(
         'keep',
-        { x: 210, y: 330, w: 180, h: 76 },
+        { x: 200, y: 326, w: 190, h: 92 },
         { label: 'Keep it', style: 'go' },
         () => app.go('title')
       ),
       button(
         'wipe',
-        { x: 410, y: 330, w: 180, h: 76 },
+        { x: 410, y: 326, w: 190, h: 92 },
         { label: 'Start over', style: 'bad' },
         () => app.start('campaign')
       ),
@@ -123,8 +123,8 @@ export function confirmView(app: App): View {
     focus: 'keep',
     paint: ctx => {
       paintPanel(ctx, 'Start a new farm?', { x: 160, y: 190, w: 480, h: 240 });
-      text(ctx, 'Your current story farm will be ploughed under.', 400, 290, {
-        size: 19,
+      text(ctx, 'Your story farm will be ploughed under.', 400, 290, {
+        size: 22,
         align: 'center',
         max: 440,
       });
@@ -150,17 +150,17 @@ function challengeCard(app: App, id: ChallengeId, rect: Rect): Widget {
         state.held
       );
       const y = rect.y + (state.held ? 3 : 0);
-      text(ctx, def.name, rect.x + 14, y + 24, { size: 21, weight: 800, max: rect.w - 62 });
-      text(ctx, def.hook, rect.x + 14, y + 51, { size: 15, max: rect.w - 24, color: INK_SOFT });
+      text(ctx, def.name, rect.x + 14, y + 24, { size: 23, weight: 800, max: rect.w - 62 });
+      text(ctx, def.hook, rect.x + 14, y + 53, { size: 20, max: rect.w - 24, color: INK_SOFT });
       const soil = def.goal.soil ? `, soil ${def.goal.soil}` : '';
-      text(ctx, `$${def.goal.money}${soil} in ${def.days} days`, rect.x + 14, y + 77, {
-        size: 16,
+      text(ctx, `$${def.goal.money}${soil} in ${def.days} days`, rect.x + 14, y + 83, {
+        size: 21,
         weight: 800,
         max: rect.w - 20,
       });
       if (cleared) art(ctx, toolIcon('check'), rect.x + rect.w - 46, y + 4, 40);
       else if (running) {
-        text(ctx, 'resume', rect.x + rect.w - 12, y + 24, { size: 15, align: 'right' });
+        text(ctx, 'resume', rect.x + rect.w - 12, y + 24, { size: 20, align: 'right' });
       }
     },
   };
@@ -172,7 +172,7 @@ export function challengesView(app: App): View {
     widgets.push(
       challengeCard(app, id, {
         x: 42 + (i % 2) * 362,
-        y: 92 + Math.floor(i / 2) * 116,
+        y: 118 + Math.floor(i / 2) * 114,
         w: 354,
         h: 108,
       })
@@ -195,12 +195,12 @@ interface HelpRow {
 }
 
 const HELP: readonly HelpRow[] = [
-  { icon: () => toolIcon('hand'), title: 'Drag to work', body: 'The hand digs, sows, waters and picks: whatever a bed needs. Tools do one job each.' },
-  { icon: () => goodIcon('radish'), title: 'Rotate', body: 'Never the same family twice running. Peas, beans and clover put nitrogen back.' },
-  { icon: () => weatherIcon('rain'), title: 'Watch the sky', body: 'Rain waters for free and fills the tank. Frost kills tender crops.' },
-  { icon: () => toolIcon('market'), title: 'Sell wisely', body: 'Dumping one crop drops its price. Orders and the workshops pay far more.' },
-  { icon: () => toolIcon('town'), title: 'Wake the valley', body: 'Nine projects across three years. Finish six to win.' },
-  { icon: () => toolIcon('moon'), title: 'Sleep', night: true, body: 'Crops grow overnight. Each season ends with a good place to stop.' },
+  { icon: () => toolIcon('hand'), title: 'Drag to work', body: 'The hand does whatever a bed needs.' },
+  { icon: () => goodIcon('radish'), title: 'Rotate', body: 'Change family each time. Beans feed soil.' },
+  { icon: () => weatherIcon('rain'), title: 'Watch the sky', body: 'Rain waters for free. Frost can kill.' },
+  { icon: () => toolIcon('market'), title: 'Sell wisely', body: 'Big sales drop prices. Orders pay more.' },
+  { icon: () => toolIcon('town'), title: 'Wake the valley', body: '9 projects. 3 is good, 6 saves the valley.' },
+  { icon: () => toolIcon('moon'), title: 'Sleep', night: true, body: 'Crops grow overnight. Tap the card for help.' },
 ];
 
 export function helpView(app: App): View {
@@ -210,7 +210,7 @@ export function helpView(app: App): View {
     paint: ctx => {
       paintPanel(ctx, 'How to farm');
       HELP.forEach((row, i) => {
-        const y = 90 + i * 74;
+        const y = 112 + i * 71;
         card(ctx, 42, y, 716, 68, 'slip');
         if (row.night) {
           // A pale moon needs a patch of night behind it.
@@ -220,16 +220,16 @@ export function helpView(app: App): View {
           ctx.fill();
         }
         art(ctx, row.icon(), 52, y + 9, 50);
-        text(ctx, row.title, 116, y + 22, { size: 20, weight: 800 });
-        text(ctx, row.body, 116, y + 48, { size: 17, max: 630 });
+        text(ctx, row.title, 116, y + 21, { size: 22, weight: 800 });
+        text(ctx, row.body, 116, y + 49, { size: 21, max: 630 });
       });
-      text(
-        ctx,
-        'Keys: arrows move, Space acts, 1-4 tools, N sleep, H pick all, R water all, X back',
-        400,
-        552,
-        { size: 15, align: 'center', color: INK_SOFT, max: 716 }
-      );
+      if (app.touch) return;
+      text(ctx, 'Arrows move, Space acts, N sleeps, G does the card', 400, 558, {
+        size: 20,
+        align: 'center',
+        color: INK_SOFT,
+        max: 716,
+      });
     },
   };
 }
@@ -241,15 +241,41 @@ function statLine(
   y: number,
   color = INK
 ): void {
-  text(ctx, label, 224, y, { size: 21 });
-  text(ctx, value, 576, y, { size: 23, weight: 800, align: 'right', color });
-  const w = textWidth(ctx, label, 21);
-  const vw = textWidth(ctx, value, 23, 800);
+  text(ctx, label, 224, y, { size: 22 });
+  text(ctx, value, 576, y, { size: 24, weight: 800, align: 'right', color });
+  const w = textWidth(ctx, label, 22);
+  const vw = textWidth(ctx, value, 24, 800);
   ctx.fillStyle = 'rgba(61,42,34,0.3)';
   for (let x = 224 + w + 10; x < 576 - vw - 10; x += 10) {
     ctx.fillRect(x, y + 6, 3, 2);
   }
 }
+
+/** The nine projects in a row: a picture for each one finished. */
+function projectRow(ctx: Ctx, farm: Farm, y: number): void {
+  GOAL_IDS.forEach((id, i) => {
+    const x = 400 - GOAL_IDS.length * 23 + i * 46;
+    const done = farm.goals[id]?.done === true;
+    ctx.beginPath();
+    ctx.arc(x + 22, y + 22, 21, 0, Math.PI * 2);
+    ctx.fillStyle = done ? '#d3e6b0' : 'rgba(61,42,34,0.12)';
+    ctx.fill();
+    ctx.strokeStyle = done ? '#56813a' : 'rgba(61,42,34,0.45)';
+    ctx.lineWidth = done ? 2.5 : 1.5;
+    ctx.stroke();
+    if (done) art(ctx, goodIcon(GOALS[id].asks[0][0]), x + 4, y + 4, 36);
+  });
+}
+
+/** What the next ending up asks for. */
+const nextMark = (goals: number): string =>
+  goals < 3
+    ? '3 makes you a neighbour'
+    : goals < 6
+      ? '6 saves the valley'
+      : goals < GOAL_IDS.length
+        ? '9 lights every lantern'
+        : 'every one done';
 
 export function reportView(app: App): View {
   const farm = app.farm;
@@ -259,7 +285,7 @@ export function reportView(app: App): View {
     ? [
         button(
           'onward',
-          { x: 280, y: 488, w: 240, h: 74 },
+          { x: 270, y: 484, w: 260, h: 92 },
           { label: 'See the ending', style: 'go' },
           () => {
             app.run({ c: 'closeReport' });
@@ -270,13 +296,13 @@ export function reportView(app: App): View {
     : [
         button(
           'rest',
-          { x: 160, y: 488, w: 230, h: 74 },
-          { label: 'Rest here', sub: 'save and bank score' },
+          { x: 158, y: 484, w: 236, h: 92 },
+          { label: 'Rest here', sub: 'bank score' },
           () => app.rest()
         ),
         button(
           'onward',
-          { x: 410, y: 488, w: 230, h: 74 },
+          { x: 406, y: 484, w: 236, h: 92 },
           { label: 'Next season', style: 'go' },
           () => {
             app.run({ c: 'closeReport' });
@@ -297,27 +323,35 @@ export function reportView(app: App): View {
       );
       if (!report) return;
       art(ctx, portrait('hazel'), 578, 40, 62);
-      statLine(ctx, 'Takings', `$${report.income}`, 122, '#2f6b36');
-      statLine(ctx, 'Spent', `$${Math.round(report.spent)}`, 162);
-      statLine(ctx, 'Harvests', String(report.harvests), 202);
-      statLine(ctx, 'Orders filled', String(report.orders), 242);
-      statLine(ctx, 'Soil health', `${report.soil}/100`, 282);
-      if (report.lost) statLine(ctx, 'Spoiled', String(report.lost), 322);
-      const line = farm.mode === 'campaign'
-        ? `Projects: ${goalsDone(farm)} of ${GOAL_IDS.length} (6 to win)`
+      statLine(ctx, 'Takings', `$${report.income}`, 112, '#2f6b36');
+      statLine(ctx, 'Spent', `$${Math.round(report.spent)}`, 146);
+      statLine(ctx, 'Harvests', String(report.harvests), 180);
+      statLine(ctx, 'Orders filled', String(report.orders), 214);
+      statLine(ctx, 'Soil health', `${report.soil}/100`, 248);
+      if (report.lost) statLine(ctx, 'Spoiled', String(report.lost), 282);
+      const story = farm.mode === 'campaign';
+      if (story) projectRow(ctx, farm, 304);
+      const done = goalsDone(farm);
+      const line = story
+        ? `${done} of ${GOAL_IDS.length} projects · ${nextMark(done)}`
         : `Money in the tin: $${Math.floor(farm.money)}`;
-      text(ctx, line, 400, 362, { size: 19, weight: 800, align: 'center' });
+      text(ctx, line, 400, 372, {
+        size: 21,
+        weight: 800,
+        align: 'center',
+        max: 470,
+      });
       if (report.festival !== null) {
-        card(ctx, 182, 384, 436, 80, 'good');
-        text(ctx, 'Harvest festival!', 400, 408, { size: 23, weight: 800, align: 'center' });
+        card(ctx, 182, 392, 436, 86, 'good');
+        text(ctx, 'Harvest festival!', 400, 418, { size: 25, weight: 800, align: 'center' });
         const note = report.festival
-          ? `${report.festival} project${report.festival > 1 ? 's' : ''} this year: the valley sends $${report.festival * 40}`
-          : finished ? 'A quiet one this year.' : 'A quiet one. Finish projects next year.';
-        text(ctx, note, 400, 440, { size: 17, align: 'center', max: 420 });
+          ? `${report.festival} finished this year: a $${report.festival * 40} gift`
+          : finished ? 'A quiet one this year.' : 'A quiet one. There is next year.';
+        text(ctx, note, 400, 454, { size: 21, align: 'center', max: 420 });
       } else {
         const next = SEASON_NAMES[(report.season + 1) % 4];
-        text(ctx, `${next} is here. New seeds on the rack.`, 400, 420, {
-          size: 19,
+        text(ctx, `${next} is here. New seeds!`, 400, 430, {
+          size: 22,
           align: 'center',
         });
       }
@@ -327,8 +361,8 @@ export function reportView(app: App): View {
 
 export function endingTitle(goals: number): string {
   if (goals >= GOAL_IDS.length) return 'The Valley in Bloom';
-  if (goals >= 7) return 'Heart of the Valley';
-  if (goals >= 4) return 'A Good Neighbour';
+  if (goals >= 6) return 'Heart of the Valley';
+  if (goals >= 3) return 'A Good Neighbour';
   return 'A Quiet Farm';
 }
 
@@ -336,8 +370,8 @@ const endingText = (goals: number): string => {
   if (goals >= GOAL_IDS.length) {
     return 'Every lantern is lit. They will tell of your farm for a hundred harvests.';
   }
-  if (goals >= 7) return 'The valley is alive again, and it knows who to thank.';
-  if (goals >= 4) return 'Doors open for you now. There is still work worth doing.';
+  if (goals >= 6) return 'The valley is alive again, and it knows who to thank.';
+  if (goals >= 3) return 'Windows are lit again, and there is a seat for you at every table.';
   return 'The fields fed you well. The town is still waiting.';
 };
 
@@ -358,21 +392,25 @@ function overBody(ctx: Ctx, farm: Farm): void {
         : `The goal was $${def.goal.money}. You had $${Math.floor(farm.money)}.`,
       400,
       180,
-      { size: 20, align: 'center' }
+      { size: 23, align: 'center' }
     );
   } else {
-    text(ctx, endingTitle(over.goals), 400, 122, { size: 36, weight: 800, align: 'center' });
-    wrap(ctx, endingText(over.goals), 460, 19).forEach((line, i) =>
-      text(ctx, line, 400, 164 + i * 26, { size: 19, align: 'center' })
+    text(ctx, endingTitle(over.goals), 400, 116, { size: 36, weight: 800, align: 'center' });
+    wrap(ctx, endingText(over.goals), 460, 22).forEach((line, i) =>
+      text(ctx, line, 400, 158 + i * 28, { size: 22, align: 'center' })
     );
   }
-  statLine(ctx, 'Harvests', String(farm.totals.harvests), 248);
-  statLine(ctx, 'Takings', `$${farm.totals.sales}`, 286);
-  statLine(ctx, 'Orders filled', String(farm.totals.orders), 324);
-  if (!farm.challenge) statLine(ctx, 'Projects', `${over.goals} of ${GOAL_IDS.length}`, 362);
-  art(ctx, coinIcon(), 270, 392, 30);
-  text(ctx, `${farm.score.toLocaleString('en-US')} farm score`, 310, 408, {
-    size: 23,
+  const story = !farm.challenge;
+  statLine(ctx, 'Harvests', String(farm.totals.harvests), 232);
+  statLine(ctx, 'Takings', `$${farm.totals.sales}`, 266);
+  statLine(ctx, 'Orders filled', String(farm.totals.orders), 300);
+  if (story) {
+    statLine(ctx, 'Projects', `${over.goals} of ${GOAL_IDS.length}`, 334);
+    projectRow(ctx, farm, 354);
+  }
+  art(ctx, coinIcon(), 250, 410, 30);
+  text(ctx, `${farm.score.toLocaleString('en-US')} farm score`, 290, 426, {
+    size: 25,
     weight: 800,
   });
 }
@@ -382,14 +420,14 @@ export function overView(app: App, keepFarming: () => void): View {
   const widgets: Widget[] = [
     button(
       'done',
-      { x: 410, y: 470, w: 220, h: 76 },
+      { x: 410, y: 462, w: 228, h: 92 },
       { label: 'Finish', sub: 'bank score', style: 'go' },
       () => app.rest()
     ),
     farm.challenge
       ? button(
           'again',
-          { x: 170, y: 470, w: 220, h: 76 },
+          { x: 164, y: 462, w: 228, h: 92 },
           { label: farm.over?.won ? 'More farms' : 'Try again' },
           () => {
             if (farm.over?.won || !farm.challenge) app.go('challenges');
@@ -398,7 +436,7 @@ export function overView(app: App, keepFarming: () => void): View {
         )
       : button(
           'again',
-          { x: 170, y: 470, w: 220, h: 76 },
+          { x: 164, y: 462, w: 228, h: 92 },
           { label: 'Keep farming', sub: 'endless valley' },
           keepFarming
         ),

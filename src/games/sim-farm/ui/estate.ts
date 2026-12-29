@@ -44,7 +44,7 @@ const send = (app: App, command: Command): void => {
   if (!result.ok) app.say(result.why ?? 'Not now', 'bad');
 };
 
-const upgradeArt: Record<UpgradeId, () => Layer> = {
+export const upgradeArt: Record<UpgradeId, () => Layer> = {
   house: () => toolIcon('house'),
   can: () => toolIcon('can'),
   well: () => dropIcon(),
@@ -103,7 +103,14 @@ function buildOffers(farm: Farm): Offer[] {
   return out.sort((a, b) => Number(a.cost === null) - Number(b.cost === null));
 }
 
-const BUILD_PAGE = 8;
+const BUILD_PAGE = 6;
+
+/** The catalogue page an upgrade is on. */
+export const buildPageOf = (farm: Farm, id: UpgradeId): number =>
+  Math.max(
+    0,
+    Math.floor(buildOffers(farm).findIndex(o => o.id === id) / BUILD_PAGE)
+  );
 
 function build(app: App): Body {
   const farm = app.farm;
@@ -113,21 +120,21 @@ function build(app: App): Body {
   const shown = list.slice(app.page * BUILD_PAGE, (app.page + 1) * BUILD_PAGE);
   const rect = (i: number) => ({
     x: 42 + (i % 2) * 362,
-    y: 138 + Math.floor(i / 2) * 92,
+    y: 144 + Math.floor(i / 2) * 122,
     w: 354,
-    h: 86,
+    h: 116,
   });
-  const widgets: Widget[] = [...pager(app, pages, 42, 514)];
+  const widgets: Widget[] = [...pager(app, pages, 42, 510)];
   shown.forEach((offer, i) => {
     const r = rect(i);
     if (offer.cost === null) return;
     widgets.push(
       button(
         `build-${offer.id}`,
-        { x: r.x + r.w - 98, y: r.y + 14, w: 90, h: 60 },
+        { x: r.x + r.w - 104, y: r.y + 14, w: 100, h: 96 },
         {
           label: `$${offer.cost}`,
-          size: 20,
+          size: 22,
           style: 'go',
           off: farm.money < offer.cost,
         },
@@ -141,10 +148,24 @@ function build(app: App): Body {
       shown.forEach((offer, i) => {
         const r = rect(i);
         card(ctx, r.x, r.y, r.w, r.h, offer.cost === null ? 'good' : 'slip');
-        art(ctx, offer.icon, r.x + 8, r.y + 16, 54);
-        text(ctx, offer.name, r.x + 70, r.y + 30, { size: 19, weight: 800, max: 178 });
-        text(ctx, offer.blurb, r.x + 70, r.y + 57, { size: 15, color: INK_SOFT, max: 180 });
-        if (offer.cost === null) art(ctx, toolIcon('check'), r.x + r.w - 76, r.y + 18, 48);
+        art(ctx, offer.icon, r.x + 8, r.y + 42, 58);
+        text(ctx, offer.name, r.x + 16, r.y + 24, {
+          size: 22,
+          weight: 800,
+          max: r.w - 128,
+        });
+        wrap(ctx, offer.blurb, 166, 20, 600)
+          .slice(0, 2)
+          .forEach((line, k, all) =>
+            text(ctx, line, r.x + 76, r.y + 71 + (k - (all.length - 1) / 2) * 25, {
+              size: 20,
+              color: INK_SOFT,
+              max: 170,
+            })
+          );
+        if (offer.cost === null) {
+          art(ctx, toolIcon('check'), r.x + r.w - 84, r.y + 46, 56);
+        }
       });
     },
   };
@@ -154,13 +175,13 @@ function animals(app: App): Body {
   const farm = app.farm;
   const widgets: Widget[] = [];
   ANIMAL_IDS.forEach((id, i) => {
-    const y = 140 + i * 96;
+    const y = 144 + i * 96;
     const animal = ANIMALS[id];
     const count = farm.animals[id];
     widgets.push(
       button(
         `buy-${id}`,
-        { x: 452, y: y + 14, w: 104, h: 62 },
+        { x: 448, y: y + 2, w: 102, h: 88 },
         {
           label: `$${animal.cost}`,
           sub: 'buy',
@@ -171,7 +192,7 @@ function animals(app: App): Body {
       ),
       button(
         `tend-${id}`,
-        { x: 562, y: y + 14, w: 104, h: 62 },
+        { x: 556, y: y + 2, w: 104, h: 88 },
         {
           label: farm.tended[id] ? 'Fed' : 'Feed',
           sub: farm.tended[id] ? 'today' : '& collect',
@@ -181,8 +202,8 @@ function animals(app: App): Body {
       ),
       button(
         `sell-${id}`,
-        { x: 672, y: y + 14, w: 80, h: 62 },
-        { label: 'Sell', size: 17, off: count <= 0 },
+        { x: 666, y: y + 2, w: 90, h: 88 },
+        { label: 'Sell', size: 20, off: count <= 0 },
         () => send(app, { c: 'sellAnimal', animal: id })
       )
     );
@@ -191,26 +212,31 @@ function animals(app: App): Body {
     widgets,
     paint: ctx => {
       ANIMAL_IDS.forEach((id, i) => {
-        const y = 140 + i * 96;
+        const y = 144 + i * 96;
         const animal = ANIMALS[id];
-        card(ctx, 42, y, 716, 90, 'slip');
-        art(ctx, animalIcon(id), 50, y + 10, 70);
+        card(ctx, 42, y, 716, 92, 'slip');
+        art(ctx, animalIcon(id), 50, y + 11, 70);
         const room = farm.animals[id] + Math.max(0, roomFor(farm, id));
-        text(ctx, `${animal.name} × ${farm.animals[id]}`, 130, y + 25, { size: 22, weight: 800 });
-        text(ctx, `room for ${room}`, 320, y + 25, { size: 15, color: INK_SOFT });
-        art(ctx, goodIcon(animal.product), 126, y + 42, 36);
-        const every = animal.every === 1 ? 'daily' : `every ${animal.every} days`;
-        text(ctx, `${GOODS[animal.product].name} ${every}`, 166, y + 62, { size: 17 });
-        text(
-          ctx,
-          animal.eats ? `eats ${animal.eats} a day` : 'loves flowers',
-          320,
-          y + 62,
-          { size: 17 }
-        );
+        text(ctx, `${animal.name} × ${farm.animals[id]}`, 128, y + 27, {
+          size: 23,
+          weight: 800,
+          max: 190,
+        });
+        text(ctx, `room ${room}`, 440, y + 27, {
+          size: 20,
+          color: INK_SOFT,
+          align: 'right',
+        });
+        art(ctx, goodIcon(animal.product), 124, y + 46, 38);
+        const every = animal.every === 1 ? 'daily' : `in ${animal.every} days`;
+        const eats = animal.eats ? ` · eats ${animal.eats}` : '';
+        text(ctx, `${GOODS[animal.product].name} ${every}${eats}`, 164, y + 66, {
+          size: 20,
+          max: 278,
+        });
       });
-      text(ctx, `Feed in store: ${feedInStore(farm)}`, 46, 540, {
-        size: 19,
+      text(ctx, `Feed in store: ${feedInStore(farm)}`, 46, 552, {
+        size: 21,
         weight: 800,
         color: feedInStore(farm) ? undefined : RED,
       });
@@ -222,16 +248,16 @@ function helpers(app: App): Body {
   const farm = app.farm;
   const widgets: Widget[] = [];
   HELPER_IDS.forEach((id, i) => {
-    const y = 140 + i * 96;
+    const y = 144 + i * 96;
     const here = farm.helpers.includes(id);
     const block = helperBlock(farm, id);
     if (!here && block) return;
     widgets.push(
       button(
         `hire-${id}`,
-        { x: 592, y: y + 14, w: 156, h: 62 },
+        { x: 592, y: y + 2, w: 160, h: 88 },
         here
-          ? { label: 'Send home', size: 18 }
+          ? { label: 'Send home', size: 21 }
           : { label: 'Hire', style: 'go', off: farm.money < HELPERS[id].wage },
         () => send(app, { c: here ? 'fire' : 'hire', helper: id })
       )
@@ -241,22 +267,27 @@ function helpers(app: App): Body {
     widgets,
     paint: ctx => {
       HELPER_IDS.forEach((id, i) => {
-        const y = 140 + i * 96;
+        const y = 144 + i * 96;
         const helper = HELPERS[id];
         const here = farm.helpers.includes(id);
         const block = helperBlock(farm, id);
-        card(ctx, 42, y, 716, 90, here ? 'good' : 'slip');
-        art(ctx, portrait(id), 52, y + 10, 70);
-        text(ctx, helper.name, 134, y + 28, { size: 22, weight: 800 });
-        text(ctx, helper.job, 134, y + 60, { size: 17, color: INK_SOFT });
-        art(ctx, coinIcon(), 404, y + 30, 26);
-        text(ctx, `${helper.wage} a day`, 434, y + 44, { size: 19, weight: 800 });
+        card(ctx, 42, y, 716, 92, here ? 'good' : 'slip');
+        art(ctx, portrait(id), 52, y + 11, 70);
+        text(ctx, helper.name, 132, y + 28, { size: 23, weight: 800 });
+        text(ctx, helper.job, 132, y + 64, {
+          size: 20,
+          color: INK_SOFT,
+          max: 262,
+        });
+        art(ctx, coinIcon(), 402, y + 32, 28);
+        text(ctx, `${helper.wage} a day`, 434, y + 46, { size: 21, weight: 800 });
         if (!here && block) {
-          art(ctx, toolIcon('lock'), 566, y + 24, 40);
-          wrap(ctx, block, 130, 17, 700).forEach((line, k, all) =>
-            text(ctx, line, 678, y + 45 + (k - (all.length - 1) / 2) * 22, {
-              size: 17,
+          art(ctx, toolIcon('lock'), 540, y + 26, 40);
+          wrap(ctx, block, 160, 20, 700).forEach((line, k, all) =>
+            text(ctx, line, 668, y + 46 + (k - (all.length - 1) / 2) * 24, {
+              size: 20,
               align: 'center',
+              max: 164,
             })
           );
         }
@@ -277,15 +308,15 @@ function make(app: App): Body {
   const pages = Math.ceil(list.length / RECIPE_PAGE);
   app.page = Math.min(app.page, pages - 1);
   const shown = list.slice(app.page * RECIPE_PAGE, (app.page + 1) * RECIPE_PAGE);
-  const widgets: Widget[] = [...pager(app, pages, 42, 514)];
+  const widgets: Widget[] = [...pager(app, pages, 42, 510)];
   shown.forEach((id, i) => {
-    const y = 140 + i * 92;
+    const y = 144 + i * 91;
     const recipe = RECIPES[id];
     if (farm.upgrades[recipe.building] <= 0) return;
     widgets.push(
       button(
         `make-${id}`,
-        { x: 522, y: y + 14, w: 104, h: 60 },
+        { x: 522, y: y + 1, w: 104, h: 86 },
         {
           label: 'Make',
           style: 'go',
@@ -297,7 +328,7 @@ function make(app: App): Body {
       ),
       button(
         `auto-${id}`,
-        { x: 632, y: y + 14, w: 118, h: 60 },
+        { x: 632, y: y + 1, w: 122, h: 86 },
         {
           label: 'Auto',
           sub: farm.auto.includes(id) ? 'on' : 'off',
@@ -311,42 +342,44 @@ function make(app: App): Body {
     widgets,
     paint: ctx => {
       shown.forEach((id, i) => {
-        const y = 140 + i * 92;
+        const y = 144 + i * 91;
         const recipe = RECIPES[id];
         const built = farm.upgrades[recipe.building] > 0;
-        card(ctx, 42, y, 716, 86, built ? 'slip' : 'dim');
-        let x = 52;
+        card(ctx, 42, y, 716, 87, built ? 'slip' : 'dim');
+        let x = 50;
         for (const [good, qty] of recipe.takes) {
-          art(ctx, goodIcon(good), x, y + 6, 46);
-          text(ctx, `${held(farm, good)}/${qty}`, x + 23, y + 68, {
-            size: 15,
+          art(ctx, goodIcon(good), x + 4, y + 4, 46);
+          text(ctx, `${held(farm, good)}/${qty}`, x + 27, y + 68, {
+            size: 20,
             weight: 800,
             align: 'center',
             color: held(farm, good) >= qty ? GREEN : RED,
+            max: 62,
           });
-          x += 52;
+          x += 64;
         }
-        brushLine(ctx, 254, y + 32, 280, y + 32, 6, INK_SOFT);
-        brushLine(ctx, 271, y + 23, 281, y + 32, 5, INK_SOFT);
-        brushLine(ctx, 271, y + 41, 281, y + 32, 5, INK_SOFT);
-        art(ctx, goodIcon(recipe.makes), 288, y + 6, 58);
-        text(ctx, `${GOODS[recipe.makes].name}${recipe.count > 1 ? ` × ${recipe.count}` : ''}`, 352, y + 26, {
-          size: 19,
+        brushLine(ctx, 254, y + 40, 278, y + 40, 6, INK_SOFT);
+        brushLine(ctx, 269, y + 31, 279, y + 40, 5, INK_SOFT);
+        brushLine(ctx, 269, y + 49, 279, y + 40, 5, INK_SOFT);
+        art(ctx, goodIcon(recipe.makes), 286, y + 12, 60);
+        const count = recipe.count > 1 ? ` × ${recipe.count}` : '';
+        text(ctx, `${GOODS[recipe.makes].name}${count}`, 350, y + 26, {
+          size: 22,
           weight: 800,
-          max: 160,
+          max: 164,
         });
-        art(ctx, coinIcon(), 350, y + 44, 22);
-        text(ctx, `~${GOODS[recipe.makes].price} · ${recipe.days} day${recipe.days > 1 ? 's' : ''}`, 376, y + 56, {
-          size: 16,
-        });
-        if (built) {
-          const busy = farm.jobs.filter(j => j.recipe === id).length;
-          if (busy) text(ctx, `${busy} cooking`, 350, y + 74, { size: 14, color: INK_SOFT });
-        } else {
-          text(ctx, `Build the ${UPGRADES[recipe.building].name.toLowerCase()}`, 638, y + 44, {
-            size: 17,
+        art(ctx, coinIcon(), 350, y + 48, 24);
+        const busy = farm.jobs.filter(j => j.recipe === id).length;
+        const note = busy
+          ? `${busy} cooking`
+          : `${GOODS[recipe.makes].price} · ${recipe.days} day${recipe.days > 1 ? 's' : ''}`;
+        text(ctx, note, 378, y + 61, { size: 20, max: 140 });
+        if (!built) {
+          text(ctx, `Build the ${UPGRADES[recipe.building].name.toLowerCase()}`, 636, y + 44, {
+            size: 20,
             align: 'center',
             weight: 800,
+            max: 224,
           });
         }
       });
@@ -361,12 +394,12 @@ export function estateView(app: App): View {
   app.tab = Math.min(app.tab, TABS.length - 1);
   const body = [build, animals, helpers, make][app.tab](app);
   return {
-    widgets: [closeButton(app), ...tabs(app, TABS, 42, 80, 140), ...body.widgets],
+    widgets: [closeButton(app), ...tabs(app, TABS, 42, 72, 140), ...body.widgets],
     focus: `tab${app.tab}`,
     paint: ctx => {
       paintPanel(ctx, 'The farm');
-      art(ctx, coinIcon(), 210, 40, 30);
-      text(ctx, `$${Math.floor(farm.money)}`, 244, 55, { size: 24, weight: 800 });
+      art(ctx, coinIcon(), 228, 39, 32);
+      text(ctx, `$${Math.floor(farm.money)}`, 264, 55, { size: 26, weight: 800 });
       body.paint(ctx);
     },
   };
