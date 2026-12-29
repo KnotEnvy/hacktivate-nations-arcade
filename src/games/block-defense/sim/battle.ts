@@ -8,7 +8,6 @@ import {
   downhill,
   inside,
   neighbours,
-  pathField,
   rowOf,
 } from './board';
 import { effectiveStats, type Effective } from './effective';

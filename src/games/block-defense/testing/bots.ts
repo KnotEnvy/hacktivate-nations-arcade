@@ -4,7 +4,7 @@
 import type { BlueprintId } from '../content/blueprints';
 import { ENEMIES } from '../content/enemies';
 import { distinctRotations } from '../content/pieces';
-import { TOWERS, TOWER_KINDS } from '../content/towers';
+import { TOWER_KINDS } from '../content/towers';
 import { blockRuns, cellAt, colOf, rowOf } from '../sim/board';
 import { stepBattle, startWave } from '../sim/battle';
 import { effectiveStats } from '../sim/effective';
@@ -383,8 +383,7 @@ function power(
 
 function options(
   world: World,
-  style: TowerStyle,
-  rand: Rand
+  style: TowerStyle
 ): Array<Shopping & { value: number }> {
   const mix = threatMix(world);
   const threat = threatCells(world);
@@ -504,7 +503,7 @@ export function chooseSpend(
     const cost = towerCost(world, tower, cell);
     return cost <= world.cogs ? { kind: 'build', tower, cell, cost } : null;
   }
-  const all = options(world, style, rand).sort(
+  const all = options(world, style).sort(
     (a, b) => b.value / b.cost - a.value / a.cost
   );
   if (!all.length) return null;
