@@ -6,8 +6,17 @@ import {
   sansFont,
 } from '@/games/shared/hud/canvasUi';
 import type { Goal } from '../logic/levels';
+import type { Preview } from '../logic/turn';
 import { drawDrop } from './art';
-import { CREAM, FLAVOURS, HINT_BUTTON, INK, SIDE } from './layout';
+import {
+  CREAM,
+  FLAVOURS,
+  HINT_BUTTON,
+  INK,
+  SIDE,
+  type Rect,
+  type Tall,
+} from './layout';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -119,6 +128,94 @@ export const HEAT_WORDS: [
   [3, 'SIMMER', '#ffcfa0', 44],
 ];
 
+/** How far a swap would take the level's goal. */
+export interface Gain {
+  value: number;
+  /** It may be more. */
+  open: boolean;
+}
+
+export const gainFor = (goal: Goal, preview: Preview): Gain => ({
+  value:
+    goal.kind === 'score'
+      ? preview.points
+      : goal.kind === 'crust'
+        ? preview.crust
+        : preview.colors.filter(c => c === goal.color).length,
+  open: preview.open,
+});
+
+const gainText = (gains: Gain[]): string => {
+  const values = gains.map(g => g.value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const range =
+    low === high
+      ? `+${low.toLocaleString('en-US')}`
+      : `+${low.toLocaleString('en-US')} to +${high.toLocaleString('en-US')}`;
+  return gains.some(g => g.open) ? `${range} or more` : range;
+};
+
+/** A tag on each drop the chosen one could swap with: what that would give. */
+export function drawGains(
+  ctx: Ctx,
+  gains: (Gain & { x: number; y: number })[]
+): void {
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(20, 800);
+  for (const g of gains) {
+    const text = `+${g.value.toLocaleString('en-US')}${g.open ? '+' : ''}`;
+    const w = Math.min(64, Math.max(40, text.length * 14 + 12));
+    ctx.fillStyle = CREAM;
+    roundRectPath(ctx, g.x - w / 2, g.y + 12, w, 25, 10);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = g.value ? RED : FAINT;
+    ctx.fillText(text, g.x, g.y + 32, w - 4);
+  }
+  ctx.textAlign = 'left';
+}
+
+/** The goal's progress, with the reach of the swap in mind drawn faintly. */
+function goalBar(
+  ctx: Ctx,
+  m: HudModel,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const done = m.have >= m.goal.need;
+  const fill = done
+    ? '#1c9e55'
+    : m.goal.kind === 'collect'
+      ? FLAVOURS[m.goal.color].base
+      : '#e8456f';
+  const span = (value: number) =>
+    Math.max(h, w * Math.min(1, value / m.goal.need));
+  ctx.fillStyle = 'rgba(59, 20, 49, 0.14)';
+  roundRectPath(ctx, x, y, w, h, h / 2);
+  ctx.fill();
+  const reach = Math.max(0, ...m.gains.map(g => g.value));
+  if (reach > 0 && !done) {
+    ctx.globalAlpha = 0.4;
+    ctx.fillStyle = fill;
+    roundRectPath(ctx, x, y, span(m.have + reach), h, h / 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  if (m.have > 0) {
+    ctx.fillStyle = fill;
+    roundRectPath(ctx, x, y, span(m.have), h, h / 2);
+    ctx.fill();
+  }
+}
+
+const goalCount = (m: HudModel): string =>
+  `${Math.min(m.have, m.goal.need).toLocaleString('en-US')}/${m.goal.need.toLocaleString('en-US')}`;
+
 export interface HudModel {
   level: number;
   goal: Goal;
@@ -131,11 +228,20 @@ export interface HudModel {
   best: number;
   time: number;
   hintReady: boolean;
+  /** What each special swap open to the chosen drop would add. */
+  gains: Gain[];
 }
 
 function hintButton(ctx: Ctx, ready: boolean): void {
-  const cx = HINT_BUTTON.x + HINT_BUTTON.w / 2;
-  const cy = HINT_BUTTON.y + HINT_BUTTON.h / 2;
+  lamp(
+    ctx,
+    HINT_BUTTON.x + HINT_BUTTON.w / 2,
+    HINT_BUTTON.y + HINT_BUTTON.h / 2,
+    ready
+  );
+}
+
+function lamp(ctx: Ctx, cx: number, cy: number, ready: boolean): void {
   ctx.fillStyle = ready ? '#8a2f55' : '#6b4b60';
   ctx.beginPath();
   ctx.arc(cx, cy, 23, 0, Math.PI * 2);
@@ -173,27 +279,15 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   ctx.textAlign = 'center';
   ctx.font = displayFont(30, 800);
   ctx.fillStyle = done ? '#10703a' : INK;
-  const shown = Math.min(m.have, m.goal.need);
-  ctx.fillText(
-    `${shown.toLocaleString('en-US')}/${m.goal.need.toLocaleString('en-US')}`,
-    x + w / 2,
-    262,
-    w - 24
-  );
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(59, 20, 49, 0.14)';
-  roundRectPath(ctx, x + 18, 275, w - 36, 14, 7);
-  ctx.fill();
-  const k = Math.min(1, m.have / m.goal.need);
-  if (k > 0) {
-    ctx.fillStyle = done
-      ? '#1c9e55'
-      : m.goal.kind === 'collect'
-        ? FLAVOURS[m.goal.color].base
-        : '#e8456f';
-    roundRectPath(ctx, x + 18, 275, Math.max(14, (w - 36) * k), 14, 7);
-    ctx.fill();
+  ctx.fillText(goalCount(m), x + w / 2, 262, w - 24);
+  if (m.gains.length) {
+    ctx.textAlign = 'right';
+    ctx.font = displayFont(19, 800);
+    ctx.fillStyle = RED;
+    ctx.fillText(gainText(m.gains), x + w - 14, 238, w - 28);
   }
+  ctx.textAlign = 'left';
+  goalBar(ctx, m, x + 18, 275, w - 36, 14);
 
   const low = m.moves <= 5 && !done;
   ticket(ctx, x, 316, w, 108);
@@ -222,7 +316,137 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   chainCard(ctx, m.chain, m.bestChain);
 }
 
+/** The upright cabinet: counters above the tray, score and lamp below it. */
+export function drawTallHud(ctx: Ctx, m: HudModel, tall: Tall): void {
+  const done = m.have >= m.goal.need;
+  const low = m.moves <= 5 && !done;
+  const label = (
+    text: string,
+    x: number,
+    y: number,
+    color = FAINT,
+    max?: number
+  ) => {
+    ctx.font = sansFont(29, 800);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y, max);
+  };
+  const card = (r: Rect) => ticket(ctx, r.x, r.y, r.w, r.h);
+  const mid = (r: Rect) => r.x + r.w / 2;
+
+  card(tall.level);
+  card(tall.goal);
+  card(tall.moves);
+  ctx.textAlign = 'center';
+  const { level, goal, moves } = tall;
+  const figure = level.y + level.h - 56;
+  label('LEVEL', mid(level), level.y + 46);
+  ctx.font = displayFont(80, 800);
+  ctx.fillStyle = INK;
+  ctx.fillText(String(m.level), mid(level), figure, level.w - 24);
+
+  label('MOVES', mid(moves), moves.y + 46, low ? RED : FAINT);
+  const beat = low ? 1 + 0.06 * Math.max(0, Math.sin(m.time * 7)) : 1;
+  ctx.font = displayFont(Math.round(84 * beat), 800);
+  ctx.fillStyle = low ? RED : INK;
+  ctx.fillText(String(m.moves), mid(moves), figure, moves.w - 24);
+  if (low && m.moves > 0)
+    label('LAST FEW', mid(moves), moves.y + moves.h - 18, RED, moves.w - 16);
+
+  label(
+    goalTitle(m.goal).toUpperCase(),
+    mid(goal),
+    goal.y + 46,
+    INK,
+    goal.w - 32
+  );
+  const row = goal.y + goal.h / 2 + 8;
+  goalIcon(ctx, m.goal, goal.x + 62, row, 1.4);
+  const right = goal.x + 112;
+  const room = goal.w - 130;
+  ctx.font = displayFont(56, 800);
+  ctx.fillStyle = done ? '#10703a' : INK;
+  ctx.fillText(
+    goalCount(m),
+    right + room / 2,
+    row + (m.gains.length ? 6 : 18),
+    room
+  );
+  if (m.gains.length) {
+    ctx.font = displayFont(32, 800);
+    ctx.fillStyle = RED;
+    ctx.fillText(gainText(m.gains), right + room / 2, row + 46, room);
+  }
+  goalBar(ctx, m, goal.x + 24, goal.y + goal.h - 32, goal.w - 48, 18);
+
+  const { score, chain, hint } = tall;
+  card(score);
+  ctx.textAlign = 'left';
+  label('SCORE', score.x + 20, score.y + 44);
+  ctx.font = displayFont(50, 800);
+  ctx.fillStyle = INK;
+  ctx.fillText(
+    m.score.toLocaleString('en-US'),
+    score.x + 20,
+    score.y + 92,
+    score.w - 40
+  );
+  if (m.best)
+    label(
+      `best ${m.best.toLocaleString('en-US')}`,
+      score.x + 20,
+      score.y + 124,
+      FAINT,
+      score.w - 40
+    );
+
+  card(chain);
+  label('CHAIN', chain.x + 20, chain.y + 44);
+  ctx.textAlign = 'right';
+  ctx.font = displayFont(40, 800);
+  ctx.fillStyle = m.chain > 1 ? '#8a2f55' : 'rgba(59, 20, 49, 0.35)';
+  ctx.fillText(
+    `x${Math.max(1, m.chain)}`,
+    chain.x + chain.w - 20,
+    chain.y + 50
+  );
+  pips(ctx, m, chain.x + 20, chain.y + 96, (chain.w - 40) / 10, 11);
+
+  card(hint);
+  ctx.save();
+  ctx.translate(mid(hint), hint.y + 56);
+  ctx.scale(1.6, 1.6);
+  lamp(ctx, 0, 0, m.hintReady);
+  ctx.restore();
+  ctx.textAlign = 'center';
+  label('HINT', mid(hint), hint.y + hint.h - 16, INK);
+  ctx.textAlign = 'left';
+}
+
 /** Ten pips: how far this swap got toward a chain of ten. */
+function pips(
+  ctx: Ctx,
+  m: Pick<HudModel, 'chain' | 'bestChain'>,
+  x: number,
+  cy: number,
+  gap: number,
+  r: number
+): void {
+  for (let i = 0; i < 10; i++) {
+    ctx.beginPath();
+    ctx.arc(x + gap * (i + 0.5), cy, i === 9 ? r * 1.25 : r, 0, Math.PI * 2);
+    ctx.fillStyle =
+      i < m.chain ? (i >= 6 ? '#c2186b' : '#8a2f55') : 'rgba(59, 20, 49, 0.14)';
+    ctx.fill();
+    // The run's longest stays ringed.
+    if (i === Math.min(10, m.bestChain) - 1 && m.bestChain > 1) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#c2186b';
+      ctx.stroke();
+    }
+  }
+}
+
 function chainCard(ctx: Ctx, chain: number, best: number): void {
   const { x, w } = SIDE;
   ticket(ctx, x, 522, w, 62);
@@ -232,19 +456,5 @@ function chainCard(ctx: Ctx, chain: number, best: number): void {
   ctx.fillStyle = chain > 1 ? '#8a2f55' : 'rgba(59, 20, 49, 0.35)';
   ctx.fillText(`x${Math.max(1, chain)}`, x + w - 16, 550);
   ctx.textAlign = 'left';
-  const gap = (w - 32) / 10;
-  for (let i = 0; i < 10; i++) {
-    const cx = x + 16 + gap * (i + 0.5);
-    ctx.beginPath();
-    ctx.arc(cx, 567, i === 9 ? 7.5 : 6, 0, Math.PI * 2);
-    ctx.fillStyle =
-      i < chain ? (i >= 6 ? '#c2186b' : '#8a2f55') : 'rgba(59, 20, 49, 0.14)';
-    ctx.fill();
-    // The run's longest stays ringed.
-    if (i === Math.min(10, best) - 1 && best > 1) {
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#c2186b';
-      ctx.stroke();
-    }
-  }
+  pips(ctx, { chain, bestChain: best }, x + 16, 567, (w - 32) / 10, 6);
 }
