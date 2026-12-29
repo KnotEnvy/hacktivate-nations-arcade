@@ -128,14 +128,12 @@ function thunderheads(ctx: Ctx, rng: Rng): void {
       y: cy + Math.sin(i * 0.8 + bank) * 18 + (rng() - 0.5) * 22,
       r: 26 + rng() * 34 * Math.sin(Math.PI * ((i + 1) / 19)),
     }));
-    wrapped(0, shift => {
-      for (const l of lumps) {
-        dab(ctx, l.x, l.y - 14 + shift, l.r * 0.9, '176, 214, 232', 0.3);
-      }
-      for (const l of lumps) {
-        dab(ctx, l.x, l.y + 8 + shift, l.r * 1.15, '12, 16, 42', 0.82);
-      }
-    });
+    for (const l of lumps) {
+      dab(ctx, l.x, l.y - 14, l.r * 0.9, '176, 214, 232', 0.3);
+    }
+    for (const l of lumps) {
+      dab(ctx, l.x, l.y + 8, l.r * 1.15, '12, 16, 42', 0.82);
+    }
   }
   for (const [x, y] of [
     [210, 90],
@@ -365,7 +363,20 @@ export class Backdrop {
       const rng = createRng(seed);
       pair = [
         makeLayer(VIEW.w, TALL, ctx => sky(ctx, id, rng), 1),
-        makeLayer(VIEW.w, TALL, ctx => scenery(ctx, id, rng), 1),
+        makeLayer(
+          VIEW.w,
+          TALL,
+          ctx => {
+            // painted three times over, so nothing is cut where it repeats
+            for (const dy of [-TALL, 0, TALL]) {
+              ctx.save();
+              ctx.translate(0, dy);
+              scenery(ctx, id, createRng(seed + 100));
+              ctx.restore();
+            }
+          },
+          1
+        ),
       ];
       this.cache.set(id, pair);
     }
