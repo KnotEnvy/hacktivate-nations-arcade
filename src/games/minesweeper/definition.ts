@@ -12,6 +12,7 @@ import type { GameDefinition } from '@/games/shared/definition';
 //   * pickups are the flags standing on a clear: at most 60 mines.
 export const definition: GameDefinition = {
   id: 'minesweeper',
+  ownTitle: true,
   // Every row has touch wording: the pause menu shows these on a phone.
   controls: [
     { action: 'Open a tile', keys: 'Click, or arrows and Space', touch: 'Tap' },

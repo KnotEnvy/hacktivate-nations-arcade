@@ -145,8 +145,15 @@ describe('the READY beat', () => {
     expect(r.g.player.lane).toBe(2);
   });
 
-  it(`ends by itself within ${READY_SECONDS}s`, () => {
+  it('waits on a cabinet just opened', () => {
     const r = rig();
+    r.seconds(READY_SECONDS * 3);
+    expect(r.g.gameState).toBe('ready');
+  });
+
+  it(`on a replay, ends by itself within ${READY_SECONDS}s`, () => {
+    const r = rig();
+    r.h.game.restart?.();
     r.seconds(READY_SECONDS - 0.05);
     expect(r.g.gameState).toBe('ready');
     r.seconds(0.1);

@@ -60,6 +60,19 @@ export interface GameModule {
   restart?: () => void;
   /** End the run now, keeping what was earned. */
   finishRun?(): void;
+  /** finishRun() because the player chose to stop. */
+  quitRun?(): void;
+  /** False until real play starts: such a visit is never recorded. */
+  hasPlayed?(): boolean;
+  /** The result is settled, whether or not the game's recap has been closed. */
+  isDecided?(): boolean;
+  getEnding?(): RunEnding;
+  /** The finished, played run, handed over exactly once. */
+  takeRunResult?(): GameScore | null;
+  /** True when what is on screen is the game's own start screen. */
+  opensOnTitle?(): boolean;
+  /** The game's own run clock, for a game that shows one. */
+  getClockMs?(): number;
     
   
   // Metadata

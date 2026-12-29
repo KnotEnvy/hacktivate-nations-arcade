@@ -26,6 +26,7 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: GAME,
+  ownTitle: true,
   controls: [
     { action: 'Aim and power', keys: 'Drag back with the mouse', touch: 'Drag back anywhere' },
     { action: 'Putt', keys: 'Release, or Space', touch: 'Let go' },

@@ -387,7 +387,7 @@ export function drawReadyCard(
 
   const how = screen.touch
     ? 'Swipe to slither. Tap to start.'
-    : 'Arrows / WASD or swipe to slither.';
+    : 'Press an arrow or WASD to slither.';
   ctx.font = sansFont(big ? 26 : 14, 600);
   ctx.fillStyle = PAL.bone;
   ctx.fillText(how, cx, y + (big ? 138 : 90));

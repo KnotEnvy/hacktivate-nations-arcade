@@ -95,6 +95,10 @@ export abstract class BaseGame implements GameModule {
     return getGameDefinition(this.manifest.id)?.runPhase?.(this) ?? 'play';
   }
 
+  opensOnTitle(): boolean {
+    return getGameDefinition(this.manifest.id)?.ownTitle ?? false;
+  }
+
   /** False until real play starts: such a visit is never recorded. */
   hasPlayed(): boolean {
     return this.playTime > 0;

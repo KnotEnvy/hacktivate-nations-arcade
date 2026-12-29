@@ -31,6 +31,7 @@ const achievements: Achievement[] = ENTRIES.map(([id, title, description, icon, 
 
 export const definition: GameDefinition = {
   id: 'puzzle-quest',
+  ownTitle: true,
   controls: [
     { action: 'Swap two panes', keys: 'Arrows, Space on each', touch: 'Drag, or tap both' },
     { action: 'Cast a spell', keys: '1 to 4, then Space on a target', touch: 'Tap its card, then a target' },

@@ -1998,11 +1998,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.specialEventMeter = 0;
     this.activeEvent = 'none';
     this.eventTimer = 0;
-    this.gameState = 'menu';
+    // "Play again" means run: the menu is for a cabinet just opened.
+    this.gameState = 'playing';
     this.menuSelection = 'play';
-    this.inputCooldown = 0;
+    this.inputCooldown = this.inputCooldownDuration;
     this.menuArmed = false;
-    this.swallowJump = false;
+    // A jump still held from the last run is not this run's first.
+    this.swallowJump = true;
     this.recapTimer = 0;
     this.recapArmed = false;
     this.tutorialDoneTimer = 0;
@@ -2017,7 +2019,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.bossHitCooldown = 0;
     this.currentTrack = null;
     this.maxSpeedReached = 1;
-    this.stageBannerTimer = 0;
+    this.stageBannerTimer = STAGE_BANNER_DURATION;
     this.resetTutorialProgress();
     this.director.reset();
     this.jumps = 0;

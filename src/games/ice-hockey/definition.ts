@@ -26,6 +26,7 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: ID,
+  ownTitle: true,
   controls: [
     { action: 'Skate', keys: 'Arrows or WASD', touch: 'Stick' },
     {

@@ -825,8 +825,11 @@ export class MiniGolfGame extends BaseGame {
   }
 
   protected onRestart(): void {
+    // Straight back to the tee, unless there is a new ball to choose.
+    const newBall = this.unlocked;
     this.save = golfSave.load();
     this.resetRun();
+    if (!newBall) this.teeOff();
   }
 
   protected onDestroy(): void {

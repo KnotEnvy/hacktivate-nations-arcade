@@ -148,6 +148,8 @@ export class SnakeGame extends BaseGame {
 
   // State machine.
   private gameState: SnakeState = 'ready';
+  /** Only a replay starts itself: a cabinet just opened waits to be asked. */
+  private countIn = false;
   private stateTime = 0;
 
   // The snake.
@@ -227,6 +229,7 @@ export class SnakeGame extends BaseGame {
   }
 
   protected onRestart(): void {
+    this.countIn = true;
     this.reset();
   }
 
@@ -301,7 +304,11 @@ export class SnakeGame extends BaseGame {
         ctx,
         Math.min(1, appear),
         cardFade,
-        this.gameState === 'ready' ? this.stateTime / READY_AUTO_START : 1,
+        this.gameState !== 'ready'
+          ? 1
+          : this.countIn
+            ? this.stateTime / READY_AUTO_START
+            : 0,
         hud
       );
     }
@@ -438,7 +445,8 @@ export class SnakeGame extends BaseGame {
     if (!this.armed) this.armed = !this.anythingHeld();
     const dirs = this.armed ? this.readDirections() : [];
     const tapped = this.armed && this.tracker.pointerJustPressed();
-    if (dirs.length > 0 || tapped || this.stateTime >= READY_AUTO_START) {
+    const counted = this.countIn && this.stateTime >= READY_AUTO_START;
+    if (dirs.length > 0 || tapped || counted) {
       this.turns.pushAll(dirs);
       this.readyFadeAge = 0;
       this.startMoving();
