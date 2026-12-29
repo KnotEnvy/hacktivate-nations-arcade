@@ -9,7 +9,6 @@ import {
   type RifleId,
   type UpgradeId,
 } from '../content/rifles';
-import { INPUT_ALLOWANCE } from '../content/rules';
 import type { DrillDef } from '../content/streams';
 import type { DrillSummary } from '../core/drill';
 import type { ShowResult } from '../core/show';
@@ -51,12 +50,10 @@ export const dailyOpen = (save: SaveData): boolean =>
 export const endlessOpen = (save: SaveData): boolean => bossesBeaten(save) >= 1;
 
 /** Score needed for silver and gold, for the way the player is aiming. */
-export function medalScores(id: string, kind: InputKind): [number, number] {
-  const [silver, gold] = MEDAL_SCORES[id] ?? [4000, 6000];
-  const k = INPUT_ALLOWANCE[kind].score;
-  const round = (n: number) => Math.round((n * k) / 100) * 100;
-  return [round(silver), round(gold)];
-}
+export const medalScores = (
+  id: string,
+  kind: InputKind
+): readonly [number, number] => MEDAL_SCORES[id][kind];
 
 export function medalFor(id: string, summary: DrillSummary): number {
   if (!summary.won) return 0;

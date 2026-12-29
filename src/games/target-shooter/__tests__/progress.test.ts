@@ -1,5 +1,11 @@
 import { ALL_DRILLS, drillById } from '../content/booths';
-import { bossOpen, boothOpen, award, medalScores } from '../state/progress';
+import {
+  award,
+  bossOpen,
+  boothOpen,
+  medalFor,
+  medalScores,
+} from '../state/progress';
 import { freshSave, parseSave } from '../state/save';
 import type { ShowResult } from '../core/show';
 
@@ -61,10 +67,20 @@ describe('what a result is worth', () => {
     expect(boothOpen(save, 1)).toBe(true);
   });
 
-  it('asks less of keys than of a mouse or a finger', () => {
-    const [, mouse] = medalScores('warm-up', 'mouse');
-    expect(medalScores('warm-up', 'touch')[1]).toBeLessThanOrEqual(mouse);
-    expect(medalScores('warm-up', 'keys')[1]).toBeLessThan(mouse);
+  it('judges each way of aiming against its own scores', () => {
+    for (const def of ALL_DRILLS) {
+      for (const kind of ['mouse', 'touch', 'keys'] as const) {
+        const [silver, gold] = medalScores(def.id, kind);
+        const at = (score: number) =>
+          medalFor(def.id, { ...result(def.id, score).summary, kind });
+        expect([def.id, at(silver - 1), at(silver), at(gold)]).toEqual([
+          def.id,
+          1,
+          2,
+          3,
+        ]);
+      }
+    }
   });
 });
 

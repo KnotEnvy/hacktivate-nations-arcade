@@ -1,27 +1,36 @@
-// The standing booth behind every screen: dusk sky, crowd, awning and bulbs.
+// The standing booth behind every screen: its place, the onlookers, the awning
+// and the bulbs.
 
-import { drawCrowd, skyLayer } from '../render/backdrop';
 import { drawBulbs, frameLayer } from '../render/booth';
+import { Crowd } from '../render/crowd';
 import { blit, type Ctx } from '../render/kit';
+import { drawPlace, placeOf } from '../render/places';
+import { drawPrizes } from '../render/prizes';
 
 export interface Scene {
   booth: number;
-  /** 0 early dusk .. 1 full night. */
-  night: number;
   time: number;
   still: boolean;
-  /** 0..1 how much the bulbs and crowd are stirred up. */
+  /** 0..1 how much the bulbs are stirred up. */
   excite: number;
+  /** The onlookers, when something is going on for them to react to. */
+  crowd?: Crowd;
+  /** Wind on the range, which the hanging prizes feel. */
+  wind?: number;
 }
 
+const idle = new Crowd();
+
 export function drawSky(ctx: Ctx, scene: Scene): void {
-  blit(ctx, skyLayer(scene.night));
-  drawCrowd(ctx, scene.time, scene.excite, scene.still);
+  drawPlace(ctx, scene.booth, scene.still ? 0 : scene.time);
+  const crowd = scene.crowd ?? idle;
+  crowd.draw(ctx, placeOf(scene.booth).crowd, scene.time, scene.still);
 }
 
 export function drawFront(ctx: Ctx, scene: Scene): void {
   blit(ctx, frameLayer(scene.booth));
   drawBulbs(ctx, scene.time, scene.excite, scene.still);
+  drawPrizes(ctx, scene.still ? 0 : scene.time, scene.wind ?? 0);
 }
 
 /** Menus sit on the whole booth, dimmed so cards read clearly. */

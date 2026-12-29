@@ -179,7 +179,7 @@ export function drawButton(
   });
   if (note) {
     text(ctx, note, x + w / 2, y + h / 2 + 17, {
-      size: 19,
+      size: 20,
       color: locked ? '#8d7c8a' : primary ? INK : CREAM_DIM,
       maxWidth: w - 14,
     });

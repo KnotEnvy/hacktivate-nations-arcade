@@ -99,7 +99,7 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
 
   if (view.showStrikes) {
     for (let i = 0; i < STRIKES; i++) {
-      const x = 374 + i * 26;
+      const x = 74 + i * 26;
       const used = i < run.strikes;
       ctx.fillStyle = used ? DECOY_RED : 'rgba(30, 13, 26, 0.85)';
       ctx.beginPath();

@@ -32,6 +32,14 @@ export const PENDULUM_HALL: readonly DrillDef[] = [
         banner: '',
         streams: [
           {
+            type: 'rail',
+            y: 408,
+            depth: 3,
+            speed: 55,
+            gap: 150,
+            kinds: ['duck'],
+          },
+          {
             type: 'swing',
             respawn: 0.7,
             items: [

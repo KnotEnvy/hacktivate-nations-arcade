@@ -2,10 +2,12 @@
 // happens into sound, sparks and words, and draws the booth around it.
 
 import { HitStop, Shake, flashAlpha } from '@/games/shared/fx/juice';
+import type { Tune } from '../audio/band';
 import { idleInput, type FrameInput } from '../core/drill';
 import { DailyShow, EndlessShow, type Show } from '../core/show';
 import type { DrillEvent, LoseReason, Vec } from '../core/types';
 import { drawRibbons } from '../render/booth';
+import { Crowd } from '../render/crowd';
 import {
   drawFlash,
   drawReload,
@@ -34,6 +36,8 @@ import {
   board,
   type Ctx,
 } from '../render/kit';
+import { MACHINES } from '../render/machines';
+import { MachineShow } from '../render/machines/wreck';
 import { drawRange } from '../render/range';
 import { warmSprites } from '../render/sprites';
 import {
@@ -53,6 +57,9 @@ export const TOUCH_LIFT = 110;
 const BUFFER = 0.1;
 /** Pause on the last frame before the card comes up. */
 const LINGER = 1.3;
+/** Longer when a contraption is coming down. */
+const COLLAPSE = 2.8;
+const CONFETTI = ['#f0b429', '#c2495a', '#4fa3a0', '#f6e7c8', '#8a6cc0'];
 
 type Role = 'aim' | 'reload' | 'breath' | 'tap';
 
@@ -77,6 +84,9 @@ export class PlayScreen implements Screen {
   private readonly shake = new Shake(9, 0.012, 2.4);
   private readonly stop = new HitStop();
   private readonly lamps = new Map<string, number>();
+  private readonly crowd = new Crowd();
+  private machine: MachineShow | null = null;
+  private missed = 0;
   private readonly held = new Map<number, Held>();
   private recoil = 0;
   private flash = 0;
@@ -115,6 +125,9 @@ export class PlayScreen implements Screen {
     this.shownRun = run;
     this.lamps.clear();
     this.host.effects.clear();
+    const machine = MACHINES[run.def.id];
+    this.machine = machine ? new MachineShow(machine, run) : null;
+    if (machine) this.linger = COLLAPSE;
     const kinds = new Set(run.targets.map(t => t.kind));
     for (const phase of run.def.phases) {
       for (const stream of phase.streams) {
@@ -269,7 +282,20 @@ export class PlayScreen implements Screen {
     this.lastSecond = second;
   }
 
+  tune(): Tune {
+    if (this.machine) {
+      const { ruin } = this.machine.state(false);
+      return { name: 'contraption', ruin, level: 0.85 };
+    }
+    return { name: 'fair', ruin: 0, level: this.show.over ? 0.3 : 0.6 };
+  }
+
   private tick(dt: number): void {
+    this.crowd.update(dt);
+    if (this.machine?.update(dt, this.host.effects)) {
+      this.host.audio.play('clatter');
+      this.shake.add(0.12);
+    }
     this.recoil = Math.max(0, this.recoil - dt * 6);
     this.flash = Math.max(0, this.flash - dt * 13);
     this.hurt = Math.max(0, this.hurt - dt * 1.6);
@@ -315,6 +341,14 @@ export class PlayScreen implements Screen {
       case 'hit': {
         const { target, x, y } = e;
         audio.struck(target.kind, x, e.combo, e.destroyed);
+        this.missed = 0;
+        this.crowd.watch(x);
+        if (e.precision === 'bull') this.crowd.react('clap', 0.55);
+        if (target.key) this.machine?.struck();
+        if (e.destroyed && target.gone) {
+          this.machine?.lost(target, x, y);
+          if (target.key) this.crowd.react('cheer', 0.45);
+        }
         if (e.destroyed && target.gone) {
           effects.wreck(target, x, y, 400);
           this.shake.add(target.key ? 0.3 : 0.1);
@@ -337,6 +371,7 @@ export class PlayScreen implements Screen {
           this.say(`${e.combo} in a row!`, 1.2, '#ffd35c');
           audio.play('cheer', { volume: 0.55 });
           this.excite = 1;
+          this.crowd.react('cheer', 1, 'Bravo!');
         }
         break;
       }
@@ -348,8 +383,12 @@ export class PlayScreen implements Screen {
         effects.float(e.x, e.y - 30, `DECOY ${e.points}`, '#ff8a90', 28);
         this.shake.add(0.45);
         this.hurt = 0.55;
+        this.crowd.watch(e.x);
+        this.crowd.react('gasp', 1, 'Oh no!');
         break;
       case 'miss':
+        this.crowd.watch(e.x);
+        if ((this.missed += 1) === 3) this.crowd.react('sigh', 0.8);
         audio.play('miss', pan(e.x));
         effects.mark(e.x, e.y);
         break;
@@ -365,6 +404,7 @@ export class PlayScreen implements Screen {
         audio.play('crank', { rate: 1.5 });
         effects.float(e.x, e.y + 24, 'CUT!', '#ffd35c', 28);
         this.shake.add(0.3);
+        this.crowd.react('cheer', 0.8);
         break;
       case 'wrong':
         audio.play('deny');
@@ -383,7 +423,7 @@ export class PlayScreen implements Screen {
           audio.play('clean', { rate: e.quality === 'dead' ? 1.18 : 1 });
           effects.float(
             400,
-            470,
+            428,
             e.quality === 'dead' ? 'DEAD CENTRE +1 SHELL' : 'CLEAN LOAD +10%',
             e.quality === 'dead' ? '#ffd35c' : GOOD,
             24
@@ -414,6 +454,10 @@ export class PlayScreen implements Screen {
       case 'phase':
         audio.play('crank');
         this.say(e.banner, 1.8);
+        if (e.index > 0) {
+          audio.play('steam');
+          this.crowd.react('cheer', 0.8);
+        }
         break;
       case 'wave':
         audio.play('crank');
@@ -429,10 +473,19 @@ export class PlayScreen implements Screen {
         audio.play('cheer');
         this.say('Cleared!', 2, '#ffd35c');
         this.excite = 1;
+        this.crowd.react('cheer', 1, 'Hurrah!');
+        for (let i = 0; i < CONFETTI.length; i++) {
+          effects.burst('chip', 160 + i * 120, 110, 14, CONFETTI[i], 260, 6);
+        }
+        if (this.machine) {
+          audio.play('steam');
+          this.shake.add(0.9);
+        }
         break;
       case 'lose':
         audio.play('deny');
         audio.play('jam', { rate: 0.7 });
+        this.crowd.react('sigh', 1);
         this.say(
           this.show instanceof EndlessShow
             ? 'Lights out'
@@ -541,10 +594,11 @@ export class PlayScreen implements Screen {
     const { still } = host;
     const scene: Scene = {
       booth: run.def.booth,
-      night: host.night,
       time: host.time,
       still,
       excite: this.excite,
+      crowd: this.crowd,
+      wind: run.wind,
     };
     const id = run.rifle.load.id;
     const reload = run.rifle.reload;
@@ -562,8 +616,11 @@ export class PlayScreen implements Screen {
       highContrast: host.contrast,
       still,
       lamps: this.lamps,
+      machine: this.machine,
     });
     host.effects.drawWrecks(ctx);
+    this.machine?.drawDebris(ctx);
+    this.crowd.drawShout(ctx);
     drawFront(ctx, scene);
     drawRibbons(ctx, run.wind, host.time, still);
     drawRifle(ctx, id, run.aim, this.recoil, loading);
@@ -616,7 +673,7 @@ export class PlayScreen implements Screen {
 
     if (this.banner) {
       ctx.globalAlpha = Math.min(1, this.banner.left * 3);
-      text(ctx, this.banner.text, 400, 176, {
+      text(ctx, this.banner.text, 400, 144, {
         size: 40,
         display: true,
         color: this.banner.color,

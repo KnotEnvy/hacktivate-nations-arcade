@@ -30,6 +30,14 @@ export const JACK_BOX: readonly DrillDef[] = [
         banner: '',
         streams: [
           {
+            type: 'rail',
+            y: 160,
+            depth: 3,
+            speed: 60,
+            gap: 170,
+            kinds: ['duck'],
+          },
+          {
             type: 'popup',
             slots: [...UPPER, ...LOWER],
             every: 0.75,
@@ -55,6 +63,14 @@ export const JACK_BOX: readonly DrillDef[] = [
       {
         banner: '',
         streams: [
+          {
+            type: 'rail',
+            y: 160,
+            depth: 3,
+            speed: 60,
+            gap: 170,
+            kinds: ['duck'],
+          },
           {
             type: 'popup',
             slots: [...BARRELS, ...UPPER],
@@ -82,6 +98,15 @@ export const JACK_BOX: readonly DrillDef[] = [
         banner: '',
         streams: [
           {
+            type: 'rail',
+            y: 160,
+            depth: 3,
+            speed: -64,
+            gap: 160,
+            kinds: ['duck', 'plate'],
+            decoys: 0.3,
+          },
+          {
             type: 'popup',
             slots: [...UPPER, ...LOWER],
             every: 0.55,
@@ -107,6 +132,14 @@ export const JACK_BOX: readonly DrillDef[] = [
       {
         banner: '',
         streams: [
+          {
+            type: 'rail',
+            y: 160,
+            depth: 3,
+            speed: 60,
+            gap: 170,
+            kinds: ['duck', 'plate'],
+          },
           {
             type: 'popup',
             slots: [...UPPER, ...LOWER],

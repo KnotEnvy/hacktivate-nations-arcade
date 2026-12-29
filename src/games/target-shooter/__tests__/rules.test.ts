@@ -8,6 +8,7 @@ import type { DrillEvent, Vec } from '../core/types';
 import { Bot, SKILLS } from '../testing/bots';
 
 const DT = 1 / 60;
+const PROOF = process.env.PROOF === '1';
 const load = () => buildLoadout('penny', noUpgrades());
 
 const bench = (def: DrillDef) =>
@@ -140,13 +141,21 @@ describe('a drill', () => {
   });
 
   it('cannot be won by spraying', () => {
-    for (const def of ALL_DRILLS) {
-      const run = bench(def);
-      const bot = new Bot(SKILLS.spray, 'mouse', 11);
-      for (let i = 0; i < 60 * 200 && run.status === 'live'; i++) {
-        run.step(DT, bot.act(run, DT));
+    // One open drill, one of decoys and one boss; PROOF=1 sprays all thirty,
+    // by every way of aiming.
+    const sample = ['warm-up', 'mind-the-lamps', 'mill-wheel'];
+    const drills = PROOF ? ALL_DRILLS : sample.map(id => drillById(id)!);
+    for (const kind of PROOF
+      ? (['mouse', 'touch', 'keys'] as const)
+      : ['mouse' as const]) {
+      for (const def of drills) {
+        const run = bench(def);
+        const bot = new Bot(SKILLS.spray, kind, 11);
+        for (let i = 0; i < 60 * 300 && run.status === 'live'; i++) {
+          run.step(DT, bot.act(run, DT));
+        }
+        expect([def.id, kind, run.status]).toEqual([def.id, kind, 'lost']);
       }
-      expect([def.id, run.status]).toEqual([def.id, 'lost']);
     }
   });
 });

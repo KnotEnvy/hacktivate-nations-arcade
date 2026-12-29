@@ -131,7 +131,6 @@ export class BenchScreen implements Screen {
     const { host } = this;
     drawMenuBack(ctx, {
       booth: 0,
-      night: host.night,
       time: host.time,
       still: host.still,
       excite: 0,
@@ -188,13 +187,13 @@ export class BenchScreen implements Screen {
     });
     outline(ctx, rifle, x + w / 2 + 4, y + 50);
     text(ctx, rifle.pitch, x + w / 2, y + 86, {
-      size: 19,
+      size: 20,
       color: CREAM_DIM,
       maxWidth: w - 10,
     });
     STATS.forEach(([label, value], i) => {
       const sy = y + 108 + i * 21;
-      text(ctx, label, x + 10, sy, { size: 19, align: 'left' });
+      text(ctx, label, x + 10, sy, { size: 20, align: 'left' });
       const k = value(rifle);
       for (let n = 0; n < 5; n++) {
         ctx.fillStyle =
@@ -239,7 +238,7 @@ export class BenchScreen implements Screen {
       maxWidth: 150,
     });
     text(ctx, part.effect, x + 12, y + 46, {
-      size: 19,
+      size: 20,
       align: 'left',
       color: CREAM_DIM,
       maxWidth: 150,
@@ -254,7 +253,7 @@ export class BenchScreen implements Screen {
     });
     if (cost === null) {
       text(ctx, 'Fitted', x + w - 14, y + 47, {
-        size: 19,
+        size: 20,
         align: 'right',
         color: GOOD,
       });

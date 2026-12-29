@@ -31,6 +31,8 @@ export interface Skill {
   /** Chance of hitting the reload window. */
   reload: number;
   breath: boolean;
+  /** Seconds a key stays down before the hands catch up with the eyes. */
+  keyLag: number;
   /** Knows to use ropes, angle plates and bells. */
   clever: number;
   /** Fires as fast as the rifle allows without waiting to line up. */
@@ -49,6 +51,7 @@ export const SKILLS = {
     fooled: 0.07,
     reload: 0,
     breath: false,
+    keyLag: 0.12,
     clever: 0.6,
   },
   average: {
@@ -62,6 +65,7 @@ export const SKILLS = {
     fooled: 0.035,
     reload: 0.45,
     breath: false,
+    keyLag: 0.085,
     clever: 0.85,
   },
   expert: {
@@ -75,6 +79,7 @@ export const SKILLS = {
     fooled: 0.004,
     reload: 0.85,
     breath: true,
+    keyLag: 0.05,
     clever: 1,
   },
   spray: {
@@ -88,6 +93,7 @@ export const SKILLS = {
     fooled: 1,
     reload: 0,
     breath: false,
+    keyLag: 0,
     clever: 0,
     spray: true,
   },
@@ -114,6 +120,8 @@ export class Bot {
   private cooldown = 0;
   /** Eyes on the last shot, not yet looking for the next. */
   private looking = 0;
+  private held: Vec = { x: 0, y: 0 };
+  private nextPress = 0;
   private rng: () => number;
 
   constructor(
@@ -399,10 +407,17 @@ export class Bot {
     const dx = goal.x - run.aim.x;
     const dy = goal.y - run.aim.y;
     const close = Math.max(5, extents(t).rx * 0.35);
-    input.move = {
-      x: Math.abs(dx) > close ? Math.sign(dx) : 0,
-      y: Math.abs(dy) > close ? Math.sign(dy) : 0,
-    };
+    if (run.time >= this.nextPress) {
+      const want = {
+        x: Math.abs(dx) > close ? Math.sign(dx) : 0,
+        y: Math.abs(dy) > close ? Math.sign(dy) : 0,
+      };
+      // Nobody rolls straight from one arrow to its opposite.
+      const back = want.x * this.held.x < 0 || want.y * this.held.y < 0;
+      this.held = back ? { x: 0, y: 0 } : want;
+      this.nextPress = run.time + this.skill.keyLag;
+    }
+    input.move = this.held;
     input.breath = this.skill.breath && t.r < 24 && Math.hypot(dx, dy) < 40;
     const near = Math.hypot(dx, dy) < extents(t).rx * 0.8;
     if (
