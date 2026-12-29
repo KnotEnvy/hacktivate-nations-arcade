@@ -367,7 +367,11 @@ export interface RunStats {
   scrap: number;
 }
 
+/** What landed the last blow, so a lost run can say why. */
+export type HitCause = 'shot' | 'blast' | 'body' | 'hazard' | 'fall' | 'rising' | 'boss';
+
 export interface World {
+  lastHit: HitCause;
   stage: StageId;
   difficulty: DifficultyId;
   mode: ModeId;

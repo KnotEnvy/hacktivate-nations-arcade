@@ -181,7 +181,8 @@ function move(stage: StageDef, world: World, intent: Intent, dt: number): void {
   };
 
   // Down + jump on a one-way surface drops through it.
-  if (intent.jumpPressed && intent.aimY > 0 && p.onGround && p.groundId) {
+  const dropping = intent.jumpPressed && intent.aimY > 0 && p.onGround && p.groundId !== null;
+  if (dropping) {
     p.dropT = DROP_THROUGH_TIME;
     p.dropId = p.groundId;
     p.groundId = null;
@@ -234,7 +235,7 @@ function move(stage: StageDef, world: World, intent: Intent, dt: number): void {
     if (p.buffer > 0 && p.coyote > 0) {
       jump(def.jumpV);
       emit(world, 'jump', p.x, p.y);
-    } else if (intent.jumpPressed && !p.onGround && p.coyote <= 0 && p.airJumps > 0) {
+    } else if (intent.jumpPressed && !dropping && !p.onGround && p.coyote <= 0 && p.airJumps > 0) {
       p.airJumps--;
       jump(def.jumpV * 0.86);
       emit(world, 'airjump', p.x, p.y);
@@ -456,7 +457,7 @@ export function updatePlayer(
     if (world.peaceful) world.stats.damageTaken++;
     p.invuln = 0;
     returnToSafety(world);
-    hurtPlayer(world, 1, p.x - p.facing);
+    hurtPlayer(world, 1, p.x - p.facing, 'fall');
     p.vx = 0;
     p.vy = 0;
     p.invuln = 1.4;

@@ -17,7 +17,7 @@ import {
 export const gunship: BossSpec = {
   id: 'gunship',
   name: 'Harrier Gyro',
-  hp: 130,
+  hp: 210,
   phases: 2,
   build(world, b) {
     b.x = b.x1 - 140;
@@ -98,14 +98,14 @@ export const gunship: BossSpec = {
 export const warden: BossSpec = {
   id: 'warden',
   name: 'Warden Car',
-  hp: 300,
+  hp: 440,
   phases: 3,
   build(world, b) {
     b.x = b.x1 - 88;
     b.y = b.floorY;
     b.facing = -1;
-    addPart(world, b, 'turretTop', b.x1 - 190, b.floorY - 168, 46, 34, 55);
-    addPart(world, b, 'turretLow', b.x1 - 190, b.floorY - 36, 46, 34, 55);
+    addPart(world, b, 'turretTop', b.x1 - 190, b.floorY - 168, 46, 34, 75);
+    addPart(world, b, 'turretLow', b.x1 - 190, b.floorY - 36, 46, 34, 75);
     addPart(world, b, 'core', b.x1 - 178, b.floorY - 100, 46, 56);
     addPart(world, b, 'armour', b.x1 - 86, b.floorY - 100, 156, 200);
   },

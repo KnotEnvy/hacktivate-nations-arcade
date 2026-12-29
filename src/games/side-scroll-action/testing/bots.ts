@@ -340,14 +340,10 @@ export function fightBoss(
   const world = createWorld({
     stage: stageId,
     difficulty,
-    mode: 'score',
+    mode: 'rush',
+    arena: arenaIndex,
     loadout: { ...testLoadout(runner), ...loadout },
   });
-  STAGES[stageId].groups.forEach((g, i) => world.done.push(`group:${i}`));
-  STAGES[stageId].arenas.forEach((a, i) => {
-    if (i !== arenaIndex) world.done.push(`arena:${a.key}`);
-  });
-  Object.assign(world.player, { x: arena.x0 + 90, y: arena.floorY, safeX: arena.x0 + 90, safeY: arena.floorY });
   world.cam.x = arena.x0;
   world.pickups = [];
   let started = false;

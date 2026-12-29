@@ -34,8 +34,8 @@ export interface WorldOptions {
   assists?: { autoFire: boolean; extraHealth: boolean };
   seed?: number;
   peaceful?: boolean;
-  /** Start at the final arena (boss rush). */
-  bossOnly?: boolean;
+  /** Start at this arena with everything before it behind (boss rush). */
+  arena?: number;
   /** Carry health into the world (boss rush). */
   hp?: number;
 }
@@ -45,10 +45,9 @@ export function createWorld(options: WorldOptions): World {
   const assists = options.assists ?? { autoFire: false, extraHealth: false };
   const difficulty = DIFFICULTIES[options.difficulty];
   const maxHp = maxHealth(options.loadout, options.difficulty, assists.extraHealth);
-  const arena = stage.arenas[stage.arenas.length - 1];
-  const start = options.bossOnly
-    ? { x: arena.entry, y: arena.floorY }
-    : stage.spawn;
+  const arena = options.arena === undefined ? null : stage.arenas[options.arena];
+  // Just inside the gate, so the fight starts with footing under the runner.
+  const start = arena ? { x: arena.x0 + 90, y: arena.floorY } : stage.spawn;
   const player = createPlayer(options.loadout, start.x, start.y, maxHp);
   if (options.hp !== undefined) player.hp = clamp(options.hp, 1, maxHp);
 
@@ -96,13 +95,13 @@ export function createWorld(options: WorldOptions): World {
       scrap: 0,
     },
     bossDamageTaken: 0,
+    lastHit: 'body',
     status: 'playing',
     statusT: 0,
     events: [],
   };
 
-  if (options.bossOnly) {
-    // Everything before the arena is behind us.
+  if (arena) {
     stage.groups.forEach((g, i) => {
       if (g.at < arena.x1) world.done.push(`group:${i}`);
     });
@@ -110,7 +109,7 @@ export function createWorld(options: WorldOptions): World {
       if (a !== arena) world.done.push(`arena:${a.key}`);
     }
   }
-  placePickups(stage, world, options.bossOnly ? arena.x0 : 0);
+  placePickups(stage, world, arena ? arena.x0 : 0);
   snapCamera(stage, world);
   return world;
 }
@@ -272,7 +271,7 @@ function closeArena(stage: StageDef, world: World): void {
   const arena = stage.arenas.find(a => a.x0 === world.lock!.x0)!;
   world.done.push(`arena:${arena.key}`);
   world.lock = null;
-  if (FINAL_BOSSES.includes(arena.boss)) {
+  if (world.mode === 'rush' || FINAL_BOSSES.includes(arena.boss)) {
     world.status = 'cleared';
     world.statusT = 0;
     world.player.invuln = 5;
@@ -334,7 +333,7 @@ function updateHazards(stage: StageDef, world: World): void {
     p.invuln = 0;
     if (hazard.kind === 'rising') {
       // The climb restarts from the foot of the shaft.
-      hurtPlayer(world, 1, p.x);
+      hurtPlayer(world, 1, p.x, 'rising');
       if (!p.dead) {
         const cp = stage.checkpoints[world.checkpoint];
         p.safeX = cp.x;
@@ -343,12 +342,12 @@ function updateHazards(stage: StageDef, world: World): void {
         returnToSafety(world);
       }
     } else {
-      hurtPlayer(world, 1, p.x - p.facing);
+      hurtPlayer(world, 1, p.x - p.facing, 'hazard');
       if (!p.dead) returnToSafety(world);
     }
     p.invuln = 1.4;
   } else {
-    hurtPlayer(world, 1, hazard.x + hazard.w / 2);
+    hurtPlayer(world, 1, hazard.x + hazard.w / 2, 'hazard');
   }
 }
 

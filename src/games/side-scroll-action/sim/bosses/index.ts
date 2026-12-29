@@ -171,7 +171,7 @@ export function updateBoss(stage: StageDef, world: World, dt: number): void {
   const core = { x: body.x + 3, y: body.y + 3, w: body.w - 6, h: body.h - 4 };
   for (const p of b.parts) {
     if (p.solid && !p.dead && overlaps(core, partRect(p))) {
-      hurtPlayer(world, 1, p.x);
+      hurtPlayer(world, 1, p.x, 'boss');
     }
   }
 }

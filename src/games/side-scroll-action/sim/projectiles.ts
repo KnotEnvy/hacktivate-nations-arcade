@@ -189,7 +189,7 @@ export function updateBullets(
           b.hits.push(-1);
           world.stats.dashThroughs++;
         }
-      } else if (hurtPlayer(world, b.dmg, prevX)) {
+      } else if (hurtPlayer(world, b.dmg, prevX, 'shot')) {
         if (b.kind !== 'flame') b.life = 0;
       }
     }
@@ -215,7 +215,7 @@ export function updateZones(world: World, dt: number): void {
     z.x += z.vx * dt;
     z.y += z.vy * dt;
     if (z.dmg > 0 && overlaps(core, z)) {
-      hurtPlayer(world, z.dmg, z.x + z.w / 2);
+      hurtPlayer(world, z.dmg, z.x + z.w / 2, 'blast');
     }
   }
   world.zones = world.zones.filter(z => z.warn > 0 || z.live > 0);

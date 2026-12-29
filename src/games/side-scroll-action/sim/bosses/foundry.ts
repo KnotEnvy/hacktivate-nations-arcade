@@ -16,7 +16,7 @@ import {
 export const ladle: BossSpec = {
   id: 'ladle',
   name: 'Iron Ladle',
-  hp: 140,
+  hp: 230,
   phases: 2,
   build(world, b) {
     b.x = b.x1 - 200;
@@ -95,7 +95,7 @@ export const ladle: BossSpec = {
 export const crucible: BossSpec = {
   id: 'crucible',
   name: 'The Crucible',
-  hp: 320,
+  hp: 500,
   phases: 3,
   build(world, b) {
     b.x = b.x1 - 108;

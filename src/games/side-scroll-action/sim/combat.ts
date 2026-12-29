@@ -2,7 +2,7 @@ import { COMBO_WINDOW, HURT_INVULN } from '../core/constants';
 import { DIFFICULTIES } from '../meta/runners';
 import { FOES } from './foeStats';
 import { emit, random } from './util';
-import type { BossPart, Enemy, Rect, World } from './types';
+import type { BossPart, Enemy, Rect, World, HitCause } from './types';
 
 export type DamageKind =
   | 'bullet'
@@ -213,11 +213,17 @@ export function damageTarget(
 /**
  * One blow to the player. Dashing and the flicker after a hit both protect.
  */
-export function hurtPlayer(world: World, amount: number, fromX: number): boolean {
+export function hurtPlayer(
+  world: World,
+  amount: number,
+  fromX: number,
+  cause: HitCause = 'body'
+): boolean {
   const p = world.player;
   if (p.dead || p.invuln > 0 || world.peaceful || world.status !== 'playing') {
     return false;
   }
+  world.lastHit = cause;
   p.hp -= amount;
   p.invuln = HURT_INVULN;
   p.hurtT = 0.22;
