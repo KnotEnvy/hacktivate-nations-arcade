@@ -1,7 +1,8 @@
 // Everything that moves: drawn onto the phosphor so it leaves a trace.
 import { MINE, MOTHERSHIP, POWERS, SHIP, VIEW, WELL } from '../data/constants';
+import { WARN_AT } from '../sim/camper';
 import { nodeAt } from '../sim/hazards';
-import type { Drop, Mine, Rock, Saucer, Ship } from '../sim/types';
+import type { Drop, Incoming, Mine, Rock, Saucer, Ship } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Beam, Point } from './beam';
 import { INK } from './palette';
@@ -29,7 +30,72 @@ function outline(rock: Rock): Point[] {
   });
 }
 
-function drawRock(beam: Beam, rock: Rock): void {
+/** The mark that sets an elite rock apart, whatever its colour. */
+function drawTrait(beam: Beam, rock: Rock, w: World, time: number): void {
+  const r = rock.r;
+  if (rock.trait === 'volatile') {
+    // a throbbing core with four spokes
+    const core = r * (0.34 + Math.sin(time * 9) * 0.07);
+    beam.circle(rock.x, rock.y, core, INK.mine, 2.2);
+    for (let i = 0; i < 4; i++) {
+      beam.shape(
+        [
+          [core + 3, 0],
+          [r * 0.68, 0],
+        ],
+        rock.x,
+        rock.y,
+        rock.angle + (i * Math.PI) / 2,
+        INK.mine,
+        false,
+        2
+      );
+    }
+    return;
+  }
+  // an eye that watches the ship, and a brow pointing at it
+  const a = Math.atan2(w.ship.y - rock.y, w.ship.x - rock.x);
+  beam.circle(rock.x, rock.y, r * 0.3, INK.foe, 2);
+  beam.circle(
+    rock.x + Math.cos(a) * r * 0.14,
+    rock.y + Math.sin(a) * r * 0.14,
+    r * 0.09,
+    INK.foe,
+    2.4
+  );
+  beam.shape(
+    [
+      [r * 0.46, -r * 0.24],
+      [r * 0.7, 0],
+      [r * 0.46, r * 0.24],
+    ],
+    rock.x,
+    rock.y,
+    a,
+    INK.foe,
+    false,
+    2
+  );
+}
+
+function drawRock(beam: Beam, rock: Rock, w: World, time: number): void {
+  // fading in: thin, faint and harmless
+  if (rock.birth > 0) {
+    const alpha = 0.2 + Math.max(0, 0.9 - rock.birth) * 0.5;
+    beam.shape(
+      outline(rock),
+      rock.x,
+      rock.y,
+      rock.angle,
+      INK.rock,
+      true,
+      1,
+      1,
+      alpha
+    );
+    return;
+  }
+  if (rock.trait !== 'plain') drawTrait(beam, rock, w, time);
   const color =
     rock.flash > BLINK
       ? '#ffffff'
@@ -93,7 +159,7 @@ function drawRock(beam: Beam, rock: Rock): void {
     }
     return;
   }
-  if (rock.size === 'large') {
+  if (rock.size === 'large' && rock.trait === 'plain') {
     // a crater, so big rocks read as solid
     const c = points[0];
     beam.shape(
@@ -179,8 +245,10 @@ function drawSaucer(beam: Beam, s: Saucer): void {
     }
   }
   if (s.kind === 'thief' && s.loot) {
-    beam.text(POWERS[s.loot].letter, s.x, s.y, 11, INK.power);
+    beam.text(POWERS[s.loot].letter, s.x, s.y - 28, 20, INK.power);
   }
+  // a stalker wears a second ring
+  if (s.stalker) beam.circle(s.x, s.y, s.r + 7, INK.foe, 1.4);
   if (s.telegraph > 0) {
     beam.circle(
       s.x,
@@ -318,8 +386,8 @@ function drawDrop(beam: Beam, d: Drop): void {
   // the last three seconds blink
   if (d.life < 3 && Math.floor(d.life * 8) % 2) return;
   const bob = 1 + Math.sin(d.t * 5) * 0.08;
-  beam.shape(hexagon(14), d.x, d.y, 0, INK.power, true, 1.7, bob);
-  beam.text(POWERS[d.kind].letter, d.x, d.y, 11, INK.text);
+  beam.shape(hexagon(19), d.x, d.y, 0, INK.power, true, 1.7, bob);
+  beam.text(POWERS[d.kind].letter, d.x, d.y, 20, INK.text);
 }
 
 function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
@@ -384,14 +452,57 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
   }
 }
 
+/** Chevrons at the edge, a beat before something comes through it. */
+function drawIncoming(beam: Beam, i: Incoming, time: number): void {
+  if (Math.floor(time * 8) % 2) return;
+  const dir = i.left ? 1 : -1;
+  const edge = i.left ? 6 : VIEW.w - 6;
+  const color = i.what === 'meteor' ? INK.rock : INK.saucer;
+  for (let n = 0; n < 2; n++) {
+    const x = edge + dir * n * 12;
+    beam.line(
+      [
+        [x, i.y - 13],
+        [x + dir * 11, i.y],
+        [x, i.y + 13],
+      ],
+      color,
+      false,
+      2.4
+    );
+  }
+  if (i.what === 'meteor') return;
+  for (const run of SAUCER_LINES[i.what]) {
+    beam.shape(run, edge + dir * 52, i.y, 0, color, false, 1.2, 0.8, 0.7);
+  }
+}
+
+/** A ring that closes on a ship that has stayed put too long. */
+function drawLoiter(beam: Beam, w: World): void {
+  const k = w.loitering;
+  if (k < WARN_AT || !w.ship.alive) return;
+  const r = 24 + (1 - k) * 110;
+  for (let i = 0; i < 12; i++) {
+    beam.ctx.beginPath();
+    beam.ctx.arc(
+      w.ship.x,
+      w.ship.y,
+      r,
+      (i / 12) * Math.PI * 2,
+      ((i + 0.55) / 12) * Math.PI * 2
+    );
+    beam.ink(INK.foe, 1.8, 0.9);
+  }
+}
+
 export function drawScene(beam: Beam, w: World, time: number): void {
   drawWell(beam, w);
   for (const rock of w.rocks) {
-    drawRock(beam, rock);
+    drawRock(beam, rock, w, time);
     // the wrap seam: show the part that is already on the far side
     if (rock.meteor) continue;
     const ox = rock.x < rock.r ? VIEW.w + rock.r * 2 : 0;
-    if (ox) drawRock(beam, { ...rock, x: rock.x + ox });
+    if (ox) drawRock(beam, { ...rock, x: rock.x + ox }, w, time);
   }
   for (const mine of w.mines) drawMine(beam, mine);
   drawMothership(beam, w, time);
@@ -423,5 +534,7 @@ export function drawScene(beam: Beam, w: World, time: number): void {
       2
     );
   }
+  for (const i of w.incoming) drawIncoming(beam, i, time);
+  drawLoiter(beam, w);
   drawShip(beam, w, w.ship, time);
 }

@@ -111,6 +111,8 @@ const extra = notes([392, 523, 659, 1047], 0.09, 0.24);
 const cleared = notes([330, 494, 660], 0.11);
 const fitted = notes([523, 784, 1175], 0.06, 0.22);
 const armed = notes([1320, 1320], 0.12, 0.14);
+const inbound = notes([587, 880], 0.09, 0.13);
+const found = notes([987, 740, 987, 740], 0.09, 0.2);
 const deflected = notes([1568, 2093], 0.03, 0.2);
 const select = notes([880], 0, 0.12);
 
@@ -188,6 +190,12 @@ export class Sound {
 
   event(event: GameEvent): void {
     switch (event.type) {
+      case 'incoming':
+        this.play(inbound, { pan: pan(event.x) });
+        break;
+      case 'camper':
+        this.play(found);
+        break;
       case 'fire':
         this.play(shot, { volume: 0.7 });
         break;

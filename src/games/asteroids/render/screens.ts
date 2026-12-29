@@ -34,7 +34,7 @@ export function drawRefit(
   ctx.fillStyle = 'rgba(1, 6, 4, 0.95)';
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   ctx.restore();
-  beam.text(`SECTOR ${w.wave} CLEAR`, 400, 92, 20, INK.dim);
+  beam.text(`SECTOR ${w.wave} CLEAR`, 400, 92, 22, INK.dim);
   beam.text('CHOOSE A REFIT', 400, 134, 34, INK.text);
 
   cardRects.forEach((r, i) => {
@@ -52,31 +52,31 @@ export function drawRefit(
     // every word fits its card, at the largest size that allows it
     const fit = (text: string, size: number) =>
       Math.min(size, (r.w - 28) / text.length);
-    const big = touch ? 24 : 21;
-    const small = touch ? 18 : 15;
+    const big = 24;
+    const small = 20;
     const words = def.name.split(' ');
     words.forEach((word, n) => {
       const y = r.y + 148 + (n - (words.length - 1) / 2) * 30;
       beam.text(word, cx, y, fit(word, big), INK.text);
     });
     def.lines.forEach((line, n) => {
-      beam.text(line, cx, r.y + 204 + n * 24, fit(line, small), INK.dim);
+      beam.text(line, cx, r.y + 200 + n * 25, fit(line, small), INK.dim);
     });
     if (def.max < 99) {
       const level = w.upgrades[def.id];
       for (let n = 0; n < def.max; n++) {
         const x = cx - (def.max - 1) * 11 + n * 22;
-        beam.circle(x, r.y + 260, n < level ? 3 : 6, color, n < level ? 3 : 1);
+        beam.circle(x, r.y + 276, n < level ? 3 : 6, color, n < level ? 3 : 1);
       }
     }
-    beam.text(String(i + 1), cx, r.y + r.h + 26, 18, color);
+    beam.text(String(i + 1), cx, r.y + r.h + 26, 22, color);
   });
 
   beam.text(
     touch ? 'TAP A CARD' : 'PRESS 1 2 3, OR ARROWS AND SPACE',
     400,
     548,
-    touch ? 24 : 18,
+    touch ? 24 : 20,
     ready ? INK.text : INK.dim
   );
 }
@@ -95,8 +95,8 @@ export function drawEnd(beam: Beam, w: World, aborted: boolean): void {
   ];
   rows.forEach(([label, value], i) => {
     const y = 216 + i * 40;
-    beam.text(label, 190, y, 20, INK.dim, 'left');
-    beam.text(value, 610, y, 20, INK.text, 'right');
+    beam.text(label, 180, y, 22, INK.dim, 'left');
+    beam.text(value, 620, y, 22, INK.text, 'right');
   });
   box(beam, { x: 130, y: 60, w: 540, h: 350 }, INK.rock, 1.2);
 }
