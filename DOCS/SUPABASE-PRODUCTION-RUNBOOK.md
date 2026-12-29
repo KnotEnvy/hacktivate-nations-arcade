@@ -2,7 +2,9 @@
 
 Last updated: July 15, 2026
 
-Use this when promoting or verifying the current trusted progression work against a real Supabase project before signed-in testing or deployment.
+Use this when promoting or verifying the current trusted progression work before signed-in testing or deployment.
+
+> **Data safety:** `supabase/001_init.sql` drops the existing arcade tables, including player progression, wallets, scores and saves. Use it only for a new empty project. Never rerun it to troubleshoot an existing database. A Git backup is not a database backup.
 
 ## What Changed
 
@@ -111,6 +113,8 @@ limit 5;
 
 After the SQL is applied:
 
+For a development or QA signed-in pass, identify a disposable Supabase project and dedicated QA account first. Do not fall back to a production database; if an isolated target is unavailable, record signed-in testing as blocked. The Playwright smoke suite accepts an unconfigured-auth screen, so a passing smoke test alone does not verify authenticated gameplay or persistence. Confirm one real game completion persists after reload and awards credit exactly once.
+
 1. Set local or deployment env vars for the target project
 2. Run:
 
@@ -138,7 +142,7 @@ npm run build
 - `Could not find the function public.claim_trusted_challenge(...)` or `public.apply_trusted_unlock_purchase(...)`
   - `supabase/003_lock_down_progression.sql` has not been applied, or the PostgREST schema cache has not refreshed.
 - `Failed to commit trusted game session atomically: column reference "balance" is ambiguous`
-  - The target project is still running an older version of `supabase/001_init.sql`; reapply the latest file.
+  - The deployed function may be stale or have ambiguous column references. **Never rerun `supabase/001_init.sql` on an existing database.** Inspect the deployed function definition read-only and compare it with the corrected source. Validate a targeted, non-destructive function migration on a disposable Supabase project; obtain separate approval and verify a database backup before applying any production change.
 - Type errors around missing RPC names or arg shapes
   - `src/lib/supabase.types.ts` is stale.
 - Signed-in sessions replay but balance, achievements, challenges, and leaderboards do not move together
