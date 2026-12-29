@@ -1,6 +1,8 @@
 // What survives between visits. The parser trusts nothing: a damaged field
 // falls back to its default and a broken farm is dropped, never thrown on.
 
+import { owedTotals, readOwed } from '@/games/shared/save/purse';
+import type { Earning } from '@/lib/earnings';
 import { CROP_IDS } from '../content/crops';
 import {
   ANIMAL_IDS,
@@ -40,6 +42,8 @@ export interface SaveData {
   farms: Record<ModeId, Farm | null>;
   /** Score earned and not yet banked by a finished run. */
   unpaid: number;
+  /** The same score, visit by visit, so no copy of this save is paid twice. */
+  owed: Earning[];
   taught: boolean;
   life: Life;
 }
@@ -62,6 +66,7 @@ export const emptySave = (): SaveData => ({
   version: 1,
   farms: { campaign: null, endless: null, challenge: null },
   unpaid: 0,
+  owed: [],
   taught: false,
   life: emptyLife(),
 });
@@ -279,6 +284,8 @@ export function parseFarm(raw: unknown): Farm | null {
   };
 }
 
+const MAX_UNPAID = 2_000_000;
+
 export function parseSave(raw: unknown): SaveData {
   const s = obj(raw);
   if (s.version !== 1) return emptySave();
@@ -292,6 +299,7 @@ export function parseSave(raw: unknown): SaveData {
     }
   };
   const life = obj(s.life);
+  const owed = readOwed(s.owed, int(s.unpaid, 0, 0, MAX_UNPAID));
   return {
     version: 1,
     farms: {
@@ -299,7 +307,8 @@ export function parseSave(raw: unknown): SaveData {
       endless: slot('endless'),
       challenge: slot('challenge'),
     },
-    unpaid: int(s.unpaid, 0, 0, 2_000_000),
+    unpaid: Math.min(MAX_UNPAID, owedTotals(owed).score),
+    owed,
     taught: bool(s.taught),
     life: {
       ...record(

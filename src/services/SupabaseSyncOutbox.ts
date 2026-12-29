@@ -11,6 +11,7 @@ import {
   removeDevice,
   writeDevice,
 } from '@/lib/deviceStorage';
+import type { Earning } from '@/lib/earnings';
 import type {
   PlayerStateUpsertInput,
   ProfileUpsertInput,
@@ -51,6 +52,7 @@ export type OutboxOperation =
           timePlayedMs: number;
           metrics?: TrustedSessionMetrics;
           clientMutationId: string;
+          earnings?: Earning[];
         };
       }
   | {

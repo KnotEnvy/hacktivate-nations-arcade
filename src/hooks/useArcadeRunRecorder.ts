@@ -72,6 +72,7 @@ const buildRun = (
   metrics: collectSessionMetrics(gameId, data, tracked),
   clientMutationId,
   finishedAt,
+  ...(data.earnings && { earnings: data.earnings }),
 });
 
 export function useArcadeRunRecorder({
@@ -240,6 +241,10 @@ export function useArcadeRunRecorder({
       if (result.rewardsHeld) {
         setProblem(
           'Your run is saved. Its bonus rewards are on hold while the arcade is updated, and will be paid after a later run.'
+        );
+      } else if (result.alreadyPaid) {
+        setProblem(
+          'Your run is saved. Some of it was already paid from another copy of this save, so only the rest was paid.'
         );
       } else if (result.challengesClosed) {
         setProblem(

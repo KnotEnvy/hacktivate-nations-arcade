@@ -6,7 +6,7 @@
 
 1. Confirm which project you are connected to, get the owner's approval, and verify a database backup.
 2. Try the change on a disposable project first.
-3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006` and `007` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them.
+3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006`, `007` and `008` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them.
 4. Run the permission check below.
 
 `005` (rewards, XP, unlock fix) keeps all data and is safe to run again. Run it again after any rerun of `003` or `004`, which restore older functions.
@@ -43,6 +43,28 @@ commit;
 
 `007` keeps all data, is safe to run again, and may be applied before or after the code. It adds `leaderboard_scores.arrival` (`live` for a score sent as the run ended, `late` for one from the offline queue, empty for older rows) and two server-only functions: `assign_daily_challenges`, which locks the account so two first logins store one set, and `commit_arcade_session_checked`, which labels a run's scores. Without it the app works the same, except that new scores are not labelled. It needs `005`. No score is hidden either way.
 
+### Earnings paid once (`008`)
+
+Sim Farm and Block Defense keep unpaid earnings in the save, so an older copy of a save can bring back earnings that were already paid. `008` lets the server remember what it has paid. It needs `005`, changes no existing row, deletes nothing and is safe to run again. It adds the table `paid_earnings`, which only the server can read or write, and the server-only function `commit_arcade_session_paid`, which records a run and what it was paid for in one step.
+
+**Apply `008` before deploying the code.** It works with either release, but runs paid before it is applied are not remembered: a copy that still holds them can pay them once more. Without it, runs are saved and paid as before, and the server log asks for it.
+
+To give a player an older save back (see `006`), change nothing here: what it was already paid stays paid. If you restore `paid_earnings` from a backup, restore the whole database with it, or earnings paid since then can be paid again.
+
+To undo it, run this. Export `paid_earnings` first: without it, old copies can be paid again.
+
+```sql
+-- Undo 008
+begin;
+drop function if exists public.commit_arcade_session_paid(
+  uuid, text, integer, text, integer, integer, integer, integer, integer, integer,
+  jsonb, jsonb, jsonb, jsonb, text, jsonb
+);
+drop table if exists public.paid_earnings;
+notify pgrst, 'reload schema';
+commit;
+```
+
 ### When a part is missing
 
 If the database lacks something the code needs, the server log says `[progression] ACTION NEEDED` and names the migration. Nothing is dropped: runs stay queued in the player's browser, or their bonus rewards are held. To see who is owed:
@@ -68,7 +90,7 @@ from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prosecdef order by 1;
 ```
 
-Expect twelve rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (ten before `007`). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
+Expect thirteen rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_arcade_session_paid`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (twelve before `008`, ten before `007`). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
 
 ## Deploying
 

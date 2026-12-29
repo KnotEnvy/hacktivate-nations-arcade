@@ -1,4 +1,5 @@
 import type { SupabaseClient, PostgrestError } from '@supabase/supabase-js';
+import type { Earning } from '@/lib/earnings';
 import type { Database, Json } from '@/lib/supabase.types';
 import { createSupabaseAccessTokenClient } from '@/lib/supabase';
 import { MAX_TRUSTED_TIME_PLAYED_MS } from '@/lib/trustedProgression';
@@ -96,6 +97,8 @@ export interface TrustedGameSessionInput extends LeaderboardScoreInput {
   clientMutationId?: string;
   /** When the run ended, by this browser's clock: tells how long it queued. */
   finishedAt?: number;
+  /** What the score was made of, if it waited in a save. */
+  earnings?: Earning[];
 }
 
 /** One stored cloud save. The last two are absent before migration 006. */
@@ -124,6 +127,8 @@ export interface TrustedWalletMutationResult {
   rewardsHeld?: boolean;
   /** Played on an earlier day: paid, but counted toward no daily challenge. */
   challengesClosed?: boolean;
+  /** Part of the score was paid before, from another copy of the save. */
+  alreadyPaid?: boolean;
   challenges?: Array<{ challengeId: string; progress: number; completed: boolean }>;
   challengeRewards?: Array<{ challengeId: string; title: string; reward: number }>;
   diagnostics?: {
@@ -541,6 +546,7 @@ export class SupabaseArcadeService {
         timePlayedMs: Math.min(input.timePlayedMs, MAX_TRUSTED_TIME_PLAYED_MS),
         metrics: input.metrics ?? {},
         clientMutationId: input.clientMutationId,
+        earnings: input.earnings,
         // Both times are this browser's, so a wrong clock does not matter.
         queuedMs:
           input.finishedAt === undefined ? undefined : Math.max(0, Date.now() - input.finishedAt),

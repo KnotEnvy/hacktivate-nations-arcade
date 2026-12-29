@@ -1,6 +1,7 @@
 // Progress across sheets: what is saved, what a sheet was worth and what a run
 // may bank. No drawing and no input, so tests can play it straight.
 
+import { earn, newVisit } from '@/games/shared/save/purse';
 import { BLUEPRINTS, type BlueprintId } from '../content/blueprints';
 import { MAPS, mapIndex } from '../content/maps';
 import { freeStars, openMaps, packRun, unpackRun, type SaveData } from './save';
@@ -25,6 +26,8 @@ export interface SheetResult {
 
 export class Campaign {
   save: SaveData;
+  /** Names what is earned from here on (see purse.ts). */
+  private visit = newVisit();
 
   constructor(private readonly store: Store) {
     this.save = store.load();
@@ -32,6 +35,7 @@ export class Campaign {
 
   reload(): void {
     this.save = this.store.load();
+    this.visit = newVisit();
   }
 
   persist(): void {
@@ -121,6 +125,12 @@ export class Campaign {
     return world.phase === 'won' ? world.wave + 1 : world.wave;
   }
 
+  private owe(score: number, stars: number): void {
+    this.save.unpaid += score;
+    this.save.unpaidStars += stars;
+    earn(this.save.owed, this.visit, score, stars);
+  }
+
   /** Credit improvement over this sheet's best, never the same ground twice. */
   private credit(world: World, stars: number): number {
     const id = MAPS[world.mapIndex].id;
@@ -132,7 +142,7 @@ export class Campaign {
       if (beyond <= row[d]) return 0;
       const gained = endlessPoints(d, beyond) - endlessPoints(d, row[d]);
       row[d] = beyond;
-      this.save.unpaid += gained;
+      this.owe(gained, 0);
       return gained;
     }
     const row = (this.save.best[id] ??= [0, 0, 0]);
@@ -140,7 +150,7 @@ export class Campaign {
     if (points <= row[d]) return 0;
     const gained = points - row[d];
     row[d] = points;
-    this.save.unpaid += gained;
+    this.owe(gained, 0);
     return gained;
   }
 
@@ -164,7 +174,7 @@ export class Campaign {
       const row = (this.save.stars[id] ??= [0, 0, 0]);
       newStars = Math.max(0, stars - row[world.difficulty]);
       row[world.difficulty] = Math.max(row[world.difficulty], stars);
-      this.save.unpaidStars += newStars;
+      this.owe(0, newStars);
       if (world.keepHp >= world.keepMax) this.save.flawless++;
     }
     this.save.run = null;
@@ -203,6 +213,8 @@ export class Campaign {
     const paid = { score: this.save.unpaid, pickups: this.save.unpaidStars };
     this.save.unpaid = 0;
     this.save.unpaidStars = 0;
+    this.save.owed = [];
+    this.visit = newVisit();
     this.persist();
     return paid;
   }
