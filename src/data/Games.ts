@@ -119,13 +119,13 @@ export const AVAILABLE_GAMES: GameManifest[] = [
     id: 'mini-golf',
     title: 'Mini Golf',
     thumbnail: '/games/mini-golf/mini-golf-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 90,
     tier: 1,
     category: 'Sports',
     tagline: 'Nine holes, one perfect line',
     description:
-      'Master 9 holes of challenging mini golf! Avoid hazards, beat par, and sink that hole-in-one!',
+      'Nine tabletop holes with moving windmills, bridges and a second way round. Pull back, aim and beat par.',
   },
   {
     id: 'bubble',
@@ -145,13 +145,13 @@ export const AVAILABLE_GAMES: GameManifest[] = [
     id: 'bowling',
     title: 'Retro Strike',
     thumbnail: '/games/bowling/bowling-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 100,
     tier: 2,
     category: 'Sports',
     tagline: 'Ten frames of pin physics',
     description:
-      'Master the lanes with physics-based bowling! Features realistic pin action, oil patterns, and classic 10-frame scoring.',
+      'Hook the ball through the oil and watch the pins fly. Bowl ten frames, beat six league rivals or clear the trick shots.',
   },
   {
     id: 'space',
