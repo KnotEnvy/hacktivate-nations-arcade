@@ -17,7 +17,7 @@ import { AudioSettings } from '@/components/arcade/AudioSettings';
 import { HubHeader } from '@/components/arcade/HubHeader';
 import { ThemedGameCanvas } from '@/components/arcade/ThemedGameCanvas';
 import { AVAILABLE_GAMES } from '@/data/Games';
-import { getGameDefinition } from '@/games/definitions';
+import { GAME_DEFINITIONS, getGameDefinition } from '@/games/definitions';
 import { gameLoader } from '@/games/registry';
 import { TIER_LABELS } from '@/lib/constants';
 import type { GameModule, GameScore } from '@/lib/types';
@@ -49,6 +49,24 @@ declare global {
 
 const noop = () => {};
 const goTo = (query: string) => window.location.assign(`/dev/play${query}`);
+
+/** `?pad=1` gives any game the shell's touch pad, to check that layout. */
+const forceTouchPad = (id: string) => {
+  const definition = GAME_DEFINITIONS[id];
+  if (!definition) return;
+  GAME_DEFINITIONS[id] = {
+    ...definition,
+    touch: {
+      stick: 'full',
+      buttons: [
+        { code: 'Space', label: 'Jump' },
+        { code: 'KeyX', label: 'Act' },
+        { code: 'KeyZ', label: 'Alt' },
+        { code: 'KeyC', label: 'Swap' },
+      ],
+    },
+  };
+};
 
 function Picker({ missing }: { missing: string | null }) {
   const registered = new Set(gameLoader.getAvailableGames());
@@ -275,11 +293,13 @@ export default function DevPlay() {
   const [picker, setPicker] = useState<{ missing: string | null } | null>(null);
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('game');
+    const query = new URLSearchParams(window.location.search);
+    const id = query.get('game');
     if (!id || !gameLoader.getAvailableGames().includes(id)) {
       setPicker({ missing: id });
       return;
     }
+    if (query.get('pad') === '1') forceTouchPad(id);
     let cancelled = false;
     void gameLoader.loadGame(id).then(game => {
       if (cancelled) return;
