@@ -299,13 +299,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'battle-arena',
     title: 'Battle Arena',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard'],
+    thumbnail: '/games/battle-arena/battle-arena-thumb.png',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 260,
     tier: 4,
     category: 'Action',
     tagline: 'Last fighter standing',
-    description: 'Coming soon!',
+    description:
+      'Six fighters, one ring that keeps closing. Read the rivals, win the crowd and be the last one standing.',
   },
   {
     id: 'puzzle-rpg',
