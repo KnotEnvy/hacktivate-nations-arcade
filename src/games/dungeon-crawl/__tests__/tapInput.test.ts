@@ -1,3 +1,6 @@
+import { OVERLAY } from '../data/constants';
+import { RecapFlow } from '../progression/RecapFlow';
+import { offscreenThreats, somethingUnder, type WorldView } from '../rendering/sightlines';
 import { UiHits } from '../ui/hits';
 import { TapInput } from '../ui/tapInput';
 
@@ -57,4 +60,51 @@ it('reports a short press as a tap and a long one as nothing', () => {
   for (let i = 0; i < 60; i++) t.frame();
   t.lift();
   expect(t.frame()).toBeNull();
+});
+
+it('does not turn the recap page under a finger that is still holding retire', () => {
+  let held = true;
+  let ended = 0;
+  let retired = 0;
+  const recap = new RecapFlow({
+    input: () => ({ isKeyPressed: (code: string) => held && code === 'KeyR' }) as never,
+    confirmWas: () => false,
+    progression: () => ({ hasCharacter: () => true, retire: () => retired++ }) as never,
+    playSound: () => {},
+    endGame: () => ended++,
+  });
+  recap.timer = OVERLAY.RECAP_AUTO_DISMISS - 0.5; // read to the last moment, then decided
+  recap.update(1);
+  expect(ended).toBe(0);
+  recap.update(1);
+  expect(retired).toBe(1);
+  held = false;
+  recap.update(0.1);
+  expect(ended).toBe(1);
+});
+
+it('flags a shot readied off-screen at the edge, and leaves what is in view alone', () => {
+  const world: WorldView = {
+    camX: 0,
+    camY: 0,
+    zoom: 1.25,
+    hero: { x: 320, y: 240 },
+    enemies: [
+      { x: 320, y: 100, alive: true, windup: 0.3 }, // in view
+      { x: 900, y: 240, alive: true, windup: 0.3 }, // off to the right
+      { x: 320, y: 900, alive: true, windup: 0 }, // off, but idle
+    ],
+    boss: null,
+    projectiles: [
+      { x: 320, y: 600, vx: 0, vy: -185, kind: 'bolt', alive: true }, // coming
+      { x: 320, y: 600, vx: 0, vy: 185, kind: 'bolt', alive: true }, // leaving
+    ],
+    things: [],
+  };
+  expect(offscreenThreats(world)).toEqual([
+    { x: 776, y: 300, kind: 'windup' },
+    { x: 400, y: 516, kind: 'bolt' }, // held above the action slots
+  ]);
+  expect(somethingUnder(world, 380, 280, 40, 40)).toBe(true); // the hero
+  expect(somethingUnder(world, 10, 538, 420, 54)).toBe(false);
 });

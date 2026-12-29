@@ -10,6 +10,7 @@ import type { ShopProduct } from '../dungeon/DungeonGenerator';
 import { bar, frame, label, measure, wrap, font } from '../ui/draw';
 import type { UiHits } from '../ui/hits';
 import { drawIcon } from '../ui/icons';
+import { drawThreats, somethingUnder, WorldView } from './sightlines';
 
 export interface HudState {
   score: number;
@@ -41,6 +42,8 @@ export interface HudState {
   gameTime: number;
   /** Comfort setting: no strobing. */
   steady: boolean;
+  /** What the camera shows, so the chrome can stay out of its way. */
+  world: WorldView;
 }
 
 interface Slot {
@@ -54,18 +57,28 @@ interface Slot {
 }
 
 const PANEL = { x: 8, y: 8, w: 264, h: 116 } as const;
-const SLOT = { size: 54, gap: 6, y: 538 } as const;
+const SLOT = { size: 54, gap: 6, y: 538, covered: 0.35 } as const;
 const BUFF_COLORS: Record<PotionBuff, string> = {
   haste: PALETTE.potion,
   strength: PALETTE.ember,
   stoneskin: '#9aa5b5',
 };
 
+/** Messages are written with key names; a finger gets the button to tap. */
+function forTouch(text: string): string {
+  return text
+    .replace(/press E/g, 'tap USE')
+    .replace(/press F/g, 'tap the scroll slot')
+    .replace('I TO EQUIP', 'TAP THE BAG');
+}
+
 export class HudRenderer {
   renderHud(ctx: CanvasRenderingContext2D, hits: UiHits, s: HudState): void {
     this.vignette(ctx, s);
     const classDef = s.classId ? CLASSES[s.classId] : null;
-    frame(ctx, PANEL.x, PANEL.y, PANEL.w, PANEL.h, PALETTE.hudBorder, 'rgba(10, 7, 5, 0.84)');
+    // Only the backing thins: hit points stay as readable as ever.
+    const covered = somethingUnder(s.world, PANEL.x, PANEL.y, PANEL.w, PANEL.h);
+    frame(ctx, PANEL.x, PANEL.y, PANEL.w, PANEL.h, PALETTE.hudBorder, `rgba(10, 7, 5, ${covered ? 0.4 : 0.84})`);
 
     const bloodied = s.hp > 0 && s.hp <= s.maxHp * PLAYER.LOW_HP_FRAC;
     const beat = bloodied && !s.steady ? 0.65 + 0.35 * Math.sin(s.gameTime * 6) : 1;
@@ -96,6 +109,7 @@ export class HudRenderer {
 
     this.statusStrip(ctx, s);
     this.slots(ctx, hits, s);
+    drawThreats(ctx, s.world);
   }
 
   private vignette(ctx: CanvasRenderingContext2D, s: HudState): void {
@@ -189,6 +203,9 @@ export class HudRenderer {
       });
       slots.push({ code: 'Tab', key: 'TAB', icon: 'book', color: PALETTE.textWarm, frac: 0 });
     }
+    const wide = slots.length * (SLOT.size + SLOT.gap);
+    const covered = somethingUnder(s.world, 10, SLOT.y, wide, SLOT.size);
+    ctx.globalAlpha = covered ? SLOT.covered : 1;
     let x = 10;
     for (const slot of slots) {
       const { size, y } = SLOT;
@@ -213,6 +230,7 @@ export class HudRenderer {
       hits.add(x, y - 6, size, size + 14, { kind: 'key', code: slot.code });
       x += size + SLOT.gap;
     }
+    ctx.globalAlpha = 1;
   }
 
   renderBossBar(
@@ -251,6 +269,7 @@ export class HudRenderer {
     timer: number,
     underBossBar: boolean,
     still: boolean,
+    touch = false,
   ): void {
     const total = OVERLAY.BANNER_FADE_IN + OVERLAY.BANNER_HOLD + OVERLAY.BANNER_FADE_OUT;
     const elapsed = total - timer;
@@ -260,7 +279,7 @@ export class HudRenderer {
 
     const max = 330;
     const titles = wrap(ctx, text, max - 28, 22, true, 2);
-    const lines = sub ? wrap(ctx, sub, max - 24, 20, false, 3) : [];
+    const lines = sub ? wrap(ctx, touch ? forTouch(sub) : sub, max - 24, 20, false, 3) : [];
     ctx.font = font(22, true);
     let width = Math.max(...titles.map(t => measure(ctx, t, 22)));
     ctx.font = font(20);
@@ -297,7 +316,7 @@ export class HudRenderer {
     deniedText = 'NOT ENOUGH GOLD',
   ): void {
     const denied = deniedFlash > 0 && Math.floor(deniedFlash * 8) % 2 === 0;
-    const worded = hits.touch ? text.replace(/press E/g, 'tap USE') : text;
+    const worded = hits.touch ? forTouch(text) : text;
     const message = denied ? deniedText : worded;
     ctx.font = font(20, true);
     const lines = wrap(ctx, message, 560, 20, true, 2);

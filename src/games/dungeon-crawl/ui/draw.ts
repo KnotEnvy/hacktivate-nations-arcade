@@ -8,13 +8,10 @@ import type { UiAction, UiHits } from './hits';
 export const TYPE = { title: 32, heading: 26, body: 20, small: 16 } as const;
 
 /**
- * A phone shows the 800px canvas at about half size, so the world is drawn
- * closer there. 1.25 keeps a 32px tile on whole pixels.
+ * The world is drawn closer than one to one so the hero and the foes read on
+ * any screen. 1.25 keeps a 32px tile on whole pixels.
  */
-export function worldZoom(canvas: HTMLCanvasElement, touch: boolean): number {
-  const shown = canvas.clientWidth;
-  return touch && shown > 0 && shown < 600 ? 1.25 : 1;
-}
+export const WORLD_ZOOM = 1.25;
 
 export function font(size: number, bold = false): string {
   return `${bold ? 'bold ' : ''}${size}px monospace`;
