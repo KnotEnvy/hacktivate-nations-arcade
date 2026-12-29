@@ -33,6 +33,22 @@ export const MODE_CARDS: Rect[] = MODE_IDS.map((_, i) => ({
   h: 144,
 }));
 
+/** Upright: one large card per row, sized to the height there is. */
+export function tallCards(height: number): Rect[] {
+  const scale = tallCardScale(height);
+  const w = 360 * scale;
+  const h = 126 * scale;
+  return MODE_IDS.map((_, i) => ({
+    x: (800 - w) / 2,
+    y: 220 + i * (h + 12 * scale),
+    w,
+    h,
+  }));
+}
+
+const tallCardScale = (height: number): number =>
+  Math.min(2, (height - 320) / (4 * 126 + 3 * 12));
+
 export const CHANGE_MODE: Rect = {
   x: WELL.x + 40,
   y: 372,
@@ -97,13 +113,13 @@ function icon(
 }
 
 /** Loose panes drifting down behind the menu. */
-function drift(ctx: Ctx, tiles: Tiles, time: number): void {
+function drift(ctx: Ctx, tiles: Tiles, time: number, height: number): void {
   const t = getPlayerSettings().reducedMotion ? 0 : time;
   ctx.globalAlpha = 0.28;
   for (let i = 0; i < 12; i++) {
     const kind = KINDS[i % KINDS.length];
     const x = 34 + ((i * 197) % 736);
-    const y = ((i * 131 + t * (22 + (i % 4) * 9)) % 720) - 60;
+    const y = ((i * 131 + t * (22 + (i % 4) * 9)) % (height + 120)) - 60;
     tiles.piece(ctx, kind, x, y, 18 + (i % 3) * 5);
   }
   ctx.globalAlpha = 1;
@@ -115,64 +131,85 @@ export interface MenuModel {
   today: number;
   touch: boolean;
   time: number;
+  /** 600 for the 4:3 cabinet, more for the upright one. */
+  height: number;
+}
+
+function card(
+  ctx: Ctx,
+  id: ModeId,
+  r: Rect,
+  scale: number,
+  on: boolean,
+  model: MenuModel
+): void {
+  const color = CARD_COLOR[id];
+  const w = r.w / scale;
+  const h = r.h / scale;
+  ctx.save();
+  ctx.translate(r.x, r.y - (on ? 4 : 0));
+  ctx.scale(scale, scale);
+  plaque(ctx, 0, 0, w, h, on ? color : undefined);
+  if (on) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    roundRectPath(ctx, 0, 0, w, h, 12);
+    ctx.stroke();
+    ctx.fillStyle = withAlpha(color, 0.12);
+    ctx.fill();
+  }
+  icon(ctx, id, 42, 54, color);
+  ctx.textAlign = 'left';
+  ctx.font = displayFont(28, 800);
+  ctx.fillStyle = INK;
+  ctx.fillText(MODES[id].name, 82, 46);
+  ctx.font = sansFont(19, 600);
+  ctx.fillStyle = MUTED;
+  ctx.fillText(MODES[id].blurb, 82, 76, w - 94);
+  ctx.fillStyle = color;
+  ctx.font = sansFont(18, 700);
+  ctx.fillText(
+    `${id === 'daily' ? "Today's best" : 'Best'}  ${bestLine(id, model.save, model.today)}`,
+    22,
+    h - 22
+  );
+  ctx.restore();
 }
 
 export function drawMenu(ctx: Ctx, tiles: Tiles, model: MenuModel): void {
-  drift(ctx, tiles, model.time);
+  const tall = model.height > 600;
+  drift(ctx, tiles, model.time, model.height);
+  const titleY = tall ? 130 : 104;
   ctx.textAlign = 'center';
-  ctx.font = displayFont(58, 800);
+  ctx.font = displayFont(tall ? 74 : 58, 800);
   ctx.lineJoin = 'round';
   ctx.lineWidth = 10;
   ctx.strokeStyle = 'rgba(8, 5, 14, 0.8)';
-  ctx.strokeText('BLOCK PUZZLE', 400, 104);
-  const glass = ctx.createLinearGradient(0, 56, 0, 112);
+  ctx.strokeText('BLOCK PUZZLE', 400, titleY, 760);
+  const glass = ctx.createLinearGradient(0, titleY - 48, 0, titleY + 8);
   glass.addColorStop(0, '#ffffff');
   glass.addColorStop(0.55, '#ffd5c8');
   glass.addColorStop(1, '#ff9472');
   ctx.fillStyle = glass;
-  ctx.fillText('BLOCK PUZZLE', 400, 104);
+  ctx.fillText('BLOCK PUZZLE', 400, titleY, 760);
   ['I', 'T', 'O', 'S', 'Z', 'J', 'L'].forEach((_, i) => {
-    tiles.draw(ctx, KINDS[i], 309 + i * 26, 128, 24);
+    tiles.draw(ctx, KINDS[i], 309 + i * 26, titleY + 24, 24);
   });
 
+  const cards = tall ? tallCards(model.height) : MODE_CARDS;
+  const scale = tall ? tallCardScale(model.height) : 1;
   MODE_IDS.forEach((id, i) => {
-    const r = MODE_CARDS[i];
-    const on = i === model.selected;
-    const color = CARD_COLOR[id];
-    const lift = on ? 4 : 0;
-    plaque(ctx, r.x, r.y - lift, r.w, r.h, on ? color : undefined);
-    if (on) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
-      roundRectPath(ctx, r.x, r.y - lift, r.w, r.h, 12);
-      ctx.stroke();
-      ctx.fillStyle = withAlpha(color, 0.12);
-      ctx.fill();
-    }
-    icon(ctx, id, r.x + 42, r.y - lift + 54, color);
-    ctx.textAlign = 'left';
-    ctx.font = displayFont(28, 800);
-    ctx.fillStyle = INK;
-    ctx.fillText(MODES[id].name, r.x + 82, r.y - lift + 46);
-    ctx.font = sansFont(19, 600);
-    ctx.fillStyle = MUTED;
-    ctx.fillText(MODES[id].blurb, r.x + 82, r.y - lift + 76, r.w - 94);
-    ctx.fillStyle = color;
-    ctx.font = sansFont(18, 700);
-    ctx.fillText(
-      `${id === 'daily' ? "Today's best" : 'Best'}  ${bestLine(id, model.save, model.today)}`,
-      r.x + 22,
-      r.y - lift + 122
-    );
+    card(ctx, id, cards[i], scale, i === model.selected, model);
   });
 
   ctx.textAlign = 'center';
-  ctx.font = sansFont(20, 700);
+  ctx.font = sansFont(tall ? 34 : 20, 700);
   ctx.fillStyle = INK;
+  const last = cards[cards.length - 1];
   ctx.fillText(
     model.touch ? 'Tap a card to play' : 'Arrows choose   Space plays',
     400,
-    548
+    tall ? last.y + last.h + 56 : 548
   );
   ctx.textAlign = 'left';
 }
@@ -212,9 +249,15 @@ export interface Summary {
 }
 
 /** Sits in the top of the frame; the shell's results card docks below it. */
-export function drawSummary(ctx: Ctx, summary: Summary): void {
+export function drawSummary(ctx: Ctx, summary: Summary, height = 600): void {
   ctx.fillStyle = 'rgba(5, 3, 10, 0.4)';
-  ctx.fillRect(0, 0, 800, 600);
+  ctx.fillRect(0, 0, 800, height);
+  ctx.save();
+  if (height > 600) {
+    // The same card, grown to the width of an upright screen.
+    ctx.translate(400 - 400 * 1.42, 0);
+    ctx.scale(1.42, 1.42);
+  }
   const rows = Math.ceil(summary.stats.length / 3);
   const h = 140 + rows * 66;
   plaque(ctx, 130, 44, 540, h, summary.color);
@@ -236,4 +279,5 @@ export function drawSummary(ctx: Ctx, summary: Summary): void {
   ctx.fillStyle = MOODS[0].lamp;
   ctx.fillText(summary.next, 400, 44 + h - 22, 510);
   ctx.textAlign = 'left';
+  ctx.restore();
 }

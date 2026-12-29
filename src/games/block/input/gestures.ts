@@ -1,13 +1,29 @@
-/** Movement, in canvas units, before a touch is read as a drag. */
-const DEAD = 20;
-/** Sideways travel per column. */
-const COLUMN = 30;
-/** Downward travel per soft-drop row. */
-const ROW = 28;
+/** Distances in canvas units, which differ between the two cabinets. */
+export interface Reach {
+  /** Movement before a touch is read as a drag. */
+  dead: number;
+  /** Sideways travel per column. */
+  column: number;
+  /** Downward travel per soft-drop row. */
+  row: number;
+  flick: number;
+  hold: number;
+}
+
+export const CABINET_REACH: Reach = {
+  dead: 20,
+  column: 30,
+  row: 28,
+  flick: 70,
+  hold: 60,
+};
+
 const TAP_TIME = 0.3;
-const FLICK_TIME = 0.25;
-const FLICK_TRAVEL = 70;
-const HOLD_TRAVEL = 60;
+const FLICK_TIME = 0.35;
+/** A flick leaves the glass moving: this far, as a share of the flick... */
+const LIFT_TRAVEL = 0.15;
+/** ...within this long of lifting. A finger that stopped to aim did not flick. */
+const LIFT_TIME = 0.08;
 /** A drag younger than this may still be a flick, so it does not soft drop yet. */
 const SOFT_AFTER = 0.14;
 
@@ -19,6 +35,7 @@ export type Gesture = 'left' | 'right' | 'soft' | 'turn' | 'drop' | 'hold';
  * that outlives its piece can no longer drop or turn the next one.
  */
 export class Gestures {
+  reach: Reach = CABINET_REACH;
   private active = false;
   private axis: 'x' | 'y' | null = null;
   private startX = 0;
@@ -30,6 +47,7 @@ export class Gestures {
   private y = 0;
   private spent = false;
   private moved = false;
+  private trail: { y: number; t: number }[] = [];
 
   down(x: number, y: number, t: number): void {
     this.active = true;
@@ -39,6 +57,7 @@ export class Gestures {
     this.startX = this.anchorX = this.x = x;
     this.startY = this.anchorY = this.y = y;
     this.startT = t;
+    this.trail = [{ y, t }];
   }
 
   move(x: number, y: number, t: number): Gesture[] {
@@ -46,30 +65,36 @@ export class Gestures {
     if (!this.active) return out;
     this.x = x;
     this.y = y;
+    this.trail.push({ y, t });
+    // Keep one point from before the lift window to measure against.
+    while (this.trail.length > 1 && this.trail[1].t <= t - LIFT_TIME) {
+      this.trail.shift();
+    }
     const dx = x - this.startX;
     const dy = y - this.startY;
     if (!this.axis) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < DEAD) return out;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < this.reach.dead) return out;
       this.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       this.moved = true;
     }
+    const { column, row, hold } = this.reach;
     if (this.axis === 'x') {
-      while (x - this.anchorX >= COLUMN) {
+      while (x - this.anchorX >= column) {
         out.push('right');
-        this.anchorX += COLUMN;
+        this.anchorX += column;
       }
-      while (this.anchorX - x >= COLUMN) {
+      while (this.anchorX - x >= column) {
         out.push('left');
-        this.anchorX -= COLUMN;
+        this.anchorX -= column;
       }
     } else if (!this.spent) {
-      if (dy <= -HOLD_TRAVEL) {
+      if (dy <= -hold) {
         out.push('hold');
         this.spent = true;
       } else if (t - this.startT >= SOFT_AFTER) {
-        while (y - this.anchorY >= ROW) {
+        while (y - this.anchorY >= row) {
           out.push('soft');
-          this.anchorY += ROW;
+          this.anchorY += row;
         }
       }
     }
@@ -87,8 +112,9 @@ export class Gestures {
     const flick =
       this.axis === 'y' &&
       age <= FLICK_TIME &&
-      dy >= FLICK_TRAVEL &&
-      dx < dy * 0.6;
+      dy >= this.reach.flick &&
+      dx < dy * 0.6 &&
+      this.y - this.trail[0].y >= this.reach.flick * LIFT_TRAVEL;
     return flick ? ['drop'] : [];
   }
 

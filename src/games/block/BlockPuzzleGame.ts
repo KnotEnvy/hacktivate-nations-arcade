@@ -9,7 +9,7 @@ import { displayFont, sansFont } from '@/games/shared/hud/canvasUi';
 import type { GameManifest } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import { AutoRepeat } from './input/autoRepeat';
-import { Gestures, type Gesture } from './input/gestures';
+import { CABINET_REACH, Gestures, type Gesture } from './input/gestures';
 import { COLS, stackHeight } from './logic/board';
 import {
   MODE_IDS,
@@ -21,7 +21,16 @@ import {
 import { Round, type Command, type RoundEvent } from './logic/round';
 import { Backdrop } from './render/backdrop';
 import { Fx } from './render/fx';
-import { clock, drawHud } from './render/hud';
+import { clock, drawHud, drawTallHud, type HudModel } from './render/hud';
+import {
+  HEIGHT,
+  TALL_SPRITES,
+  WIDTH,
+  tallHeight,
+  tallLayout,
+  toWell,
+  type Tall,
+} from './render/layout';
 import {
   CHANGE_MODE,
   MODE_CARDS,
@@ -29,6 +38,8 @@ import {
   drawReady,
   drawSummary,
   inRect,
+  tallCards,
+  type Rect,
   type Summary,
 } from './render/screens';
 import { INK, LEFT, MOODS, WELL, moodIndex } from './render/theme';
@@ -111,6 +122,9 @@ export class BlockPuzzleGame extends BaseGame {
   /** False until one frame has been sampled, so a held key is not a press. */
   private armed = false;
   private lastMouse = { x: -1, y: -1 };
+  /** The upright cabinet, or null for the 4:3 one. */
+  private tall: Tall | null = null;
+  private shellStyle: { width: string; aspectRatio: string } | null = null;
 
   protected onInit(): void {
     this.endGameSound = null;
@@ -122,10 +136,57 @@ export class BlockPuzzleGame extends BaseGame {
       Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
     this.mode = this.save.lastMode;
     this.selected = MODE_IDS.indexOf(this.mode);
+    this.fitScreen();
     this.toMenu();
   }
 
+  /** Switches cabinets when the screen is turned, mid-run or not. */
+  private fitScreen(): void {
+    const height = tallHeight(this.canvas);
+    if (height === (this.tall?.height ?? null)) return;
+    const style = this.canvas.style;
+    this.tall = height ? tallLayout(height) : null;
+    this.resize(WIDTH, height ?? HEIGHT);
+    if (height) {
+      // The shell sizes its canvas for 4:3, so the tall one says otherwise.
+      this.shellStyle ??= {
+        width: style.width,
+        aspectRatio: style.aspectRatio,
+      };
+      style.aspectRatio = `${WIDTH} / ${height}`;
+      style.width = `min(100cqw, calc(100cqh * ${WIDTH / height}))`;
+    } else {
+      this.restoreStyle();
+    }
+    const cell = this.tall?.cell;
+    this.gestures.cancel();
+    this.gestures.reach = cell
+      ? { dead: 24, column: cell, row: cell, flick: 90, hold: 90 }
+      : CABINET_REACH;
+    this.tiles.setDetail(cell ? TALL_SPRITES : 2);
+    this.wellView.setDetail(cell ? TALL_SPRITES : 2);
+  }
+
+  private restoreStyle(): void {
+    if (!this.shellStyle) return;
+    this.canvas.style.width = this.shellStyle.width;
+    this.canvas.style.aspectRatio = this.shellStyle.aspectRatio;
+    this.shellStyle = null;
+  }
+
+  protected onDestroy(): void {
+    if (!this.tall) return;
+    this.tall = null;
+    this.resize(WIDTH, HEIGHT);
+    this.restoreStyle();
+  }
+
+  private cards(): Rect[] {
+    return this.tall ? tallCards(this.tall.height) : MODE_CARDS;
+  }
+
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     this.tracker.update(this.services.input, CODES, dt);
     if (this.tracker.isTouch()) this.touch = true;
     this.time += dt;
@@ -155,16 +216,12 @@ export class BlockPuzzleGame extends BaseGame {
     return codes.some(code => this.tracker.isDown(code));
   }
 
-  private tappedIn(rect: {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-  }): boolean {
+  /** `tall` is given for rects that live in the 4:3 well's coordinates. */
+  private tappedIn(rect: Rect, tall: Tall | null = null): boolean {
     return (
       this.tracker.pointerJustReleased() &&
-      inRect(this.tracker.pointerDownPosition(), rect) &&
-      inRect(this.tracker.pointerPosition(), rect)
+      inRect(toWell(tall, this.tracker.pointerDownPosition()), rect) &&
+      inRect(toWell(tall, this.tracker.pointerPosition()), rect)
     );
   }
 
@@ -183,14 +240,15 @@ export class BlockPuzzleGame extends BaseGame {
     const mouse = this.services.input.getMousePosition();
     const moved = mouse.x !== this.lastMouse.x || mouse.y !== this.lastMouse.y;
     this.lastMouse = mouse;
-    MODE_CARDS.forEach((card, i) => {
+    const cards = this.cards();
+    cards.forEach((card, i) => {
       if (moved && inRect(mouse, card)) next = i;
     });
     if (next !== this.selected) {
       this.selected = next;
       this.sfx('move');
     }
-    const tapped = MODE_CARDS.findIndex(card => this.tappedIn(card));
+    const tapped = cards.findIndex(card => this.tappedIn(card));
     if (tapped >= 0) this.choose(MODE_IDS[tapped]);
     else if (this.pressed(['Space', 'Enter']))
       this.choose(MODE_IDS[this.selected]);
@@ -232,7 +290,7 @@ export class BlockPuzzleGame extends BaseGame {
   }
 
   private updateReady(dt: number): void {
-    if (this.wantsMenu() || this.tappedIn(CHANGE_MODE)) {
+    if (this.wantsMenu() || this.tappedIn(CHANGE_MODE, this.tall)) {
       this.toMenu();
       return;
     }
@@ -265,7 +323,7 @@ export class BlockPuzzleGame extends BaseGame {
     const at = this.tracker.pointerPosition();
     const gestures: Gesture[] = [];
     if (this.tracker.pointerJustPressed()) {
-      if (inRect(at, HOLD_AREA)) out.push('hold');
+      if (inRect(at, this.tall?.hold ?? HOLD_AREA)) out.push('hold');
       else this.gestures.down(at.x, at.y, this.time);
     }
     if (this.tracker.pointerDown()) {
@@ -510,6 +568,7 @@ export class BlockPuzzleGame extends BaseGame {
     const round = this.round!;
     const look = this.look();
     ctx.save();
+    this.onGlass(ctx);
     this.fx.shake.apply(ctx);
     this.wellView.drawCase(ctx, look);
     this.fx.drawUnder(ctx);
@@ -549,10 +608,29 @@ export class BlockPuzzleGame extends BaseGame {
     ctx.restore();
   }
 
+  /** Maps the 4:3 well's coordinates onto whichever cabinet is up. */
+  private onGlass(ctx: CanvasRenderingContext2D): void {
+    if (!this.tall) return;
+    ctx.translate(this.tall.dx, this.tall.dy);
+    ctx.scale(this.tall.scale, this.tall.scale);
+  }
+
+  private drawWall(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    if (this.tall) {
+      const cover = this.tall.height / HEIGHT;
+      ctx.translate((WIDTH / 2) * (1 - cover), 0);
+      ctx.scale(cover, cover);
+    }
+    this.backdrop.draw(ctx);
+    ctx.restore();
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    this.backdrop.draw(ctx);
+    this.drawWall(ctx);
     if (this.gameState === 'menu' || !this.round) {
       drawMenu(ctx, this.tiles, {
         selected: this.selected,
@@ -560,26 +638,24 @@ export class BlockPuzzleGame extends BaseGame {
         today: this.today,
         touch: this.touch,
         time: this.time,
+        height: this.tall?.height ?? HEIGHT,
       });
       return;
     }
     this.drawBoard(ctx);
-    drawHud(
-      ctx,
-      this.tiles,
-      {
-        round: this.round,
-        mode: this.mode,
-        seconds: this.played,
-        timeLeft: MODES[this.mode].timeLimit
-          ? MODES[this.mode].timeLimit! - this.played
-          : null,
-        save: this.save,
-        touch: this.touch,
-        scorePulse: this.scorePulse,
-      },
-      this.today
-    );
+    const limit = MODES[this.mode].timeLimit;
+    const model: HudModel = {
+      round: this.round,
+      mode: this.mode,
+      seconds: this.played,
+      timeLeft: limit ? limit - this.played : null,
+      save: this.save,
+      touch: this.touch,
+      scorePulse: this.scorePulse,
+    };
+    if (this.tall) {
+      drawTallHud(ctx, this.tiles, model, this.today, this.tall);
+    } else drawHud(ctx, this.tiles, model, this.today);
   }
 
   private summary(): Summary {
@@ -637,18 +713,20 @@ export class BlockPuzzleGame extends BaseGame {
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    this.backdrop.draw(ctx);
+    this.drawWall(ctx);
     if (this.round) {
       ctx.save();
+      this.onGlass(ctx);
       // The stack stays lit under the summary so the last well can be read.
       const look = { ...this.look(), danger: 0, darkRows: 0 };
       this.wellView.drawCase(ctx, look);
       this.wellView.drawStack(ctx, this.round.board, look);
       ctx.restore();
     }
-    drawSummary(ctx, this.summary());
+    drawSummary(ctx, this.summary(), this.tall?.height);
   }
 
   protected onPause(): void {
