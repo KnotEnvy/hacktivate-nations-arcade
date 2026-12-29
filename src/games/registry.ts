@@ -94,6 +94,11 @@ gameLoader.registerGame('ice-hockey', async () => {
   return new IceHockeyGame();
 });
 
+gameLoader.registerGame('battle-arena', async () => {
+  const { BattleArenaGame } = await import('./battle-arena/BattleArenaGame');
+  return new BattleArenaGame();
+});
+
 // Future games will be registered here
 // gameLoader.registerGame('puzzle', async () => {
 //   const { PuzzleGame } = await import('./puzzle/PuzzleGame');
