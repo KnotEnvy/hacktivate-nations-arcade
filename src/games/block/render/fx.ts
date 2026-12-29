@@ -122,12 +122,11 @@ export class Fx {
   }
 
   clear(rows: number[], contents: (Kind | null)[][]): void {
-    const calm = getPlayerSettings().reducedMotion;
     rows.forEach((row, i) => {
       this.sweeps.push({ row, age: 0, life: SWEEP_TIME });
       contents[i].forEach((kind, col) => {
         if (!kind) return;
-        for (let n = 0; n < (calm ? 1 : 4); n++) {
+        for (let n = 0; n < 4; n++) {
           this.pool.spawn({
             kind: SHARD,
             x: cellX(col) + CELL * Math.random(),
@@ -192,6 +191,7 @@ export class Fx {
   }
 
   drawUnder(ctx: Ctx): void {
+    if (getPlayerSettings().reducedMotion) return;
     for (const t of this.trails) {
       const fade = 1 - t.age / t.life;
       const y0 = cellY(t.top);
@@ -206,14 +206,16 @@ export class Fx {
   }
 
   drawOver(ctx: Ctx): void {
-    for (const f of this.flashes) {
+    // Read as it draws, so the pause card's frame changes at once.
+    const { flashes, reducedMotion } = getPlayerSettings();
+    for (const f of flashes ? this.flashes : []) {
       ctx.fillStyle = `rgba(255, 255, 255, ${0.6 * (1 - f.age / f.life)})`;
       for (const [col, row] of f.cells) {
         if (row >= HIDDEN_ROWS)
           ctx.fillRect(cellX(col) + 1, cellY(row) + 1, CELL - 2, CELL - 2);
       }
     }
-    for (const s of this.sweeps) {
+    for (const s of flashes ? this.sweeps : []) {
       const t = s.age / s.life;
       const grow = Math.min(1, t * 2.4);
       const h = CELL * (1 - t * t);
@@ -228,11 +230,13 @@ export class Fx {
       );
       ctx.fill();
     }
-    if (this.white > 0.01) {
+    if (flashes && this.white > 0.01) {
       ctx.fillStyle = `rgba(255, 255, 255, ${this.white})`;
       ctx.fillRect(WELL.x, WELL.y, WELL.w, WELL.h);
     }
+    // Shards, dust and sparks only drift, so Reduce motion leaves them out.
     this.pool.forEach((p, t) => {
+      if (reducedMotion) return;
       ctx.globalAlpha = Math.min(1, t * 1.8);
       ctx.fillStyle = p.color;
       if (p.kind === SHARD) {
@@ -259,11 +263,12 @@ export class Fx {
     if (!p) return;
     const rise = Math.min(1, p.age / 0.14);
     const fade = p.age < 0.95 ? 1 : 1 - (p.age - 0.95) / 0.3;
-    const y = WELL.y + 190 - p.age * 18;
+    const still = getPlayerSettings().reducedMotion;
+    const y = WELL.y + 190 - (still ? 0 : p.age * 18);
     ctx.save();
     ctx.globalAlpha = Math.max(0, fade);
     ctx.translate(WELL.x + WELL.w / 2, y);
-    const scale = getPlayerSettings().reducedMotion ? 1 : 0.7 + 0.3 * rise;
+    const scale = still ? 1 : 0.7 + 0.3 * rise;
     ctx.scale(scale, scale);
     ctx.textAlign = 'center';
     ctx.lineJoin = 'round';
