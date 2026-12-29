@@ -10,7 +10,16 @@ import { favourLevel, favourMultiplier } from '../sim/favour';
 import { alive, sigCost } from '../sim/fighter';
 import { TAU } from '../sim/math';
 import type { World } from '../sim/types';
-import { meter, RED, ROSE, schoolIcon, slab, TEAL, text } from './ui';
+import {
+  headline,
+  meter,
+  RED,
+  ROSE,
+  schoolIcon,
+  slab,
+  TEAL,
+  text,
+} from './ui';
 import { CREAM, INK } from './view';
 
 export interface HudInfo {
@@ -47,6 +56,24 @@ function objective(ctx: CanvasRenderingContext2D, w: World, d: Director): void {
   if (!line) return;
   slab(ctx, 220, 96, 360, 38);
   text(ctx, line, 400, 123, 22, tone, 'center', 900);
+}
+
+/** The held breath before a bout's first blow, and the word that ends it. */
+export function drawReady(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  touch: boolean
+): void {
+  if (left > 0) {
+    headline(ctx, 'READY', 400, 214, 58);
+    slab(ctx, 250, 232, 300, 38);
+    const hint = touch ? 'Tap to start now' : 'Click or Enter to start now';
+    text(ctx, hint, 400, 258, 22, CREAM, 'center', 900);
+  } else if (left > -0.5) {
+    ctx.globalAlpha = Math.min(1, (left + 0.5) / 0.2);
+    headline(ctx, 'FIGHT!', 400, 214, 66, CREAM, ROSE);
+    ctx.globalAlpha = 1;
+  }
 }
 
 export function drawHud(

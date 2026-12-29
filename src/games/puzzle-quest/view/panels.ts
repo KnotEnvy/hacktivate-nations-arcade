@@ -6,6 +6,7 @@ import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { CLASSES } from '../content/classes';
 import { ENEMY_BY_ID } from '../content/enemies';
+import { RELIC_BY_ID } from '../content/relics';
 import { SPELLS } from '../content/spells';
 import type { AiStyle, ClassId, Cost } from '../content/types';
 import { COLORS, type Color } from '../logic/board';
@@ -14,8 +15,8 @@ import type { Mood } from '../render/art/kit';
 import { gemSprite } from '../render/gems';
 import { icon, plaque, vellum, vine, type Icon } from '../render/ornaments';
 import { miniature, type Pose } from '../render/portraits';
-import { heading } from '../render/quill';
-import { paragraph, text } from '../render/text';
+import { heading, quillWidth } from '../render/quill';
+import { lines, paragraph, text } from '../render/text';
 import { ALARM_INK, BONE, GOLD, GOLD_DARK, INK, INK_SOFT, LAPIS_DEEP, VERMILION } from '../render/theme';
 import { LayerCache, stamp } from '../render/cache';
 
@@ -81,7 +82,7 @@ export function healthBar(c: Ctx, x: number, y: number, w: number, shown: Shown,
     c.fillRect(x, y, w * frac, h);
   }
   icon(c, 'heart', x + 14, y + h / 2, 17, BONE);
-  text(c, `${Math.ceil(shown.hp)}/${shown.maxHp}`, x + w / 2 + 8, y + 19, { size: 20, mono: true, color: '#fff6e0', align: 'center' });
+  text(c, `${Math.ceil(shown.hp)}/${shown.maxHp}`, x + w / 2 + 8, y + 20, { size: 23, mono: true, color: '#fff6e0', align: 'center' });
 }
 
 /** Ward and statuses as numbered seals, each with its own shape. */
@@ -189,7 +190,7 @@ export const relicSpot = (i: number): { x: number; y: number } => ({
 export function heroPanel(c: Ctx, p: HeroPanel): void {
   const klass = CLASSES[p.classId];
   page(c, LEFT.x, LEFT.y, LEFT.w, LEFT.h, 11);
-  heading(c, klass.name, LEFT.x + LEFT.w / 2, 26, 23, 'red', 158);
+  heading(c, klass.name, LEFT.x + LEFT.w / 2, 26, 23, 'red', 148);
   miniature(c, p.classId, LEFT.x + 10, 44, 152, 150, p.mood, p.pose);
   healthBar(c, LEFT.x + 12, 204, 148, p.shown, p.time);
   seals(c, LEFT.x + 6, 234, 162, p.shown);
@@ -245,13 +246,18 @@ function appetite(style: AiStyle): { icon: Icon; words: string } {
   return { icon: 'sword', words: 'Takes the best' };
 }
 
+/** How much shorter the portrait is drawn when there are two spells to tell. */
+const compact = (enemyId: string): number =>
+  ENEMY_BY_ID[enemyId].spells.length > 1 ? 46 : 0;
+
 /** What the beast is about: its appetite and the two spells nearest to landing. */
 function intent(c: Ctx, p: EnemyPanel): void {
   const def = ENEMY_BY_ID[p.enemyId];
   const x = RIGHT.x + 10;
+  const top = -compact(p.enemyId);
   const hunts = appetite(def.style);
-  icon(c, hunts.icon, x + 10, 287, 19, INK);
-  text(c, hunts.words, x + 24, 294, { size: 20, weight: 800, maxWidth: 130 });
+  icon(c, hunts.icon, x + 6, top + 287, 19, INK);
+  text(c, hunts.words, x + 19, top + 295, { weight: 800, maxWidth: 132 });
 
   const closeness = (id: string): number => {
     if (p.charge?.spellId === id) return 2;
@@ -265,71 +271,97 @@ function intent(c: Ctx, p: EnemyPanel): void {
     return need ? have / need : 1;
   };
   const [first, second] = [...def.spells].sort((a, b) => closeness(b) - closeness(a));
-  let at = 304;
+  let at = top + 304;
   [first, second].forEach((id, slot) => {
     if (!id) return;
     const spell = SPELLS[id];
     const charging = p.charge?.spellId === id;
     const ready = !charging && closeness(id) >= 1;
-    const full = slot === 0;
-    const height = !full ? 58 : charging ? 118 : 108;
+    const words = lines(c, spell.text, 154, { weight: 500 });
+    // Below its words: how to break it, or how near its price is. The second
+    // spell drops the price while the first is being written.
+    const foot = charging ? 40 : slot === 0 || !p.charge ? 26 : 0;
+    const height = 32 + words.length * 24 + foot;
     c.fillStyle = charging ? '#f4cfa8' : ready ? '#fbe2b0' : 'rgba(255,250,232,0.6)';
     roundRectPath(c, x - 4, at, 160, height, 7);
     c.fill();
     c.strokeStyle = charging || ready ? VERMILION : 'rgba(90,60,30,0.4)';
     c.lineWidth = charging ? 3 : 1.2;
     c.stroke();
-    if (spell.charge) icon(c, 'hourglass', x + 145, at + 15, 15, ALARM_INK);
-    text(c, spell.name, x, at + 22, { size: 20, weight: 800, maxWidth: spell.charge ? 132 : 150 });
-    if (full) paragraph(c, spell.text, x, at + 45, 152, { size: 20, weight: 500, color: INK }, 21);
+    text(c, spell.name, x, at + 23, { weight: 800, maxWidth: 152 });
+    words.forEach((line, i) => text(c, line, x, at + 48 + i * 24, { weight: 500 }));
+    const below = at + 32 + words.length * 24;
     if (charging && p.charge) {
       const k = Math.min(1, p.charge.broken / p.charge.need);
-      text(c, `Hit ${p.charge.need - p.charge.broken} more`, x, at + 94, { size: 20, weight: 800, color: ALARM_INK });
+      icon(c, 'hourglass', x + 143, below + 9, 17, ALARM_INK);
+      text(c, `Hit ${p.charge.need - p.charge.broken} more`, x, below + 17, { weight: 800, color: ALARM_INK });
       c.fillStyle = INK;
-      c.fillRect(x, at + 101, 152, 11);
+      c.fillRect(x, below + 24, 152, 11);
       c.fillStyle = '#f6c65a';
-      c.fillRect(x + 1, at + 102, 150 * k, 9);
-    } else {
-      costRow(c, spell.cost, p.shown.mana, x, at + height - 10);
+      c.fillRect(x + 1, below + 25, 150 * k, 9);
+    } else if (foot) {
+      costRow(c, spell.cost, p.shown.mana, x, below + 18);
+      if (spell.charge) icon(c, 'hourglass', x + 145, below + 10, 15, ALARM_INK);
     }
-    at += height + 6;
+    at += height + 5;
   });
+}
+
+/** A beast's name, broken so that no line has to be squeezed to fit its page. */
+function nameplate(c: Ctx, name: string, style: 'red' | 'ink'): void {
+  const cx = RIGHT.x + RIGHT.w / 2;
+  const room = 148;
+  if (quillWidth(name, 23) <= room) {
+    heading(c, name, cx, 30, 23, style, room);
+    return;
+  }
+  const words = name.split(' ');
+  const widest = (parts: string[], size: number) => Math.max(...parts.map(part => quillWidth(part, size)));
+  // The evenest way to set the name in `count` lines, keeping the word order.
+  const breakInto = (from: number, count: number, size: number): string[][] =>
+    count === 1
+      ? [[words.slice(from).join(' ')]]
+      : words.slice(from + 1).flatMap((_, i) =>
+          breakInto(from + i + 1, count - 1, size).map(rest => [words.slice(from, from + i + 1).join(' '), ...rest])
+        );
+  const evenest = (count: number, size: number) =>
+    breakInto(0, count, size).sort((a, b) => widest(a, size) - widest(b, size))[0];
+  const two = evenest(2, 20);
+  if (two && widest(two, 20) <= room) {
+    two.forEach((part, i) => heading(c, part, cx, 21 + i * 23, 20, style, room));
+    return;
+  }
+  // The plate holds three lines and no more.
+  const parts = evenest(Math.min(3, words.length), 16) ?? [name];
+  parts.forEach((part, i) => heading(c, part, cx, 15 + i * 18, 16, style, room));
 }
 
 export function enemyPanel(c: Ctx, p: EnemyPanel): void {
   const def = ENEMY_BY_ID[p.enemyId];
   page(c, RIGHT.x, RIGHT.y, RIGHT.w, RIGHT.h, 23);
   const x = RIGHT.x + 6;
-  const name = p.elite ? `Gilded ${def.name}` : def.name;
-  const words = name.split(' ');
-  const style = def.boss ? 'red' : 'ink';
-  if (name.length > 12 && words.length > 1) {
-    const half = Math.ceil(words.length / 2);
-    heading(c, words.slice(0, half).join(' '), RIGHT.x + RIGHT.w / 2, 21, 21, style, 164);
-    heading(c, words.slice(half).join(' '), RIGHT.x + RIGHT.w / 2, 44, 21, style, 164);
-  } else {
-    heading(c, name, RIGHT.x + RIGHT.w / 2, 30, 23, style, 164);
-  }
-  miniature(c, p.enemyId, x, 58, 160, 146, p.mood, { ...p.pose, alpha: 1 - p.fade });
+  nameplate(c, p.elite ? `Gilded ${def.name}` : def.name, def.boss ? 'red' : 'ink');
+  const short = compact(p.enemyId);
+  miniature(c, p.enemyId, x, 58, 160, 146 - short, p.mood, { ...p.pose, alpha: 1 - p.fade });
   if (p.elite) {
     c.strokeStyle = '#ffe389';
     c.lineWidth = 3;
-    c.strokeRect(x + 2, 60, 156, 142);
+    c.strokeRect(x + 2, 60, 156, 142 - short);
   }
   if (p.fade > 0) {
     c.fillStyle = LAPIS_DEEP;
     for (let i = 0; i < 16; i++) {
       const a = i * 2.399;
       c.beginPath();
-      c.arc(x + 80 + Math.cos(a) * (10 + i * 3), 130 + Math.sin(a) * (8 + i * 4), Math.max(0, p.fade * 22 - i * 0.6), 0, Math.PI * 2);
+      c.arc(x + 80 + Math.cos(a) * (10 + i * 3), 130 - short / 2 + Math.sin(a) * (8 + i * 4), Math.max(0, p.fade * 22 - i * 0.6), 0, Math.PI * 2);
       c.fill();
     }
   }
-  healthBar(c, x + 6, 214, 148, p.shown, p.time);
-  seals(c, x - 1, 244, 162, p.shown);
+  healthBar(c, x + 6, 214 - short, 148, p.shown, p.time);
+  seals(c, x - 1, 244 - short, 162, p.shown);
   if (p.speech) {
-    plaque(c, RIGHT.x + 6, 282, 160, 190, false);
-    paragraph(c, p.speech, RIGHT.x + 15, 310, 146, { size: 20, weight: 600 }, 23);
+    plaque(c, RIGHT.x + 6, 282 - short, 160, 196 + short, false);
+    paragraph(c, p.speech, RIGHT.x + 15, 310 - short, 146, { weight: 600 }, 26);
     return;
   }
   intent(c, p);
@@ -380,32 +412,64 @@ export function spellCard(c: Ctx, x: number, y: number, w: number, h: number, ca
   }
   if (!spell.quick) icon(c, 'hourglass', x + w - 17, y + 18, 18, ALARM_INK);
 
-  // Cost first, so a glance says how close each card is.
-  for (const color of COLORS) {
-    const need = card.cost[color];
-    if (need === undefined) continue;
-    c.drawImage(gemSprite(color).canvas, at, y + 6, 24, 24);
-    text(c, String(need), at + 26, y + 26, { size: 20, mono: true, color: card.mana[color] >= need ? INK : ALARM_INK });
-    at += 60;
+  // Cost first, so a glance says how close each card is. A gag takes its place,
+  // never the words saying what the spell does.
+  if (card.note) text(c, card.note, x + w / 2, y + 26, { weight: 800, color: ALARM_INK, align: 'center' });
+  else {
+    for (const color of COLORS) {
+      const need = card.cost[color];
+      if (need === undefined) continue;
+      c.drawImage(gemSprite(color).canvas, at, y + 6, 24, 24);
+      text(c, String(need), at + 26, y + 27, { mono: true, color: card.mana[color] >= need ? INK : ALARM_INK });
+      at += 60;
+    }
   }
-  text(c, spell.name, x + w / 2, y + 52, { size: 21, weight: 800, align: 'center', maxWidth: w - 12 });
-  if (card.note) text(c, card.note, x + w / 2, y + 86, { size: 22, weight: 800, color: ALARM_INK, align: 'center' });
-  else paragraph(c, spell.text, x + w / 2, y + 76, w - 8, { size: 20, weight: 500, color: INK, align: 'center' }, 22);
+  text(c, spell.name, x + w / 2, y + 52, { weight: 800, align: 'center', maxWidth: w - 12 });
+  paragraph(c, spell.text, x + w / 2, y + 77, w - 8, { weight: 500, color: INK, align: 'center' }, 24);
 }
 
 export function ribbon(c: Ctx, title: string, detail: string, warn: boolean): void {
   const x = 179;
   const w = 442;
   c.fillStyle = warn ? '#7a1f12' : LAPIS_DEEP;
-  roundRectPath(c, x, 1, w, 45, 8);
+  roundRectPath(c, x, 1, w, 47, 8);
   c.fill();
   c.strokeStyle = GOLD;
   c.lineWidth = 2;
   c.stroke();
   if (detail) {
     text(c, title, x + w / 2, 20, { size: 20, weight: 800, color: '#ffe9a8', align: 'center', maxWidth: w - 12 });
-    text(c, detail, x + w / 2, 41, { size: 20, weight: 500, color: '#f6eed5', align: 'center', maxWidth: w - 12 });
+    text(c, detail, x + w / 2, 43, { size: 23, weight: 500, color: '#f6eed5', align: 'center', maxWidth: w - 12 });
   } else {
     text(c, title, x + w / 2, 31, { size: 22, weight: 800, color: '#ffe9a8', align: 'center', maxWidth: w - 12 });
   }
+}
+
+/**
+ * What each relic does, in full, in a plaque sized to the words. `edge` is its
+ * top, or with `above` its bottom. A long list runs to a second column.
+ */
+export function relicNote(c: Ctx, ids: string[], x: number, edge: number, width: number, above = false): void {
+  const columns = ids.length > 6 ? 2 : 1;
+  const inner = width - 24;
+  const blocks = ids.map(id => ({
+    name: RELIC_BY_ID[id].name,
+    words: lines(c, RELIC_BY_ID[id].text, inner, { weight: 500 }),
+  }));
+  const rows = Math.ceil(blocks.length / columns);
+  const tall = (block: { words: string[] }) => 30 + block.words.length * 25;
+  const stacks = Array.from({ length: columns }, (_, i) => blocks.slice(i * rows, (i + 1) * rows));
+  const height = 16 + Math.max(...stacks.map(stack => stack.reduce((sum, block) => sum + tall(block), 0)));
+  const left = Math.min(x, 796 - width * columns);
+  const top = Math.max(4, above ? edge - height : Math.min(edge, 596 - height));
+  plaque(c, left, top, width * columns, height, false);
+  stacks.forEach((stack, i) => {
+    let at = top + 30;
+    for (const block of stack) {
+      const px = left + i * width + 12;
+      text(c, block.name, px, at, { weight: 800, maxWidth: inner });
+      block.words.forEach((line, n) => text(c, line, px, at + 27 + n * 25, { weight: 500 }));
+      at += tall(block);
+    }
+  });
 }

@@ -382,7 +382,7 @@ export class PuzzleQuestGame extends BaseGame {
     const node = run.at === null || run.endless !== null ? undefined : nodeById(run, run.at);
     this.battle = new BattleScene(
       state,
-      { florins: run.florins, candles: run.endless === null ? run.candles : null, elite: node?.kind === 'elite', teach: !this.data.meta.taught, touch: this.touch },
+      { florins: run.florins, candles: run.endless === null ? run.candles : null, elite: node?.kind === 'elite', teach: !this.data.meta.taught, firstWin: run.stats.fightsWon === 0, touch: this.touch },
       {
         sfx: (name, rate, volume) => this.sound(name, rate, volume),
         persist: () => this.persist(),

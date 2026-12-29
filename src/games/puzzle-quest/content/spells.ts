@@ -24,7 +24,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 8, dusk: 4 },
     quick: true,
     target: 'none',
-    text: 'Burn: 5, 4, 3…',
+    text: 'Burn 5, then 4, 3, 2, 1.',
   },
   {
     id: 'fevered-hand',
@@ -32,7 +32,7 @@ const PLAYER: SpellDef[] = [
     cost: { dusk: 9 },
     quick: true,
     target: 'none',
-    text: '+3 skull damage, 3 turns.',
+    text: 'Skulls +3 for 3 turns.',
   },
   {
     id: 'strikethrough',
@@ -64,7 +64,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 7 },
     quick: true,
     target: 'none',
-    text: 'All Tide becomes Ember.',
+    text: 'Tide gems turn Ember.',
   },
   // Glazier
   {
@@ -89,7 +89,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 9 },
     quick: true,
     target: 'cell',
-    text: 'Fire one gem into a burst pane.',
+    text: 'Make one gem a burst pane.',
   },
   {
     id: 'stain',

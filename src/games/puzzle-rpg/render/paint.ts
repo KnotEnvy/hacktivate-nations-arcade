@@ -148,6 +148,11 @@ export const clearSheets = (): void => {
   waiting = [...soon];
 };
 
+/** Keep queued paintings off a new screen's first frames. */
+export const holdPainting = (ms = 250): void => {
+  restUntil = Math.max(restUntil, performance.now() + ms);
+};
+
 /** What a screen will soon want, in place of whatever the last one asked for. */
 export function paintSoon(jobs: readonly Job[]): void {
   soon = jobs;
@@ -167,8 +172,15 @@ export function paintAhead(budget = 4): void {
   if (spent > 8) restUntil = from + spent * 5;
 }
 
-/** A canvas may put its drawing off until first use; make it happen now. */
+const settled = new WeakSet<HTMLCanvasElement>();
+
+/**
+ * A canvas may put its drawing off until first use; make it happen now. Once
+ * is enough: reading one canvas back again and again moves it off the GPU.
+ */
 export function settle(canvas: HTMLCanvasElement): void {
+  if (settled.has(canvas)) return;
+  settled.add(canvas);
   canvas.getContext('2d')?.getImageData?.(0, 0, 1, 1);
 }
 
@@ -467,16 +479,9 @@ export function grainInto(ctx: Ctx, w: number, h: number, seed: number): void {
 
 export type TagTone = 'dark' | 'light' | 'lit';
 
-/** A torn paper strip: the game's button and caption shape. */
-export function tag(
-  ctx: Ctx,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  tone: TagTone = 'dark'
-): void {
-  const image = sheet(`tag:${w}x${h}:${tone}`, w + 12, h + 12, g => {
+/** The strip itself, painted once for each size and tone. */
+export function tagSheet(w: number, h: number, tone: TagTone): HTMLCanvasElement {
+  return sheet(`tag:${w}x${h}:${tone}`, w + 12, h + 12, g => {
     const rand = createRng(w * 31 + h);
     const edge: Point[] = [];
     const jag = (v: number, amount: number) => v + (rand() - 0.5) * amount;
@@ -525,7 +530,18 @@ export function tag(
       1
     );
   });
-  ctx.drawImage(image, x - 6, y - 6, w + 12, h + 12);
+}
+
+/** A torn paper strip: the game's button and caption shape. */
+export function tag(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tone: TagTone = 'dark'
+): void {
+  ctx.drawImage(tagSheet(w, h, tone), x - 6, y - 6, w + 12, h + 12);
 }
 
 export interface TextStyle {

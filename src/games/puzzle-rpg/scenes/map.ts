@@ -6,12 +6,12 @@ import { PUZZLE_BY_ID } from '../content/puzzles';
 import { REGIONS, type MapNode } from '../content/regions';
 import { nodeStatus, regionOpen } from '../progress/campaign';
 import { paperLantern } from '../render/heroes';
-import { brush, circle, darkness, glow, INK, poly, tag, text, type Ctx, type Light, still, type Point } from '../render/paint';
+import { brush, circle, darkness, glow, INK, paintSoon, poly, tag, text, type Ctx, type Light, still, type Point } from '../render/paint';
 import { mapBackdrop } from '../render/scenery';
 import { Screen, type Button, type Host } from './common';
 import { TownScreen } from './town';
 import { mapOrIntro, openNode } from './open';
-import { warmFight } from './warm';
+import { fightJobs } from './warm';
 
 const FAMILY = { wards: 'Wards', lanterns: 'Lanterns', ink: 'Ink' } as const;
 
@@ -79,7 +79,7 @@ export class MapScreen extends Screen {
     const next = REGIONS[this.index].nodes.find(n => nodeStatus(host.save, n) === 'open');
     if (next) this.focus(next.id);
     const ahead = REGIONS[this.index].nodes.filter(n => nodeStatus(host.save, n) === 'open');
-    warmFight(this.index, host.save.party, ahead.flatMap(n => n.foes ?? []));
+    paintSoon(fightJobs(this.index, host.save.party, ahead.flatMap(n => n.foes ?? [])));
   }
 
   private turn(by: number): void {

@@ -734,19 +734,22 @@ function portraitSheet(who: Figure, r: number, mood: Mood, down: boolean): HTMLC
       blot(g, 104, 92, 46, 50, 'rgba(255,184,104,0.22)', 92, 0.16);
       blot(g, 52, 56, 34, 38, 'rgba(8,5,18,0.45)', 93, 0.2);
       const c = CASTS[who];
+      // Painted larger than shown for clean edges, and no larger than that:
+      // a fixed 480 was most of the wait before a first fight.
+      const size = Math.min(480, Math.ceil(160 * res * 3));
       const person = document.createElement('canvas');
-      person.width = person.height = 480;
+      person.width = person.height = size;
       const t = person.getContext('2d');
       if (t) {
         const rig = rigFor(c, 'idle');
         const zoom = 34 / c.head;
-        t.scale(3, 3);
+        t.scale(size / 160, size / 160);
         t.translate(77 - rig.head[0] * zoom, 82 - rig.head[1] * zoom);
         t.scale(zoom, zoom);
         const paint: Paint = { ctx: t, c, rig, pose: 'idle', mood, close: true };
         under(paint);
         over(paint);
-        finish(t, 1, { seed: 68, px: 3, bleed: false });
+        finish(t, 1, { seed: 68, px: size / 160, bleed: false });
       }
       g.save();
       g.beginPath();

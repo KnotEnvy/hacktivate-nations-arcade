@@ -9,8 +9,10 @@ import {
   grain,
   paper,
   poly,
+  settle,
   sheet,
   type Ctx,
+  type Job,
   type Point,
 } from './paint';
 
@@ -145,11 +147,24 @@ function paperKite(g: Ctx, x: number, y: number, s: number, color: string): void
   brush(g, [[x, y + 22 * s], [x - 8 * s, y + 42 * s], [x + 3 * s, y + 58 * s], [x - 10 * s, y + 78 * s]], 1.4, color, x + 9, 0);
 }
 
+const battlePaper = (region: number) => paper(`battle${region}`, SCHEMES[region].sky, 7 + region);
+const mapPaper = (region: number) => paper(`map${region}`, SCHEMES[region].sky, 29 + region);
+
+// Each backdrop in two paintings, its paper first, so neither holds a frame long.
+export const backdropJobs = (region: number): Job[] => [
+  () => settle(battlePaper(region)),
+  () => settle(battleBackdrop(region)),
+];
+export const mapSheetJobs = (region: number): Job[] => [
+  () => settle(mapPaper(region)),
+  () => settle(mapBackdrop(region)),
+];
+
 /** The fighting stage above and the unrolled paper the runes rest on. */
 export function battleBackdrop(region: number): HTMLCanvasElement {
   return sheet(`battle:${region}`, 800, 600, g => {
     const s = SCHEMES[region];
-    g.drawImage(paper(`battle${region}`, s.sky, 7 + region), 0, 0, 800, 600);
+    g.drawImage(battlePaper(region), 0, 0, 800, 600);
     // A sweep of dilute wash across the sky before anything solid.
     brush(g, [[-30, 70], [170, 40], [390, 96], [620, 56], [830, 92]], 66, alpha(s.mist, 0.1), 5 + region, 1);
     moon(g, 402, 52, s.moon);
@@ -256,7 +271,7 @@ export function house(g: Ctx, x: number, y: number, w: number, h: number, seed: 
 export function mapBackdrop(region: number): HTMLCanvasElement {
   return sheet(`map:${region}`, 800, 600, g => {
     const s = SCHEMES[region];
-    g.drawImage(paper(`map${region}`, s.sky, 29 + region), 0, 0, 800, 600);
+    g.drawImage(mapPaper(region), 0, 0, 800, 600);
     const rand = createRng(300 + region);
     brush(g, [[-30, 130], [220, 80], [460, 170], [830, 100]], 110, alpha(s.mist, 0.1), 7 + region, 1);
     ridge(g, 101 + region, 200, 130, 340, s.far, 3, true);

@@ -87,8 +87,8 @@ export function titleScreen(m: UiModel): Screen {
         ctx.lineTo(wx + Math.cos(a) * 24, 556 + Math.sin(a) * 24);
         ctx.stroke();
       }
-      portrait(ctx, 'holt', 150, 506, 3.4, m.time, { weapon: 'scatter' });
-      portrait(ctx, 'juno', 320, 506, 3.4, m.time + 0.4);
+      portrait(ctx, 'holt', 126, 506, 3.4, m.time, { weapon: 'scatter' });
+      portrait(ctx, 'juno', 286, 506, 3.4, m.time + 0.4);
 
       wordmark(ctx, 46, 112);
       ctx.textAlign = 'left';
@@ -102,7 +102,7 @@ export function titleScreen(m: UiModel): Screen {
       ctx.textAlign = 'right';
       ctx.font = monoFont(20, 700);
       ctx.fillStyle = MUTED;
-      ctx.fillText('SCRAP', VIEW_W - 24, 66);
+      ctx.fillText('BANKED SCRAP', VIEW_W - 24, 66);
       footer(ctx, m.touch ? 'Tap to choose' : 'Arrows choose, SPACE confirms');
     },
   };

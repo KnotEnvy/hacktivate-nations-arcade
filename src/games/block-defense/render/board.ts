@@ -67,6 +67,8 @@ export interface BoardView {
   /** Seconds left of the toy box flinching. */
   keepHurt: number;
   hammering: boolean;
+  /** A phone shows the sheet half size, so routes and reach are drawn heavier. */
+  bold: boolean;
 }
 
 interface Standing {
@@ -168,9 +170,10 @@ export class BoardArt {
     const preview = view.ghost?.field;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    const heavy = view.bold ? 2 : 1;
     ctx.setLineDash([3, 11]);
     ctx.lineDashOffset = -(view.time * 26) % 14;
-    ctx.lineWidth = building ? 4 : 3;
+    ctx.lineWidth = (building ? 4 : 3) * heavy;
     ctx.strokeStyle = preview
       ? 'rgba(219,233,255,0.28)'
       : building
@@ -178,13 +181,19 @@ export class BoardArt {
         : 'rgba(219,233,255,0.34)';
     for (const path of routes(world)) this.line(ctx, path);
     if (preview) {
-      ctx.setLineDash([10, 7]);
-      ctx.lineDashOffset = -(view.time * 34) % 17;
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#ffe27a';
-      for (const door of world.layout.entries) {
-        this.line(ctx, route(preview, door));
+      const ways = world.layout.entries.map(door => route(preview, door));
+      if (view.bold) {
+        // A dark bed keeps the new way clear of the pencil lines.
+        ctx.setLineDash([]);
+        ctx.lineWidth = 15;
+        ctx.strokeStyle = 'rgba(8,16,32,0.65)';
+        for (const way of ways) this.line(ctx, way);
       }
+      ctx.setLineDash(view.bold ? [13, 11] : [10, 7]);
+      ctx.lineDashOffset = -(view.time * 34) % (view.bold ? 24 : 17);
+      ctx.lineWidth = view.bold ? 9 : 5;
+      ctx.strokeStyle = '#ffe27a';
+      for (const way of ways) this.line(ctx, way);
     }
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
@@ -200,9 +209,13 @@ export class BoardArt {
       ctx.beginPath();
       ctx.rect(BOARD.x, BOARD.y, BOARD.w, BOARD.h);
       ctx.clip();
-      disc(ctx, x, y, view.range * CELL, 'rgba(255,255,255,0.09)');
-      ctx.setLineDash([8, 6]);
-      ring(ctx, x, y, view.range * CELL, '#ffffff', 2);
+      const fill = view.bold ? 0.17 : 0.09;
+      disc(ctx, x, y, view.range * CELL, `rgba(255,255,255,${fill})`);
+      if (view.bold) {
+        ring(ctx, x, y, view.range * CELL, 'rgba(8,16,32,0.7)', 9);
+      }
+      ctx.setLineDash(view.bold ? [14, 9] : [8, 6]);
+      ring(ctx, x, y, view.range * CELL, '#ffffff', view.bold ? 5 : 2);
       ctx.setLineDash([]);
       ctx.restore();
     }

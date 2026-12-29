@@ -69,7 +69,9 @@ export function infoCard(
   ctx: Ctx,
   info: Info,
   anchor: Anchor,
-  layout: Layout
+  layout: Layout,
+  /** The ringed square, on screen: a finger's card goes to the far corner. */
+  keepClear?: { x: number; y: number }
 ): void {
   const size = layout.touch ? 20 : 18;
   const step = size + 5;
@@ -79,14 +81,18 @@ export function infoCard(
   const clamp = (v: number, max: number) => Math.max(8, Math.min(max, v));
   const { side, footY } = layout;
   const beside = anchor.x >= side.x - 4 && anchor.y < footY - 4;
-  const x = beside
+  const above = anchor.y + anchor.h / 2 > 300;
+  let x = beside
     ? side.x - CARD_W - 8
     : clamp(anchor.x + anchor.w / 2 - CARD_W / 2, 792 - CARD_W);
-  const above = anchor.y + anchor.h / 2 > 300;
-  const y = clamp(
+  let y = clamp(
     beside ? anchor.y : above ? anchor.y - h - 10 : anchor.y + anchor.h + 10,
     (beside ? footY - 10 : 592) - h
   );
+  if (keepClear) {
+    x = keepClear.x > side.x / 2 ? 8 : side.x - CARD_W - 8;
+    y = keepClear.y > footY / 2 ? 42 : footY - 8 - h;
+  }
   box(ctx, x + 3, y + 5, CARD_W, h, 10, 'rgba(0,0,0,0.4)');
   box(ctx, x, y, CARD_W, h, 10, C.cream);
   frame(ctx, x + 1.5, y + 1.5, CARD_W - 3, h - 3, 10, C.woodDark, 2);

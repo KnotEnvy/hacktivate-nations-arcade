@@ -4,27 +4,11 @@
 import { SCENES, SPEAKER_NAME, type Speaker } from '../content/story';
 import { finishScene } from '../progress/campaign';
 import type { Place } from '../progress/save';
-import { drawFigure, paperLantern, type Figure, type Mood } from '../render/heroes';
-import { darkness, glow, INK, tag, text, wrap, still, type Ctx } from '../render/paint';
+import { drawFigure, paperLantern, type Figure } from '../render/heroes';
+import { darkness, glow, INK, paintSoon, tag, text, wrap, still, type Ctx } from '../render/paint';
 import { battleBackdrop, townBackdrop } from '../render/scenery';
 import { Screen, type Button, type Host } from './common';
-import { warmScene } from './warm';
-
-const SCENE_REGION: Record<string, number> = {
-  'r1-intro': 0, ilse: 0, 'heron-before': 0, 'heron-after': 0,
-  'r2-intro': 1, orchard: 1, 'stag-before': 1, 'stag-after': 1,
-  'r3-intro': 2, bells: 2, 'warden-before': 2, 'warden-after': 2,
-  'r4-intro': 3, moths: 3, 'mother-before': 3, 'mother-after': 3,
-  'r5-intro': 4, stair: 4, 'keeper-before': 4, ending: 4,
-};
-
-const moodFor = (speaker: Speaker, line: string): Mood => {
-  if (speaker === 'ysolde') return 'hurt';
-  if (/[?]$/.test(line)) return 'calm';
-  if (/yes\b|warm|Come on/i.test(line)) return 'glad';
-  if (/not|Then|Leave|cut|no /i.test(line)) return 'fierce';
-  return 'calm';
-};
+import { moodFor, roadJobs, SCENE_REGION, sceneJobs } from './warm';
 
 export class StoryScreen extends Screen {
   private shown = 0;
@@ -39,13 +23,10 @@ export class StoryScreen extends Screen {
     if (!s || s.id !== id) host.save.story = { id, line: 0, then };
     host.save.place = 'story';
     host.persist();
-    warmScene(
-      SCENES[id].lines
-        .slice(this.line)
-        .flatMap(([speaker, words]) =>
-          speaker === 'none' ? [] : [[speaker, moodFor(speaker, words)] as const]
-        )
-    );
+    paintSoon([
+      ...sceneJobs(id, this.line),
+      ...(then === 'map' ? roadJobs(host.save, host.save.region) : []),
+    ]);
   }
 
   private get line(): number {

@@ -6,7 +6,6 @@ import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import type { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { ENEMY_BY_ID } from '../content/enemies';
-import { RELIC_BY_ID } from '../content/relics';
 import { SPELLS } from '../content/spells';
 import type { SfxName } from '../audio/sfx';
 import { SIZE, adjacent, block3, colOf, rowOf, type Color, type GemType } from '../logic/board';
@@ -16,13 +15,11 @@ import { BOT_SKILLS } from '../logic/bot';
 import { besides } from '../logic/spells';
 import { canAfford, canCast, costOf, manaCap, type BattleEvent, type BattleState, type Side } from '../logic/state';
 import type { Mood } from '../render/art/kit';
-import { plaque } from '../render/ornaments';
-import { paragraph, text } from '../render/text';
 import { ALARM, GEM_COLORS, GOLD_LIGHT, INK, VERMILION } from '../render/theme';
 import type { Widget } from '../ui/widgets';
 import { BOARD_PX, BOARD_X, BOARD_Y, BoardView, CELL, cellAt, cellX, cellY } from './boardView';
 import { Fx } from './fx';
-import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, relicSpot, ribbon, spellCard, type Shown } from './panels';
+import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, relicNote, relicSpot, ribbon, spellCard, type Shown } from './panels';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -42,6 +39,8 @@ export interface BattleContext {
   elite: boolean;
   /** A first-time player: walk them through it by doing. */
   teach: boolean;
+  /** No beast bound yet on this quest: say when coins are paid. */
+  firstWin: boolean;
   touch: boolean;
 }
 
@@ -623,7 +622,8 @@ export class BattleScene {
       const c = this.state.charge;
       return { title: 'Your turn: strike now!', detail: `${c.need - c.broken} more harm stops it.`, warn: true };
     }
-    return { title: 'Your turn', detail: '', warn: false };
+    const first = this.context.firstWin && this.state.round === 1;
+    return { title: 'Your turn', detail: first ? 'Coins are paid when you win.' : '', warn: false };
   }
 
   private marker(c: Ctx, i: number, color: string, width: number, inset: number): void {
@@ -790,11 +790,10 @@ export class BattleScene {
     for (const w of this.spellWidgets) w.draw(c, false);
     this.fx.draw(c);
     if (this.relicTip !== null) {
-      const relic = RELIC_BY_ID[s.relics[this.relicTip]];
-      const y = relicSpot(this.relicTip).y;
-      plaque(c, 40, y - 124, 290, 100, false);
-      text(c, relic.name, 52, y - 96, { size: 20, weight: 800, maxWidth: 266 });
-      paragraph(c, relic.text, 52, y - 70, 266, { size: 20, weight: 500 }, 23);
+      // The last spot may be "+N": it stands for every relic it hides.
+      const hidden = s.relics.length > RELICS_SHOWN && this.relicTip === RELICS_SHOWN - 1;
+      const ids = hidden ? s.relics.slice(this.relicTip) : [s.relics[this.relicTip]];
+      relicNote(c, ids, 40, relicSpot(this.relicTip).y - 24, 320, true);
     }
   }
 }

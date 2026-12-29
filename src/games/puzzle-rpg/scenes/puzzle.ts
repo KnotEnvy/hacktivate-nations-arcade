@@ -59,6 +59,8 @@ export class PuzzleScreen extends Screen {
   private readonly sparks = new ParticlePool(120);
   /** Seconds in which a second press really spends the treasure. */
   private sure = 0;
+  /** A ward room before the first push ever made: say how it is done. */
+  private teachPush = false;
 
   constructor(host: Host) {
     super(host);
@@ -69,6 +71,7 @@ export class PuzzleScreen extends Screen {
     host.save.place = 'puzzle';
     this.store();
     this.note = save.made ? 'Treasure held back.' : save.hints ? this.session.def.nudge : '';
+    this.teachPush = this.session.data.family === 'wards' && !host.save.tips.includes('push');
     this.focus('board');
   }
 
@@ -117,7 +120,21 @@ export class PuzzleScreen extends Screen {
   }
 
   push(ward: number, dir: Dir): void {
-    this.after(this.session.slide(ward, dir), 'stone');
+    const moved = this.session.slide(ward, dir);
+    if (moved && this.teachPush) {
+      this.teachPush = false;
+      this.host.save.tips.push('push');
+    }
+    this.after(moved, 'stone');
+  }
+
+  /** The words in the note box; the push lesson follows whichever hand is in use. */
+  get notice(): string {
+    if (this.note || !this.teachPush || this.solvedAt !== null) return this.note;
+    const { input } = this.host;
+    if (input.keyboard) return 'To push: move onto a stone, press Space, then an arrow.';
+    if (input.touch) return 'To push: drag a stone the way it should go.';
+    return 'To push: drag a stone, or click it and pick an arrow.';
   }
 
   private litCount(): number {
@@ -225,7 +242,8 @@ export class PuzzleScreen extends Screen {
       { id: 'undo', x: 546, y: 446, w: 116, h: 44, label: 'Undo', disabled: !this.session.history.length, run: () => this.undo() },
       { id: 'reset', x: 674, y: 446, w: 116, h: 44, label: 'Reset', disabled: !this.session.history.length, run: () => this.reset() },
       { id: 'hint', x: 546, y: 498, w: 244, h: 44, label: hint, run: () => this.hint() },
-      { id: 'leave', x: 674, y: 550, w: 116, h: 42, label: 'Leave', run: () => this.leave() },
+      // Up in the header, far from Hint: a missed press must not walk out.
+      { id: 'leave', x: 424, y: 22, w: 108, h: 44, label: 'Leave', run: () => this.leave() },
     ];
     if (this.session.data.family === 'wards' && this.selected !== null) {
       const at = this.session.state as number[];
@@ -374,8 +392,9 @@ export class PuzzleScreen extends Screen {
     tag(ctx, 546, 18, 244, 418, 'dark');
     const y = 48 + paragraph(ctx, family.goal, 558, 48, 224, { size: 20, weight: 500, leading: 25 });
     this.drawTray(ctx, y + 4);
-    if (this.note) {
-      const lines = wrap(ctx, this.note, 212, 20, 600);
+    const notice = this.notice;
+    if (notice) {
+      const lines = wrap(ctx, notice, 212, 20, 600);
       const top = 428 - lines.length * 24 - 18;
       tag(ctx, 554, top, 228, lines.length * 24 + 18, 'light');
       lines.forEach((line, i) => text(ctx, line, 566, top + 27 + i * 24, { size: 20, color: INK.black, shadow: false }));

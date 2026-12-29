@@ -46,6 +46,9 @@ export interface BattleSave {
   state: BattleState;
 }
 
+const TIPS = ['ink', 'push'] as const;
+export type Tip = (typeof TIPS)[number];
+
 export interface Stats {
   battles: number;
   bosses: number;
@@ -68,6 +71,8 @@ export interface SaveData {
   brush: string;
   cleared: string[];
   seen: string[];
+  /** Lessons already given, so each is said once. */
+  tips: Tip[];
   solved: string[];
   /** Rooms opened with made moves, whose treasure still waits. */
   helped: string[];
@@ -101,6 +106,7 @@ export function freshSave(): SaveData {
     brush: 'reed',
     cleared: [],
     seen: [],
+    tips: [],
     solved: [],
     helped: [],
     stats: {
@@ -269,6 +275,7 @@ export function parseSave(raw: unknown): SaveData {
 
   out.cleared = names(r.cleared, s => NODE_BY_ID.has(s));
   out.seen = names(r.seen, s => s in SCENES);
+  out.tips = names(r.tips, s => (TIPS as readonly string[]).includes(s)) as Tip[];
   out.solved = names(r.solved, s => PUZZLE_BY_ID.has(s));
   out.helped = names(r.helped, s => out.cleared.includes(s));
   const stats = obj(r.stats);

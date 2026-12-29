@@ -4,10 +4,11 @@ import { DIFFICULTY } from '../battle/engine';
 import type { Difficulty } from '../battle/types';
 import { freshSave } from '../progress/save';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { brush, darkness, glow, INK, sheet, text, type Ctx, still, type Point } from '../render/paint';
+import { brush, darkness, glow, INK, paintSoon, sheet, text, type Ctx, still, type Point } from '../render/paint';
 import { townBackdrop, BEACON_SPOTS } from '../render/scenery';
 import { regionOpen, storyDone } from '../progress/campaign';
 import { Screen, type Button, type Host } from './common';
+import { titleJobs } from './warm';
 
 // Letters as brush paths on a 10 x 14 grid.
 const GLYPHS: Record<string, Point[][]> = {
@@ -68,6 +69,7 @@ export class TitleScreen extends Screen {
   constructor(host: Host) {
     super(host);
     this.focus('go');
+    paintSoon(titleJobs(host.save));
   }
 
   buttons(): Button[] {
@@ -111,8 +113,8 @@ export class TitleScreen extends Screen {
 
   private begin(): void {
     const { save } = this.host;
-    const difficulty = save.difficulty;
-    Object.assign(save, freshSave(), { difficulty, started: true });
+    const { difficulty, tips } = save;
+    Object.assign(save, freshSave(), { difficulty, tips, started: true });
     save.story = { id: 'prologue', line: 0, then: 'map' };
     save.place = 'story';
     this.host.persist();

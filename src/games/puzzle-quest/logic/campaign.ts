@@ -6,6 +6,7 @@ import { CLASSES, DIFFICULTIES } from '../content/classes';
 import { ENEMIES } from '../content/enemies';
 import { EVENTS, EVENT_BY_ID, type Outcome } from '../content/events';
 import { RELICS, RELIC_BY_ID } from '../content/relics';
+import { SPELLS } from '../content/spells';
 import type { ClassId, Difficulty } from '../content/types';
 import { createBattle } from './battle';
 import { makeRng, nextFloat, nextInt, pick, sample, type Rng } from './rng';
@@ -538,14 +539,15 @@ export function chooseEvent(run: Run, index: number): boolean {
     const id = sample(run.rng, unownedRelics(run), 1)[0];
     if (id) {
       gainRelic(run, id);
-      notes.push(`Gained ${RELIC_BY_ID[id].name}.`);
+      // Named with what it does: this page is the first the player hears of it.
+      notes.push(`Gained ${RELIC_BY_ID[id].name}: ${RELIC_BY_ID[id].text}`);
     }
   }
   if (outcome.spell) {
     const id = sample(run.rng, unlearned(run), 1)[0];
     if (id) {
       learnSpell(run, id);
-      notes.push(`Learned a spell.`);
+      notes.push(`Learned ${SPELLS[id].name}: ${SPELLS[id].text}`);
     } else {
       run.florins += 30;
       notes.push('You knew it already, and sell the copy for 30.');

@@ -335,7 +335,7 @@ function shop(env: HudEnv, cell: number): Widget[] {
         box(ctx, x, y, HALF, h - 3, 9, hot ? '#6e4c31' : '#56392a');
         const afford = unlocked && world.cogs >= cost;
         ctx.globalAlpha = afford ? 1 : 0.45;
-        art.towers.portrait(ctx, kind, 1, null, x + HALF / 2, y + 38, 1);
+        art.towers.portrait(ctx, kind, 1, null, x + HALF / 2, y + 42, 0.95);
         ctx.globalAlpha = 1;
         text(ctx, def.name, x + HALF / 2, y + 71, {
           size: 20,
@@ -348,10 +348,10 @@ function shop(env: HudEnv, cell: number): Widget[] {
           text(ctx, String(cost), x + HALF / 2 - 4, y + 96, {
             size: 22,
             weight: 800,
-            color: world.cogs >= cost ? C.brass : C.bad,
+            color: world.cogs >= cost ? C.brass : C.short,
           });
         } else {
-          icon(ctx, 'lock', x + HALF / 2, y + 38, 16);
+          icon(ctx, 'lock', x + HALF / 2, y + 42, 16);
           text(ctx, `Sheet ${def.from}`, x + HALF / 2, y + 96, {
             size: 20,
             align: 'center',
@@ -431,6 +431,7 @@ function workbench(env: HudEnv, tower: Tower): Widget[] {
         icon: 'up',
         label: 'Upgrade',
         sub: `${cost} cogs`,
+        subColor: world.cogs < cost ? C.short : C.brass,
         ...BIG,
         tone: 'go',
         off: world.cogs < cost,
@@ -453,6 +454,7 @@ function workbench(env: HudEnv, tower: Tower): Widget[] {
           icon: open ? 'up' : 'lock',
           label: b.name,
           sub: open ? `${b.cost} cogs` : 'Blueprint',
+          subColor: open && world.cogs < b.cost ? C.short : C.brass,
           size: 22,
           subSize: 20,
           tone: open ? 'go' : 'quiet',
@@ -555,6 +557,25 @@ function outlook(env: HudEnv): Widget[] {
       },
     });
   });
+  // Where the speed buttons will be has to be said, not found out.
+  if (building) {
+    widgets.push(
+      passive('speed-later', X, 440, W, 60, ctx => {
+        box(ctx, X, 440, W, 60, 9, '#2f1e12');
+        text(ctx, 'Speed and pause', MID, 459, {
+          size: 20,
+          align: 'center',
+          max: W - 6,
+        });
+        text(ctx, 'once they march', MID, 483, {
+          size: 20,
+          color: C.creamDim,
+          align: 'center',
+          max: W - 6,
+        });
+      })
+    );
+  }
   if (claw) {
     widgets.push(
       button('hammer', X, 340, W, 92, {
