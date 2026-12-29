@@ -99,6 +99,7 @@ export class BubblePopGame extends BaseGame {
   private flash = 0;
   private kick = 0;
   private swapAge = 9;
+  private slipAge = 9;
   private clearAge = 0;
   private bolt: { y: number; life: number } | null = null;
   private lastClear: { stars: number; bonus: number; shots: number } | null =
@@ -157,6 +158,7 @@ export class BubblePopGame extends BaseGame {
     this.flash = 0;
     this.kick = 0;
     this.swapAge = 9;
+    this.slipAge = 9;
     this.bolt = null;
     this.lastClear = null;
     this.extendedGameData = this.run.metrics();
@@ -201,6 +203,7 @@ export class BubblePopGame extends BaseGame {
     this.flash = Math.max(0, this.flash - dt * 2.8);
     this.kick = Math.max(0, this.kick - dt * 7);
     this.swapAge += dt;
+    this.slipAge += dt;
     this.clearAge = run.phase === 'cleared' ? this.clearAge + dt : 0;
     if (this.jolt) this.jolt.age += dt;
     if (this.bolt) {
@@ -349,18 +352,23 @@ export class BubblePopGame extends BaseGame {
   private react(event: RunEvent): void {
     const run = this.run;
     switch (event.type) {
-      case 'level':
+      case 'level': {
         this.shownDrop = 0;
         this.lastClear = null;
+        const { creep, name } = run.level;
+        const task = creep
+          ? `the press drops every ${creep} shots`
+          : 'free every bubble';
         this.fx.announce(
-          run.level.name,
+          name,
           event.index < LEVELS.length
-            ? `Tank ${event.index + 1}: free every bubble`
-            : 'Endless water',
+            ? `Tank ${event.index + 1}: ${task}`
+            : `Endless: ${task}`,
           '#7fe0e8',
-          1.7
+          creep ? 2.4 : 1.7
         );
         break;
+      }
       case 'fire':
         this.kick = 1;
         this.sound('fire', 0.8);
@@ -372,6 +380,12 @@ export class BubblePopGame extends BaseGame {
       case 'stick':
         this.sound('stick', 0.9);
         this.jolt = { x: event.x, y: event.y, age: 0 };
+        break;
+      case 'slip':
+        // Losing the only link of a combo costs nothing worth announcing.
+        if (event.was < 2) break;
+        this.slipAge = 0;
+        this.sound('slip', 0.8);
         break;
       case 'pop':
         if (event.order < 6) {
@@ -511,7 +525,7 @@ export class BubblePopGame extends BaseGame {
     const time = this.clock;
     ctx.save();
     this.shake.apply(ctx);
-    this.scene.drawBack(ctx, time, run.tension);
+    this.scene.drawBack(ctx, time, run.tension, -Math.cos(this.angle));
     this.scene.drawPress(ctx, this.shownDrop);
     drawBoard(ctx, this.art, run, this.shownDrop, time, this.jolt);
     this.scene.drawLine(ctx, time, run.tension);
@@ -556,7 +570,7 @@ export class BubblePopGame extends BaseGame {
       drawMap(ctx, this.save, this.selected, this.clock, this.coarse);
       return;
     }
-    drawHud(ctx, this.run, this.shownScore, this.clock);
+    drawHud(ctx, this.run, this.shownScore, this.clock, this.slipAge);
     // Banners sit in the open water under the lowest bubble.
     const floor = cellY(this.run.board.lowestRow, this.run.drop);
     this.fx.drawBanner(ctx, Math.max(300, Math.min(430, floor + 80)));
@@ -572,7 +586,7 @@ export class BubblePopGame extends BaseGame {
       return;
     }
     this.drawScene(ctx, false);
-    drawHud(ctx, this.run, this.run.score, this.clock);
+    drawHud(ctx, this.run, this.run.score, this.clock, this.slipAge);
     drawReport(ctx, this.run, this.best, this.newBest);
   }
 }

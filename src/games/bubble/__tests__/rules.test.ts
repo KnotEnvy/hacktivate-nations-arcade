@@ -112,6 +112,55 @@ describe('the press', () => {
   });
 });
 
+/** Fire a colour the tank cannot match, then take it off the board again. */
+function miss(run: BubbleRun): void {
+  run.current = 'purple';
+  run.fire(-Math.PI / 2);
+  settle(run);
+  for (const b of run.board.all()) {
+    if (b.kind === 'purple') run.board.remove(b.r, b.c);
+  }
+}
+
+describe('a miss', () => {
+  it('halves the combo and leaves the best one standing', () => {
+    const run = new BubbleRun(5, 0);
+    run.combo = run.stats.maxCombo = 9;
+    run.comboLeft = 3;
+    miss(run);
+    expect(run.combo).toBe(4);
+    expect(run.stats.maxCombo).toBe(9);
+    expect(run.events).toContainEqual({ type: 'slip', combo: 4, was: 9 });
+    miss(run);
+    miss(run);
+    miss(run);
+    expect(run.combo).toBe(0);
+    expect(run.comboLeft).toBe(0);
+  });
+});
+
+describe('the later tanks', () => {
+  it('leaves the first four on misses alone', () => {
+    expect(LEVELS.slice(0, 4).map(l => l.creep)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    for (const level of LEVELS.slice(6)) expect(level.creep).toBeGreaterThan(1);
+  });
+
+  it('move the press on a shot count, hit or miss', () => {
+    const run = new BubbleRun(5, 7);
+    for (let shot = 0; shot < (run.level.creep ?? 0); shot++) {
+      // Only the shot count may move it here.
+      run.pressure = 0;
+      miss(run);
+    }
+    expect(run.drop).toBe(1);
+  });
+});
+
 it('carries an unused special into the next tank', () => {
   const run = new BubbleRun(2, 0);
   run.next = 'bomb';

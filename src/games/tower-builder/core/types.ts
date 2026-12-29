@@ -71,5 +71,6 @@ export type RunEvent =
   | { type: 'job'; text: string; bonus: number }
   | { type: 'danger' }
   | { type: 'rescue' }
+  | { type: 'creak' }
   | { type: 'gustWarn'; dir: 1 | -1 }
   | { type: 'gust'; dir: 1 | -1 };

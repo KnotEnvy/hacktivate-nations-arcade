@@ -59,7 +59,7 @@ export function drawLauncher(
     scaleY: 0.86,
   });
   text(ctx, 'SWAP', DISH.x - 40, DISH.y + 6, {
-    size: 18,
+    size: 20,
     color: '#ffffff',
     align: 'right',
     outline: true,
@@ -74,7 +74,7 @@ export function drawLauncher(
       outline: true,
     });
     text(ctx, info.rule, 448, 574, {
-      size: 16,
+      size: 20,
       color: '#ffffff',
       outline: true,
     });

@@ -115,6 +115,21 @@ export const SFX = {
       paper(700, 0.3, 0.12),
     ],
   },
+  groan: {
+    layers: [
+      {
+        wave: 'sawtooth',
+        freq: 120,
+        to: 48,
+        hold: 0.25,
+        decay: 0.8,
+        gain: 0.3,
+      },
+      { wave: 'sine', freq: 70, to: 40, decay: 0.9, gain: 0.5 },
+      paper(380, 0.6, 0.3, 0.1),
+      wood(150, 0.12, 0.35, 0.35),
+    ],
+  },
   rescue: {
     layers: [bell(587, 0.2, 0.28), bell(880, 0.4, 0.28, 0.12)],
   },

@@ -1,5 +1,5 @@
 import * as C from '../core/constants';
-import { leanLimit, TowerRun } from '../core/run';
+import { leanLimit, mortar, STORM_FLOOR, TowerRun } from '../core/run';
 import { parseSave, rankFor, RANKS } from '../state/progress';
 
 const DT = 1 / 120;
@@ -11,6 +11,9 @@ function place(run: TowerRun, off = 0): void {
   // Freeze the swing so the block lands where it was let go.
   for (let i = 0; i < 2000 && run.phase !== 'swing'; i++) {
     if (run.phase === 'done' || run.phase === 'toppling') return;
+    // Hold the tower still, so the offset asked for is the offset landed.
+    run.swayAmp = 0;
+    run.swayPhase = 0;
     run.update(DT);
   }
 }
@@ -18,22 +21,45 @@ function place(run: TowerRun, off = 0): void {
 const calmRun = (options: { rank?: number; jobIndex?: number } = {}) =>
   new TowerRun({ seed: 7, ...options });
 
+/** A still-air tower already `height` floors tall, its top `lean` off plumb. */
+function towerAt(height: number, lean = 0): TowerRun {
+  const run = calmRun();
+  for (let i = 1; i <= height; i++) {
+    run.floors.push({
+      x: C.CENTER + (lean * i) / height,
+      w: C.BASE_WIDTH,
+      type: 'brick',
+      perfect: false,
+    });
+  }
+  run.wind.timer = 999;
+  return run;
+}
+
+const topOf = (run: TowerRun) => run.floors[run.floors.length - 1];
+
 describe('stacking', () => {
-  it('keeps the full width on a perfect and trims a rough drop', () => {
+  it('keeps the full width on a perfect and lets wet mortar save most of a rough drop', () => {
     const run = calmRun();
     place(run, 3);
     expect(run.floors[1]).toMatchObject({ w: C.BASE_WIDTH, perfect: true });
     place(run, 50);
-    expect(run.floors[2].w).toBeCloseTo(C.BASE_WIDTH - 50);
+    expect(run.floors[2].w).toBeCloseTo(C.BASE_WIDTH - 50 * (1 - mortar(2)));
     expect(run.streak).toBe(0);
+  });
+
+  it('cuts the whole overhang once the mortar is dry', () => {
+    const run = towerAt(C.FOUNDATION_FLOORS);
+    place(run, 50);
+    expect(topOf(run).w).toBeCloseTo(C.BASE_WIDTH - 50);
   });
 
   it('grows the tower again on a streak of perfects', () => {
     const run = calmRun();
-    place(run, 40);
+    place(run, 150);
     const trimmed = run.floors[1].w;
     for (let i = 0; i < 3; i++) place(run);
-    expect(run.floors[run.floors.length - 1].w).toBe(trimmed + C.STREAK_GROWTH);
+    expect(topOf(run).w).toBeCloseTo(trimmed + C.STREAK_GROWTH);
   });
 
   it('ends on a clean miss', () => {
@@ -45,12 +71,13 @@ describe('stacking', () => {
     expect(run.phase).toBe('done');
   });
 
-  it('topples when the top drifts past the lean limit', () => {
-    const run = calmRun();
-    for (let i = 0; i < 12 && !run.failReason; i++) place(run, 14);
+  it('topples when a low tower goes past the lean limit', () => {
+    const run = towerAt(10, leanLimit(10) - 1);
+    place(run, 14);
     expect(run.failReason).toBe('lean');
-    expect(Math.abs(run.floors[0].x - C.CENTER)).toBeLessThan(leanLimit(0));
-    expect(run.metrics().height_reached).toBeGreaterThan(run.height);
+    expect(run.events.map(e => e.type)).not.toContain('creak');
+    // The floor that tipped it still counts as built.
+    expect(run.metrics().height_reached).toBe(1);
   });
 
   it('lets the block in hand be held once per floor', () => {
@@ -74,6 +101,43 @@ describe('stacking', () => {
     for (let i = 0; i < 12 && run.jobsDone === 0; i++) place(run);
     expect(run.jobsDone).toBe(1);
     expect(run.job).not.toEqual(first);
+  });
+});
+
+describe('the storm and above', () => {
+  const high = STORM_FLOOR + 6;
+
+  it('groans once before a leaning tower goes', () => {
+    const run = towerAt(high, leanLimit(high) - 1);
+    place(run, 14);
+    expect(run.failReason).toBeNull();
+    expect(run.critical).toBe(true);
+    expect(run.events.map(e => e.type)).toContain('creak');
+    place(run, 14);
+    expect(run.failReason).toBe('lean');
+  });
+
+  it('can be talked back with a floor on the light side', () => {
+    const run = towerAt(high, leanLimit(high) - 1);
+    place(run, 14);
+    const over = topOf(run).x;
+    place(run, -20);
+    expect(topOf(run).x).toBeCloseTo(over - 20, 1);
+    expect(run.critical).toBe(false);
+    expect(run.failReason).toBeNull();
+  });
+
+  it('lets an off-centre floor settle the tower further over', () => {
+    const run = towerAt(high, 20);
+    place(run, 10);
+    expect(topOf(run).x - C.CENTER).toBeCloseTo(20 + 5 + 20 * C.SETTLE_RATE);
+  });
+
+  it('shoves a floor set down in a gust', () => {
+    const run = towerAt(high);
+    run.wind = { state: 'blow', timer: 99, dir: 1 };
+    place(run);
+    expect(topOf(run).x).toBeCloseTo(C.CENTER + C.GUST_PUSH);
   });
 });
 
