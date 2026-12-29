@@ -27,6 +27,14 @@ export class Input {
   released = false;
   /** Whether keys or the pointer spoke last; decides if focus is drawn. */
   keyboard = false;
+  private readonly coarse =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(pointer: coarse)')?.matches === true;
+
+  /** Whether prompts should speak of fingers rather than keys or a mouse. */
+  get touch(): boolean {
+    return !this.keyboard && (this.coarse || this.tracker.isTouch());
+  }
 
   update(source: InputSource, dt: number): void {
     this.tracker.update(source, KEY_CODES, dt);
@@ -239,17 +247,19 @@ export abstract class Screen {
       tag(ctx, b.x, b.y, b.w, b.h, tone);
       const color = tone === 'light' ? INK.black : INK.paper;
       const mid = b.y + b.h / 2;
+      // Two lines need a tall button; otherwise the label alone speaks.
+      const sub = b.sub && b.h >= 60 ? b.sub : null;
       if (b.label) {
-        text(ctx, b.label, b.x + b.w / 2, mid + (b.sub ? -1 : 5), {
-          size: b.h >= 40 ? 16 : 14,
+        text(ctx, b.label, b.x + b.w / 2, mid + (sub ? -4 : 7), {
+          size: 21,
           align: 'center',
           color,
           shadow: tone !== 'light',
         });
       }
-      if (b.sub) {
-        text(ctx, b.sub, b.x + b.w / 2, mid + 15, {
-          size: 13,
+      if (sub) {
+        text(ctx, sub, b.x + b.w / 2, mid + 21, {
+          size: 20,
           weight: 500,
           align: 'center',
           color: tone === 'light' ? '#4a4252' : INK.paperDim,

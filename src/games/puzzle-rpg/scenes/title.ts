@@ -74,8 +74,8 @@ export class TitleScreen extends Screen {
     const { save } = this.host;
     if (this.confirmNew) {
       return [
-        { id: 'no', x: 230, y: 478, w: 160, h: 46, label: 'Keep my road', run: () => { this.confirmNew = false; this.focus('go'); } },
-        { id: 'yes', x: 410, y: 478, w: 160, h: 46, label: 'Start over', run: () => this.begin() },
+        { id: 'no', x: 200, y: 478, w: 190, h: 48, label: 'Keep my road', run: () => { this.confirmNew = false; this.focus('go'); } },
+        { id: 'yes', x: 410, y: 478, w: 190, h: 48, label: 'Start over', run: () => this.begin() },
       ];
     }
     const list: Button[] = [
@@ -91,11 +91,11 @@ export class TitleScreen extends Screen {
       },
       {
         id: 'mode',
-        x: 310,
-        y: save.started ? 552 : 530,
-        w: 180,
-        h: 34,
-        label: `Difficulty: ${DIFFICULTY[save.difficulty].name}`,
+        x: 290,
+        y: save.started ? 552 : 522,
+        w: 220,
+        h: 40,
+        label: `${DIFFICULTY[save.difficulty].name} mode`,
         run: () => {
           const all: Difficulty[] = ['story', 'traveller', 'adept'];
           save.difficulty = all[(all.indexOf(save.difficulty) + 1) % all.length];
@@ -104,7 +104,7 @@ export class TitleScreen extends Screen {
       },
     ];
     if (save.started) {
-      list.push({ id: 'new', x: 325, y: 504, w: 150, h: 34, label: 'New journey', run: () => { this.confirmNew = true; this.focus('no'); } });
+      list.push({ id: 'new', x: 300, y: 502, w: 200, h: 40, label: 'New journey', run: () => { this.confirmNew = true; this.focus('no'); } });
     }
     return list;
   }
@@ -137,12 +137,12 @@ export class TitleScreen extends Screen {
     });
     glow(ctx, 446, 336, 200 + flicker * 4, '#ff9a4a', 0.34);
     glow(ctx, 446, 338, 70 + flicker, INK.lamp, 0.6);
-    drawFigure(ctx, 'wren', 388, 420, 1.55, 'calm');
+    drawFigure(ctx, 'wren', 388, 424, 1.35, 'calm', { breath: Math.sin(this.host.clock * 2) });
     ctx.drawImage(logo(), 0, 38, 800, 190);
     if (this.confirmNew) {
-      text(ctx, 'Start over? Your party and progress will be lost.', 400, 462, { size: 16, align: 'center' });
+      text(ctx, 'Erase this road and start over?', 400, 458, { size: 23, align: 'center' });
     } else if (!save.started) {
-      text(ctx, DIFFICULTY[save.difficulty].text, 400, 582, { size: 13, weight: 500, align: 'center', color: INK.paperDim });
+      text(ctx, DIFFICULTY[save.difficulty].text, 400, 590, { size: 20, weight: 500, align: 'center', color: INK.paperDim });
     }
     this.drawButtons(ctx);
   }

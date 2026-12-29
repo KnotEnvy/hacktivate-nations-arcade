@@ -18,7 +18,7 @@ import { HEROES } from '../content/heroes';
 import { NODE_BY_ID, REGIONS } from '../content/regions';
 import { claim, nodeBattle, oilForBattle } from '../progress/campaign';
 import { Screen, type Button, type Host } from './common';
-import { cellAtPoint, cellCentre, foeSpot, onBoard, slotBox } from './layout';
+import { cellAtPoint, cellCentre, foeSpots, onBoard, slotBox } from './layout';
 import { Effects, Playback, snapshot } from './playback';
 import { RewardScreen, rewardLines, type RewardLine } from './reward';
 import { StoryScreen } from './story';
@@ -108,19 +108,23 @@ export class BattleScreen extends Screen {
     }
   }
 
+  /** Few words: these are read on a phone too. */
   get tip(): string | null {
-    const { save } = this.host;
-    if (this.aiming !== null) return 'Pick a rune for the skill, or press the skill again to keep it.';
+    const { save, input } = this.host;
+    if (this.aiming !== null) return 'Pick a rune for the skill.';
     if (save.stats.battles === 0 && this.node === 'r1-0') {
-      if (this.state.turn === 1 && this.host.input.keyboard) {
-        return 'Arrows choose a rune, Space starts the stroke, arrows draw it, Space strikes.';
+      if (this.state.turn === 1) {
+        return input.keyboard
+          ? 'Arrows choose, Space starts, arrows draw, Space strikes.'
+          : input.touch
+            ? 'Drag through runes of one colour.'
+            : 'Hold and drag through one colour.';
       }
-      if (this.state.turn === 1) return 'Drag through runes of one colour. A long run strikes far harder than a short one.';
-      if (this.state.turn === 2) return 'Two colours in one stroke wake two lanterns. Trace back to undo.';
-      return 'Draw round and back beside your start to ring every foe at once.';
+      if (this.state.turn === 2) return 'Two colours wake two lanterns. Trace back to undo.';
+      return 'Circle back beside your start to ring every foe.';
     }
     if (save.stats.battles < 4 && this.state.heroes.some((_, i) => skillReady(this.state, i))) {
-      return 'A lantern is full. Use its skill (1 to 4) before you trace: it costs no turn.';
+      return input.keyboard ? 'A lantern is full. Press its number: it is free.' : 'A lantern is full. Tap its skill: it is free.';
     }
     return null;
   }
@@ -351,16 +355,22 @@ export class BattleScreen extends Screen {
       });
     });
     const living = livingFoes(this.state);
+    const spots = foeSpots(living.map(f => f.id));
     living.forEach((foe, i) => {
-      const at = foeSpot(i, living.length);
-      const half = Math.min(62, 40 * ENEMIES[foe.id].size);
-      list.push({ id: `foe:${foe.uid}`, x: at.x - half, y: at.y - 130, w: half * 2, h: 146, bare: true, run: () => this.target(foe.uid) });
+      const at = spots[i];
+      const great = ENEMIES[foe.id].boss;
+      const half = great ? 110 : Math.min(62, 40 * ENEMIES[foe.id].size);
+      const tall = great ? 210 : 136;
+      // A great foe goes first, so whatever stands in front of it wins the tap.
+      const button: Button = { id: `foe:${foe.uid}`, x: at.x - half, y: at.y + 36 - tall, w: half * 2, h: tall, bare: true, run: () => this.target(foe.uid) };
+      if (great) list.push(button);
+      else list.unshift(button);
     });
     if (this.mode === 'tap' && this.path.length >= 2) {
-      list.push({ id: 'brush', x: 598, y: 550, w: 96, h: 40, label: 'Brush', tone: 'light', run: () => this.commit() });
+      list.push({ id: 'brush', x: 596, y: 548, w: 100, h: 44, label: 'Brush', tone: 'light', run: () => this.commit() });
     }
     const word = this.node === 'tower' ? 'Give up' : 'Flee';
-    list.push({ id: 'flee', x: 704, y: 550, w: 88, h: 40, label: this.leaving > 0 ? 'Sure?' : word, run: () => this.flee() });
+    list.push({ id: 'flee', x: 704, y: 548, w: 88, h: 44, label: this.leaving > 0 ? 'Sure?' : word, run: () => this.flee() });
     return list;
   }
 

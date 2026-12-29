@@ -8,7 +8,7 @@ import type { BattleEvent, BattleState, Foe, Tile } from '../battle/types';
 import { COLS, ROWS, cellAt } from '../battle/path';
 import { ELEMENT_INFO } from '../content/elements';
 import { INK } from '../render/paint';
-import { foeSpot, heroSpot, type Spot } from './layout';
+import { foeSpots, heroSpot, type Spot } from './layout';
 
 export interface Shown {
   heroes: Array<{ hp: number; shield: number; charge: number }>;
@@ -25,7 +25,7 @@ export const snapshot = (s: BattleState): Shown => ({
 const LENGTH: Record<BattleEvent['t'], number> = {
   clear: 0.24, wake: 0.2, hit: 0.1, heal: 0.12, ward: 0.04, mark: 0.08,
   hold: 0.1, burn: 0.16, fall: 0.26, act: 0.3, hurt: 0.12, down: 0.2,
-  rouse: 0.2, board: 0.16, gust: 0.22, summon: 0.2, phase: 1.1, end: 0.4,
+  rouse: 0.2, board: 0.16, gust: 0.22, summon: 0.2, phase: 1.6, end: 0.9,
 };
 
 export interface Floater {
@@ -51,6 +51,8 @@ export class Effects {
   floaters: Floater[] = [];
   streaks: Streak[] = [];
   flare: number[] = [0, 0, 0, 0];
+  /** Seconds each hero still has left recoiling. */
+  recoil: number[] = [0, 0, 0, 0];
   lunge = new Map<number, number>();
   struck = new Map<number, number>();
   fading: Array<{ foe: Foe; spot: Spot; age: number }> = [];
@@ -95,6 +97,7 @@ export class Effects {
     for (const f of this.fading) f.age += dt;
     this.fading = this.fading.filter(f => f.age < 0.7);
     this.flare = this.flare.map(v => Math.max(0, v - dt * 1.8));
+    this.recoil = this.recoil.map(v => Math.max(0, v - dt));
     for (const map of [this.lunge, this.struck]) {
       for (const [k, v] of map) {
         if (v <= dt) map.delete(k);
@@ -152,7 +155,7 @@ export class Playback {
 
   private foeAt(uid: number): Spot {
     const i = this.shown.foes.findIndex(f => f.uid === uid);
-    return foeSpot(Math.max(0, i), Math.max(1, this.shown.foes.length));
+    return foeSpots(this.shown.foes.map(f => f.id))[Math.max(0, i)] ?? { x: 590, y: 234 };
   }
 
   private apply(e: BattleEvent): void {
@@ -177,7 +180,7 @@ export class Playback {
         const h = state.heroes[e.hero];
         shown.heroes[e.hero].charge = Math.min(h.need, shown.heroes[e.hero].charge + e.runes);
         const at = heroSpot(e.hero);
-        fx.float(at.x, at.y - 96, e.great ? `${e.runes}! Great stroke` : `${e.runes}`, ELEMENT_INFO[h.element].color, e.great ? 17 : 20);
+        fx.float(at.x, at.y - 138, e.great ? 'Great!' : `${e.runes}`, ELEMENT_INFO[h.element].color, 24);
         sounds.step(e.runes + e.hero);
         break;
       }
@@ -185,19 +188,19 @@ export class Playback {
         const at = this.foeAt(e.foe);
         const from = heroSpot(e.hero);
         const color = ELEMENT_INFO[state.heroes[e.hero].element].color;
-        fx.streaks.push({ from: { x: from.x + 24, y: from.y - 58 }, to: { x: at.x, y: at.y - 46 }, color, age: 0 });
+        fx.streaks.push({ from: { x: from.x + 34, y: from.y - 82 }, to: { x: at.x, y: at.y - 60 }, color, age: 0 });
         const foe = shown.foes.find(f => f.uid === e.foe);
         if (!foe) break;
         if (e.veiled) {
           foe.veil = Math.max(0, foe.veil - 1);
-          fx.float(at.x, at.y - 74, 'veiled', INK.paperDim, 14);
+          fx.float(at.x, at.y - 84, 'veiled', INK.paper, 20);
           sounds.play('lift');
           break;
         }
         foe.hp = Math.max(0, foe.hp - e.dmg);
         fx.struck.set(e.foe, 0.2);
         fx.splash(at.x, at.y - 46, color, 8);
-        fx.float(at.x + (Math.random() - 0.5) * 26, at.y - 70, `${e.dmg}`, INK.paper, e.dmg >= 60 ? 28 : 21);
+        fx.float(at.x + (Math.random() - 0.5) * 26, at.y - 84, `${e.dmg}`, INK.paper, e.dmg >= 60 ? 32 : 24);
         const heavy = e.dmg / foe.maxHp;
         fx.shake.add(Math.min(0.5, 0.1 + heavy));
         if (heavy > 0.3) fx.freeze.trigger(0.07);
@@ -208,7 +211,7 @@ export class Playback {
         const at = this.foeAt(e.foe);
         const foe = shown.foes.find(f => f.uid === e.foe);
         if (foe) foe.hp = Math.max(0, foe.hp - e.dmg);
-        fx.float(at.x, at.y - 60, `${e.dmg}`, '#ff9a55', 18);
+        fx.float(at.x, at.y - 70, `${e.dmg}`, '#ff9a55', 22);
         fx.splash(at.x, at.y - 40, '#ff8a3c', 8);
         break;
       }
@@ -227,7 +230,7 @@ export class Playback {
         const h = shown.heroes[e.hero];
         h.hp += e.n;
         const at = heroSpot(e.hero);
-        fx.float(at.x, at.y - 74, `+${e.n}`, INK.good);
+        fx.float(at.x, at.y - 108, `+${e.n}`, INK.good, 22);
         fx.splash(at.x, at.y - 40, INK.good, 5);
         sounds.play('flute', 0.55);
         break;
@@ -239,14 +242,14 @@ export class Playback {
       }
       case 'mark': {
         const at = this.foeAt(e.foe);
-        fx.float(at.x, at.y - 96, 'marked', ELEMENT_INFO.moon.color, 14);
+        fx.float(at.x, at.y - 116, 'marked', ELEMENT_INFO.moon.color, 20);
         const foe = shown.foes.find(f => f.uid === e.foe);
         if (foe) foe.mark = 2;
         break;
       }
       case 'hold': {
         const at = this.foeAt(e.foe);
-        fx.float(at.x, at.y - 96, 'held', ELEMENT_INFO.tide.color, 14);
+        fx.float(at.x, at.y - 116, 'held', ELEMENT_INFO.tide.color, 20);
         const foe = shown.foes.find(f => f.uid === e.foe);
         if (foe) foe.wait++;
         break;
@@ -259,7 +262,7 @@ export class Playback {
         if (e.kind === 'chain') this.taint = 'chain';
         if (e.kind === 'shroud') this.taint = 'dark';
         const word = ACT_WORD[e.kind];
-        if (word) fx.float(at.x, at.y - 100, word, INK.danger, 16);
+        if (word) fx.float(at.x, at.y - 130, word, INK.danger, 22);
         const foe = shown.foes.find(f => f.uid === e.foe);
         const now = state.foes.find(f => f.uid === e.foe);
         if (foe && now) {
@@ -277,12 +280,13 @@ export class Playback {
         h.hp = Math.max(0, h.hp - e.dmg);
         const at = heroSpot(e.hero);
         if (e.dmg) {
-          fx.float(at.x, at.y - 76, `-${e.dmg}`, INK.danger, 20);
+          fx.recoil[e.hero] = 0.45;
+          fx.float(at.x, at.y - 112, `-${e.dmg}`, INK.danger, 26);
           fx.splash(at.x, at.y - 44, '#c8362a', 7);
           fx.shake.add(0.25);
           sounds.play('hurt', 0.8);
         } else {
-          fx.float(at.x, at.y - 76, 'blocked', '#d8cbb0', 14);
+          fx.float(at.x, at.y - 112, 'blocked', '#e8dcc4', 20);
           sounds.play('wood');
         }
         break;

@@ -16,10 +16,10 @@ export class ShopScreen extends Screen {
       const owned = save.charms.includes(c.id);
       return {
         id: `charm:${c.id}`,
-        x: 28,
-        y: 104 + i * 62,
-        w: 350,
-        h: 54,
+        x: 14,
+        y: 70 + i * 72,
+        w: 380,
+        h: 66,
         bare: true,
         title: c.name,
         note: c.text,
@@ -37,10 +37,10 @@ export class ShopScreen extends Screen {
       const owned = save.brushes.includes(b.id);
       return {
         id: `brush:${b.id}`,
-        x: 420,
-        y: 104 + i * 62,
-        w: 350,
-        h: 54,
+        x: 406,
+        y: 70 + i * 72,
+        w: 380,
+        h: 66,
         bare: true,
         title: b.name,
         note: b.text,
@@ -61,7 +61,7 @@ export class ShopScreen extends Screen {
   buttons(): Button[] {
     return [
       ...this.items(),
-      { id: 'back', x: 660, y: 552, w: 120, h: 34, label: 'Back', run: () => this.host.go(new TownScreen(this.host)) },
+      { id: 'back', x: 658, y: 548, w: 128, h: 42, label: 'Back', run: () => this.host.go(new TownScreen(this.host)) },
     ];
   }
 
@@ -81,33 +81,30 @@ export class ShopScreen extends Screen {
       { x: 200, y: 260, r: 380 },
       { x: 600, y: 260, r: 380 },
     ]);
-    glow(ctx, 400, 40, 120, INK.lamp, 0.5);
-    paperLantern(ctx, 400, 40, 16);
-    text(ctx, 'Charms', 40, 82, { size: 20 });
-    text(ctx, 'Brushes', 432, 82, { size: 20 });
-    tag(ctx, 650, 16, 128, 34, 'dark');
-    text(ctx, `${save.oil}`, 668, 39, { size: 17, mono: true, color: INK.coin });
-    text(ctx, 'oil', 764, 38, { size: 13, weight: 500, align: 'right', color: INK.paperDim });
+    text(ctx, 'Charms', 24, 48, { size: 26 });
+    text(ctx, 'Brushes', 416, 48, { size: 26 });
+    tag(ctx, 610, 16, 176, 40, 'dark');
+    paperLantern(ctx, 634, 34, 7);
+    text(ctx, `${save.oil} oil`, 772, 44, { size: 22, mono: true, align: 'right', color: INK.coin });
 
     for (const item of this.items()) {
       const hot = this.isHot(item);
-      if (hot) glow(ctx, item.x + item.w / 2, item.y + item.h / 2, 190, INK.lamp, 0.22);
       const held = item.price === 'in hand';
       ctx.save();
       if (item.disabled && !held && item.price !== 'owned') ctx.globalAlpha = 0.55;
       tag(ctx, item.x, item.y, item.w, item.h, held || hot ? 'lit' : 'dark');
-      text(ctx, item.title, item.x + 14, item.y + 23, { size: 15 });
-      paragraph(ctx, item.note, item.x + 14, item.y + 43, item.w - 20, { size: 13, weight: 500, color: INK.paperDim });
+      text(ctx, item.title, item.x + 14, item.y + 28, { size: 22, color: hot ? INK.lampHot : INK.paper });
+      text(ctx, item.note, item.x + 14, item.y + 56, { size: 20, weight: 500, color: INK.paperDim });
       const cost = /^\d+$/.test(item.price);
-      text(ctx, cost ? `${item.price} oil` : item.price, item.x + item.w - 12, item.y + 22, {
-        size: 14,
+      text(ctx, cost ? `${item.price} oil` : item.price, item.x + item.w - 12, item.y + 28, {
+        size: 20,
         mono: cost,
         align: 'right',
         color: cost ? INK.coin : INK.good,
       });
       ctx.restore();
     }
-    drawFigure(ctx, 'mei', 596, 592, 0.72, 'glad');
+    drawFigure(ctx, 'mei', 588, 596, 0.62, 'glad', { breath: Math.sin(this.host.clock * 2) });
     this.drawButtons(ctx);
   }
 }

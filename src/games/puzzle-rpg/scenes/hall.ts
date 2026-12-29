@@ -12,10 +12,10 @@ import { Screen, type Button, type Host } from './common';
 import { TownScreen } from './town';
 
 const nodeBox = (branch: number, tier: number) => ({
-  x: 262 + branch * 146,
-  y: 186 + (tier - 1) * 108,
-  w: 138,
-  h: 90,
+  x: 232 + branch * 204,
+  y: 188 + (tier - 1) * 116,
+  w: 196,
+  h: 100,
 });
 
 export class HallScreen extends Screen {
@@ -52,30 +52,31 @@ export class HallScreen extends Screen {
         },
       });
     }
-    save.charms.forEach((id, i) => {
-      list.push({
-        id: `charm:${id}`,
-        x: 572 + (i % 2) * 106,
-        y: 196 + Math.floor(i / 2) * 36,
-        w: 100,
-        h: 30,
-        label: CHARMS[id].name,
-        tone: hero.charm === id ? 'lit' : 'dark',
-        run: () => {
-          equipCharm(save, this.who, hero.charm === id ? null : id);
-          this.host.persist();
-        },
-      });
+    // One button walks through the charms; names and effects show beside it.
+    const free = save.charms.filter(id => !Object.entries(save.heroes).some(([who, x]) => who !== this.who && x.charm === id));
+    list.push({
+      id: 'charm',
+      x: 648,
+      y: 390,
+      w: 140,
+      h: 44,
+      label: 'Change',
+      disabled: !free.length,
+      run: () => {
+        const at = hero.charm ? free.indexOf(hero.charm) : -1;
+        equipCharm(save, this.who, free[at + 1] ?? null);
+        this.host.persist();
+      },
     });
     const inParty = save.party.includes(this.who);
     if (this.who !== 'wren') {
       list.push({
         id: 'party',
-        x: 52,
-        y: 500,
-        w: 160,
-        h: 38,
-        label: inParty ? 'Rest at home' : 'Take on the road',
+        x: 24,
+        y: 548,
+        w: 184,
+        h: 42,
+        label: inParty ? 'Rest' : 'Join road',
         disabled: !inParty && save.party.length >= PARTY_SIZE,
         run: () => {
           toggleMember(save, this.who);
@@ -84,8 +85,8 @@ export class HallScreen extends Screen {
       });
     }
     list.push(
-      { id: 'forget', x: 331, y: 514, w: 144, h: 32, label: 'Unlearn all', disabled: !hero.skills.length, run: () => { forget(save, this.who); this.host.persist(); } },
-      { id: 'back', x: 660, y: 552, w: 120, h: 34, label: 'Back', run: () => this.host.go(new TownScreen(this.host)) }
+      { id: 'forget', x: 344, y: 548, w: 180, h: 42, label: 'Unlearn all', disabled: !hero.skills.length, run: () => { forget(save, this.who); this.host.persist(); } },
+      { id: 'back', x: 660, y: 548, w: 128, h: 42, label: 'Back', run: () => this.host.go(new TownScreen(this.host)) }
     );
     return list;
   }
@@ -119,7 +120,7 @@ export class HallScreen extends Screen {
       else if (this.isHot(hot)) glow(ctx, x, 66, 56, INK.lamp, 0.35);
       if (joined) {
         drawPortrait(ctx, id, x, 66, 36, 'calm');
-        text(ctx, HEROES[id].name, x, 121, { size: 13, align: 'center' });
+        text(ctx, HEROES[id].name, x, 124, { size: 20, align: 'center' });
         if (save.party.includes(id)) {
           circle(ctx, x + 28, 94, 7, '#ffc477');
           circle(ctx, x + 28, 94, 3, '#4a2a10');
@@ -130,22 +131,20 @@ export class HallScreen extends Screen {
         }
       } else {
         circle(ctx, x, 66, 34, 'rgba(10,8,14,0.8)');
-        text(ctx, 'Unmet', x, 71, { size: 13, align: 'center', color: INK.faint });
+        text(ctx, '?', x, 75, { size: 26, align: 'center', color: INK.faint });
       }
     });
 
     const stats = heroStats(save, this.who);
-    drawFigure(ctx, this.who, 122, 300, 1.45, 'calm');
-    glyph(ctx, def.element, 40, 326, 15);
-    text(ctx, def.name, 62, 334, { size: 22 });
-    text(ctx, `${def.calling} · ${def.role}`, 28, 356, { size: 13, weight: 500, color: ELEMENT_INFO[def.element].color });
-    text(ctx, `Health ${stats.hp}   Power ${stats.power.toFixed(0)}`, 28, 378, { size: 13, mono: true });
-    const used = paragraph(ctx, def.verb, 28, 402, 210, { size: 13, weight: 500 });
-    paragraph(ctx, def.greatVerb, 28, 402 + used + 2, 210, { size: 13, weight: 500, color: INK.paperDim });
+    drawFigure(ctx, this.who, 104, 308, 1.02, 'calm', { breath: Math.sin(this.host.clock * 2) });
+    glyph(ctx, def.element, 34, 334, 14);
+    text(ctx, def.name, 56, 342, { size: 26 });
+    text(ctx, def.role, 24, 370, { size: 20, weight: 500, color: ELEMENT_INFO[def.element].color });
+    text(ctx, `HP ${stats.hp}  Pow ${stats.power.toFixed(0)}`, 24, 397, { size: 20, mono: true });
+    paragraph(ctx, def.verb, 24, 426, 200, { size: 20, leading: 24, weight: 500 });
 
     const free = freePoints(save, this.who);
-    text(ctx, free === 1 ? '1 skill point' : `${free} skill points`, 401, 150, { size: 16, align: 'center', color: free > 0 ? INK.lampHot : INK.paperDim });
-    text(ctx, `Skill: ${def.skill.name}`, 401, 171, { size: 13, align: 'center', weight: 500, color: INK.paperDim });
+    text(ctx, free === 1 ? '1 skill point' : `${free} skill points`, 432, 162, { size: 23, align: 'center', color: free > 0 ? INK.lampHot : INK.paperDim });
 
     for (const node of def.tree) {
       const box = nodeBox(node.branch, node.tier);
@@ -155,7 +154,7 @@ export class HallScreen extends Screen {
         brush(
           ctx,
           [
-            [box.x + box.w / 2, box.y - 20],
+            [box.x + box.w / 2, box.y - 18],
             [box.x + box.w / 2 + 3, box.y + 1],
           ],
           6,
@@ -169,24 +168,21 @@ export class HallScreen extends Screen {
       if (!known && !open) ctx.globalAlpha = 0.55;
       if (this.isHot(button)) glow(ctx, box.x + box.w / 2, box.y + box.h / 2, 90, INK.lamp, 0.35);
       tag(ctx, box.x, box.y, box.w, box.h, known ? 'lit' : 'dark');
-      text(ctx, node.name, box.x + 10, box.y + 21, { size: 14, color: known ? INK.lampHot : INK.paper });
-      paragraph(ctx, node.text, box.x + 10, box.y + 40, box.w - 18, { size: 13, weight: 500, leading: 16, color: INK.paperDim });
+      text(ctx, node.name, box.x + 10, box.y + 29, { size: 21, color: known ? INK.lampHot : INK.paper });
+      paragraph(ctx, node.text, box.x + 10, box.y + 57, box.w - 16, { size: 20, weight: 500, leading: 25, color: known ? INK.paper : INK.paperDim });
       ctx.restore();
       for (let p = 0; p < NODE_COST[node.tier]; p++) {
-        circle(ctx, box.x + box.w - 12 - p * 9, box.y + 10, 3.2, known ? '#ffc477' : open ? INK.paper : INK.faint);
+        circle(ctx, box.x + box.w - 12 - p * 10, box.y + 11, 4, known ? '#ffc477' : open ? INK.paper : INK.faint);
       }
     }
 
-    text(ctx, 'Charm', 676, 152, { size: 16, align: 'center' });
-    text(ctx, save.charms.length ? `${def.name} wears one` : 'None found yet', 676, 173, { size: 13, align: 'center', weight: 500, color: INK.paperDim });
-    const focusCharm = save.charms.find(id => {
-      const b = this.buttons().find(x => x.id === `charm:${id}`);
-      return b && this.isHot(b);
-    }) ?? hero.charm;
-    if (focusCharm) {
-      tag(ctx, 572, 428, 206, 90, 'dark');
-      text(ctx, CHARMS[focusCharm].name, 584, 450, { size: 14, color: INK.lampHot });
-      paragraph(ctx, CHARMS[focusCharm].text, 584, 471, 184, { size: 13, weight: 500, leading: 17 });
+    text(ctx, 'Charm', 718, 178, { size: 23, align: 'center' });
+    tag(ctx, 646, 192, 144, 184, 'dark');
+    if (hero.charm) {
+      const used = paragraph(ctx, CHARMS[hero.charm].name, 656, 222, 130, { size: 20, leading: 24, color: INK.lampHot });
+      paragraph(ctx, CHARMS[hero.charm].text, 656, 228 + used, 130, { size: 20, leading: 24, weight: 500 });
+    } else {
+      paragraph(ctx, save.charms.length ? 'None worn.' : 'None found yet.', 656, 222, 130, { size: 20, leading: 24, weight: 500, color: INK.paperDim });
     }
     this.drawButtons(ctx);
   }

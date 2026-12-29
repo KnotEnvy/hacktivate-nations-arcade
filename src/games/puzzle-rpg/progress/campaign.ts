@@ -175,7 +175,11 @@ export const oilForBattle = (region: number, foes: number): number =>
 export const puzzleIndex = (id: string): number =>
   PUZZLES.findIndex(p => p.id === id);
 
-export const puzzleXp = (id: string): number => 24 + 3 * puzzleIndex(id);
+/** Stair rooms are not in the list; they pay by the tier their id ends in. */
+export const puzzleXp = (id: string): number => {
+  const index = puzzleIndex(id);
+  return index >= 0 ? 24 + 3 * index : 60 + 20 * Number(id.slice(-1));
+};
 
 export interface Reward {
   xp: number;
@@ -220,6 +224,26 @@ export function claim(
   const after = levelFor(save.xp);
   if (after > before) reward.levelled = after;
   return reward;
+}
+
+/** A room opened with made moves: the road goes on, the treasure does not. */
+export function claimHelped(save: SaveData, node: MapNode, xp: number): Reward {
+  const before = levelFor(save.xp);
+  const share = Math.round(xp / 3);
+  if (!save.cleared.includes(node.id)) {
+    save.cleared.push(node.id);
+    save.helped.push(node.id);
+    save.xp += share;
+  }
+  const after = levelFor(save.xp);
+  return { xp: share, oil: 0, levelled: after > before ? after : null };
+}
+
+/** The same room solved unaided afterwards pays everything it held back. */
+export function claimHeld(save: SaveData, node: MapNode, xp: number, oil: number): Reward {
+  save.helped = save.helped.filter(id => id !== node.id);
+  save.cleared = save.cleared.filter(id => id !== node.id);
+  return claim(save, node, xp - Math.round(xp / 3), oil);
 }
 
 export function finishScene(save: SaveData, id: string): HeroId | null {

@@ -2,7 +2,9 @@
 // once with its base at (0, 0) and about 100 units tall at size 1.
 
 import type { EnemyLook } from '../content/enemies';
-import { blot, brush, circle, grainInto, poly, sheet, type Ctx, type Point } from './paint';
+import { BOSS_EYES, isBossLook, paintBoss } from './bosses';
+import { blot, brush, circle, poly, sheet, type Ctx, type Point } from './paint';
+import { finish } from './rig';
 
 const BODY = '#0c0a12';
 const WASH = 'rgba(58,48,86,0.55)';
@@ -13,24 +15,24 @@ export const EYES: Record<EnemyLook, Array<[number, number, number]>> = {
   blot: [[-10, -38, 5], [11, -40, 5]],
   reed: [[-6, -62, 3.6], [7, -63, 3.6]],
   toad: [[-23, -55, 6], [23, -55, 6]],
-  heron: [[15, -108, 4]],
+  heron: BOSS_EYES.heron,
   ash: [[-9, -42, 4.5], [9, -44, 4.5]],
   imp: [[-8, -44, 5], [9, -44, 5]],
   root: [[-9, -58, 4], [10, -54, 4]],
-  stag: [[-9, -66, 4.5], [10, -66, 4.5]],
+  stag: BOSS_EYES.stag,
   husk: [[-9, -68, 4], [10, -68, 4]],
   chime: [[-8, -55, 3.5], [8, -55, 3.5]],
   crab: [[-13, -52, 4.5], [13, -52, 4.5]],
-  warden: [[-16, -74, 5], [16, -74, 5]],
+  warden: BOSS_EYES.warden,
   hawk: [[9, -68, 4]],
   sprite: [[-7, -52, 4], [9, -55, 4]],
   spider: [[-8, -42, 3.5], [8, -42, 3.5], [-17, -37, 2.2], [17, -37, 2.2]],
   moth: [[-5, -48, 3], [5, -48, 3]],
-  mothmother: [[-9, -74, 5], [9, -74, 5]],
+  mothmother: BOSS_EYES.mothmother,
   echo: [[-7, -68, 3], [8, -68, 3]],
   wisp: [[-7, -52, 4], [8, -52, 4]],
   eater: [[-21, -66, 4], [21, -66, 4]],
-  keeper: [],
+  keeper: BOSS_EYES.keeper,
 };
 
 export const EYE_COLOR: Partial<Record<EnemyLook, string>> = {
@@ -87,19 +89,6 @@ function paintFoe(ctx: Ctx, look: EnemyLook): void {
       brush(ctx, [[-32, -28], [-10, -18], [12, -18], [33, -30]], 4, '#8a6aa8', 16);
       for (const [x, y] of [[-8, -40], [10, -37], [27, -20], [-29, -17]]) circle(ctx, x, y, 2.6, RIM);
       break;
-    case 'heron': {
-      limb(ctx, [[-10, -34], [-14, -16], [-8, 0]], 4, 17, '#7d7686');
-      limb(ctx, [[8, -34], [14, -18], [10, 0]], 4, 18, '#7d7686');
-      blot(ctx, -4, -48, 33, 20, '#d6d0dc', 19, 0.08);
-      limb(ctx, [[-20, -52], [-48, -40], [-64, -22]], 18, 20, '#4d4866');
-      limb(ctx, [[-14, -58], [-36, -60], [-56, -46]], 11, 21, '#8d86a0');
-      limb(ctx, [[18, -52], [32, -70], [8, -84], [6, -100], [14, -108]], 12, 22, '#e4dfe8');
-      blot(ctx, 13, -108, 10, 8, '#e4dfe8', 23, 0.05);
-      poly(ctx, [[20, -111], [56, -100], [21, -104]], '#e0a85a');
-      limb(ctx, [[18, -112], [2, -116], [-14, -108]], 5, 24, BODY);
-      brush(ctx, [[-30, -44], [-6, -34], [20, -44]], 3, '#3a3450', 25);
-      break;
-    }
     case 'ash':
       mass(ctx, 0, -32, 28, 30, 26);
       for (const [x, y, x2, y2] of [[-14, -54, -24, -80], [2, -60, 6, -86], [18, -52, 30, -70]]) limb(ctx, [[x, y], [x2, y2]], 9, x);
@@ -127,20 +116,6 @@ function paintFoe(ctx: Ctx, look: EnemyLook): void {
       limb(ctx, [[0, -74], [6, -92], [-6, -104]], 8, 41, '#1d1516');
       brush(ctx, [[-8, -40], [1, -44], [9, -36]], 3, '#9c6a5a', 42, 0);
       break;
-    case 'stag':
-      for (const x of [-28, -12, 14, 30]) limb(ctx, [[x * 0.7, -36], [x * 1.05, -17], [x, 0]], 8, x + 50);
-      mass(ctx, 0, -40, 40, 23, 43);
-      limb(ctx, [[-6, -46], [-2, -62], [0, -68]], 25, 44);
-      mass(ctx, 0, -66, 18, 17, 45);
-      for (const side of [-1, 1]) {
-        limb(ctx, [[side * 10, -80], [side * 30, -100], [side * 34, -124]], 8, 46 + side);
-        limb(ctx, [[side * 26, -96], [side * 52, -102], [side * 62, -118]], 6, 47 + side);
-        limb(ctx, [[side * 32, -112], [side * 18, -126]], 5, 48 + side);
-        circle(ctx, side * 34, -125, 2.4, '#ff9a48');
-        circle(ctx, side * 62, -119, 2, '#ff9a48');
-      }
-      brush(ctx, [[-20, -34], [-2, -40], [18, -32]], 3, '#ff7a34', 49);
-      break;
     case 'husk':
       mass(ctx, 0, -18, 36, 17, 51);
       mass(ctx, -2, -43, 27, 15, 52);
@@ -166,22 +141,6 @@ function paintFoe(ctx: Ctx, look: EnemyLook): void {
       }
       mass(ctx, 0, -32, 37, 22, 68);
       brush(ctx, [[-24, -34], [0, -26], [25, -35]], 3, '#a89a80', 69);
-      break;
-    case 'warden':
-      limb(ctx, [[-40, -70], [-70, -50], [-64, -8]], 22, 70);
-      limb(ctx, [[40, -70], [70, -50], [66, -10]], 22, 71);
-      mass(ctx, -64, -9, 14, 12, 72);
-      mass(ctx, 66, -10, 14, 12, 73);
-      poly(ctx, [[-30, -110], [30, -110], [42, -60], [54, -2], [-54, -2], [-42, -60]], RIM);
-      poly(ctx, [[-27, -106], [27, -106], [39, -60], [49, -6], [-49, -6], [-39, -60]], BODY);
-      blot(ctx, -10, -60, 24, 38, WASH, 74, 0.2);
-      blot(ctx, 0, -116, 11, 10, RIM, 75);
-      brush(ctx, [[-58, -4], [0, 3], [58, -4]], 11, '#8b7a52', 76);
-      brush(ctx, [[-36, -92], [0, -88], [36, -92]], 5, '#8b7a52', 77);
-      brush(ctx, [[-22, -88], [0, -52], [22, -88]], 2.4, '#c8452f', 78, 0);
-      poly(ctx, [[-6, -54], [6, -54], [10, -40], [-10, -40]], '#d8b866');
-      brush(ctx, [[-10, -49], [10, -46]], 2, '#c8452f', 79, 0);
-      brush(ctx, [[-10, -45], [10, -50]], 2, '#c8452f', 80, 0);
       break;
     case 'hawk':
       poly(ctx, [[-4, -54], [-62, -88], [-34, -50], [-56, -44], [-14, -40]], '#b9b2c4');
@@ -222,22 +181,6 @@ function paintFoe(ctx: Ctx, look: EnemyLook): void {
       }
       mass(ctx, 0, -42, 8, 18, 101);
       break;
-    case 'mothmother':
-      for (const side of [-1, 1]) {
-        poly(ctx, [[side * 8, -70], [side * 56, -124], [side * 88, -96], [side * 72, -54], [side * 14, -48]], '#8d80ab');
-        poly(ctx, [[side * 10, -48], [side * 66, -46], [side * 70, -12], [side * 38, -4], [side * 8, -30]], '#6c6090');
-        brush(ctx, [[side * 8, -70], [side * 56, -124], [side * 88, -96], [side * 72, -54]], 6, BODY, 102 + side);
-        brush(ctx, [[side * 66, -46], [side * 70, -12], [side * 38, -4]], 5, BODY, 104 + side);
-        circle(ctx, side * 56, -88, 14, BODY);
-        circle(ctx, side * 56, -88, 8, '#ffd27a');
-        circle(ctx, side * 56, -88, 4, BODY);
-        circle(ctx, side * 44, -26, 8, BODY);
-        circle(ctx, side * 44, -26, 3.6, '#e4dfe8');
-        limb(ctx, [[side * 6, -84], [side * 22, -110], [side * 36, -112]], 4, 106 + side);
-      }
-      mass(ctx, 0, -40, 15, 34, 108);
-      mass(ctx, 0, -74, 19, 17, 109);
-      break;
     case 'echo':
       poly(ctx, [[0, -100], [24, -78], [30, -30], [42, -2], [18, -8], [6, 2], [-10, -8], [-38, 0], [-28, -34], [-22, -78]], RIM);
       poly(ctx, [[0, -96], [21, -76], [27, -30], [35, -7], [17, -11], [5, -3], [-10, -12], [-32, -5], [-25, -34], [-19, -76]], BODY);
@@ -264,23 +207,30 @@ function paintFoe(ctx: Ctx, look: EnemyLook): void {
       limb(ctx, [[-38, -26], [-54, -12], [-48, 0]], 11, 123);
       limb(ctx, [[38, -26], [54, -12], [48, 0]], 11, 124);
       break;
-    case 'keeper':
-      for (const [x, y, x2, y2] of [[-26, -40, -76, -60], [26, -44, 80, -74], [-18, -74, -54, -112], [18, -76, 58, -116], [-30, -14, -84, -6], [30, -16, 86, -12]]) {
-        limb(ctx, [[x, y], [(x + x2) / 2, (y + y2) / 2 - 12], [x2, y2]], 17, x + y, 'rgba(14,10,24,0.92)');
-      }
-      blot(ctx, 0, -68, 46, 62, 'rgba(20,14,36,0.85)', 125, 0.16);
-      blot(ctx, 0, -78, 33, 40, 'rgba(120,100,170,0.28)', 126, 0.2);
-      break;
+
   }
 }
 
-export const FOE_WIDTH = 200;
-export const FOE_HEIGHT = 160;
+export interface FoeArt {
+  image: HTMLCanvasElement;
+  /** Size in logical units, and where the feet stand within it. */
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+}
 
-export function foeSheet(look: EnemyLook): HTMLCanvasElement {
-  return sheet(`foe:${look}`, FOE_WIDTH, FOE_HEIGHT, g => {
-    g.translate(FOE_WIDTH / 2, FOE_HEIGHT - 14);
-    paintFoe(g, look);
-    grainInto(g, FOE_WIDTH * 2, FOE_HEIGHT * 2, 61);
+const SMALL = { w: 200, h: 170, x: 100, y: 154 };
+const GREAT = { w: 364, h: 284, x: 182, y: 268 };
+
+export function foeArt(look: EnemyLook): FoeArt {
+  const box = isBossLook(look) ? GREAT : SMALL;
+  const image = sheet(`foe:${look}`, box.w, box.h, g => {
+    g.translate(box.x, box.y);
+    if (isBossLook(look)) paintBoss(g, look);
+    else paintFoe(g, look);
+    // The party's lanterns stand to the left, so that edge catches.
+    finish(g, -1, { seed: 61, px: 2 });
   });
+  return { image, ...box };
 }

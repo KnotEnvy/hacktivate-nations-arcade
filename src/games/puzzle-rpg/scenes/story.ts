@@ -51,7 +51,7 @@ export class StoryScreen extends Screen {
   buttons(): Button[] {
     return [
       { id: 'next', x: 0, y: 0, w: 800, h: 540, bare: true, run: () => this.advance() },
-      { id: 'skip', x: 690, y: 552, w: 92, h: 34, label: 'Skip', run: () => this.finish() },
+      { id: 'skip', x: 668, y: 548, w: 120, h: 44, label: 'Skip', run: () => this.finish() },
     ];
   }
 
@@ -132,14 +132,14 @@ export class StoryScreen extends Screen {
 
     if (who) {
       glow(ctx, x, 280, 190, INK.lamp, 0.3 * (1 - dawn * 0.6));
-      drawFigure(ctx, who, x, 388, 2.5, moodFor(speaker, words));
+      drawFigure(ctx, who, x, 396, 2.05, moodFor(speaker, words), { breath: Math.sin(this.host.clock * 2) });
       const last = [...scene.lines.slice(0, this.line)]
         .reverse()
         .find(([s]) => s !== 'none' && s !== speaker)?.[0] as Figure | undefined;
       if (last) {
         ctx.save();
         ctx.globalAlpha = 0.45;
-        drawFigure(ctx, last, x < 400 ? 610 : 160, 388, 1.9);
+        drawFigure(ctx, last, x < 400 ? 610 : 160, 396, 1.55);
         ctx.restore();
       }
     } else {
@@ -151,21 +151,21 @@ export class StoryScreen extends Screen {
 
     tag(ctx, 60, 402, 680, 138, 'dark');
     if (speaker !== 'none') {
-      tag(ctx, 84, 384, 190, 32, 'light');
-      text(ctx, SPEAKER_NAME[speaker], 179, 406, {
-        size: 15,
+      tag(ctx, 84, 380, 210, 38, 'light');
+      text(ctx, SPEAKER_NAME[speaker], 189, 407, {
+        size: 22,
         color: INK.black,
         align: 'center',
         shadow: false,
       });
     }
-    const lines = wrap(ctx, words, 616, 20, 500);
+    const lines = wrap(ctx, words, 616, 23, 500);
     let left = Math.floor(this.shown);
     lines.forEach((full, i) => {
       const part = full.slice(0, Math.max(0, left));
       left -= full.length + 1;
-      text(ctx, part, 92, 448 + i * 30, {
-        size: 20,
+      text(ctx, part, 92, 452 + i * 32, {
+        size: 23,
         weight: 500,
         italic: speaker === 'none',
         color: speaker === 'none' ? '#e3d7bd' : INK.paper,
@@ -177,8 +177,8 @@ export class StoryScreen extends Screen {
     }
     if (scene.joins && this.line === scene.lines.length - 1) {
       const name = SPEAKER_NAME[scene.joins];
-      tag(ctx, 290, 24, 220, 36, 'lit');
-      text(ctx, `${name} joins the party`, 400, 47, { size: 15, align: 'center' });
+      tag(ctx, 250, 22, 300, 44, 'lit');
+      text(ctx, `${name} joins you`, 400, 52, { size: 23, align: 'center' });
     }
     this.drawButtons(ctx);
   }

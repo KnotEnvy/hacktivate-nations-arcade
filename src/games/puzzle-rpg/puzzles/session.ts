@@ -1,5 +1,5 @@
-// One puzzle being played: moves, undo, reset and three layers of hint, for
-// all three families. Pure, so it can be saved, resumed and tested.
+// One puzzle being played: moves, undo, reset, two free hints and a paid move,
+// for all three families. Pure, so it can be saved, resumed and tested.
 
 import type { PuzzleDef } from '../content/puzzles';
 import { canHold, CHUTES, parseInk, pour, solveInk, type Chute, type InkBoard, type InkState } from './ink';
@@ -46,10 +46,12 @@ export class PuzzleSession {
   state: PuzzleState;
   history: PuzzleState[] = [];
   hints = 0;
+  /** Moves the room made for the player; any at all holds its treasure back. */
+  made = 0;
 
   constructor(
     readonly def: PuzzleDef,
-    saved?: { state: unknown; history: unknown[]; hints: number }
+    saved?: { state: unknown; history: unknown[]; hints: number; made?: number }
   ) {
     if (def.family === 'wards') this.data = { family: 'wards', board: parseWards(def.rows) };
     else if (def.family === 'lanterns') this.data = { family: 'lanterns', board: parseLanterns(def.rows, def.spare) };
@@ -62,6 +64,7 @@ export class PuzzleSession {
         .map(h => this.read(h))
         .filter((h): h is PuzzleState => h !== null);
       this.hints = saved.hints;
+      this.made = saved.made ?? 0;
     }
   }
 
@@ -108,8 +111,8 @@ export class PuzzleSession {
     return out;
   }
 
-  serialize(): { state: unknown; history: unknown[]; hints: number } {
-    return { state: this.state, history: this.history.slice(-60), hints: this.hints };
+  serialize(): { state: unknown; history: unknown[]; hints: number; made: number } {
+    return { state: this.state, history: this.history.slice(-60), hints: this.hints, made: this.made };
   }
 
   get moves(): number {
@@ -199,16 +202,26 @@ export class PuzzleSession {
     return true;
   }
 
-  /** Nudge, then point, then make one right move for every ask after that. */
+  /**
+   * Nudge, then point, then one right move for each ask after that. A made
+   * move is never the last one: the room has to be finished by hand.
+   */
   hint(): Hint {
     this.hints++;
     if (this.hints === 1) return { text: this.def.nudge };
-    const act = this.hints > 2;
     const step = this.nextStep();
-    if (!step) return { text: 'There is no way through from here. Undo or reset.' };
-    if (!act) return { text: step.point, cell: step.cell };
+    if (!step) return { text: 'No way through from here. Undo or reset.' };
+    if (this.hints === 2) return { text: step.point, cell: step.cell };
+    const before = this.state;
+    const length = this.history.length;
     step.apply();
-    return { text: 'One step made for you.', cell: step.cell, moved: true };
+    if (this.solved()) {
+      this.state = before;
+      this.history.length = length;
+      return { text: `${step.point} The last move is yours.`, cell: step.cell };
+    }
+    this.made++;
+    return { text: 'One move made for you.', cell: step.cell, moved: true };
   }
 
   private nextStep(): { point: string; cell: number; apply: () => void } | null {

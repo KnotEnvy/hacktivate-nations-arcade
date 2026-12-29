@@ -29,31 +29,31 @@ export class TownScreen extends Screen {
       go: (s: Screen) => this.host.go(s),
       bank: () => this.host.bank('completed'),
     };
-    const place = (id: string, x: number, y: number, label: string, sub: string, run: () => void): Button => ({ id, x, y, w: 150, h: 46, label, sub, run });
+    const place = (id: string, x: number, label: string, run: () => void): Button => ({ id, x, y: 472, w: 164, h: 48, label, run });
     const list: Button[] = [
-      place('mei', 40, 470, 'Teahouse', 'Aunt Mei', () => {
+      place('mei', 28, 'Teahouse', () => {
         this.tip = this.tip === null ? save.stats.battles % MEI_TIPS.length : (this.tip + 1) % MEI_TIPS.length;
       }),
-      place('hall', 230, 470, 'Lantern Hall', 'Party and skills', () => go(new HallScreen(this.host))),
-      place('shop', 420, 470, 'Paper Stall', 'Charms and brushes', () => go(new ShopScreen(this.host))),
-      { id: 'road', x: 610, y: 470, w: 150, h: 46, label: 'The Road', sub: 'Climb on', tone: 'light', run: () => go(mapOrIntro(this.host)) },
+      place('hall', 219, 'Lantern Hall', () => go(new HallScreen(this.host))),
+      place('shop', 410, 'Paper Stall', () => go(new ShopScreen(this.host))),
+      { ...place('road', 601, 'The Road', () => go(mapOrIntro(this.host))), tone: 'light' },
       {
         id: 'mode',
-        x: 40,
-        y: 548,
-        w: 190,
-        h: 32,
-        label: `Difficulty: ${DIFFICULTY[save.difficulty].name}`,
+        x: 28,
+        y: 546,
+        w: 220,
+        h: 40,
+        label: `${DIFFICULTY[save.difficulty].name} mode`,
         run: () => {
           const all: Difficulty[] = ['story', 'traveller', 'adept'];
           save.difficulty = all[(all.indexOf(save.difficulty) + 1) % all.length];
           this.host.persist();
         },
       },
-      { id: 'rest', x: 570, y: 548, w: 190, h: 32, label: 'Rest and bank coins', run: bank },
+      { id: 'rest', x: 545, y: 546, w: 220, h: 40, label: 'Bank coins', run: bank },
     ];
     if (storyDone(save)) {
-      list.push({ id: 'tower', x: 628, y: 62, w: 150, h: 36, label: 'The Night Stair', tone: 'lit', run: () => go(new TowerScreen(this.host)) });
+      list.push({ id: 'tower', x: 588, y: 68, w: 196, h: 44, label: 'Night Stair', tone: 'lit', run: () => go(new TowerScreen(this.host)) });
     }
     return list;
   }
@@ -109,26 +109,30 @@ export class TownScreen extends Screen {
       glow(ctx, x, y, 30 + flicker, INK.lamp, 0.65);
       paperLantern(ctx, x, y, 8);
     }
-    drawFigure(ctx, 'mei', 168, 466, 0.82, this.tip === null ? 'calm' : 'glad');
+    // Paperbridge goes about its evening.
+    const sway = Math.sin(clock * 1.8);
+    drawFigure(ctx, 'porter', 214 + Math.sin(clock * 0.35) * 6, 468, 0.6, 'calm', { breath: sway });
+    drawFigure(ctx, 'child', 396, 470, 0.66, 'glad', { breath: Math.sin(clock * 3.4) * 1.6, pose: beacons > 2 ? 'win' : 'idle' });
+    drawFigure(ctx, 'angler', 262, 588, 0.62, 'calm', { breath: sway * 0.6 });
+    drawFigure(ctx, 'mei', 164, 470, 0.72, this.tip === null ? 'calm' : 'glad', { breath: sway });
     // The party waits on the river bank.
-    save.party.slice(0, 4).forEach((id, i) => drawFigure(ctx, id, 470 - i * 46, 586 - (i % 2) * 4, 0.66));
+    save.party.slice(0, 4).forEach((id, i) => drawFigure(ctx, id, 484 - i * 46, 596 - (i % 2) * 4, 0.56, 'calm', { breath: Math.sin(clock * 2 + i) }));
 
-    tag(ctx, 24, 18, 250, 62, 'dark');
-    text(ctx, 'Paperbridge', 40, 44, { size: 20 });
+    tag(ctx, 24, 18, 260, 72, 'dark');
+    text(ctx, 'Paperbridge', 40, 48, { size: 26 });
     const level = levelFor(save.xp);
-    text(ctx, `Party level ${level}`, 40, 66, { size: 13, weight: 500, color: INK.paperDim });
+    text(ctx, `Level ${level}`, 40, 78, { size: 20, weight: 500, color: INK.paperDim });
     const span = level >= LEVEL_CAP ? 1 : (save.xp - xpForLevel(level)) / (xpForLevel(level + 1) - xpForLevel(level));
-    brush(ctx, [[150, 62], [256, 62]], 5, 'rgba(239,230,210,0.18)', 5, 0);
-    if (span > 0.02) brush(ctx, [[150, 62], [150 + 106 * span, 62]], 6, '#ffc477', 6, 0.3);
+    brush(ctx, [[150, 72], [266, 72]], 6, 'rgba(239,230,210,0.18)', 5, 0);
+    if (span > 0.02) brush(ctx, [[150, 72], [150 + 116 * span, 72]], 7, '#ffc477', 6, 0.3);
 
-    tag(ctx, 646, 18, 132, 36, 'dark');
-    paperLantern(ctx, 668, 34, 6);
-    text(ctx, `${save.oil}`, 690, 42, { size: 17, mono: true, color: INK.coin });
-    text(ctx, 'oil', 764, 41, { size: 13, weight: 500, align: 'right', color: INK.paperDim });
+    tag(ctx, 616, 18, 168, 40, 'dark');
+    paperLantern(ctx, 640, 36, 7);
+    text(ctx, `${save.oil} oil`, 770, 46, { size: 22, mono: true, align: 'right', color: INK.coin });
 
     if (this.tip !== null) {
-      tag(ctx, 190, 340, 300, 92, 'light');
-      paragraph(ctx, MEI_TIPS[this.tip], 208, 366, 268, { size: 14, color: INK.black, shadow: false });
+      tag(ctx, 170, 300, 460, 118, 'light');
+      paragraph(ctx, MEI_TIPS[this.tip], 190, 332, 424, { size: 20, leading: 27, color: INK.black, shadow: false });
     }
     this.drawButtons(ctx);
   }

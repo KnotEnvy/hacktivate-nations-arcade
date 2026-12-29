@@ -3,8 +3,9 @@
 
 import { ParticlePool } from '@/games/shared/fx/juice';
 import { PUZZLE_BY_ID } from '../content/puzzles';
+import { puzzleById } from '../puzzles/generate';
 import { NODE_BY_ID } from '../content/regions';
-import { claim, puzzleXp } from '../progress/campaign';
+import { claim, claimHeld, claimHelped, puzzleXp } from '../progress/campaign';
 import { pour, type Chute } from '../puzzles/ink';
 import { shine, type Hue, type LanternState } from '../puzzles/lanterns';
 import { mirrorPuzzle, PuzzleSession } from '../puzzles/session';
@@ -17,11 +18,11 @@ import { MapScreen } from './map';
 import { puzzleReward } from './open';
 import { TowerScreen } from './tower';
 
-const AREA = { x: 30, y: 92, w: 496, h: 468 };
+const AREA = { x: 24, y: 92, w: 508, h: 482 };
 const FAMILY = {
-  wards: { name: 'Sliding wards', goal: 'Rest every stone on the seal bearing its mark. A pushed stone slides until stopped.' },
-  lanterns: { name: 'Lantern light', goal: 'Light every lantern, in its colour. Keep the moth lanterns dark.' },
-  ink: { name: 'Ink flow', goal: 'Fill each bowl with its own ink. Spill nothing. Wet every gold seal.' },
+  wards: { name: 'Sliding wards', goal: 'Each stone to its own seal. Stones slide till stopped.' },
+  lanterns: { name: 'Lantern light', goal: 'Light each lantern in its colour. Not the moths.' },
+  ink: { name: 'Ink flow', goal: 'Each bowl its own ink. No spills. Wet the gold.' },
 } as const;
 const HUES: Record<Hue, string> = { white: '#ffe2a8', red: '#ff6a5a', blue: '#6ab8ff' };
 const INKS = { 1: '#17131d', 2: '#b83d28' } as const;
@@ -56,16 +57,18 @@ export class PuzzleScreen extends Screen {
   private solvedAt: number | null = null;
   private lines: RewardLine[] = [];
   private readonly sparks = new ParticlePool(120);
+  /** Seconds in which a second press really spends the treasure. */
+  private sure = 0;
 
   constructor(host: Host) {
     super(host);
     const save = host.save.puzzle!;
-    const def = PUZZLE_BY_ID.get(save.id)!;
+    const def = puzzleById(save.id)!;
     this.session = new PuzzleSession(save.mirrored ? mirrorPuzzle(def) : def, save.state === null ? undefined : save);
     this.animateWards(0);
     host.save.place = 'puzzle';
     this.store();
-    this.note = save.hints ? this.session.def.nudge : '';
+    this.note = save.made ? 'Treasure held back.' : save.hints ? this.session.def.nudge : '';
     this.focus('board');
   }
 
@@ -134,12 +137,19 @@ export class PuzzleScreen extends Screen {
   }
 
   private hint(): void {
+    // The third ask costs the room its treasure, so it is asked twice.
+    if (this.session.hints >= 2 && this.session.made === 0 && this.sure <= 0) {
+      this.sure = 4;
+      this.note = 'A made move forfeits the treasure. Press again.';
+      this.host.sounds.play('knock', 0.6);
+      return;
+    }
+    this.sure = 0;
     const hint = this.session.hint();
     this.note = hint.text;
     this.marked = hint.cell ?? null;
     this.host.sounds.play('flute', 0.5);
     this.store();
-    if (hint.moved && this.session.solved()) this.win();
   }
 
   private win(): void {
@@ -147,27 +157,36 @@ export class PuzzleScreen extends Screen {
     this.solvedAt = this.age;
     const { save } = this.host;
     const at = save.puzzle!;
-    const clean = this.session.hints < 2;
-    const first = !save.solved.includes(at.id);
-    if (first) save.solved.push(at.id);
+    const helped = this.session.made > 0;
+    const clean = !helped && this.session.hints < 2;
+    const first = !helped && !save.solved.includes(at.id);
+    if (first && PUZZLE_BY_ID.has(at.id)) save.solved.push(at.id);
     if (clean && first) save.stats.cleanPuzzles++;
     const node = at.node === 'tower' ? undefined : NODE_BY_ID.get(at.node);
-    // A room already lit pays nothing again, or hints would print experience.
-    const replay = Boolean(node && save.cleared.includes(node.id));
-    if (!replay) {
-      this.host.award((250 + 25 * Math.round((puzzleXp(at.id) - 24) / 3)) * (clean ? 1 : 0.5));
-    }
-    if (replay) {
-      this.lines = [{ value: 'This room was already lit.', color: INK.paperDim }];
+    const lit = Boolean(node && save.cleared.includes(node.id));
+    const held = Boolean(node && save.helped.includes(node.id));
+    const oil = node ? 12 + node.region * 6 : 40;
+    const xp = puzzleReward(at.id, at.node);
+    const score = (250 + 25 * Math.round((puzzleXp(at.id) - 24) / 3)) * (clean ? 1 : 0.5);
+    const waits = { value: 'Solve it unaided for its treasure.', color: INK.paperDim };
+    if (node && lit && !held) {
+      // A room already lit pays nothing again, or hints would print experience.
+      this.lines = [{ value: 'Already lit.', color: INK.paperDim }];
+    } else if (node && helped) {
+      this.lines = [...rewardLines(claimHelped(save, node, xp)), waits];
+      if (lit) this.lines = [waits];
     } else if (node) {
-      this.lines = rewardLines(claim(save, node, puzzleReward(at.id, at.node), 12 + node.region * 6));
+      this.host.award(score);
+      this.lines = rewardLines(held ? claimHeld(save, node, xp, oil) : claim(save, node, xp, oil));
     } else {
-      const xp = puzzleReward(at.id, at.node);
-      save.xp += xp;
-      save.oil += 40;
+      const share = helped ? Math.round(xp / 3) : xp;
+      if (!helped) this.host.award(score);
+      save.xp += share;
+      save.oil += helped ? 0 : oil;
       save.stats.towerBest = Math.max(save.stats.towerBest, save.tower.floor);
       save.tower.floor++;
-      this.lines = [{ value: `${xp} experience`, color: INK.paper }, { value: '40 lamp oil', color: INK.coin }];
+      this.lines = [{ value: `${share} experience`, color: INK.paper }];
+      if (!helped) this.lines.push({ value: `${oil} lamp oil`, color: INK.coin });
     }
     save.puzzle = null;
     save.place = node ? 'map' : 'town';
@@ -199,13 +218,14 @@ export class PuzzleScreen extends Screen {
 
   buttons(): Button[] {
     if (this.solvedAt !== null) {
-      return [{ id: 'on', x: 578, y: 488, w: 180, h: 48, label: 'Onward', tone: 'light', run: () => this.leave() }];
+      return [{ id: 'on', x: 572, y: 500, w: 196, h: 52, label: 'Onward', tone: 'light', run: () => this.leave() }];
     }
+    const hint = this.session.hints === 0 ? 'Hint' : this.session.hints === 1 ? 'Show me' : this.sure > 0 ? 'Yes, make it' : 'Make a move';
     const list: Button[] = [
-      { id: 'undo', x: 552, y: 448, w: 106, h: 40, label: 'Undo', disabled: !this.session.history.length, run: () => this.undo() },
-      { id: 'reset', x: 668, y: 448, w: 106, h: 40, label: 'Reset', disabled: !this.session.history.length, run: () => this.reset() },
-      { id: 'hint', x: 552, y: 498, w: 222, h: 40, label: this.session.hints === 0 ? 'Hint' : this.session.hints === 1 ? 'Show me where' : 'Make one move', run: () => this.hint() },
-      { id: 'leave', x: 668, y: 550, w: 106, h: 34, label: 'Leave', run: () => this.leave() },
+      { id: 'undo', x: 546, y: 446, w: 116, h: 44, label: 'Undo', disabled: !this.session.history.length, run: () => this.undo() },
+      { id: 'reset', x: 674, y: 446, w: 116, h: 44, label: 'Reset', disabled: !this.session.history.length, run: () => this.reset() },
+      { id: 'hint', x: 546, y: 498, w: 244, h: 44, label: hint, run: () => this.hint() },
+      { id: 'leave', x: 674, y: 550, w: 116, h: 42, label: 'Leave', run: () => this.leave() },
     ];
     if (this.session.data.family === 'wards' && this.selected !== null) {
       const at = this.session.state as number[];
@@ -222,6 +242,7 @@ export class PuzzleScreen extends Screen {
 
   update(dt: number): void {
     this.age += dt;
+    this.sure = Math.max(0, this.sure - dt);
     this.sparks.update(dt);
     this.animateWards(dt);
     if (this.solvedAt !== null) {
@@ -345,18 +366,17 @@ export class PuzzleScreen extends Screen {
       ctx.stroke();
     }
 
-    text(ctx, this.session.def.title, 30, 46, { size: 26 });
-    text(ctx, family.name, 30, 70, { size: 14, weight: 500, color: INK.lamp });
+    text(ctx, this.session.def.title, 24, 44, { size: 28 });
+    text(ctx, family.name, 24, 74, { size: 20, weight: 500, color: INK.lamp });
 
-    tag(ctx, 548, 24, 230, 410, 'dark');
-    let y = 52;
-    y += paragraph(ctx, family.goal, 564, y, 200, { size: 14, weight: 500, leading: 20 });
-    this.drawTray(ctx, y + 14);
-    text(ctx, d.family === 'wards' ? `Pushes made: ${this.session.moves}` : `Changes made: ${this.session.moves}`, 564, 294, { size: 13, mono: true, color: INK.paperDim });
+    tag(ctx, 546, 18, 244, 418, 'dark');
+    const y = 48 + paragraph(ctx, family.goal, 558, 48, 224, { size: 20, weight: 500, leading: 25 });
+    this.drawTray(ctx, y + 4);
     if (this.note) {
-      const lines = wrap(ctx, this.note, 192, 14, 600);
-      tag(ctx, 558, 310, 210, 24 + lines.length * 20, 'light');
-      lines.forEach((line, i) => text(ctx, line, 572, 332 + i * 20, { size: 14, color: INK.black, shadow: false }));
+      const lines = wrap(ctx, this.note, 212, 20, 600);
+      const top = 428 - lines.length * 24 - 18;
+      tag(ctx, 554, top, 228, lines.length * 24 + 18, 'light');
+      lines.forEach((line, i) => text(ctx, line, 566, top + 27 + i * 24, { size: 20, color: INK.black, shadow: false }));
     }
 
     this.sparks.forEach((p, t) => {
@@ -368,12 +388,16 @@ export class PuzzleScreen extends Screen {
       const t = Math.min(1, (this.age - this.solvedAt) * 2);
       ctx.save();
       ctx.globalAlpha = t;
-      tag(ctx, 548, 300, 230, 250, 'lit');
-      text(ctx, 'Solved', 663, 346, { size: 30, align: 'center', color: INK.lampHot });
-      this.lines.forEach((line, i) => {
-        const rows = wrap(ctx, line.value, 206, 14, 600);
-        rows.forEach((row, j) => text(ctx, row, 663, 378 + i * 24 + j * 16, { size: 14, align: 'center', color: line.color }));
-      });
+      tag(ctx, 546, 250, 244, 318, 'lit');
+      text(ctx, 'Solved', 668, 292, { size: 32, align: 'center', color: INK.lampHot });
+      let line = 328;
+      for (const reward of this.lines) {
+        for (const row of wrap(ctx, reward.value, 226, 20, 600)) {
+          text(ctx, row, 668, line, { size: 20, align: 'center', color: reward.color });
+          line += 25;
+        }
+        line += 4;
+      }
       ctx.restore();
     }
     this.drawButtons(ctx);
@@ -383,24 +407,25 @@ export class PuzzleScreen extends Screen {
     const stock = this.session.stock();
     const d = this.session.data;
     if (d.family === 'lanterns') {
-      text(ctx, 'Spare screens', 564, y + 8, { size: 13, color: INK.paperDim });
+      text(ctx, d.board.spare ? 'Spare screens' : 'No spare screens', 558, y + 16, { size: 20, color: INK.paperDim });
       const left = stock.screen ?? 0;
       for (let i = 0; i < d.board.spare; i++) {
         ctx.save();
         if (i >= left) ctx.globalAlpha = 0.2;
-        this.drawScreen(ctx, 582 + i * 40, y + 36, 30, '/', 'spare');
+        this.drawScreen(ctx, 578 + i * 44, y + 46, 34, '/', 'spare');
         ctx.restore();
       }
-      if (!d.board.spare) text(ctx, 'None. Turn what is there.', 564, y + 34, { size: 13, weight: 500 });
     } else if (d.family === 'ink') {
-      text(ctx, 'Chutes to place', 564, y + 8, { size: 13, color: INK.paperDim });
-      let x = 582;
+      text(ctx, 'Chutes', 558, y + 16, { size: 20, color: INK.paperDim });
+      let x = 578;
       (['>', '<', 'Y'] as Chute[]).forEach(c => {
         if (!d.board.spare[c]) return;
-        this.drawChute(ctx, x, y + 36, 34, c, INK.paper);
-        text(ctx, `x${stock[c]}`, x + 20, y + 42, { size: 14, mono: true, color: stock[c] ? INK.paper : INK.faint });
-        x += 68;
+        this.drawChute(ctx, x, y + 46, 34, c, INK.paper);
+        text(ctx, `${stock[c]}`, x + 24, y + 54, { size: 22, mono: true, color: stock[c] ? INK.paper : INK.faint });
+        x += 76;
       });
+    } else {
+      text(ctx, `Pushes: ${this.session.moves}`, 558, y + 16, { size: 20, mono: true, color: INK.paperDim });
     }
   }
 
@@ -601,7 +626,7 @@ export class PuzzleScreen extends Screen {
         const torn: Point[] = [[-0.3, -0.32], [0.02, -0.29], [0.31, -0.33], [0.27, 0.02], [0.32, 0.3], [-0.02, 0.27], [-0.31, 0.32], [-0.27, -0.01]].map(([px, py]) => [x + px * s, y + py * s] as Point);
         poly(ctx, torn, alpha(colour, 0.55));
         brush(ctx, [...torn, torn[0]], 3.4, colour, cell + 1, 0.4);
-        text(ctx, c === 'r' ? 'R' : 'B', x, y + 5, { size: 14, align: 'center', weight: 800 });
+        text(ctx, c === 'r' ? 'R' : 'B', x, y + 7, { size: 20, align: 'center', weight: 800 });
       } else if ('LRUX'.includes(c)) {
         const hues = light.lit.get(cell);
         const on = c === 'R' ? !!hues?.has('red') : c === 'U' ? !!hues?.has('blue') : !!hues;
@@ -614,7 +639,7 @@ export class PuzzleScreen extends Screen {
           if (c !== 'L') {
             const colour = c === 'R' ? '#ff5a48' : '#4aa4ff';
             circle(ctx, x + s * 0.28, y + s * 0.24, s * 0.14, colour);
-            text(ctx, c === 'R' ? 'R' : 'B', x + s * 0.28, y + s * 0.24 + 5, { size: 13, align: 'center', weight: 800 });
+            text(ctx, c === 'R' ? 'R' : 'B', x + s * 0.28, y + s * 0.24 + 7, { size: 20, align: 'center', weight: 800 });
           }
         }
       }

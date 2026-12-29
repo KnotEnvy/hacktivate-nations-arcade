@@ -35,20 +35,20 @@ const brush = (
 });
 
 export const BRUSHES: Record<string, BrushDef> = {
-  reed: brush('reed', 'Reed Brush', 'The one you started with.', 0),
-  horsehair: brush('horsehair', 'Horsehair', '+1 ink per stroke.', 140, {
+  reed: brush('reed', 'Reed Brush', 'Your first brush.', 0),
+  horsehair: brush('horsehair', 'Horsehair', '+1 ink.', 140, {
     ink: 1,
   }),
-  wolf: brush('wolf', 'Wolf-hair', 'Three in a row is already a Line.', 200, {
+  wolf: brush('wolf', 'Wolf-hair', '3 in a row is a Line.', 200, {
     lineAt: 3,
   }),
-  goat: brush('goat', 'Goat-hair', 'Rings close with just five runes.', 220, {
+  goat: brush('goat', 'Goat-hair', 'Rings need only 5.', 220, {
     ringAt: 5,
   }),
-  crane: brush('crane', 'Crane Quill', 'Hand-offs hit 60% harder.', 260, {
+  crane: brush('crane', 'Crane Quill', 'Hand-offs hit harder.', 260, {
     relay: 1.6,
   }),
-  otter: brush('otter', 'Otter Mop', '+2 ink, but 8% less power.', 320, {
+  otter: brush('otter', 'Otter Mop', '+2 ink, 8% weaker.', 320, {
     ink: 2,
     power: 0.92,
   }),
@@ -77,13 +77,13 @@ export const CHARMS: Record<string, CharmDef> = {
     ward: 14,
   }),
   bell: charm('bell', 'Tin Bell', 'Start half lit.', 110, { head: 0.5 }),
-  glass: charm('glass', 'River Glass', 'Waking mends 6% health.', 130, {
+  glass: charm('glass', 'River Glass', 'Heal 6% on waking.', 130, {
     mend: 0.06,
   }),
-  wing: charm('wing', 'Moth Wing', 'Great strokes from 4 runes.', 160, {
+  wing: charm('wing', 'Moth Wing', 'Great from 4 runes.', 160, {
     great: 4,
   }),
-  chart: charm('chart', 'Star Chart', 'Skill needs 2 fewer runes.', 150, {
+  chart: charm('chart', 'Star Chart', 'Skill needs 2 fewer.', 150, {
     charge: 2,
   }),
   kiln: charm('kiln', 'Kiln Chip', '+22% power.', 0, { power: 0.22 }),
@@ -91,7 +91,7 @@ export const CHARMS: Record<string, CharmDef> = {
   clapper: charm('clapper', 'Bell Clapper', 'Start with a 40 shield.', 0, {
     ward: 40,
   }),
-  thread: charm('thread', 'Red Thread', '+1 ink for the whole party.', 0, {
+  thread: charm('thread', 'Red Thread', '+1 ink for all.', 0, {
     ink: 1,
   }),
   pim: charm('pim', "Pim's Whistle", '+15% power and health.', 0, {

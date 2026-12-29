@@ -124,7 +124,7 @@ export const REGIONS: readonly RegionDef[] = [
   {
     index: 0,
     name: 'Paper Marsh',
-    law: 'Ink blots clog the runes. Trace beside one to wash it.',
+    law: 'Trace beside ink to wash it.',
     hp: 2.2,
     dmg: 4.5,
     bossHp: 3.8,
@@ -159,7 +159,7 @@ export const REGIONS: readonly RegionDef[] = [
   {
     index: 1,
     name: 'Cinder Orchard',
-    law: 'Cinders burst after three turns. Trace them first.',
+    law: 'Trace cinders before they burst.',
     hp: 1.9,
     dmg: 4.1,
     bossHp: 1.8,
@@ -194,7 +194,7 @@ export const REGIONS: readonly RegionDef[] = [
   {
     index: 2,
     name: 'Bell Quarry',
-    law: 'Chained runes join only as your fourth. Lines crack armour.',
+    law: 'Chains join 4th or later.',
     hp: 1.6,
     dmg: 4.2,
     bossHp: 1.7,
@@ -229,7 +229,7 @@ export const REGIONS: readonly RegionDef[] = [
   {
     index: 3,
     name: 'Kite Cliffs',
-    law: 'Veils swallow hits, and the wind shifts rows. Zigzags strip veils.',
+    law: 'Zigzags strip veils.',
     hp: 1.7,
     dmg: 4.8,
     bossHp: 1.55,
@@ -264,7 +264,7 @@ export const REGIONS: readonly RegionDef[] = [
   {
     index: 4,
     name: 'The Summit',
-    law: 'Night hides the runes. Your brush lights the ones beside it.',
+    law: 'Your brush lights the night.',
     hp: 1.8,
     dmg: 4.8,
     bossHp: 1.5,

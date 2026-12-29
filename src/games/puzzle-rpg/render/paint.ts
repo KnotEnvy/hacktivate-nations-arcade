@@ -48,7 +48,44 @@ export function sheet(
   return canvas;
 }
 
-export const clearSheets = (): void => sheets.clear();
+const nativeWidth =
+  typeof HTMLCanvasElement === 'undefined'
+    ? undefined
+    : Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width');
+
+/** Device pixels per logical unit of the screen canvas. */
+export function backingScale(canvas: HTMLCanvasElement): number {
+  const width: unknown = nativeWidth?.get?.call(canvas);
+  return typeof width === 'number' && width > 800 ? width / 800 : 1;
+}
+
+let held: { key: string; canvas: HTMLCanvasElement } | null = null;
+
+/**
+ * Everything on a screen that does not move, painted once at the screen's own
+ * resolution and laid down with a single copy each frame.
+ */
+export function still(ctx: Ctx, key: string, paint: (g: Ctx) => void): void {
+  const scale = backingScale(ctx.canvas);
+  const full = `${key}@${scale}`;
+  if (held?.key !== full) {
+    const canvas = held?.canvas ?? document.createElement('canvas');
+    canvas.width = Math.round(800 * scale);
+    canvas.height = Math.round(600 * scale);
+    const g = canvas.getContext('2d', { alpha: false });
+    if (g) {
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      paint(g);
+    }
+    held = { key: full, canvas };
+  }
+  ctx.drawImage(held.canvas, 0, 0, 800, 600);
+}
+
+export const clearSheets = (): void => {
+  sheets.clear();
+  held = null;
+};
 
 export function stamp(
   ctx: Ctx,

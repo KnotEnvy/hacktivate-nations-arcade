@@ -1,5 +1,6 @@
 // A region as a painted scroll: lanterns along a brush road. Lit ones are won.
 
+import { sansFont } from '@/games/shared/hud/canvasUi';
 import { ENEMIES } from '../content/enemies';
 import { PUZZLE_BY_ID } from '../content/puzzles';
 import { REGIONS, type MapNode } from '../content/regions';
@@ -11,17 +12,17 @@ import { Screen, type Button, type Host } from './common';
 import { TownScreen } from './town';
 import { mapOrIntro, openNode } from './open';
 
-const FAMILY = { wards: 'Sliding wards', lanterns: 'Lantern light', ink: 'Ink flow' } as const;
+const FAMILY = { wards: 'Wards', lanterns: 'Lanterns', ink: 'Ink' } as const;
 
 export function nodeTitle(node: MapNode): string {
   if (node.kind === 'puzzle') {
     const p = PUZZLE_BY_ID.get(node.puzzle!)!;
-    return `${p.title} · ${FAMILY[p.family]}`;
+    return `${FAMILY[p.family]}: ${p.title}`;
   }
-  if (node.kind === 'story') return 'Someone waits by the road';
-  if (node.kind === 'treasure') return 'A bundle left behind';
+  if (node.kind === 'story') return 'Someone waits';
+  if (node.kind === 'treasure') return 'A lost bundle';
   if (node.kind === 'boss') return ENEMIES[node.foes![0]].name;
-  return `${node.kind === 'elite' ? 'Strong foes' : 'Foes'}: ${[...new Set(node.foes!.map(f => ENEMIES[f].name))].join(', ')}`;
+  return [...new Set(node.foes!.map(f => ENEMIES[f].name))].join(', ');
 }
 
 /** A small painted sign of what waits at a node. */
@@ -96,12 +97,12 @@ export class MapScreen extends Screen {
       disabled: nodeStatus(save, node) === 'locked',
       run: () => openNode(this.host, node, this.index),
     }));
-    list.push({ id: 'town', x: 22, y: 552, w: 120, h: 36, label: 'To town', run: () => this.host.go(new TownScreen(this.host)) });
+    list.push({ id: 'town', x: 18, y: 548, w: 140, h: 44, label: 'Town', run: () => this.host.go(new TownScreen(this.host)) });
     if (this.index > 0) {
-      list.push({ id: 'prev', x: 520, y: 552, w: 124, h: 36, label: 'Lower road', run: () => this.turn(-1) });
+      list.push({ id: 'prev', x: 482, y: 548, w: 146, h: 44, label: 'Lower road', run: () => this.turn(-1) });
     }
     if (this.index < 4 && regionOpen(save, this.index + 1)) {
-      list.push({ id: 'next', x: 656, y: 552, w: 124, h: 36, label: 'Higher road', tone: 'light', run: () => this.turn(1) });
+      list.push({ id: 'next', x: 640, y: 548, w: 146, h: 44, label: 'Higher road', tone: 'light', run: () => this.turn(1) });
     }
     return list;
   }
@@ -153,6 +154,15 @@ export class MapScreen extends Screen {
         glow(ctx, node.x, node.y, r * 2.8, INK.lamp, 0.65);
         paperLantern(ctx, node.x, node.y, r);
         emblem(ctx, node, node.x, node.y, 'rgba(96,42,10,0.85)');
+        if (save.helped.includes(node.id)) {
+          ctx.strokeStyle = INK.coin;
+          ctx.lineWidth = 3;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r * 1.55, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       } else {
         const sway = open ? Math.sin(clock * 2.2 + node.x) * 1.5 : 0;
         if (open) glow(ctx, node.x, node.y, r * 3.2, INK.lamp, 0.55 + Math.sin(clock * 3.4) * 0.2);
@@ -166,22 +176,23 @@ export class MapScreen extends Screen {
       }
     }
 
-    tag(ctx, 22, 16, 420, 62, 'dark');
-    text(ctx, `${this.index + 1}. ${region.name}`, 38, 43, { size: 21 });
-    text(ctx, region.law, 38, 66, { size: 13, weight: 500, color: INK.paperDim });
+    tag(ctx, 18, 14, 380, 70, 'dark');
+    text(ctx, `${this.index + 1}. ${region.name}`, 34, 44, { size: 25 });
+    text(ctx, region.law, 34, 73, { size: 20, weight: 500, color: INK.paperDim });
 
     const boss = region.nodes[9];
     const lit = save.cleared.includes(boss.id);
-    tag(ctx, 630, 16, 150, 36, lit ? 'lit' : 'dark');
-    text(ctx, lit ? 'Beacon lit' : 'Beacon dark', 705, 39, { size: 14, align: 'center', color: lit ? INK.lampHot : INK.paperDim });
+    tag(ctx, 614, 14, 172, 40, lit ? 'lit' : 'dark');
+    text(ctx, lit ? 'Beacon lit' : 'Beacon dark', 700, 42, { size: 21, align: 'center', color: lit ? INK.lampHot : INK.paperDim });
 
-    this.note = hover ? nodeTitle(hover) : null;
+    this.note = hover ? `${nodeTitle(hover)}${save.helped.includes(hover.id) ? ' · treasure waits' : ''}` : null;
     if (hover) {
-      const w = Math.min(520, Math.max(220, this.note!.length * 7.4 + 40));
+      ctx.font = sansFont(21, 700);
+      const w = Math.min(760, ctx.measureText(this.note!).width + 32);
       const x = Math.max(12, Math.min(788 - w, hover.x - w / 2));
-      const y = hover.y > 480 ? hover.y - 66 : hover.y + 34;
-      tag(ctx, x, y, w, 30, 'light');
-      text(ctx, this.note!, x + w / 2, y + 20, { size: 13, align: 'center', color: INK.black, shadow: false });
+      const y = hover.y > 480 ? hover.y - 72 : hover.y + 34;
+      tag(ctx, x, y, w, 36, 'light');
+      text(ctx, this.note!, x + w / 2, y + 26, { size: 21, weight: 700, align: 'center', color: INK.black, shadow: false });
     }
     this.drawButtons(ctx);
   }

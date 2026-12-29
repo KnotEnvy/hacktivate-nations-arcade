@@ -247,11 +247,11 @@ export const SCENES: Record<string, Scene> = {
 };
 
 export const MEI_TIPS: readonly string[] = [
-  'Three or four of one colour in a row beats a little of everything.',
-  'Run your colours in blocks. The second block lands harder for following the first.',
-  'Draw your stroke all the way round and back beside its start. A ring strikes every foe.',
+  'A long run of one colour beats a bit of everything.',
+  'Run colours in blocks. The second block hits harder.',
+  'Circle back beside your start to ring every foe.',
   'A straight line goes through armour. A zigzag cuts three times.',
-  'Turn a sharp corner and your whole party raises its guard.',
-  'Watch the little runes above the board. They are what falls next.',
-  'Stuck in a puzzle? Ask for a hint. Nobody up here keeps score of that.',
+  'A sharp corner raises everyone\'s guard.',
+  'The small runes above the board fall next.',
+  'Stuck in a room? Hints are free. A made move is not.',
 ];

@@ -1,15 +1,35 @@
 import { PUZZLES, type PuzzleDef } from '../content/puzzles';
+import { FAMILIES, puzzleById, stairId } from '../puzzles/generate';
 import { REGIONS } from '../content/regions';
 import { solveInk, pour } from '../puzzles/ink';
 import { shine, solveLanterns } from '../puzzles/lanterns';
 import { mirrorPuzzle, PuzzleSession } from '../puzzles/session';
 import { solveWards, wardsSolved, slide } from '../puzzles/wards';
 
-/** Finish a session using only its hints, which lean on the solver. */
-function solveByHints(def: PuzzleDef): PuzzleSession {
+/** Ask for every hint there is: moves are made, but never the last one. */
+function hintedOut(def: PuzzleDef): PuzzleSession {
   const session = new PuzzleSession(def);
-  for (let i = 0; i < 60 && !session.solved(); i++) session.hint();
+  for (let i = 0; i < 60; i++) session.hint();
   return session;
+}
+
+/** Whether one slide, or one cell cycled, finishes the room. */
+function oneMoveLeft(session: PuzzleSession): boolean {
+  const copy = () => new PuzzleSession(session.def, JSON.parse(JSON.stringify(session.serialize())));
+  const d = session.data;
+  if (d.family === 'wards') {
+    return d.board.start.some((_, ward) =>
+      ([0, 1, 2, 3] as const).some(dir => {
+        const next = copy();
+        next.slide(ward, dir);
+        return next.solved();
+      })
+    );
+  }
+  return d.board.cells.some((_, cell) => {
+    const next = copy();
+    return [0, 1, 2].some(() => next.tap(cell) && next.solved());
+  });
 }
 
 describe('the room puzzles', () => {
@@ -52,14 +72,17 @@ describe('the room puzzles', () => {
     expect(depth[depth.length - 1]).toBeGreaterThanOrEqual(depth[0] * 4);
   });
 
-  it('can be finished on hints alone: a nudge, a pointer, then moves', () => {
-    for (const def of PUZZLES) expect([def.id, solveByHints(def).solved()]).toEqual([def.id, true]);
+  it('gives a nudge, a pointer, then moves, but always leaves the last one', () => {
+    for (const def of PUZZLES) {
+      const session = hintedOut(def);
+      expect([def.id, session.solved(), oneMoveLeft(session)]).toEqual([def.id, false, true]);
+    }
     const session = new PuzzleSession(PUZZLES[0]);
     expect(session.hint()).toEqual({ text: PUZZLES[0].nudge });
     expect(session.hint().moved).toBeUndefined();
-    expect(session.moves).toBe(0);
+    expect([session.moves, session.made]).toEqual([0, 0]);
     expect(session.hint().moved).toBe(true);
-    expect(session.moves).toBe(1);
+    expect([session.moves, session.made]).toEqual([1, 1]);
   });
 
   it('keeps undo and reset through a save and reload', () => {
@@ -84,5 +107,25 @@ describe('the room puzzles', () => {
     const bad = new PuzzleSession(def, { state: [999, 999], history: ['x', null, [-1]], hints: 2 });
     expect(bad.state).toEqual(clean.state);
     expect(bad.history).toEqual([]);
+  });
+
+  it('grows a different, solvable stair room from every seed', () => {
+    const rooms = new Set<string>();
+    for (const family of FAMILIES) {
+      for (let tier = 0; tier < 4; tier++) {
+        for (let seed = 1; seed <= 6; seed++) {
+          const def = puzzleById(stairId(family, seed * 7919, tier))!;
+          expect(def.family).toBe(family);
+          rooms.add(def.rows.join('/'));
+          const session = new PuzzleSession(def);
+          expect(session.solved()).toBe(false);
+          const d = session.data;
+          if (d.family === 'wards') expect(solveWards(d.board, d.board.start)).not.toBeNull();
+          else if (d.family === 'lanterns') expect(shine(d.board, solveLanterns(d.board, 1)[0]).solved).toBe(true);
+          else expect(pour(d.board, solveInk(d.board, 1)[0]).solved).toBe(true);
+        }
+      }
+    }
+    expect(rooms.size).toBe(FAMILIES.length * 4 * 6);
   });
 });

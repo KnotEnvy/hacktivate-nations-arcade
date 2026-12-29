@@ -1,8 +1,8 @@
 // The doors between screens: what a map node, a region or a saved place opens.
 
-import { PUZZLES } from '../content/puzzles';
 import { REGIONS, type MapNode } from '../content/regions';
 import { claim, isPuzzleFloor, nodeBattle, puzzleXp, towerBattle } from '../progress/campaign';
+import { FAMILIES, stairId, TOP_TIER } from '../puzzles/generate';
 import { BattleScreen } from './battle';
 import type { Host, Screen } from './common';
 import { MapScreen } from './map';
@@ -34,7 +34,7 @@ export function screenFor(host: Host): Screen {
 export function startPuzzle(host: Host, id: string, node: string, mirrored: boolean): void {
   const { save } = host;
   if (save.puzzle?.node !== node || save.puzzle.id !== id) {
-    save.puzzle = { id, node, mirrored, state: null, history: [], hints: 0 };
+    save.puzzle = { id, node, mirrored, state: null, history: [], hints: 0, made: 0 };
   }
   save.place = 'puzzle';
   host.persist();
@@ -74,7 +74,11 @@ export function climb(host: Host): void {
   const { save } = host;
   const floor = save.tower.floor;
   if (isPuzzleFloor(floor)) {
-    startPuzzle(host, PUZZLES[(host.seed() >>> 3) % PUZZLES.length].id, 'tower', true);
+    // Each room of the stair is a different family from the last, and grows harder.
+    const count = floor / 4;
+    const tier = Math.min(TOP_TIER, 1 + Math.floor((count - 1) / 2));
+    const held = save.puzzle?.node === 'tower' ? save.puzzle.id : null;
+    startPuzzle(host, held ?? stairId(FAMILIES[count % 3], host.seed(), tier), 'tower', false);
     return;
   }
   if (save.battle?.node !== 'tower') save.battle = { node: 'tower', state: towerBattle(save, floor, host.seed()) };

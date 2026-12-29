@@ -7,6 +7,7 @@ import { isEnemyId } from '../content/enemies';
 import { isBrushId, isCharmId } from '../content/gear';
 import { HEROES, HERO_IDS, isHeroId, type HeroId } from '../content/heroes';
 import { PUZZLE_BY_ID } from '../content/puzzles';
+import { puzzleById } from '../puzzles/generate';
 import { NODE_BY_ID } from '../content/regions';
 import { SCENES } from '../content/story';
 import { CELLS, COLS } from '../battle/path';
@@ -36,6 +37,7 @@ export interface PuzzleSave {
   state: unknown;
   history: unknown[];
   hints: number;
+  made: number;
 }
 
 export interface BattleSave {
@@ -67,6 +69,8 @@ export interface SaveData {
   cleared: string[];
   seen: string[];
   solved: string[];
+  /** Rooms opened with made moves, whose treasure still waits. */
+  helped: string[];
   stats: Stats;
   region: number;
   place: Place;
@@ -98,6 +102,7 @@ export function freshSave(): SaveData {
     cleared: [],
     seen: [],
     solved: [],
+    helped: [],
     stats: {
       battles: 0,
       bosses: 0,
@@ -265,6 +270,7 @@ export function parseSave(raw: unknown): SaveData {
   out.cleared = names(r.cleared, s => NODE_BY_ID.has(s));
   out.seen = names(r.seen, s => s in SCENES);
   out.solved = names(r.solved, s => PUZZLE_BY_ID.has(s));
+  out.helped = names(r.helped, s => out.cleared.includes(s));
   const stats = obj(r.stats);
   for (const key of Object.keys(out.stats) as (keyof Stats)[]) {
     out.stats[key] = int(stats[key], 0);
@@ -287,7 +293,7 @@ export function parseSave(raw: unknown): SaveData {
   const puzzle = obj(r.puzzle);
   if (
     typeof puzzle.id === 'string' &&
-    PUZZLE_BY_ID.has(puzzle.id) &&
+    puzzleById(puzzle.id) &&
     typeof puzzle.node === 'string' &&
     isNode(puzzle.node)
   ) {
@@ -298,6 +304,7 @@ export function parseSave(raw: unknown): SaveData {
       state: puzzle.state,
       history: list(puzzle.history).slice(-60),
       hints: int(puzzle.hints, 0),
+      made: int(puzzle.made, 0),
     };
   }
   const tower = obj(r.tower);
