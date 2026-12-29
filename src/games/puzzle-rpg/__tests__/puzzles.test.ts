@@ -6,10 +6,13 @@ import { shine, solveLanterns } from '../puzzles/lanterns';
 import { mirrorPuzzle, PuzzleSession } from '../puzzles/session';
 import { solveWards, wardsSolved, slide } from '../puzzles/wards';
 
-/** Ask for every hint there is: moves are made, but never the last one. */
+/** Ask until the game holds back, then twice more: it must never finish. */
 function hintedOut(def: PuzzleDef): PuzzleSession {
   const session = new PuzzleSession(def);
-  for (let i = 0; i < 60; i++) session.hint();
+  let held = 0;
+  for (let i = 0; i < 60 && held < 3; i++) {
+    if (session.hint().text.endsWith('The last move is yours.')) held++;
+  }
   return session;
 }
 
