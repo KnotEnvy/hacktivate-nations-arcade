@@ -296,7 +296,7 @@ export function strikeFighter(
     (v.kind === 'brugg' &&
       !heavy &&
       (v.state === 'charge' ||
-        (v.state === 'attack' && v.move?.id !== KITS.brugg.lights[0].id))) ||
+        (v.state === 'attack' && v.move?.id === KITS.brugg.heavy.id))) ||
     (has(v, 'mountain') &&
       (v.state === 'attack' || v.state === 'charge') &&
       v.move?.id === KITS[v.kind].heavy.id) ||
