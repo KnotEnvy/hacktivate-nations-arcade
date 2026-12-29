@@ -31,6 +31,16 @@ import {
 } from './render/field';
 import { drawHud, drawMap, drawReport, mapNodeAt } from './render/hud';
 import {
+  drawTallHud,
+  drawTallReport,
+  MAP_SCALE,
+  mapOffset,
+  tallLayout,
+  toMap,
+  toTank,
+  type Tall,
+} from './render/tall';
+import {
   drawBolt,
   drawClearCard,
   drawLauncher,
@@ -79,6 +89,8 @@ export class BubblePopGame extends BaseGame {
   private readonly press = new PressTracker();
   private armed = false;
   private coarse = false;
+  /** The upright works, or null for the 4:3 ones. */
+  private tall: Tall | null = null;
   private angle = -Math.PI / 2;
   private turning = 0;
   private mouse = { x: -1, y: -1 };
@@ -113,7 +125,29 @@ export class BubblePopGame extends BaseGame {
       window.matchMedia?.('(pointer: coarse)')?.matches === true;
     this.art = new BubbleArt();
     this.scene = new Scene();
+    this.fitScreen();
     this.begin();
+  }
+
+  /**
+   * Switches layouts when the screen is turned, mid-run or not. The shell
+   * resizes the canvas; a taller one than 4:3 means the upright works.
+   */
+  private fitScreen(): void {
+    const height = this.canvas.height > 600 ? this.canvas.height : null;
+    if (height === (this.tall?.height ?? null)) return;
+    this.tall = height ? tallLayout(height) : null;
+    // A drag under way was measured on the old picture.
+    this.dragging = false;
+    this.armed = false;
+  }
+
+  protected onResize(): void {
+    this.fitScreen();
+  }
+
+  private get dish(): { x: number; y: number; r: number } {
+    return this.tall?.dish ?? DISH;
   }
 
   protected onRestart(): void {
@@ -180,6 +214,7 @@ export class BubblePopGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     this.clock += dt;
     this.press.update(this.services.input, KEYS, dt);
     if (this.press.isTouch()) this.coarse = true;
@@ -187,7 +222,7 @@ export class BubblePopGame extends BaseGame {
       // Whatever pressed Start, or picked a tank, must be let go first.
       this.armed =
         !this.press.pointerDown() && !KEYS.some(k => this.press.isDown(k));
-      this.mouse = this.services.input.getMousePosition();
+      this.mouse = toTank(this.tall, this.services.input.getMousePosition());
     } else if (this.screen === 'map') this.mapInput();
     else this.playInput(dt);
 
@@ -275,8 +310,9 @@ export class BubblePopGame extends BaseGame {
       return;
     }
     if (this.press.pointerJustReleased()) {
-      const p = this.press.pointerPosition();
-      const node = mapNodeAt(p.x, p.y);
+      const p = toMap(this.tall, this.press.pointerPosition());
+      // The endless button is slim: the upright map gives it a taller target.
+      const node = mapNodeAt(p.x, p.y, this.tall ? 38 : undefined);
       if (node !== null && node <= this.save.unlocked) this.openTank(node);
     }
   }
@@ -293,7 +329,7 @@ export class BubblePopGame extends BaseGame {
       this.angle = clampAngle(this.angle + turn * speed * dt);
     } else this.turning = 0;
 
-    const mouse = this.services.input.getMousePosition();
+    const mouse = toTank(this.tall, this.services.input.getMousePosition());
     const touch = this.press.isTouch();
     if (
       !touch &&
@@ -308,9 +344,10 @@ export class BubblePopGame extends BaseGame {
     }
     if (this.press.anyJustPressed(FIRE_KEYS)) run.fire(this.angle);
 
-    const p = this.press.pointerPosition();
+    const p = toTank(this.tall, this.press.pointerPosition());
     if (this.press.pointerJustPressed()) {
-      const onDish = Math.hypot(p.x - DISH.x, p.y - DISH.y) < DISH.r + 14;
+      const { dish } = this;
+      const onDish = Math.hypot(p.x - dish.x, p.y - dish.y) < dish.r + 14;
       const onWand = Math.hypot(p.x - LAUNCH_X, p.y - LAUNCH_Y) < 34;
       if (onDish || onWand) this.swap();
       else this.dragging = true;
@@ -413,8 +450,8 @@ export class BubblePopGame extends BaseGame {
         this.sound('ready');
         this.fx.popup(
           `${SPECIAL_INFO[event.special].name} NEXT`,
-          DISH.x - 40,
-          DISH.y - 46,
+          this.tall ? this.dish.x + 30 : DISH.x - 40,
+          this.dish.y - (this.tall ? 58 : 46),
           20,
           '#ffe2a0'
         );
@@ -526,73 +563,152 @@ export class BubblePopGame extends BaseGame {
 
   // ---------------------------------------------------------------- drawing
 
+  /** Draws in tank coordinates on whichever layout is up. */
+  private inTank(ctx: Ctx, draw: () => void): void {
+    const { tall } = this;
+    if (!tall) {
+      draw();
+      return;
+    }
+    ctx.save();
+    ctx.translate(tall.dx, tall.dy);
+    ctx.scale(tall.scale, tall.scale);
+    draw();
+    ctx.restore();
+  }
+
   private drawScene(ctx: Ctx, live: boolean): void {
     const run = this.run;
     const time = this.clock;
-    ctx.save();
-    this.shake.apply(ctx);
-    this.scene.drawBack(ctx, time, run.tension, -Math.cos(this.angle));
-    this.scene.drawPress(ctx, this.shownDrop);
-    drawBoard(ctx, this.art, run, this.shownDrop, time, this.jolt);
-    this.scene.drawLine(ctx, time, run.tension);
-    if (live && this.plan) {
-      drawForecast(ctx, this.plan, this.shownDrop, time, run.levelIndex < 2);
-      drawPreview(ctx, this.art, this.plan, run.current, time);
-    }
-    drawFlight(ctx, this.art, run);
-    this.scene.drawFront(ctx);
-    drawLauncher(ctx, this.art, this.scene, {
-      run,
-      angle: this.angle,
-      kick: this.kick,
-      swapAge: this.swapAge,
-      time,
-      coarse: this.coarse,
-      live,
+    const { tall } = this;
+    const height = tall?.height ?? 600;
+    /** The canvas's foot, in tank coordinates. */
+    const floor = tall ? (height - tall.dy) / tall.scale : 600;
+    const lean = -Math.cos(this.angle);
+    if (tall) this.scene.drawTallWall(ctx, height);
+    this.inTank(ctx, () => {
+      ctx.save();
+      this.shake.apply(ctx);
+      if (tall) {
+        this.scene.drawDepth(ctx, time, lean);
+        this.scene.drawAlarm(
+          ctx,
+          time,
+          run.tension,
+          -tall.dy / tall.scale,
+          floor
+        );
+      } else this.scene.drawBack(ctx, time, run.tension, lean);
+      this.scene.drawPress(ctx, this.shownDrop);
+      drawBoard(ctx, this.art, run, this.shownDrop, time, this.jolt);
+      this.scene.drawLine(ctx, time, run.tension);
+      if (live && this.plan) {
+        drawForecast(ctx, this.plan, this.shownDrop, time, run.levelIndex < 2);
+        drawPreview(ctx, this.art, this.plan, run.current, time);
+      }
+      drawFlight(ctx, this.art, run);
+      this.scene.drawFront(ctx);
+      const launcher = () =>
+        drawLauncher(ctx, this.art, this.scene, {
+          run,
+          angle: this.angle,
+          kick: this.kick,
+          swapAge: this.swapAge,
+          time,
+          coarse: this.coarse,
+          live,
+          dish: this.dish,
+          upright: !!tall,
+        });
+      // Sideways the wand stands in the trough; upright the swap dish sits
+      // lower, so it floats in front of the water.
+      if (!tall) launcher();
+      drawLoose(ctx, this.art, run, time);
+      this.scene.drawWater(ctx, time, floor);
+      if (tall) launcher();
+      if (live) {
+        if (this.bolt) drawBolt(ctx, this.bolt.y, this.bolt.life);
+        this.fx.draw(ctx);
+      }
+      ctx.restore();
     });
-    drawLoose(ctx, this.art, run, time);
-    this.scene.drawWater(ctx, time);
-    if (live) {
-      if (this.bolt) drawBolt(ctx, this.bolt.y, this.bolt.life);
-      this.fx.draw(ctx);
-    }
-    ctx.restore();
     if (live && this.flash > 0) {
       ctx.fillStyle = `rgba(220, 245, 255, ${flashAlpha(0.2 * this.flash)})`;
-      ctx.fillRect(0, 0, 800, 600);
+      ctx.fillRect(0, 0, 800, height);
     }
   }
 
-  protected onRender(ctx: Ctx): void {
-    if (this.screen === 'map') {
-      this.scene.drawBack(ctx, this.clock, 0);
-      this.scene.drawWater(ctx, this.clock);
+  private drawMapScreen(ctx: Ctx): void {
+    const { tall } = this;
+    if (!tall) {
+      drawMap(ctx, this.save, this.selected, this.clock, this.coarse);
       return;
     }
-    this.drawScene(ctx, true);
+    const at = mapOffset(tall);
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.scale(MAP_SCALE, MAP_SCALE);
+    drawMap(ctx, this.save, this.selected, this.clock, this.coarse);
+    ctx.restore();
+  }
+
+  protected onRender(ctx: Ctx): void {
+    this.fitScreen();
+    if (this.screen !== 'map') {
+      this.drawScene(ctx, true);
+      return;
+    }
+    if (this.tall) {
+      this.scene.drawTallWall(ctx, this.tall.height);
+      // The trough runs along the foot of the taller wall.
+      ctx.save();
+      ctx.translate(0, this.tall.height - 600);
+      this.scene.drawWater(ctx, this.clock);
+      ctx.restore();
+      return;
+    }
+    this.scene.drawBack(ctx, this.clock, 0);
+    this.scene.drawWater(ctx, this.clock);
   }
 
   protected onRenderUI(ctx: Ctx): void {
     if (this.screen === 'map') {
-      drawMap(ctx, this.save, this.selected, this.clock, this.coarse);
+      this.drawMapScreen(ctx);
       return;
     }
-    drawHud(ctx, this.run, this.shownScore, this.clock, this.slipAge);
-    // Banners sit in the open water under the lowest bubble.
-    const floor = cellY(this.run.board.lowestRow, this.run.drop);
-    this.fx.drawBanner(ctx, Math.max(300, Math.min(430, floor + 80)));
-    if (this.lastClear && this.run.phase === 'cleared') {
-      drawClearCard(ctx, this.lastClear, this.clearAge);
-    }
+    const run = this.run;
+    if (this.tall) {
+      drawTallHud(
+        ctx,
+        run,
+        this.tall,
+        this.shownScore,
+        this.clock,
+        this.slipAge < 1.2
+      );
+    } else drawHud(ctx, run, this.shownScore, this.clock, this.slipAge);
+    this.inTank(ctx, () => {
+      // Banners sit in the open water under the lowest bubble.
+      const floor = cellY(run.board.lowestRow, run.drop);
+      this.fx.drawBanner(ctx, Math.max(300, Math.min(430, floor + 80)));
+      if (this.lastClear && run.phase === 'cleared') {
+        drawClearCard(ctx, this.lastClear, this.clearAge);
+      }
+    });
   }
 
   protected onRenderEnded(ctx: Ctx): void {
     if (this.screen === 'map') {
       this.onRender(ctx);
-      drawMap(ctx, this.save, this.selected, this.clock, this.coarse);
+      this.drawMapScreen(ctx);
       return;
     }
+    this.fitScreen();
     this.drawScene(ctx, false);
+    if (this.tall) {
+      drawTallReport(ctx, this.run, this.best, this.newBest);
+      return;
+    }
     drawHud(ctx, this.run, this.run.score, this.clock, this.slipAge);
     drawReport(ctx, this.run, this.best, this.newBest);
   }
