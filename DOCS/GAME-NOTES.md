@@ -28,5 +28,6 @@
 
 ## Crystal Caverns
 
-- Story canon is in `CRYSTAL_CAVERNS_STORY.md`; much of it isn't in the game yet, including the cinematics and the Level 4 choice. Any cutscene must be skippable.
-- Also unbuilt: secret areas, ledge correction, story portraits, bespoke audio and a performance pass.
+- Story canon is in `CRYSTAL_CAVERNS_STORY.md`. Any cutscene must be skippable.
+- Not built: Level 2's braziers and mirrors, the Captain's Journal, and separate final lines for each Level 4 choice (the story document has none).
+- The Captain's speech in the game differs from the story document; the game's version stands until the owner decides.

@@ -192,7 +192,7 @@ export const AVAILABLE_GAMES: GameManifest[] = [
     id: 'platform-adventure',
     title: 'Crystal Caverns',
     thumbnail: '/games/platform-adventure/platform-adventure-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 130,
     tier: 2,
     category: 'Adventure',
