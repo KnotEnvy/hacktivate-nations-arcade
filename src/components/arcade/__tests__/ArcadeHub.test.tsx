@@ -76,16 +76,28 @@ jest.mock('../GameLibrary', () => ({
       <button onClick={() => props.onGameSelect('runner')}>play runner</button>
       <button onClick={() => props.onGameSelect('bubble')}>play bubble</button>
       <button onClick={() => props.onGameUnlock('snake', 60)}>buy snake</button>
+      <button onClick={() => props.onTierUnlock(1, 2000)}>open tier 1</button>
     </>
   ),
 }));
 jest.mock('../ThemedGameCanvas', () => ({
-  ThemedGameCanvas: function Stub({ game }: { game: GameModule }) {
+  ThemedGameCanvas: function Stub({
+    game,
+    nextGame,
+  }: {
+    game: GameModule;
+    nextGame?: import('react').ReactNode;
+  }) {
     useEffect(() => {
       game.init(null as never, null as never);
       return () => game.destroy?.();
     }, [game]);
-    return <div>the game is on screen</div>;
+    return (
+      <div>
+        the game is on screen
+        {nextGame}
+      </div>
+    );
   },
 }));
 
@@ -113,6 +125,7 @@ describe('ArcadeHub', () => {
     game.finishRun.mockClear();
     auth.session = signIn('u1');
     jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
     jest.spyOn(service, 'fetchProfile').mockResolvedValue({ username: 'qa' } as never);
     jest.spyOn(service, 'fetchPlayerState').mockResolvedValue({
       ...row,
@@ -197,6 +210,106 @@ describe('ArcadeHub', () => {
     await leave();
     expect(game.finishRun).toHaveBeenCalledTimes(1);
     expect(runs()).toHaveLength(1);
+  });
+
+  const account = (state: Record<string, unknown>, balance = 0) => {
+    const playerState = {
+      ...row,
+      unlocked_tiers: [0],
+      unlocked_games: [] as string[],
+      settings: {},
+      level: 1,
+      experience: 0,
+      total_play_time: 0,
+      games_played: 0,
+      ...state,
+    };
+    const wallet = { balance, lifetime_earned: balance };
+    jest.spyOn(service, 'fetchPlayerState').mockResolvedValue(playerState as never);
+    jest.spyOn(service, 'fetchWallet').mockResolvedValue(wallet as never);
+    return jest
+      .spyOn(service, 'bootstrapTrusted')
+      .mockResolvedValue({ wallet, playerState } as never);
+  };
+
+  test('a new player picks a free game: a failure is said, and the next press opens it', async () => {
+    account({});
+    const choose = jest
+      .spyOn(service, 'chooseFirstGameTrusted')
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({
+        starter: 'snake',
+        unlockedGames: ['snake'],
+        unlockedTiers: [0],
+        balance: 0,
+      } as never);
+    render(<ArcadeHub />);
+    await screen.findByTestId('first-game-chooser', {}, { timeout: 5000 });
+    expect(screen.queryByText('play runner')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('choose-snake'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('nothing was chosen');
+    expect(game.init).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('choose-snake'));
+    await screen.findByText('the game is on screen', {}, { timeout: 5000 });
+    expect(choose).toHaveBeenLastCalledWith('snake', { accessToken: 'token-u1' });
+  });
+
+  test('an account that cannot be read is not taken for a new one', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const state = jest
+      .spyOn(service, 'fetchPlayerState')
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<ArcadeHub />);
+    await screen.findByTestId('account-unreachable', {}, { timeout: 5000 });
+    expect(screen.queryByTestId('first-game-chooser')).toBeNull();
+    expect(screen.queryByText('play runner')).toBeNull();
+
+    state.mockResolvedValue({ ...row, games_played: 3, level: 1 } as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('play runner', {}, { timeout: 5000 });
+  });
+
+  test('a finished run offers the next game, and one press unlocks and opens it', async () => {
+    account({ unlocked_games: ['runner'], games_played: 3 }, 500);
+    const unlock = jest
+      .spyOn(service, 'unlockGameTrusted')
+      .mockImplementation(async gameId => ({
+        balance: 400,
+        unlockedTiers: [0],
+        unlockedGames: ['runner', gameId],
+      }) as never);
+    await open();
+    await play();
+    over = true;
+    const get = await screen.findByTestId('next-game-get');
+    expect(get).toHaveTextContent('Unlock and play · 100');
+    expect(unlock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(get);
+    });
+    expect(unlock).toHaveBeenCalledTimes(1);
+    expect(unlock.mock.calls[0][1]).toMatchObject({ expectedCost: 100 });
+    await waitFor(() => expect(game.init).toHaveBeenCalledTimes(2));
+  });
+
+  test('opening a tier takes nothing until it is confirmed', async () => {
+    account({ unlocked_games: ['runner'], games_played: 3 }, 5000);
+    const unlock = jest.spyOn(service, 'unlockTierTrusted').mockResolvedValue({
+      balance: 3000,
+      unlockedTiers: [0, 1],
+      unlockedGames: ['runner'],
+    } as never);
+    await open();
+    fireEvent.click(screen.getByText('open tier 1'));
+    await screen.findByTestId('unlock-dialog');
+    expect(unlock).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('unlock-confirm'));
+    });
+    expect(unlock).toHaveBeenCalledTimes(1);
   });
 
   test('a changed price is asked about, in the hub', async () => {
