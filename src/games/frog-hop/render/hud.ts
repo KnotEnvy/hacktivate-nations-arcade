@@ -6,6 +6,7 @@ import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { Crossing, TIME_LIMIT, CLEARED_SKIP_AFTER } from '../sim/crossing';
 import { box, ellipse, line, star, type Ctx } from './draw';
 import { drawFrog } from './frog';
+import { getPlayerSettings } from '@/lib/playerSettings';
 
 const CREAM = '#fff3d2';
 const INK = '#2b1a0e';
@@ -110,8 +111,9 @@ export function drawCleared(g: Ctx, sim: Crossing, touch: boolean): void {
     const x = 320 + i * 80;
     star(g, x, 220, 34, '#c9b58a');
     if (i < stars && pop > 0) {
-      star(g, x, 220, 36 * (pop + Math.sin(pop * Math.PI) * 0.25), '#2b1a0e');
-      star(g, x, 220, 30 * (pop + Math.sin(pop * Math.PI) * 0.25), '#ffd02e');
+      const size = getPlayerSettings().reducedMotion ? 1 : pop + Math.sin(pop * Math.PI) * 0.25;
+      star(g, x, 220, 36 * size, '#2b1a0e');
+      star(g, x, 220, 30 * size, '#ffd02e');
     }
   }
   const goals: Array<[string, boolean]> = [
