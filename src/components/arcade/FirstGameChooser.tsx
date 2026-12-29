@@ -42,7 +42,11 @@ export function FirstGameChooser({
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 pt-2" data-testid="first-game-chooser">
+    // On a wide screen the width follows the height, so all six fit at once.
+    <div
+      className="mx-auto max-w-5xl space-y-4 pt-2 md:max-w-[clamp(44rem,calc(150vh-23rem),64rem)]"
+      data-testid="first-game-chooser"
+    >
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="font-display text-2xl font-bold text-ink md:text-3xl">

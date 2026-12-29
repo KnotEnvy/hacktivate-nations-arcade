@@ -11,7 +11,7 @@ import { Icon } from '@/components/ui/Icon';
 import { EmptyState } from '@/components/ui/Panel';
 import { isTierUnlocked } from '@/lib/unlocks';
 import type { GameManifest } from '@/lib/types';
-import { formatNumber } from '@/lib/utils';
+import { formatCoins } from '@/lib/utils';
 import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
 import { LeaderboardsTab } from './LeaderboardsTab';
 
@@ -114,7 +114,7 @@ export function ScoresTab({
                     {game.title}
                   </span>
                   <span className="tabular font-display text-lg font-bold text-coin">
-                    {formatNumber(score)}
+                    {formatCoins(score)}
                   </span>
                   <Button
                     size="sm"
