@@ -271,14 +271,14 @@ export class CalibrateScreen extends MenuScreen {
         const ms = Math.round(r.offset * 1000);
         say(
           `Saved. Your taps land ${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}; that is now allowed for.`,
-          332,
+          322,
           19
         );
         say(
           r.spread > 0.04
             ? 'The taps were scattered. Another round would be more exact.'
             : 'Steady tapping. That reading is good.',
-          354,
+          344,
           14
         );
       } else {

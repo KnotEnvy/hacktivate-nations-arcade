@@ -236,14 +236,6 @@ export class Hud {
     const low = view.crowd < 28 && !view.noFail;
     const blink = low && !view.still && Math.floor(view.clock * 4) % 2 === 0;
     this.label(ctx, 'CROWD', start, y, palette);
-    if (view.noFail) {
-      type(ctx, 'NO-FAIL', start + width, y, {
-        size: 13,
-        weight: 800,
-        color: palette.over,
-        align: 'right',
-      });
-    }
     const cells = 10;
     const cell = width / cells;
     for (let i = 0; i < cells; i++) {
@@ -257,7 +249,14 @@ export class Hud {
         ctx.fillRect(cx0, y + 42 - height, cell - 3, 5);
       }
     }
-    if (low) {
+    if (view.noFail) {
+      // Under the meter: the panel is too narrow to share the heading line.
+      type(ctx, 'NO-FAIL ON', start, y + 62, {
+        size: 13,
+        weight: 800,
+        color: palette.over,
+      });
+    } else if (low) {
       type(ctx, 'THEY ARE LEAVING', start, y + 62, {
         size: 13,
         weight: 900,
