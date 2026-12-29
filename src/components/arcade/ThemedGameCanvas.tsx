@@ -121,24 +121,29 @@ export function ThemedGameCanvas({
     renderFrame();
   }, [isInitialized, game, renderFrame]);
 
+  // Shows the results once per run, however it ended.
+  const completeRun = useCallback(() => {
+    if (!game || hasHandledGameOverRef.current) return;
+    hasHandledGameOverRef.current = true;
+    // The final values, including the time the live readouts skip.
+    const finalScore = game.getScore?.() || EMPTY_SCORE;
+    setCurrentScore(finalScore);
+    setBest(recordScore(game.manifest.id, finalScore.score ?? 0));
+    setRunState('ended');
+    stopGame();
+    renderFrame();
+    onGameEnd?.(finalScore);
+  }, [game, stopGame, onGameEnd, renderFrame]);
+
   useEffect(() => {
     if (!game || !isInitialized) return;
 
     const syncGameState = () => {
-      const nextScore = game.getScore?.() || EMPTY_SCORE;
       if (game.isGameOver?.()) {
-        if (hasHandledGameOverRef.current) return;
-        hasHandledGameOverRef.current = true;
-        // The final values, including the time the live readouts skip.
-        setCurrentScore(nextScore);
-        setBest(recordScore(game.manifest.id, nextScore.score ?? 0));
-        setRunState('ended');
-        stopGame();
-        renderFrame();
-        onGameEnd?.(nextScore);
+        completeRun();
         return;
       }
-      hasHandledGameOverRef.current = false;
+      const nextScore = game.getScore?.() || EMPTY_SCORE;
       setCurrentScore(previous =>
         previous.score === nextScore.score &&
         previous.coinsEarned === nextScore.coinsEarned
@@ -150,7 +155,7 @@ export function ThemedGameCanvas({
     syncGameState();
     const interval = window.setInterval(syncGameState, 80);
     return () => clearInterval(interval);
-  }, [game, isInitialized, stopGame, onGameEnd, renderFrame]);
+  }, [game, isInitialized, completeRun]);
 
   // Keep the picture sharp at any window size, redrawing if nothing else will.
   useEffect(() => {
@@ -193,6 +198,8 @@ export function ThemedGameCanvas({
     // Some games only finish from their running state.
     game?.resume?.();
     game?.finishRun?.();
+    // Not every isGameOver() notices a run that was ended from outside.
+    completeRun();
   };
 
   useRunControls({
