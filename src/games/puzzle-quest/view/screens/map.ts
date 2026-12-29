@@ -4,7 +4,6 @@
 import { CHAPTERS, chapterDef } from '../../content/chapters';
 import { CLASSES, DIFFICULTIES } from '../../content/classes';
 import { ENEMY_BY_ID } from '../../content/enemies';
-import { RELIC_BY_ID } from '../../content/relics';
 import { SPELLS } from '../../content/spells';
 import { COLORS } from '../../logic/board';
 import { LOADOUT_SIZE, nodeScale, openNodes, type MapNode, type NodeKind, type Run } from '../../logic/campaign';
@@ -15,7 +14,7 @@ import { heading } from '../../render/quill';
 import { paragraph, text } from '../../render/text';
 import { GOLD, GOLD_DARK, GOLD_LIGHT, INK, INK_SOFT, VERMILION } from '../../render/theme';
 import type { Widget } from '../../ui/widgets';
-import { healthBar, page, relicMedal } from '../panels';
+import { healthBar, page, relicMedal, relicNote } from '../panels';
 import { button, card, centred, leaf, surround, title, type Actions, type Ctx, type Model, type Screen } from './common';
 
 const KIND: Record<NodeKind, { icon: Icon; fill: string; label: string; what: string }> = {
@@ -60,7 +59,7 @@ function travellerPage(run: Run, actions: Actions): { widgets: Widget[]; draw: (
     draw(c, time) {
       const klass = CLASSES[run.classId];
       page(c, x, 5, 182, 590, 31);
-      heading(c, klass.name, x + 91, 28, 23, 'red', 166);
+      heading(c, klass.name, x + 91, 28, 23, 'red', 154);
       miniature(c, run.classId, x + 15, 46, 152, 150);
       healthBar(c, x + 17, 208, 148, { hp: run.hp, ghost: run.hp, maxHp: run.maxHp, ward: 0, mana: { ember: 0, tide: 0, leaf: 0, dusk: 0 }, status: { scorch: 0, venom: 0, gag: 0, daze: 0, fury: 0 } }, time);
       icon(c, 'coin', x + 28, 252, 22, '#c98a14');
@@ -71,11 +70,8 @@ function travellerPage(run: Run, actions: Actions): { widgets: Widget[]; draw: (
     tip(c, focus) {
       if (!focus.startsWith('relic:')) return;
       const i = Number(focus.slice(6));
-      const relic = RELIC_BY_ID[run.relics[i]];
-      if (!relic) return;
-      plaque(c, 320, relicSpot(i).y - 50, 286, 102, false);
-      text(c, relic.name, 332, relicSpot(i).y - 22, { size: 20, weight: 800, maxWidth: 264 });
-      paragraph(c, relic.text, 332, relicSpot(i).y + 6, 264, { size: 20, weight: 500 }, 23);
+      const id = run.relics[i];
+      if (id) relicNote(c, [id], 290, relicSpot(i).y - 50, 320);
     },
   };
 }
@@ -88,7 +84,10 @@ function preview(c: Ctx, run: Run, node: MapNode, again: boolean): void {
     miniature(c, enemy.id, 44, 480, 82, 96);
     const hp = Math.round(enemy.hp * DIFFICULTIES[run.difficulty].enemyHp * nodeScale(node));
     text(c, node.kind === 'elite' ? `Gilded ${enemy.name}` : enemy.name, 136, 500, { size: 21, weight: 800, maxWidth: again ? 270 : 434 });
-    text(c, `${kind.label}, ${hp} HP`, 136, 525, { size: 20, weight: 700, color: VERMILION });
+    text(c, `${kind.label}, ${hp} HP`, 136, 525, { weight: 700, color: VERMILION, maxWidth: 180 });
+    if (run.stats.fightsWon === 0) {
+      text(c, 'Coins are paid on victory.', 570, 525, { weight: 800, align: 'right', maxWidth: 244 });
+    }
     paragraph(c, enemy.tip, 136, 551, 436, { size: 20, weight: 500, color: INK }, 23);
   } else {
     c.fillStyle = kind.fill;
@@ -237,9 +236,9 @@ export function spellbookScreen(run: Run, actions: Actions): Screen {
   const widgets: Widget[] = run.spells.map((id, i) => {
     const spell = SPELLS[id];
     const x = 38 + (i % 4) * 182;
-    const y = 132 + Math.floor(i / 4) * 190;
+    const y = 128 + Math.floor(i / 4) * 198;
     const slot = run.loadout.indexOf(id);
-    return card(`spell:${id}`, x, y, 178, 184, () => actions.toggleSpell(id), c => {
+    return card(`spell:${id}`, x, y, 178, 194, () => actions.toggleSpell(id), c => {
       let at = x + 10;
       for (const color of COLORS) {
         const cost = spell.cost[color];
@@ -249,19 +248,19 @@ export function spellbookScreen(run: Run, actions: Actions): Screen {
         at += 62;
       }
       if (!spell.quick) icon(c, 'hourglass', x + 160, y + 20, 18, VERMILION);
-      const after = paragraph(c, spell.name, x + 89, y + 56, 168, { size: 20, weight: 800, align: 'center' }, 21);
-      paragraph(c, spell.text, x + 89, after + 3, 170, { size: 20, weight: 500, color: INK_SOFT, align: 'center' }, 21);
+      const after = paragraph(c, spell.name, x + 89, y + 55, 168, { weight: 800, align: 'center' }, 24);
+      paragraph(c, spell.text, x + 89, after + 1, 170, { weight: 500, color: INK_SOFT, align: 'center' }, 24);
       if (slot >= 0) {
         c.strokeStyle = VERMILION;
         c.lineWidth = 3;
-        c.strokeRect(x + 4, y + 4, 170, 176);
+        c.strokeRect(x + 4, y + 4, 170, 186);
         c.fillStyle = VERMILION;
-        c.fillRect(x + 24, y + 153, 130, 27);
-        text(c, `Readied ${slot + 1}`, x + 89, y + 174, { size: 20, weight: 800, color: '#fff6e0', align: 'center' });
+        c.fillRect(x + 20, y + 164, 138, 27);
+        text(c, `Readied ${slot + 1}`, x + 89, y + 186, { size: 23, weight: 800, color: '#fff6e0', align: 'center' });
       }
     });
   });
-  widgets.push(button('done', 300, 518, 200, 56, 'Done', back));
+  widgets.push(button('done', 300, 526, 200, 52, 'Done', back));
   return {
     widgets,
     initial: 'done',

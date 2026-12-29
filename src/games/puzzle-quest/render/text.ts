@@ -5,6 +5,14 @@ import { INK } from './theme';
 
 type Ctx = CanvasRenderingContext2D;
 
+/**
+ * On an upright phone the 800 px picture is drawn 390 wide, so anything smaller
+ * than this would be read at under 11 css px.
+ */
+export const MIN_TEXT = 23;
+
+const sizeOf = (style: TextStyle) => Math.max(style.size ?? MIN_TEXT, MIN_TEXT);
+
 export interface TextStyle {
   size?: number;
   weight?: number;
@@ -15,7 +23,7 @@ export interface TextStyle {
 }
 
 const apply = (c: Ctx, style: TextStyle) => {
-  const size = style.size ?? 14;
+  const size = sizeOf(style);
   c.font = style.mono
     ? monoFont(size, style.weight ?? 700)
     : sansFont(size, style.weight ?? 600);
@@ -56,12 +64,12 @@ export function paragraph(
   y: number,
   width: number,
   style: TextStyle = {},
-  leading = (style.size ?? 14) * 1.3
+  leading = sizeOf(style) * 1.25
 ): number {
   let at = y;
   for (const line of lines(c, value, width, style)) {
     text(c, line, x, at, style);
-    at += leading;
+    at += Math.max(leading, MIN_TEXT * 1.08);
   }
   return at;
 }

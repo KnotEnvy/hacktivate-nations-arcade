@@ -224,6 +224,12 @@ export function setupScreen(model: Model, actions: Actions): Screen {
       c.fillStyle = 'rgba(10,6,20,0.85)';
       c.fillRect(0, 8, 800, 52);
       heading(c, 'CHOOSE YOUR CALLING', 400, 34, 30, 'gold', 620);
+      // Said before the first fight: the coin count stays at nothing until then.
+      c.fillStyle = 'rgba(10,6,20,0.85)';
+      c.fillRect(556, 524, 224, 62);
+      const coins = { weight: 700, align: 'center', color: '#ffe9a8', maxWidth: 214 } as const;
+      text(c, 'Coins are paid', 668, 550, coins);
+      text(c, 'on victory.', 668, 576, coins);
     },
   };
 }
