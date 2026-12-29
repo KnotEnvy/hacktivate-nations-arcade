@@ -18,7 +18,7 @@ import { caps, FADED, IVORY, rules } from './type';
 type Ctx = CanvasRenderingContext2D;
 
 const PRAISE: Record<Grade, string> = {
-  S: 'FLAWLESS',
+  S: 'DECORATED',
   A: 'OUTSTANDING',
   B: 'WELL FLOWN',
   C: 'SOLID',

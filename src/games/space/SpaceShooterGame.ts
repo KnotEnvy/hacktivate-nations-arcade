@@ -112,16 +112,17 @@ export class SpaceShooterGame extends BaseGame {
     this.sound.update(dt);
     const intent = this.input.read(this.services.input, dt);
 
-    if (world.phase !== this.screenPhase) {
-      this.screenPhase = world.phase;
-      this.screenTime = 0;
-      if (world.phase === 'hangar') this.selected = LAUNCH;
-    }
     this.screenTime += dt;
 
     if (world.phase === 'debrief') this.debrief(intent);
     else if (world.phase === 'hangar') this.hangar(intent);
     else this.fight(dt, intent);
+    // after the step, so a new screen never draws with the last one's clock
+    if (world.phase !== this.screenPhase) {
+      this.screenPhase = world.phase;
+      this.screenTime = 0;
+      if (world.phase === 'hangar') this.selected = LAUNCH;
+    }
 
     this.consume();
     this.effects.update(dt);
