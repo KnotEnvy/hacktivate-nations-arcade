@@ -7,7 +7,7 @@ import type { SfxName } from '../audio/sfx';
 import { ANIMALS } from '../content/farm';
 import { GOODS, type GoodId } from '../content/goods';
 import { GOALS } from '../content/town';
-import { dab, type Ctx } from '../render/brush';
+import { dab, place, type Ctx } from '../render/brush';
 import { coinIcon, goodIcon } from '../render/icons';
 import { card, text, textWidth } from '../render/kit';
 import { SPOTS, tileRect, type Rect } from '../render/layout';
@@ -308,7 +308,7 @@ export class Fx {
       const k = c.t * c.t;
       const x = c.x + (PURSE.x - c.x) * k;
       const y = c.y + (PURSE.y - c.y) * k - Math.sin(c.t * Math.PI) * 60;
-      ctx.drawImage(coin.canvas, x - 13, y - 13, 26, 26);
+      place(ctx, coin.canvas, x - 13, y - 13, 26, 26);
     }
     for (const f of this.floats) {
       ctx.globalAlpha = Math.min(1, f.life * 2);
@@ -318,7 +318,7 @@ export class Fx {
       ctx.beginPath();
       ctx.ellipse(x + w / 2, f.y, w / 2 + 12, 17, 0, 0, Math.PI * 2);
       ctx.fill();
-      if (f.good) ctx.drawImage(goodIcon(f.good).canvas, x - 2, f.y - 16, 32, 32);
+      if (f.good) place(ctx, goodIcon(f.good).canvas, x - 2, f.y - 16, 32, 32);
       text(ctx, f.value, x + (f.good ? 32 : 0), f.y + 1, {
         size: 21,
         weight: 800,

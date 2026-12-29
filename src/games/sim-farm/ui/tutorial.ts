@@ -2,7 +2,7 @@
 // touch. Nothing is locked; doing the job any way moves on.
 
 import { portrait } from '../render/creatures';
-import { brushLine, type Ctx } from '../render/brush';
+import { brushLine, place, type Ctx } from '../render/brush';
 import { card, text, wrap } from '../render/kit';
 import { fieldRect, SHELF, type Rect } from '../render/layout';
 import { isRipe, ownedTiles } from '../sim/rules';
@@ -76,7 +76,7 @@ export function drawLesson(ctx: Ctx, lesson: Lesson, time: number): void {
   ctx.strokeRect(target.x - 3, target.y - 3, target.w + 6, target.h + 6);
   ctx.restore();
   card(ctx, 120, 66, 576, 94, 'paper');
-  ctx.drawImage(portrait('hazel').canvas, 128, 80, 66, 66);
+  place(ctx, portrait('hazel').canvas, 128, 80, 66, 66);
   const lines = wrap(ctx, lesson.text, 374, 23, 700).slice(0, 3);
   lines.forEach((line, i) =>
     text(ctx, line, 204, 113 + (i - (lines.length - 1) / 2) * 28, {

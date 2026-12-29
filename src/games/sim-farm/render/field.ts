@@ -14,7 +14,13 @@ import {
 } from '../sim/rules';
 import type { Farm, Tile } from '../sim/types';
 import type { Lens } from '../ui/app';
-import { brushLine, dab, stampBlob, type Ctx } from './brush';
+import {
+  brushLine,
+  dab,
+  stampBlob,
+  place,
+  type Ctx,
+} from './brush';
 import { toolIcon } from './icons';
 import { TILE_H, TILE_W, tileX, tileY, zoomField } from './layout';
 import { INK, PALETTES, RED } from './palette';
@@ -50,7 +56,7 @@ function ground(ctx: Ctx, farm: Farm, i: number, season: number): void {
       palette.soil,
       palette.soilWet
     );
-    ctx.drawImage(layer.canvas, x, y, TILE_W, TILE_H);
+    place(ctx, layer.canvas, x, y, TILE_W, TILE_H);
     return;
   }
   // Fallow grass, still waiting for the spade.
@@ -77,7 +83,7 @@ function outlookMark(ctx: Ctx, tile: Tile, i: number, seed: CropId): void {
   if (value >= 0.97) {
     stampBlob(ctx, x, y, 11, 11, '#e9f3c4', 7);
     const icon = toolIcon('check');
-    ctx.drawImage(icon.canvas, x - 9, y - 9, 18, 18);
+    place(ctx, icon.canvas, x - 9, y - 9, 18, 18);
   } else if (value < 0.72) {
     stampBlob(ctx, x, y, 11, 11, '#f7d8cc', 9);
     brushLine(ctx, x - 5, y - 5, x + 5, y + 5, 3.4, RED);
@@ -184,26 +190,13 @@ function plant(ctx: Ctx, farm: Farm, i: number, look: FieldLook): void {
   }
   const shift = Math.round(sway * SPRITE_H * 0.55);
   if (!shift) {
-    ctx.drawImage(layer.canvas, x, top, SPRITE_W, height);
+    place(ctx, layer.canvas, x, top, SPRITE_W, height);
     return;
   }
   // Wind: only the upper half moves. Two straight copies cost far less than
   // one skewed picture, which matters with forty of them in a storm.
-  const { width, height: rows } = layer.canvas;
-  const cut = Math.round(rows * 0.55);
-  const above = (height * cut) / rows;
-  ctx.drawImage(layer.canvas, 0, 0, width, cut, x + shift, top, SPRITE_W, above);
-  ctx.drawImage(
-    layer.canvas,
-    0,
-    cut,
-    width,
-    rows - cut,
-    x,
-    top + above,
-    SPRITE_W,
-    height - above
-  );
+  place(ctx, layer.canvas, x + shift, top, SPRITE_W, height, [0, 0.55]);
+  place(ctx, layer.canvas, x, top, SPRITE_W, height, [0.55, 1]);
 }
 
 function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
@@ -223,7 +216,7 @@ function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
   if (tile.pest) {
     stampBlob(ctx, x + 51, y + 13 + bob, 13, 13, '#fff6dd', 15);
     const bug = toolIcon('bug');
-    ctx.drawImage(bug.canvas, x + 40, y + 2 + bob, 22, 22);
+    place(ctx, bug.canvas, x + 40, y + 2 + bob, 22, 22);
   } else if (tile.crop && tile.water === 0 && !isRipe(tile) && !underGlass(farm, i)) {
     // Thirsty: an empty drop, outlined in red.
     const cx = x + 52;

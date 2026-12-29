@@ -1,6 +1,6 @@
 // Buttons, panels and tabs shared by every screen.
 
-import type { Ctx, Layer } from '../render/brush';
+import { place, type Ctx, type Layer } from '../render/brush';
 import { toolIcon } from '../render/icons';
 import { card, text, textWidth, type CardStyle } from '../render/kit';
 import type { Rect } from '../render/layout';
@@ -14,7 +14,7 @@ export const art = (
   y: number,
   size: number
 ): void => {
-  ctx.drawImage(layer.canvas, x, y, size, size);
+  place(ctx, layer.canvas, x, y, size, size);
 };
 
 export interface ButtonLook {

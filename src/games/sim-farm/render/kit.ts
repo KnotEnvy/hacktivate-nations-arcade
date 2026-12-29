@@ -9,6 +9,7 @@ import {
   rng,
   roughRectPath,
   wash,
+  blit,
   type Ctx,
   type Layer,
 } from './brush';
@@ -97,7 +98,7 @@ export function card(
     layer = paintCard(Math.round(w), Math.round(h), style);
     cache.set(key, layer);
   }
-  ctx.drawImage(layer.canvas, x - PAD, y - PAD, layer.w, layer.h);
+  blit(ctx, layer, x - PAD, y - PAD);
 }
 
 export interface TextStyle {

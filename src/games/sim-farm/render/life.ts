@@ -11,6 +11,8 @@ import {
   makeLayer,
   paintBlob,
   stampBlob,
+  blit,
+  place,
   type Ctx,
   type Layer,
 } from './brush';
@@ -26,7 +28,7 @@ const stamp = (
   flip = false
 ): void => {
   if (!flip) {
-    ctx.drawImage(layer.canvas, x, y, layer.w, layer.h);
+    blit(ctx, layer, x, y);
     return;
   }
   ctx.save();
@@ -93,7 +95,7 @@ function herd(ctx: Ctx, farm: Farm, time: number): void {
 function hives(ctx: Ctx, farm: Farm, time: number, season: number): void {
   for (let i = 0; i < farm.animals.hive; i++) {
     const x = 12 + i * 28;
-    ctx.drawImage(hive().canvas, x, 305, 28, 40);
+    place(ctx, hive().canvas, x, 305, 28, 40);
     if (season === 3) continue;
     for (let b = 0; b < 3; b++) {
       const a = time * (2.2 + b * 0.4) + i + b * 2.1;
