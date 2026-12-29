@@ -49,6 +49,18 @@ export const BASIC_BAG = [
   'j4',
 ];
 
+/** Shapes with a run of three or more: what a wall or a bastion grows from. */
+export const WALL_SHAPES: ReadonlySet<string> = new Set([
+  'i3',
+  'i4',
+  'l4',
+  'j4',
+  'i5',
+  'l5',
+  'p5',
+  'y5',
+]);
+
 /** The big offcuts. */
 export const OFFCUT_BAG = [
   'i5',

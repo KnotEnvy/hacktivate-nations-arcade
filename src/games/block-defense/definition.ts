@@ -32,7 +32,8 @@ export const definition: GameDefinition = {
       keys: 'Click, or arrows then Space',
       touch: 'Drag it on, then tap the tick',
     },
-    { action: 'Pick a block', keys: '1-4', touch: 'Tap the drawer' },
+    { action: 'Pick a block', keys: '1-4, E steps', touch: 'Tap the drawer' },
+    { action: 'Set a block aside', keys: 'T', touch: 'Tap the dashed slot' },
     { action: 'Turn it', keys: 'R, or right click', touch: 'Tap Turn' },
     { action: 'Towers', keys: 'Click a block, then 1-6', touch: 'Tap a block' },
     { action: 'Upgrade, sell, aim', keys: 'U, I, C, V', touch: 'Tap a tower' },
@@ -42,13 +43,14 @@ export const definition: GameDefinition = {
     { action: 'Back', keys: 'X or Backspace', touch: 'Tap the cross' },
   ],
   touch: 'native',
-  // Pad: A lays, B backs out, X undoes, Y upgrades, bumpers turn.
+  // Pad: A lays, B backs out, X undoes, Y upgrades or sets a block aside,
+  // the left bumper turns and the right one steps through the drawer.
   gamepad: {
     1: 'KeyX',
     2: 'KeyZ',
     3: 'KeyU',
     4: 'KeyQ',
-    5: 'KeyR',
+    5: 'KeyE',
     6: 'KeyH',
     7: 'KeyF',
     8: 'KeyG',

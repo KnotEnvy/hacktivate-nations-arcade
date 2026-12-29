@@ -9,7 +9,7 @@ import {
   unpackRun,
   type SaveData,
 } from '../sim/save';
-import { buildTower, layPiece, type World } from '../sim/world';
+import { buildTower, layPiece, shelve, type World } from '../sim/world';
 
 function campaign(initial: SaveData = freshSave()) {
   let kept = JSON.stringify(initial);
@@ -107,6 +107,20 @@ describe('the save', () => {
     w.keepHp = 11;
     c.leaked(w);
     expect(reopen().resume()!.keepHp).toBe(11);
+  });
+
+  it('keeps the shelf, and reads a run saved before there was one', () => {
+    const { it: c, reopen } = campaign();
+    const w = c.start(0, 1, false, 9)!;
+    expect(shelve(w, w.hand[0].uid).ok).toBe(true);
+    c.checkpoint(w);
+    expect(reopen().resume()!.shelf).toEqual(w.shelf);
+
+    const old = JSON.parse(JSON.stringify(packRun(w)));
+    delete old.shelf;
+    const run = parseSave({ run: old }).run!;
+    expect(run.shelf).toBeNull();
+    expect(unpackRun(run).hand).toEqual(w.hand);
   });
 
   it('shrugs off damaged data', () => {

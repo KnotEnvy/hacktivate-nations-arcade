@@ -73,6 +73,38 @@ describe('Block Defense', () => {
     expect(r.eyes().table.sheet).toBe(1);
   }, 60000);
 
+  it('plays on an upright phone with finger-sized controls', () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(pointer: coarse)',
+    })) as typeof window.matchMedia;
+    const r = rig();
+    r.frames(2);
+    const small = new Set<string>();
+    const check = () => {
+      for (const w of r.eyes().widgets) {
+        // 44 css px on a 390 px screen that shows 800 logical px.
+        if (w.press && Math.min(w.w, w.h) < 90.25) small.add(w.id);
+      }
+    };
+    check();
+    const script = pilot(r.eyes, r.hands, {
+      sheet: 0,
+      difficulty: 0,
+      seed: 11,
+    });
+    let frames = 0;
+    while (!r.game.isGameOver() && frames < 60 * 60 * 20) {
+      script.next();
+      r.game.update(1 / 60);
+      if (frames % 30 === 0) check();
+      if (frames % 120 === 0) r.game.render(r.ctx);
+      frames++;
+    }
+    expect(saved().stars.draft[0]).toBeGreaterThan(0);
+    expect([...small]).toEqual([]);
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  }, 60000);
+
   it('keeps a half-built sheet when the run is left, and pays nothing', () => {
     const r = rig();
     r.frames(2);

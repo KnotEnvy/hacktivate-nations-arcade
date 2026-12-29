@@ -39,6 +39,7 @@ export interface RunSave {
   lays: number;
   hammers: number;
   hand: Piece[];
+  shelf: Piece | null;
   bag: string[];
   paints: Paint[];
   pending: { id: number; offers: Crest[] } | null;
@@ -162,6 +163,7 @@ export function packRun(world: World): RunSave {
     lays: world.lays,
     hammers: world.hammers,
     hand: world.hand.map(p => ({ ...p })),
+    shelf: world.shelf && { ...world.shelf },
     bag: [...world.bag],
     paints: [...world.paints],
     pending: world.pending && {
@@ -204,6 +206,7 @@ export function unpackRun(run: RunSave): World {
   world.lays = run.lays;
   world.hammers = run.hammers;
   world.hand = run.hand.map(p => ({ ...p }));
+  world.shelf = run.shelf && { ...run.shelf };
   world.bag = [...run.bag];
   world.paints = [...run.paints];
   world.pending = run.pending && {
@@ -290,15 +293,20 @@ function parseRun(raw: unknown): RunSave | null {
   if (lists.some(k => !Array.isArray(raw[k]))) return null;
   const big = Number.MAX_SAFE_INTEGER;
 
+  const piece = (p: unknown): Piece | null =>
+    isObject(p) && isShape(p.shape) && isPaint(p.paint)
+      ? {
+          uid: int(p.uid, 0, big),
+          shape: p.shape,
+          paint: p.paint,
+          rot: int(p.rot, 0, 3),
+        }
+      : null;
   const hand: Piece[] = [];
   for (const p of raw.hand as unknown[]) {
-    if (!isObject(p) || !isShape(p.shape) || !isPaint(p.paint)) return null;
-    hand.push({
-      uid: int(p.uid, 0, big),
-      shape: p.shape,
-      paint: p.paint,
-      rot: int(p.rot, 0, 3),
-    });
+    const read = piece(p);
+    if (!read) return null;
+    hand.push(read);
   }
   const seen = new Set<number>();
   const blocks: RunSave['blocks'] = [];
@@ -368,6 +376,8 @@ function parseRun(raw: unknown): RunSave | null {
     lays: int(raw.lays, 0, 8),
     hammers: int(raw.hammers, 0, 1),
     hand: hand.slice(0, 4),
+    // Runs saved before the shelf have none.
+    shelf: piece(raw.shelf),
     bag,
     paints,
     pending,

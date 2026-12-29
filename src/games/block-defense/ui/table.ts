@@ -47,6 +47,8 @@ export interface TableEnv {
   closeShop(): void;
   buy(id: BlueprintId): void;
   help(): void;
+  /** An upright phone: bigger letters and buttons, fewer things. */
+  touch: boolean;
 }
 
 const passive = (
@@ -347,6 +349,7 @@ function detail(env: TableEnv): Widget[] {
 
 export function tableWidgets(env: TableEnv): Widget[] {
   const { campaign } = env;
+  if (env.touch) return phoneTable(env);
   return [
     passive('title', 0, 0, 500, 64, ctx => {
       text(ctx, 'Block Defense', 16, 36, {
@@ -415,9 +418,11 @@ function shopButton(env: TableEnv, stars: number): Widget {
 }
 
 export function shopWidgets(env: TableEnv): Widget[] {
-  const { campaign, state } = env;
+  const { campaign, state, touch } = env;
   const owned = campaign.save.blueprints;
   const free = freeStars(campaign.save);
+  const step = 106;
+  const nameSize = touch ? 20 : 16;
   const widgets: Widget[] = [
     passive('title', 0, 0, 500, 60, ctx => {
       text(ctx, 'Blueprints', 16, 34, {
@@ -432,7 +437,7 @@ export function shopWidgets(env: TableEnv): Widget[] {
   ];
   BLUEPRINTS.forEach((def, i) => {
     const x = 14 + (i % 5) * 156;
-    const y = 66 + Math.floor(i / 5) * 106;
+    const y = 66 + Math.floor(i / 5) * step;
     const has = owned.includes(def.id);
     widgets.push({
       id: `bp-${def.id}`,
@@ -446,11 +451,11 @@ export function shopWidgets(env: TableEnv): Widget[] {
         box(ctx, x + 3, y + 4, 148, 98, 9, 'rgba(0,0,0,0.35)');
         box(ctx, x, y, 148, 98, 9, has ? '#2f5e86' : hot ? '#5c4230' : C.panel);
         if (chosen) frame(ctx, x + 1.5, y + 1.5, 145, 95, 8, C.brass, 3);
-        blueprintArt(env, ctx, i, x + 74, y + 33);
-        text(ctx, def.name, x + 74, y + 67, {
-          size: 16,
+        blueprintArt(env, ctx, i, x + 74, y + 31);
+        text(ctx, def.name, x + 74, y + 66, {
+          size: nameSize,
           align: 'center',
-          max: 138,
+          max: 142,
         });
         if (has) {
           icon(ctx, 'tick', x + 74, y + 85, 8, C.good);
@@ -468,19 +473,24 @@ export function shopWidgets(env: TableEnv): Widget[] {
   const chosen =
     BLUEPRINTS.find(b => b.id === state.blueprint) ?? BLUEPRINTS[0];
   const has = owned.includes(chosen.id);
+  const top = touch ? 386 : 392;
+  const tall = touch ? 112 : 130;
   widgets.push(
-    passive('detail', 14, 392, 772, 130, ctx => {
-      panel(ctx, 14, 392, 772, 130);
-      text(ctx, chosen.name, 34, 424, {
+    passive('detail', 14, top, 772, tall, ctx => {
+      panel(ctx, 14, top, 772, tall);
+      text(ctx, chosen.name, 34, top + 30, {
         size: 28,
         weight: 800,
         face: 'display',
       });
-      wrap(ctx, chosen.note, 500, 21, 600).forEach((line, i) =>
-        text(ctx, line, 34, 462 + i * 27, { size: 21, weight: 600 })
+      wrap(ctx, chosen.note, 520, 21, 600).forEach((line, i) =>
+        text(ctx, line, 34, top + (touch ? 62 : 70) + i * 26, {
+          size: 21,
+          weight: 600,
+        })
       );
     }),
-    button('buy', 586, 428, 180, 60, {
+    button('buy', 586, top + (touch ? 10 : 36), 180, touch ? 92 : 60, {
       icon: has ? 'tick' : undefined,
       label: has ? 'Yours' : `Buy for ${chosen.cost}`,
       size: 21,
@@ -488,7 +498,7 @@ export function shopWidgets(env: TableEnv): Widget[] {
       off: has || free < chosen.cost,
       press: () => env.buy(chosen.id),
     }),
-    button('back', 14, 536, 200, 52, {
+    button('back', 14, touch ? 504 : 536, 200, touch ? 92 : 52, {
       icon: 'cross',
       label: 'Back',
       size: 21,
@@ -496,4 +506,207 @@ export function shopWidgets(env: TableEnv): Widget[] {
     })
   );
   return widgets;
+}
+
+// ---- The same table for a finger on an upright phone -----------------------
+
+/** A sheet's card: its number and name at a readable size, and its stars. */
+function phoneCard(env: TableEnv, sheet: number): Widget {
+  const { campaign, state } = env;
+  const map = MAPS[sheet];
+  const x = 14 + (sheet % 5) * 156;
+  const y = 100 + Math.floor(sheet / 5) * 104;
+  const open = campaign.isOpen(sheet);
+  return {
+    id: `sheet${sheet}`,
+    x,
+    y,
+    w: 148,
+    h: 98,
+    off: !open,
+    press: () => env.choose(sheet),
+    draw(ctx, hot) {
+      const chosen = state.sheet === sheet;
+      box(ctx, x + 3, y + 4, 148, 98, 9, 'rgba(0,0,0,0.35)');
+      box(
+        ctx,
+        x,
+        y,
+        148,
+        98,
+        9,
+        chosen ? '#7a5537' : hot ? '#5c4230' : C.panel
+      );
+      if (chosen) frame(ctx, x + 1.5, y + 1.5, 145, 95, 8, C.brass, 3);
+      const color = open ? C.cream : C.creamDim;
+      ctx.font = 'bold 21px sans-serif';
+      const lines = wrap(ctx, `${sheet + 1}. ${map.name}`, 136, 21, 700);
+      lines.slice(0, 2).forEach((line, i) =>
+        text(ctx, line, x + 74, y + (lines.length > 1 ? 21 : 32) + i * 24, {
+          size: 21,
+          align: 'center',
+          color,
+          max: 140,
+        })
+      );
+      if (!open) icon(ctx, 'lock', x + 74, y + 76, 13, C.creamDim);
+      else if (campaign.savedSheet() === sheet) {
+        box(ctx, x + 30, y + 66, 88, 26, 6, C.brass);
+        text(ctx, 'Saved', x + 74, y + 80, {
+          size: 20,
+          weight: 800,
+          color: C.ink,
+          align: 'center',
+        });
+      } else stars(ctx, x + 74, y + 78, 11, bestStars(campaign.save, map.id));
+    },
+  };
+}
+
+function phoneDetail(env: TableEnv): Widget[] {
+  const { campaign, state, art } = env;
+  const sheet = state.sheet;
+  const map = MAPS[sheet];
+  const open = campaign.isOpen(sheet);
+  const saved = campaign.savedSheet();
+  const row = campaign.save.stars[map.id] ?? [0, 0, 0];
+  const widgets: Widget[] = [
+    passive('detail', 8, 308, 784, 290, ctx => {
+      panel(ctx, 8, 308, 784, 288);
+      miniMap(ctx, sheet, 24, 322, 14);
+      text(ctx, map.name, 24, 500, {
+        size: 26,
+        weight: 800,
+        face: 'display',
+        max: 196,
+      });
+      text(
+        ctx,
+        open ? `${map.waves.length} waves` : `Win sheet ${sheet} first`,
+        24,
+        532,
+        { size: 21, color: C.creamDim, max: 200 }
+      );
+      wrap(ctx, map.note, 350, 21, 600).forEach((line, i) =>
+        text(ctx, line, 236, 336 + i * 26, { size: 21, weight: 600 })
+      );
+    }),
+  ];
+  map.newcomers.slice(0, 4).forEach((kind, i) => {
+    const x = 232 + i * 94;
+    widgets.push({
+      id: `new-${kind}`,
+      x,
+      y: 492,
+      w: 92,
+      h: 92,
+      press: () => undefined,
+      info: {
+        title: ENEMIES[kind].name,
+        lines: [ENEMIES[kind].trait, `Beat with: ${ENEMIES[kind].counter}`],
+      },
+      draw(ctx, hot) {
+        box(ctx, x, 492, 92, 92, 9, hot ? '#5c4230' : '#2f1e12');
+        art.toys.portrait(ctx, kind, x + 46, 534, 23, env.time);
+      },
+    });
+  });
+  // One difficulty button that steps through the three.
+  const d = state.difficulty;
+  widgets.push({
+    id: 'diff',
+    x: 600,
+    y: 316,
+    w: 182,
+    h: 92,
+    press: () => env.setDifficulty(((d + 1) % 3) as Difficulty),
+    draw(ctx, hot) {
+      box(ctx, 600, 316, 182, 92, 9, hot ? '#5c4230' : '#2f1e12');
+      frame(ctx, 601, 317, 180, 90, 8, C.brass, 2);
+      text(ctx, DIFFICULTIES[d].name, 691, 344, {
+        size: 24,
+        weight: 800,
+        align: 'center',
+      });
+      stars(ctx, 691, 378, 12, row[d]);
+    },
+  });
+  if (!open) return widgets;
+  if (saved === sheet) {
+    widgets.push(
+      button('resume', 600, 412, 182, 92, {
+        icon: 'play',
+        label: 'Carry on',
+        size: 24,
+        tone: 'go',
+        press: env.resume,
+      }),
+      button('start', 600, 506, 182, 92, {
+        label: state.confirmScrap ? 'Press again' : 'Start over',
+        size: 22,
+        tone: state.confirmScrap ? 'danger' : 'quiet',
+        press: () => env.start(false),
+      })
+    );
+  } else {
+    widgets.push(
+      button('start', 600, 412, 182, 92, {
+        icon: 'play',
+        label: state.confirmScrap ? 'Scrap it?' : 'Start',
+        size: 26,
+        tone: state.confirmScrap ? 'danger' : 'go',
+        sub: state.confirmScrap ? `Sheet ${saved + 1} saved` : undefined,
+        subColor: C.cream,
+        subSize: 20,
+        press: () => env.start(false),
+      })
+    );
+    if (campaign.isWon(sheet)) {
+      widgets.push(
+        button('endless', 600, 506, 182, 92, {
+          label: 'Endless',
+          size: 24,
+          tone: 'quiet',
+          press: () => env.start(true),
+        })
+      );
+    }
+  }
+  return widgets;
+}
+
+function phoneTable(env: TableEnv): Widget[] {
+  const { campaign } = env;
+  const free = freeStars(campaign.save);
+  const shop = button('shop', 516, 4, 276, 92, { press: env.openShop });
+  const face = shop.draw;
+  shop.draw = (ctx, hot) => {
+    face(ctx, hot);
+    text(ctx, 'Blueprints', 620, 46, { size: 26, align: 'center' });
+    star(ctx, 726, 45, 14, C.brass, C.ink);
+    text(ctx, `${free}`, 746, 46, { size: 26, weight: 800 });
+  };
+  return [
+    passive('title', 0, 0, 400, 96, ctx => {
+      text(ctx, 'Block Defense', 14, 34, {
+        size: 40,
+        weight: 800,
+        face: 'display',
+        shadow: true,
+      });
+      star(ctx, 30, 74, 12, C.brass, C.ink);
+      text(ctx, `${totalStars(campaign.save)} / 90 stars`, 50, 75, {
+        size: 22,
+        weight: 800,
+      });
+    }),
+    button('help', 418, 4, 92, 92, {
+      icon: 'help',
+      size: 36,
+      press: env.help,
+    }),
+    shop,
+    ...MAPS.map((_, i) => phoneCard(env, i)),
+    ...phoneDetail(env),
+  ];
 }

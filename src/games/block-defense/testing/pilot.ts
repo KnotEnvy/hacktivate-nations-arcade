@@ -5,11 +5,13 @@
 import { orient, grip } from '../content/pieces';
 import { BOARD, CELL } from '../render/kit';
 import { colOf, rowOf } from '../sim/board';
+import { DESK, PHONE, screenX, screenY } from '../ui/layout';
 import type { TowerKind } from '../sim/types';
 import { towerAt, type World } from '../sim/world';
 import {
   BOTS,
   chooseMove,
+  chooseShelved,
   chooseSpend,
   mulberry,
   pickCrest,
@@ -26,7 +28,14 @@ export interface Hands {
 /** What it may look at: the same things a player sees. */
 export interface Eyes {
   screen: string;
-  widgets: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+  widgets: Array<{
+    id: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    press?: () => void;
+  }>;
   battle: {
     world: World;
     selection: { kind: string; cell?: number; uid?: number };
@@ -57,7 +66,7 @@ export function* pilot(
   hands: Hands,
   options: PilotOptions
 ): Script {
-  const bot = options.bot ?? BOTS.expert;
+  const bot: Bot = options.bot ?? BOTS.expert;
   const rand = mulberry(options.seed ?? 1);
   const think = options.think ?? 14;
 
@@ -84,9 +93,13 @@ export function* pilot(
   }
 
   function* clickCell(cell: number): Script {
+    // The phone screen draws the sheet elsewhere; its drawer says which it is.
+    const layout = eyes().widgets.some(w => w.id === 'shelf' && w.h > 60)
+      ? PHONE
+      : DESK;
     yield* clickAt(
-      BOARD.x + (colOf(cell) + 0.5) * CELL,
-      BOARD.y + (rowOf(cell) + 0.5) * CELL
+      screenX(layout, BOARD.x + (colOf(cell) + 0.5) * CELL),
+      screenY(layout, BOARD.y + (rowOf(cell) + 0.5) * CELL)
     );
   }
 
@@ -95,8 +108,9 @@ export function* pilot(
     const move = chooseMove(world, bot.maze, rand);
     if (!move) return false;
     const index = world.hand.findIndex(p => p.uid === move.uid);
-    const piece = world.hand[index];
-    yield* click(`hand${index}`);
+    const piece = index < 0 ? world.shelf : world.hand[index];
+    if (!piece) return false;
+    yield* click(index < 0 ? 'shelf' : `hand${index}`);
     for (let i = 0; i < 4 && piece.rot !== move.rot; i++) {
       yield* tapKey('KeyR');
     }
@@ -108,7 +122,7 @@ export function* pilot(
 
   /** Buy or improve one tower. */
   function* shop(world: World): Generator<void, boolean, void> {
-    const buy = chooseSpend(world, bot.towers, rand);
+    const buy = chooseSpend(world, bot.towers, rand, bot.without);
     if (!buy) return false;
     const cogs = world.cogs;
     if (buy.kind === 'build') {
@@ -131,12 +145,21 @@ export function* pilot(
   // Choose the sheet.
   yield* wait(30);
   yield* click(`sheet${options.sheet}`);
-  yield* click(`diff${options.difficulty}`);
+  // A phone has one button that steps through the difficulties.
+  for (
+    let i = 0;
+    i < 3 && eyes().table.difficulty !== options.difficulty;
+    i++
+  ) {
+    const own = eyes().widgets.some(w => w.id === `diff${options.difficulty}`);
+    yield* click(own ? `diff${options.difficulty}` : 'diff');
+  }
   for (let i = 0; i < 3 && eyes().screen === 'table'; i++) {
     yield* click('start');
     yield* wait(10);
   }
 
+  let shelvedAt = -1;
   while (!eyes().isGameOver()) {
     const { battle, ending } = eyes();
     if (!battle || ending) {
@@ -149,6 +172,17 @@ export function* pilot(
       const crest = pickCrest(world, rand, bot.maze);
       yield* click(`crest${world.pending.offers.indexOf(crest)}`);
     } else if (world.phase === 'build') {
+      // Once a wave, a poor block goes on the shelf.
+      const poor =
+        shelvedAt === world.wave ? null : chooseShelved(world, bot.maze);
+      shelvedAt = world.wave;
+      if (poor !== null) {
+        const index = world.hand.findIndex(p => p.uid === poor);
+        if (index >= 0) {
+          yield* click(`hand${index}`);
+          yield* click('shelf');
+        }
+      }
       if (world.lays > 0 && (yield* lay(world))) continue;
       if (yield* shop(world)) continue;
       yield* tapKey('KeyX');

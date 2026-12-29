@@ -2,8 +2,9 @@
 
 import { orient } from '../content/pieces';
 import { blockSquare, NO_JOINS } from '../render/blocks';
-import { C, FOOT, SIDE, box, font, frame, text, wrap } from '../render/kit';
+import { C, box, font, frame, text, wrap } from '../render/kit';
 import type { Paint } from '../sim/types';
+import type { Layout } from './layout';
 import type { Info } from './widgets';
 
 type Ctx = CanvasRenderingContext2D;
@@ -64,19 +65,27 @@ export interface Anchor {
  * What the pointer, finger or focus is on, in letters big enough for a phone.
  * It sits next to the thing, never over it, and never over the bench.
  */
-export function infoCard(ctx: Ctx, info: Info, anchor: Anchor): void {
-  ctx.font = font.sans(18, 600);
-  const lines = info.lines.flatMap(line => wrap(ctx, line, CARD_W - 32, 18));
-  const h = 46 + lines.length * 23;
+export function infoCard(
+  ctx: Ctx,
+  info: Info,
+  anchor: Anchor,
+  layout: Layout
+): void {
+  const size = layout.touch ? 20 : 18;
+  const step = size + 5;
+  ctx.font = font.sans(size, 600);
+  const lines = info.lines.flatMap(line => wrap(ctx, line, CARD_W - 32, size));
+  const h = 46 + lines.length * step;
   const clamp = (v: number, max: number) => Math.max(8, Math.min(max, v));
-  const beside = anchor.x >= SIDE.x - 4 && anchor.y < FOOT.y - 4;
+  const { side, footY } = layout;
+  const beside = anchor.x >= side.x - 4 && anchor.y < footY - 4;
   const x = beside
-    ? SIDE.x - CARD_W - 8
+    ? side.x - CARD_W - 8
     : clamp(anchor.x + anchor.w / 2 - CARD_W / 2, 792 - CARD_W);
   const above = anchor.y + anchor.h / 2 > 300;
   const y = clamp(
     beside ? anchor.y : above ? anchor.y - h - 10 : anchor.y + anchor.h + 10,
-    (beside ? FOOT.y - 10 : 592) - h
+    (beside ? footY - 10 : 592) - h
   );
   box(ctx, x + 3, y + 5, CARD_W, h, 10, 'rgba(0,0,0,0.4)');
   box(ctx, x, y, CARD_W, h, 10, C.cream);
@@ -89,8 +98,8 @@ export function infoCard(ctx: Ctx, info: Info, anchor: Anchor): void {
     max: CARD_W - 32,
   });
   lines.forEach((line, i) => {
-    text(ctx, line, x + 16, y + 48 + i * 23, {
-      size: 18,
+    text(ctx, line, x + 16, y + 48 + i * step, {
+      size,
       weight: 600,
       color: C.ink,
     });
