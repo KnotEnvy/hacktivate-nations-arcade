@@ -82,7 +82,7 @@ export class BattleArenaGame extends BaseGame {
   manifest: GameManifest = {
     id: 'battle-arena',
     title: 'Battle Arena',
-    thumbnail: '/games/battle-arena/battle-arena-thumb.svg',
+    thumbnail: '/games/battle-arena/battle-arena-thumb.png',
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 260,
     tier: 4,
