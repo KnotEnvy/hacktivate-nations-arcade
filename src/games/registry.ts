@@ -100,3 +100,7 @@ gameLoader.registerGame('ice-hockey', async () => {
 //   return new PuzzleGame();
 // });
 
+gameLoader.registerGame('puzzle-rpg', async () => {
+  const { PuzzleRpgGame } = await import('./puzzle-rpg/PuzzleRpgGame');
+  return new PuzzleRpgGame();
+});
