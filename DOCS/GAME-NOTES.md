@@ -24,7 +24,7 @@
 - Never take back what a hero earned, and never raise an existing achievement's `value`.
 - Dice notation appears only on the hit-die labels. The thief's skill percentages are the only probabilities on screen.
 - Feature-complete since 2026-08-04. New content needs the owner's direction; polish doesn't.
-- Open polish: full-width floor banner; same darkness tint in every biome; floors look flat; warm browns in cold planes; quest board and character sheet lack the shared panel; several enemies share silhouettes; few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two; enemy HP pressure stops rising at level 16; morale breaks pass through walls.
+- Waiting on the owner (new content): few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two.
 
 ## Crystal Caverns
 

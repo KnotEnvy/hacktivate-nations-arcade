@@ -218,7 +218,7 @@ export const AVAILABLE_GAMES: GameManifest[] = [
     id: 'dungeon-crawl',
     title: 'Dungeon Crawl',
     thumbnail: '/games/dungeon-crawl/dungeon-crawl-thumb.svg',
-    inputSchema: ['keyboard'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 160,
     tier: 3,
     category: 'RPG',
