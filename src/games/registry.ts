@@ -76,6 +76,10 @@ gameLoader.registerGame('dungeon-crawl', async () => {
   const { DungeonCrawlGame } = await import('./dungeon-crawl/DungeonCrawlGame');
   return new DungeonCrawlGame();
 });
+gameLoader.registerGame('sim-farm', async () => {
+  const { SimFarmGame } = await import('./sim-farm/SimFarmGame');
+  return new SimFarmGame();
+});
 
 // Future games will be registered here
 // gameLoader.registerGame('puzzle', async () => {

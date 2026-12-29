@@ -9,6 +9,7 @@ import {
   MAX_HIVES,
 } from '../content/farm';
 import { store } from './barn';
+import { addPoints } from './scoring';
 import {
   canSow,
   clamp,
@@ -137,6 +138,8 @@ export function harvest(farm: Farm, i: number): Result {
   tile.soil.n = clamp(tile.soil.n + crop.gives, 0, 100);
   farm.ledger.harvests += 1;
   farm.totals.harvests += 1;
+  // A full basket counts for a little, even before it is sold.
+  addPoints(farm, qty);
   if (tile.repeat === 0 && tile.last !== null) farm.totals.rotated += 1;
   if (crop.regrow) {
     tile.age = crop.days - crop.regrow;

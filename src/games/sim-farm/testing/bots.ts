@@ -153,6 +153,18 @@ function chooseCrop(
         if (good === id && (progress.given[good] ?? 0) + held(farm, id) < need) {
           w *= 1.5;
         }
+        // The expert plans backwards from a project that asks for made goods.
+        if (options.strategy !== 'expert') continue;
+        const short = need - (progress.given[good] ?? 0) - held(farm, good);
+        for (const r of RECIPE_IDS) {
+          const recipe = RECIPES[r];
+          if (recipe.makes !== good || short <= 0) continue;
+          if (farm.upgrades[recipe.building] <= 0) continue;
+          for (const [input, qty] of recipe.takes) {
+            const have = held(farm, id) + (plan.planted.get(id) ?? 0) * 3;
+            if (input === id && have < short * qty) w = w * 2 + 6;
+          }
+        }
       }
     }
     if (w > bestWorth) {

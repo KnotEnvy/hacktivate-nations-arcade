@@ -119,7 +119,7 @@ export function sowingOutlook(tile: Tile, crop: CropId): number {
 export const maxEnergy = (farm: Farm): number => {
   const base = rulesOf(farm).energy;
   if (base !== undefined) return base;
-  return 30 + farm.upgrades.house * 8 + (farm.goals.school?.done ? 4 : 0);
+  return 36 + farm.upgrades.house * 8 + (farm.goals.school?.done ? 4 : 0);
 };
 
 export const tankSize = (farm: Farm): number =>
