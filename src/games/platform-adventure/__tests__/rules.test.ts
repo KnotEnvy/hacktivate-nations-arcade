@@ -4,9 +4,11 @@ import { SCORING } from '../core/config';
 import { TILE_SIZE as T } from '../data/TileTypes';
 import { Guard } from '../entities/Guard';
 import { emptyInventory, Player, type PlayerIntent, type PlayerInventory } from '../entities/Player';
+import { STORY_BY_LEVEL } from '../levels/StoryData';
 import { PlatformGame } from '../PlatformGame';
 import { resolveCombat, type CombatEvent } from '../systems/combat';
 import { LevelSession, type SessionEvent } from '../systems/level';
+import { PAGE_CHARS, paginate, StoryDirector } from '../systems/story';
 import { INVENTORY_KEY, loadInventory, loadProgress, loadStats, PROGRESS_KEY, saveInventory, STATS_KEY } from '../systems/persistence';
 import { Run } from '../systems/run';
 import type { TileWorld } from '../world/physics';
@@ -259,5 +261,34 @@ describe('through the game loop', () => {
         game.update(DT);
         press('Enter');
         expect(screen()).toBe('intro');
+    });
+});
+
+describe('dialogue pages', () => {
+    const events = Object.values(STORY_BY_LEVEL).flat();
+
+    test('every line is cut into short pages with nothing lost', () => {
+        for (const text of events.flatMap(e => [e.text, e.touchText ?? e.text])) {
+            const pages = paginate(text);
+            expect(pages.join(' ')).toBe(text);
+            for (const page of pages) {
+                expect(page.length).toBeLessThanOrEqual(PAGE_CHARS);
+                expect(page.length).toBeGreaterThanOrEqual(Math.min(20, text.length));
+            }
+        }
+    });
+
+    test('a long line is read a page at a time, in the wording for the device', () => {
+        const long = events.find(e => e.touchText && paginate(e.text).length > 1)!;
+        const story = new StoryDirector(events);
+        story.touch = true;
+        story.say(long);
+        const read: string[] = [];
+        while (story.open) {
+            story.update(10);
+            read.push(story.text);
+            story.advance();
+        }
+        expect(read.join(' ')).toBe(long.touchText);
     });
 });

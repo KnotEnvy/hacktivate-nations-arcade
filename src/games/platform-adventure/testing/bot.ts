@@ -17,11 +17,12 @@ import { DT, findRoute, playerAt, reachDoor, reachPlate, reachPoint, type Spot, 
 /** Seconds before the bot can answer something new on screen. */
 const REACTION = 0.18;
 
-interface Internals {
+export interface Internals {
     screen: Screen;
     session: LevelSession | null;
     run: Run;
     stats: LifetimeStats;
+    lastHurtBy: 'guard' | 'trap';
 }
 
 export interface BotOptions {
@@ -33,7 +34,7 @@ export interface BotOptions {
     parries?: number;
 }
 
-interface Goal {
+export interface Goal {
     name: string;
     done: () => boolean;
     reach: () => (p: Player) => boolean;
@@ -45,16 +46,16 @@ export class Bot {
     readonly harness: Harness;
     readonly log: string[] = [];
     frames = 0;
-    private readonly keys = new Set<string>();
+    protected readonly keys = new Set<string>();
     private plan: Step[] = [];
     private step: { index: number; frame: number } | null = null;
-    private goal: Goal | null = null;
-    private readonly gaveUp = new Set<string>();
-    private level = -1;
+    protected goal: Goal | null = null;
+    protected readonly gaveUp = new Set<string>();
+    protected level = -1;
     private threatSeen = 0;
     private strikeWait = 0;
     private stuck = 0;
-    private screenFrames = 0;
+    protected screenFrames = 0;
     private balked = 0;
     private passBy = 0;
     private lastScreen: Screen | null = null;
@@ -103,18 +104,18 @@ export class Bot {
     }
 
     /** One clean press every so often, as a person tapping a key would. */
-    private tap(code: string, every = 24): void {
+    protected tap(code: string, every = 24): void {
         if (this.screenFrames % every === 0) this.keys.add(code);
     }
 
-    private reset(): void {
+    protected reset(): void {
         this.plan = [];
         this.step = null;
         this.goal = null;
         this.threatSeen = 0;
     }
 
-    private decide(screen: Screen): void {
+    protected decide(screen: Screen): void {
         switch (screen) {
             case 'title': return this.tap('Enter');
             case 'cutscene': return this.tap('Escape');
@@ -130,7 +131,7 @@ export class Bot {
         }
     }
 
-    private playing(): void {
+    protected playing(): void {
         const session = this.state.session;
         if (!session) return;
         if (session.index !== this.level) {
@@ -170,7 +171,7 @@ export class Bot {
         this.travel(session);
     }
 
-    private threat(session: LevelSession): Guard | null {
+    protected threat(session: LevelSession): Guard | null {
         const p = session.player;
         let best: Guard | null = null;
         for (const g of session.guards) {
@@ -184,7 +185,7 @@ export class Bot {
     }
 
     /** Would a step that way put a boot on spikes or under a blade? */
-    private hazard(session: LevelSession, dir: number): boolean {
+    protected hazard(session: LevelSession, dir: number): boolean {
         const p = session.player;
         const x = p.centerX + dir * 30;
         return session.world.traps.some(t => t.type !== 'loose_floor' &&
@@ -249,7 +250,7 @@ export class Bot {
         }
     }
 
-    private goals(session: LevelSession): Goal[] {
+    protected goals(session: LevelSession): Goal[] {
         const { world, guards, index } = session;
         const goals: Goal[] = [];
         for (const plate of world.plates) {
@@ -279,7 +280,7 @@ export class Bot {
     }
 
     /** A private copy of the chamber to try moves in, as it stands now. */
-    private sketch(session: LevelSession): LevelWorld {
+    protected sketch(session: LevelSession): LevelWorld {
         const copy = new LevelWorld(ALL_LEVELS[session.index], session.index, session.player.inventory, SECRETS[session.index]);
         copy.gates.forEach((gate, i) => (gate.open = session.world.gates[i].open));
         return copy;

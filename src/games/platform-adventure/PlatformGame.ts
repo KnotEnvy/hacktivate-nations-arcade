@@ -536,6 +536,7 @@ export class PlatformGame extends BaseGame {
 
     private converse(session: LevelSession, controls: Controls, dt: number): void {
         const story = session.story;
+        story.touch = this.input.touch;
         story.update(dt);
         this.scene.update(dt, session, this.clock);
         this.camera.update(dt, session.player);
@@ -748,9 +749,9 @@ export class PlatformGame extends BaseGame {
         const line = session.story.active;
         if (line) {
             const atTop = this.dialogueAtTop(session);
-            const body = this.input.touch && line.touchText ? line.touchText : line.text;
-            const share = session.story.revealed ? 1 : session.story.characters / line.text.length;
-            drawDialogue(ctx, line, body, Math.ceil(body.length * share), this.clock, this.scene.theme, atTop, press, dialogueSkip(atTop));
+            const { text, characters, position } = session.story;
+            const prompt = position ? `${position}  ${press}` : press;
+            drawDialogue(ctx, line, text, characters, this.clock, this.scene.theme, atTop, prompt, dialogueSkip(atTop));
         } else if (session.choiceOpen) {
             drawChoice(ctx, SEEKER_CHOICES.map(c => ({ label: c.label, detail: c.cost })), this.selected, this.clock);
         }

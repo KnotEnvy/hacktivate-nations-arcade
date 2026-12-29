@@ -9,6 +9,8 @@ interface Look {
     palette: Palette;
     gear: Gear;
     scale: number;
+    /** How this rank carries itself, added to every standing pose. */
+    stoop: number;
 }
 
 const echo = (tunic: string, shade: string, trim: string, eye: string): Palette => ({
@@ -17,31 +19,40 @@ const echo = (tunic: string, shade: string, trim: string, eye: string): Palette 
 });
 
 const LOOKS: Record<GuardType, Look> = {
+    // Small, stooped and ragged, with a knife and a hood that trails
     recruit: {
-        palette: echo('#5e6474', '#3d424f', '#9aa3b5', '#9ffcff'),
-        gear: { head: 'hood', blade: '#aeb8c4', bladeLength: 17, tatters: '#353a47' },
-        scale: 0.98,
+        palette: echo('#7a6a52', '#524635', '#b7a684', '#9ffcff'),
+        gear: { head: 'hood', hoodTail: true, blade: '#aeb8c4', bladeLength: 13, bulk: 0.82, tatters: '#453a2c' },
+        scale: 0.9,
+        stoop: 0.24,
     },
+    // Upright behind a tall shield, crest on the helm
     soldier: {
         palette: echo('#356a70', '#224449', '#b8d0c8', '#8dffe0'),
-        gear: { head: 'helm', blade: '#c5d5dc', bladeLength: 24, shield: '#3f7f86', tatters: '#1f3a40' },
-        scale: 1.03,
+        gear: { head: 'helm', crest: '#e8785a', blade: '#c5d5dc', bladeLength: 24, shield: '#3f7f86', towerShield: true },
+        scale: 1.02,
+        stoop: -0.04,
     },
+    // Wide: long horns, spiked shoulders and an axe
     veteran: {
-        palette: echo('#6a4a72', '#452f4b', '#d8c2e0', '#e6a4ff'),
-        gear: { head: 'horned', armor: '#6f6684', blade: '#ddd0ee', bladeLength: 28, tatters: '#35233b' },
+        palette: echo('#6a4a72', '#452f4b', '#e8d6f0', '#e6a4ff'),
+        gear: { head: 'horned', armor: '#6f6684', pauldrons: '#8d84a6', axe: true, blade: '#ddd0ee', bladeLength: 30, bulk: 1.3, tatters: '#35233b' },
         scale: 1.08,
+        stoop: 0.08,
     },
+    // Tallest: a crown of crystal and a cape to the floor
     captain: {
         palette: echo('#7a3a44', '#4f232b', '#8fe8ff', '#ffffff'),
-        gear: { head: 'crystal', armor: '#57606f', blade: '#9ff0ff', bladeLength: 34, bulk: 1.18, tatters: '#5c1f2c' },
-        scale: 1.24,
+        gear: { head: 'crystal', armor: '#57606f', blade: '#9ff0ff', bladeLength: 34, bulk: 1.18, cape: '#8c2436' },
+        scale: 1.28,
+        stoop: -0.02,
     },
     shadow: {
         // Kael's own shape, in the colours of the dark
         palette: { outline: '#040108', skin: '#2e1a48', hair: '#140a24', tunic: '#2a1650', tunicShade: '#1a0d34', legs: '#160b2a', boots: '#0d0618', trim: '#b478ff', eye: '#ff6ad5' },
         gear: { head: 'hair', blade: '#d08bff', bladeLength: 30, bulk: 1.05, tatters: '#1c0d38' },
         scale: 1.16,
+        stoop: 0,
     },
 };
 
@@ -71,6 +82,14 @@ function poseFor(guard: Guard, time: number): Pose {
         case 'recovering': return { ...CUTTING, lean: 0.45, nod: 0.2, armFront: [0.35, 0.1] };
         case 'stunned': return { hip: 20, lean: -0.35, nod: 0.35, legFront: [0.4, 0.5], legBack: [-0.3, 0.6], armFront: [-0.4, 0.1], armBack: [-1, 0.2] };
         default: return { ...BASE_POSE, hip: 22 + Math.sin(time * 2 + guard.x) * 0.4 };
+    }
+}
+
+function smoke(ctx: CanvasRenderingContext2D, time: number): void {
+    for (let i = 0; i < 6; i++) {
+        const rise = (time * 0.7 + i / 6) % 1;
+        const x = -9 - rise * 9 + Math.sin(time * 3 + i * 2) * 3;
+        disc(ctx, x, -14 - rise * 46, 6 * (1 - rise) + 1.5, rgba('#4a1f7a', 0.6 * (1 - rise)));
     }
 }
 
@@ -120,7 +139,8 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
     if (x < -90 || x > 890 || y < -40 || y > 700) return;
     const dir = guard.facingRight ? 1 : -1;
     const boss = guard.type === 'captain' || guard.type === 'shadow';
-    const top = y - 52 * look.scale;
+    // Crests, horns and crowns need room for the marks above them
+    const top = y - 56 * look.scale;
 
     ctx.save();
     if (boss) glow(ctx, guard.type === 'shadow' ? '#7b2cff' : '#58dfff', x, y - 28, 58, 0.3 + Math.sin(time * 3) * 0.06);
@@ -131,7 +151,7 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
         ctx.scale(dir * look.scale, look.scale);
         ctx.translate(14, -5);
         ctx.rotate(-1.5);
-        drawFigure(ctx, { ...BASE_POSE, armFront: [0.9, 0.2], armBack: [-0.9, -0.2] }, look.palette, { ...look.gear, blade: undefined, shield: undefined, tatters: undefined }, time);
+        drawFigure(ctx, { ...BASE_POSE, armFront: [0.9, 0.2], armBack: [-0.9, -0.2] }, look.palette, { ...look.gear, blade: undefined, shield: undefined, tatters: undefined, cape: undefined }, time);
         ctx.restore();
         for (let i = 0; i < 3; i++) {
             const a = time * 3 + (i * Math.PI * 2) / 3;
@@ -148,7 +168,10 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
     const shiver = guard.state === 'attacking' && guard.windupProgress < 1 ? Math.sin(time * 70) * guard.windupProgress * 1.4 : 0;
     ctx.translate(shiver, 0);
     ctx.scale(dir * look.scale, look.scale);
-    const pose = poseFor(guard, time);
+    // The smoke that only the Shadow gives off
+    if (guard.type === 'shadow' && guard.isAlive) smoke(ctx, time);
+    const stance = poseFor(guard, time);
+    const pose = { ...stance, lean: stance.lean + look.stoop };
     const winding = guard.state === 'attacking' && guard.windupProgress < 1;
     const joints = drawFigure(ctx, pose, look.palette, { ...look.gear, bladeAngle: winding ? 0.5 : guard.state === 'blocking' ? 1.5 : 1.15 }, time);
     if (guard.flashTimer > 0) glow(ctx, '#ffffff', 0, -28, 40, Math.min(1, guard.flashTimer * 9));

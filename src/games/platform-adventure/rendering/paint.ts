@@ -35,6 +35,22 @@ export const drawLayer = (ctx: CanvasRenderingContext2D, layer: Layer | null, x:
     if (layer) ctx.drawImage(layer.canvas, x, y, layer.width, layer.height);
 };
 
+/**
+ * Backing pixels per logical pixel on screen. `canvas.width` reads as the
+ * logical width, so ask the element's own property for the real one.
+ */
+export function screenScale(ctx: CanvasRenderingContext2D): number {
+    if (typeof HTMLCanvasElement === 'undefined') return 1;
+    const native = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width')?.get;
+    const canvas = ctx.canvas;
+    if (!native || !(canvas instanceof HTMLCanvasElement) || !canvas.width) return 1;
+    const scale = (native.call(canvas) as number) / canvas.width;
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+/** A position that lands on a whole pixel, so a cached image is copied, not resampled. */
+export const onPixel = (value: number, scale: number): number => Math.round(value * scale) / scale;
+
 export function rgba(hex: string, alpha: number): string {
     const n = parseInt(hex.slice(1), 16);
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;

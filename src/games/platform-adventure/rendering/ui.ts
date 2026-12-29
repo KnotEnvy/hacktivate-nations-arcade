@@ -118,8 +118,8 @@ export function buttons(ctx: CanvasRenderingContext2D, items: readonly Choice[],
         panel(ctx, r, on ? ACCENT : '#5a6a88', on ? 'rgba(30,74,86,0.94)' : 'rgba(10,15,27,0.9)', 10);
         const color = item.disabled ? '#77849c' : on ? '#ffffff' : INK;
         const mid = r.y + r.h / 2;
-        text(ctx, item.label, r.x + r.w / 2, item.detail ? mid - 10 : mid, 22, color, 'sans', 'center', 700);
-        if (item.detail) text(ctx, item.detail, r.x + r.w / 2, mid + 14, 16, on ? '#cdeff0' : MUTED);
+        text(ctx, item.label, r.x + r.w / 2, item.detail ? mid - 12 : mid, 23, color, 'sans', 'center', 700);
+        if (item.detail) text(ctx, item.detail, r.x + r.w / 2, mid + 15, 20, on ? '#cdeff0' : MUTED);
         if (on) {
             // Selection is a shape too, not only a colour
             fillPoly(ctx, [[r.x + 14, mid - 7], [r.x + 24, mid], [r.x + 14, mid + 7]], ACCENT);

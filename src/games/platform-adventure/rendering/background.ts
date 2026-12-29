@@ -1,7 +1,8 @@
-// The cavern behind the chamber: three parallax depths painted once per level.
+// The cavern behind the chamber: two parallax depths, painted at the screen's
+// own resolution so that putting them up is a straight copy.
 import { createRng } from '@/games/shared/fx/juice';
 import { VIEW_H, VIEW_W } from '../core/config';
-import { crystalShard, drawLayer, fillPoly, glow, makeLayer, rgba, stroke, type Layer } from './paint';
+import { crystalShard, drawLayer, fillPoly, glow, makeLayer, onPixel, rgba, screenScale, stroke, type Layer } from './paint';
 import type { Theme } from './theme';
 
 const SPAN = 1200;
@@ -75,6 +76,8 @@ function arch(ctx: CanvasRenderingContext2D, x: number, y: number, width: number
 
 /** How far above the view the far layer starts, so it can drift. */
 const SKY_TOP = 20;
+/** The middle distance sits this much higher than the sky it is painted on. */
+const MID_RISE = 20;
 /** The nearest layer is only rock at the ceiling and the floor. */
 const NEAR_TOP = 190;
 const NEAR_BOTTOM = 220;
@@ -106,24 +109,33 @@ function paintSky(ctx: CanvasRenderingContext2D, theme: Theme): void {
 
 export class Background {
     private far: Layer | null = null;
-    private mid: Layer | null = null;
     private nearTop: Layer | null = null;
     private nearBottom: Layer | null = null;
     private twinkles: Twinkle[] = [];
     private theme: Theme | null = null;
+    private level = 0;
+    /** The screen scale the layers were painted for; 0 means not yet. */
+    private paintedAt = 0;
 
     build(level: number, theme: Theme): void {
+        this.level = level;
         this.theme = theme;
+        this.paintedAt = 0;
+    }
+
+    private paint(theme: Theme, scale: number): void {
+        const level = this.level;
         const rng = createRng(1009 + level * 77);
+        this.paintedAt = scale;
+        // Far rock and middle distance share one opaque sheet: two see-through
+        // full-screen layers cost more than the depth between them was worth
         this.far = makeLayer(SPAN, DEPTH, ctx => {
             paintSky(ctx, theme);
             ridge(ctx, rng, theme.farRock, true, 80, 90, 70);
             ridge(ctx, rng, theme.farRock, false, 150, 100, 90);
             for (let i = 0; i < 6; i++) column(ctx, rng, 100 + i * 200 + rng() * 60, 36 + rng() * 36, theme.farRock, rgba(theme.crystal, 0.1));
             for (let i = 0; i < 9; i++) cluster(ctx, rng, 60 + rng() * (SPAN - 120), DEPTH - 170 - rng() * 100, 24 + rng() * 26, i % 3 ? theme.crystal : theme.crystal2, 0.5);
-        }, 1, true);
-
-        this.mid = makeLayer(SPAN, DEPTH, ctx => {
+            ctx.translate(0, -MID_RISE);
             ridge(ctx, rng, theme.midRock, true, 34, 70, 60);
             if (level === 0 || level === 3 || level === 4) {
                 for (let i = 0; i < 3; i++) arch(ctx, 180 + i * 400, 600, 130 + rng() * 50, 190 + rng() * 80, theme.midRock, rgba(theme.crystal, 0.2));
@@ -141,14 +153,14 @@ export class Background {
                     stroke(ctx, [[x + lean - 10, DEPTH - 150], [x + lean + 10, DEPTH - 152]], rgba(theme.crystal2, 0.35), 4);
                 }
             }
-        }, 1);
+        }, scale, true);
 
-        this.nearTop = makeLayer(SPAN, NEAR_TOP, ctx => ridge(ctx, rng, theme.nearRock, true, 8, 46, 46), 1);
+        this.nearTop = makeLayer(SPAN, NEAR_TOP, ctx => ridge(ctx, rng, theme.nearRock, true, 8, 46, 46), scale);
         this.nearBottom = makeLayer(SPAN, NEAR_BOTTOM, ctx => {
             ctx.translate(0, NEAR_BOTTOM - DEPTH);
             ridge(ctx, rng, theme.nearRock, false, 36, 56, 60);
             for (let i = 0; i < 4; i++) cluster(ctx, rng, 150 + i * 300 + rng() * 80, DEPTH - 44 - rng() * 24, 44 + rng() * 30, i % 2 ? theme.crystal2 : theme.crystal, 0.8);
-        }, 1);
+        }, scale);
 
         this.twinkles = Array.from({ length: 34 }, () => ({
             x: rng() * SPAN, y: 80 + rng() * 430, size: 2 + rng() * 3, speed: 0.6 + rng() * 1.6, phase: rng() * 7,
@@ -158,16 +170,17 @@ export class Background {
     draw(ctx: CanvasRenderingContext2D, camX: number, camY: number, time: number, still: boolean): void {
         const theme = this.theme;
         if (!theme) return;
+        const scale = screenScale(ctx);
+        if (scale !== this.paintedAt) this.paint(theme, scale);
         const cx = still ? 0 : camX;
         const cy = still ? 0 : camY;
-        this.tiled(ctx, this.far, cx * 0.12, -SKY_TOP - cy * 0.05);
+        this.tiled(ctx, this.far, cx * 0.18, -SKY_TOP - cy * 0.06);
         for (const t of this.twinkles) {
             const x = ((t.x - cx * 0.2) % SPAN + SPAN) % SPAN - 100;
             if (x < -10 || x > VIEW_W + 10) continue;
             const pulse = Math.max(0, Math.sin(time * t.speed + t.phase));
             glow(ctx, theme.crystal, x, t.y - cy * 0.08, t.size * 4, pulse * pulse * 0.7);
         }
-        this.tiled(ctx, this.mid, cx * 0.3, -40 - cy * 0.1);
         const nearY = -60 - cy * 0.08;
         this.tiled(ctx, this.nearTop, cx * 0.55, nearY);
         this.tiled(ctx, this.nearBottom, cx * 0.55, nearY + DEPTH - NEAR_BOTTOM);
@@ -175,6 +188,9 @@ export class Background {
 
     private tiled(ctx: CanvasRenderingContext2D, layer: Layer | null, offset: number, y: number): void {
         if (!layer) return;
-        for (let x = -(((offset % SPAN) + SPAN) % SPAN); x < VIEW_W; x += SPAN) drawLayer(ctx, layer, x, y);
+        const scale = this.paintedAt;
+        for (let x = -(((offset % SPAN) + SPAN) % SPAN); x < VIEW_W; x += SPAN) {
+            drawLayer(ctx, layer, onPixel(x, scale), onPixel(y, scale));
+        }
     }
 }

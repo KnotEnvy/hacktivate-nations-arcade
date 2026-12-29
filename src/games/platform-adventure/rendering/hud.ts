@@ -163,12 +163,12 @@ function cues(ctx: CanvasRenderingContext2D, session: LevelSession, hud: HudStat
     }
     if (hud.bark) {
         ctx.globalAlpha = Math.min(1, hud.bark.left * 2);
-        ctx.font = sansFont(21, 700);
-        const lines = wrapText(ctx, hud.bark.text, 620);
-        const height = 34 + lines.length * 27;
+        ctx.font = sansFont(25, 700);
+        const lines = wrapText(ctx, hud.bark.text, 630);
+        const height = 40 + lines.length * 31;
         panel(ctx, { x: 70, y: top, w: 660, h: height }, SPEAKER_COLOR[hud.bark.speaker], 'rgba(6,8,16,0.82)');
-        text(ctx, SPEAKER_NAME[hud.bark.speaker], VIEW_W / 2, top + 17, 17, SPEAKER_COLOR[hud.bark.speaker], 'sans', 'center', 800);
-        lines.forEach((line, i) => text(ctx, line, VIEW_W / 2, top + 42 + i * 27, 21));
+        text(ctx, SPEAKER_NAME[hud.bark.speaker], VIEW_W / 2, top + 19, 20, SPEAKER_COLOR[hud.bark.speaker], 'sans', 'center', 800);
+        lines.forEach((line, i) => text(ctx, line, VIEW_W / 2, top + 48 + i * 31, 25));
         ctx.globalAlpha = 1;
     } else if (hud.hint && !hud.toast && !hud.banner && !session.story.open) {
         outlined(ctx, hud.hint, VIEW_W / 2, top - 14, 21, '#eaf8ff');

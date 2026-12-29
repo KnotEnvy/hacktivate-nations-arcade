@@ -6,8 +6,21 @@ import type { LevelWorld } from '../world/LevelWorld';
 
 export const DT = 1 / 60;
 
+/** The shape of a move, for a player who knows what to do but not to the frame. */
+export interface Technique {
+    kind: 'walk' | 'jump' | 'drop' | 'dash';
+    dir: -1 | 0 | 1;
+    /** Jump: hold it (true) or only tap. */
+    high?: boolean;
+    /** Jump: frames into the air at which the direction goes down and comes up. */
+    from?: number;
+    until?: number;
+    dashAt?: number;
+}
+
 export interface Move {
     name: string;
+    technique: Technique;
     /** The intent for frame n of the move, or null once the input is over. */
     frame(n: number, player: Player): PlayerIntent | null;
 }
@@ -27,11 +40,13 @@ const intent = (patch: Partial<PlayerIntent>): PlayerIntent => ({ ...IDLE_INTENT
 
 const walk = (dir: -1 | 1, frames: number): Move => ({
     name: `walk ${dir} ${frames}`,
+    technique: { kind: 'walk', dir },
     frame: n => (n < frames ? intent({ move: dir }) : null),
 });
 
 const jump = (dir: -1 | 0 | 1, hold: number, from: number, until: number, dashAt = -1): Move => ({
     name: `jump ${dir} hold${hold} ${from}-${until}${dashAt >= 0 ? ` dash${dashAt}` : ''}`,
+    technique: { kind: 'jump', dir, high: hold > 1, from, until, dashAt },
     frame: n => (n >= 90 ? null : intent({
         jumpPressed: n === 0,
         jumpHeld: n < hold,
@@ -43,11 +58,13 @@ const jump = (dir: -1 | 0 | 1, hold: number, from: number, until: number, dashAt
 
 const drop = (dir: -1 | 0 | 1): Move => ({
     name: `drop ${dir}`,
+    technique: { kind: 'drop', dir },
     frame: n => (n >= 40 ? null : intent({ down: n < 4, move: n >= 10 ? dir : 0 })),
 });
 
 const dash = (dir: -1 | 1): Move => ({
     name: `dash ${dir}`,
+    technique: { kind: 'dash', dir },
     frame: n => (n >= 20 ? null : intent({ move: dir, guardPressed: n === 2, guardHeld: n === 2 })),
 });
 
@@ -99,8 +116,6 @@ export function simulate(world: LevelWorld, p: Player, move: Move, goal?: (p: Pl
     return { ok: false, hit: false };
 }
 
-const keyOf = (s: Spot): string => `${Math.round(s.x / 8)},${Math.round(s.y)}`;
-
 export interface Search {
     path: Step[] | null;
     /** Every standing spot the search reached. */
@@ -113,7 +128,10 @@ export function findRoute(
     start: Spot,
     goal: (p: Player) => boolean,
     limit = 6000,
+    /** Spots closer together than this count as one; coarser is quicker. */
+    grain = 8,
 ): Search {
+    const keyOf = (s: Spot): string => `${Math.round(s.x / grain)},${Math.round(s.y)}`;
     const moves = movesFor(inventory);
     const queue: Spot[] = [start];
     const parent = new Map<string, Step | null>([[keyOf(start), null]]);

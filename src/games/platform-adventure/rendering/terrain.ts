@@ -1,23 +1,26 @@
 // Rock, ledges and fixed decoration, painted into chunks the first time they
 // come on screen.
 import { createRng } from '@/games/shared/fx/juice';
-import { VIEW_H, VIEW_W } from '../core/config';
+import { VIEW_H, VIEW_W, ZOOM } from '../core/config';
 import { TILE_SIZE as T } from '../data/TileTypes';
 import { getTileAt } from '../levels/LevelData';
 import type { LevelWorld } from '../world/LevelWorld';
-import { crystalShard, disc, drawLayer, fillPoly, glow, makeLayer, rgba, stroke, type Layer } from './paint';
+import { crystalShard, disc, drawLayer, fillPoly, glow, makeLayer, onPixel, rgba, screenScale, stroke, type Layer } from './paint';
 import type { Theme } from './theme';
 
 const CHUNK = 8;
 const SPAN = CHUNK * T;
 /** Art may spill over its tile; chunks carry this much margin. */
 const BLEED = 16;
-const KEPT = 18;
+/** More than a screenful of chunks, and no more: they are large. */
+const KEPT = 12;
 
 const tileRng = (tx: number, ty: number): (() => number) => createRng(tx * 7919 + ty * 104729 + 13);
 
 export class Terrain {
     private chunks = new Map<string, Layer | null>();
+    /** Chunk pixels per world pixel: the world is drawn zoomed. */
+    private scale = 0;
 
     constructor(private readonly world: LevelWorld, private readonly theme: Theme) {}
 
@@ -28,13 +31,18 @@ export class Terrain {
     }
 
     draw(ctx: CanvasRenderingContext2D, camX: number, camY: number): void {
+        const scale = screenScale(ctx) * ZOOM;
+        if (scale !== this.scale) {
+            this.scale = scale;
+            this.chunks.clear();
+        }
         const first = Math.floor(camX / SPAN);
         const last = Math.floor((camX + VIEW_W) / SPAN);
         const top = Math.floor(camY / SPAN);
         const bottom = Math.floor((camY + VIEW_H) / SPAN);
         for (let cy = top; cy <= bottom; cy++) {
             for (let cx = first; cx <= last; cx++) {
-                drawLayer(ctx, this.chunk(cx, cy), cx * SPAN - BLEED - camX, cy * SPAN - BLEED - camY);
+                drawLayer(ctx, this.chunk(cx, cy), onPixel(cx * SPAN - BLEED - camX, scale), onPixel(cy * SPAN - BLEED - camY, scale));
             }
         }
     }
@@ -62,7 +70,7 @@ export class Terrain {
                 if (this.isRock(tx, ty) && !this.world.isSecretCell(tx, ty)) this.rock(ctx, tx, ty);
                 else if (getTileAt(this.world.definition, tx, ty) === 'platform') this.ledge(ctx, tx, ty);
             });
-        });
+        }, this.scale);
         this.chunks.set(key, layer);
         if (this.chunks.size > KEPT) this.chunks.delete(this.chunks.keys().next().value as string);
         return layer;

@@ -54,6 +54,10 @@ export class Lighting {
             shade.drawImage(this.hole.canvas, x - r, y - r, r * 2, r * 2);
         }
         shade.globalAlpha = 1;
+        // Soft gradients look the same without filtering, at a fraction of the cost
+        const smooth = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(this.shade.canvas, 0, 0, VIEW_W, VIEW_H);
+        ctx.imageSmoothingEnabled = smooth;
     }
 }
