@@ -86,6 +86,7 @@ export interface ButtonOptions {
   info?: Info;
   /** Small second line, such as a price. */
   sub?: string;
+  subSize?: number;
   subColor?: string;
 }
 
@@ -114,6 +115,7 @@ export function button(
     off,
     sub,
     subColor = C.brass,
+    subSize = 13,
   } = options;
   return {
     id,
@@ -134,8 +136,9 @@ export function button(
       ctx.globalAlpha = off ? 0.45 : 1;
       const mid = y + (h - 3) / 2 - lift;
       const color = C.cream;
+      const up = subSize > 13 ? 13 : 8;
       if (glyph && label) {
-        const labelY = sub ? mid - 8 : mid;
+        const labelY = sub ? mid - up : mid;
         icon(ctx, glyph, x + 16, labelY, size * 0.45, color);
         text(ctx, label, x + w / 2 + 10, labelY, {
           size,
@@ -144,9 +147,9 @@ export function button(
           max: w - 34,
         });
       } else if (glyph) {
-        icon(ctx, glyph, x + w / 2, sub ? mid - 7 : mid, size * 0.6, color);
+        icon(ctx, glyph, x + w / 2, sub ? mid - up : mid, size * 0.6, color);
       } else if (label) {
-        text(ctx, label, x + w / 2, sub ? mid - 8 : mid, {
+        text(ctx, label, x + w / 2, sub ? mid - up : mid, {
           size,
           color,
           align: 'center',
@@ -154,8 +157,8 @@ export function button(
         });
       }
       if (sub) {
-        text(ctx, sub, x + w / 2, mid + 11, {
-          size: 13,
+        text(ctx, sub, x + w / 2, mid + up + 3, {
+          size: subSize,
           color: subColor,
           align: 'center',
           max: w - 6,

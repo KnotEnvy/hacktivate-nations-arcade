@@ -8,9 +8,19 @@ import { MAPS } from '../content/maps';
 import { canSee } from '../sim/battle';
 import { colOf, route, rowOf, rulerPhase } from '../sim/board';
 import { crestsOf, effectiveStats } from '../sim/effective';
-import type { Enemy, Tower } from '../sim/types';
+import type { Bastion, Enemy, Tower } from '../sim/types';
 import { routes, type World } from '../sim/world';
-import { BlockLayer, LIFT, blockSquare, NO_JOINS } from './blocks';
+import {
+  BlockLayer,
+  FORT_LIFT,
+  LIFT,
+  NO_JOINS,
+  blockSquare,
+  liftAt,
+  pennant,
+  poleAt,
+} from './blocks';
+import { BAR_SECONDS, Crowd } from './crowd';
 import type { Effects } from './effects';
 import {
   BOARD,
@@ -36,7 +46,7 @@ import {
   drawSteam,
 } from './terrain';
 import { TowerArt } from './towers';
-import { ToyArt } from './toys';
+import { ToyArt, flightHeight, toyRadius, toyTop } from './toys';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -59,8 +69,31 @@ export interface BoardView {
   hammering: boolean;
 }
 
+interface Standing {
+  y: number;
+  what: Tower | Enemy | Bastion;
+}
+
+/** Kept short of the tape that holds the sheet's corners. */
+const HEADER = BOARD.y - 14;
+
+/** Toys this small die in a hit or two; a bar apiece would only be noise. */
+const SWARM_SIZE = 0.25;
+
+// A wide or tall toy at the edge of the sheet is eased inward, so it is not
+// sliced by the frame or the numbers above it.
+const across = (e: Enemy, lane: number): number =>
+  Math.max(toyRadius(e.kind) * 1.2, px(e.x) + lane);
+const down = (e: Enemy, lane: number): number =>
+  Math.max(HEADER + toyTop(e.kind) * 0.85, py(e.y) + lane);
+
+const byDepth = (a: Standing, b: Standing) => a.y - b.y;
+
 export class BoardArt {
   readonly toys = new ToyArt();
+  private readonly crowd = new Crowd();
+  private readonly pool: Standing[] = [];
+  private readonly order: Standing[] = [];
   readonly towers = new TowerArt();
   private readonly blocks = new BlockLayer();
   private sheet: { index: number; layer: Layer } | null = null;
@@ -68,6 +101,9 @@ export class BoardArt {
   reset(): void {
     this.sheet = null;
     this.blocks.reset();
+    this.crowd.reset();
+    this.order.length = 0;
+    this.pool.length = 0;
   }
 
   private paper(world: World): Layer {
@@ -77,6 +113,8 @@ export class BoardArt {
         layer: paintSheet(MAPS[world.mapIndex], world.layout),
       };
       this.blocks.reset();
+      // Only hold poses for the toys that march on this sheet.
+      this.toys.reset();
     }
     return this.sheet.layer;
   }
@@ -96,24 +134,21 @@ export class BoardArt {
       view.keepHurt,
       world.keepHp / world.keepMax
     );
-    if (view.selected !== null) this.drawSelection(ctx, view);
-    for (const tower of world.towers) this.drawTower(ctx, tower, time);
-    this.drawToys(ctx, world, view);
+    if (view.selected !== null) this.drawSelection(ctx, world, view);
+    this.drawStanding(ctx, world, view);
     drawSteam(ctx, world.layout, time);
     effects.drawShots(ctx, world.shots);
     effects.draw(ctx);
     if (view.ghost) this.drawGhost(ctx, view.ghost);
     if (view.cursor) this.drawCursor(ctx, view.cursor, view.hammering);
+    this.drawHeader(ctx, world);
   }
 
-  private drawTower(ctx: Ctx, tower: Tower, time: number): void {
-    this.towers.draw(
-      ctx,
-      tower,
-      cellX(colOf(tower.cell)) + CELL / 2,
-      cellY(rowOf(tower.cell)) + CELL / 2 - LIFT,
-      time
-    );
+  /** The bench above the sheet, again: tall toys walk behind the numbers. */
+  private drawHeader(ctx: Ctx, world: World): void {
+    const { canvas, w } = this.paper(world);
+    const k = canvas.width / w;
+    ctx.drawImage(canvas, 0, 0, canvas.width, HEADER * k, 0, 0, w, HEADER);
   }
 
   private line(ctx: Ctx, cells: readonly number[]): void {
@@ -156,7 +191,7 @@ export class BoardArt {
     ctx.lineCap = 'butt';
   }
 
-  private drawSelection(ctx: Ctx, view: BoardView): void {
+  private drawSelection(ctx: Ctx, world: World, view: BoardView): void {
     const cell = view.selected as number;
     const x = cellX(colOf(cell)) + CELL / 2;
     const y = cellY(rowOf(cell)) + CELL / 2;
@@ -174,7 +209,7 @@ export class BoardArt {
     frame(
       ctx,
       x - CELL / 2 + 1,
-      y - CELL / 2 - LIFT + 1,
+      y - CELL / 2 - liftAt(world, cell) + 1,
       CELL - 2,
       CELL - 2,
       6,
@@ -183,29 +218,75 @@ export class BoardArt {
     );
   }
 
-  private drawToys(ctx: Ctx, world: World, view: BoardView): void {
+  /**
+   * Towers, pennants and walkers go down back to front, so each stands in
+   * front of whatever is behind it. Flyers pass over the lot.
+   */
+  private drawStanding(ctx: Ctx, world: World, view: BoardView): void {
     const { time } = view;
-    // Walkers first, then anything in the air.
-    for (const flying of [false, true]) {
-      for (const e of world.enemies) {
-        if (!e.alive || !!ENEMIES[e.kind].flying !== flying) continue;
-        const x = px(e.x);
-        const y = py(e.y);
+    let n = 0;
+    const add = (y: number, what: Standing['what']) => {
+      const item = (this.pool[n] ??= { y: 0, what });
+      item.y = y;
+      item.what = what;
+      n++;
+    };
+    for (const tower of world.towers) {
+      add(cellY(rowOf(tower.cell)) + CELL * 0.6, tower);
+    }
+    for (const bastion of world.bastions) {
+      const at = poleAt(world, bastion);
+      if (at) add(at[1] + FORT_LIFT, bastion);
+    }
+    for (const e of world.enemies) {
+      if (!e.alive) continue;
+      const seen = this.crowd.of(e, time);
+      const air = ENEMIES[e.kind].flying ? BOARD.h : 0;
+      add(down(e, seen.oy) + toyRadius(e.kind) * 0.85 + air, e);
+    }
+    this.order.length = n;
+    for (let i = 0; i < n; i++) this.order[i] = this.pool[i];
+    this.order.sort(byDepth);
+    for (const { what } of this.order) {
+      if ('across' in what) {
+        const [x, y] = poleAt(world, what) as [number, number];
+        pennant(ctx, what.crest, x, y, time);
+      } else if ('level' in what) {
+        this.towers.draw(
+          ctx,
+          what,
+          cellX(colOf(what.cell)) + CELL / 2,
+          cellY(rowOf(what.cell)) + CELL / 2 - liftAt(world, what.cell),
+          time
+        );
+      } else {
+        const seen = this.crowd.of(what, time);
         const hidden =
-          e.kind === 'bunny' && e.markT <= 0 && !this.spotted(world, e);
-        this.toys.draw(ctx, e, x, y, time, hidden);
+          what.kind === 'bunny' &&
+          what.markT <= 0 &&
+          !this.spotted(world, what);
+        this.toys.draw(
+          ctx,
+          what,
+          across(what, seen.ox),
+          down(what, seen.oy),
+          seen.facing,
+          time,
+          hidden
+        );
       }
     }
     for (const e of world.enemies) {
-      if (e.alive && e.under <= 0) this.drawStatus(ctx, e, time);
+      if (e.alive && e.under <= 0) this.drawStatus(ctx, e, view);
     }
     if (view.hovered?.alive) {
       const e = view.hovered;
+      const seen = this.crowd.of(e, time);
       ring(
         ctx,
-        px(e.x),
-        py(e.y),
-        ENEMIES[e.kind].size * CELL + 8,
+        across(e, seen.ox),
+        down(e, seen.oy) - flightHeight(e.kind),
+        toyRadius(e.kind) + 8,
         '#ffffff',
         2
       );
@@ -229,11 +310,13 @@ export class BoardArt {
   }
 
   /** Health and what is afflicting a toy, each with its own shape. */
-  private drawStatus(ctx: Ctx, e: Enemy, time: number): void {
+  private drawStatus(ctx: Ctx, e: Enemy, view: BoardView): void {
+    const { time } = view;
     const def = ENEMIES[e.kind];
-    const r = def.size * CELL;
-    const x = px(e.x);
-    const y = py(e.y) - (def.flying ? 13 : 0);
+    const seen = this.crowd.of(e, time);
+    const r = toyRadius(e.kind);
+    const x = across(e, seen.ox);
+    const y = down(e, seen.oy) - flightHeight(e.kind);
     if (e.slowT > 0 || e.glueT > 0) {
       // A glue puddle dragged along.
       ctx.fillStyle = 'rgba(206,228,80,0.85)';
@@ -288,9 +371,14 @@ export class BoardArt {
       }
       ctx.stroke();
     }
-    if (e.hp >= e.maxHp && !def.boss) return;
-    const w = def.boss ? 62 : Math.max(20, r * 2);
-    const top = Math.max(BOARD.y + 2, y - r - 9);
+    // Only the freshly hit show their health, and a swarm of little ones none
+    // at all, so a column stays legible.
+    const recent = time - seen.hurtAt < BAR_SECONDS && def.size > SWARM_SIZE;
+    if (!def.boss && !(e.hp < e.maxHp && (recent || view.hovered === e))) {
+      return;
+    }
+    const w = def.boss ? 64 : Math.max(22, r * 1.6);
+    const top = Math.max(HEADER + 2, y - toyTop(e.kind) - 7);
     ctx.fillStyle = 'rgba(8,12,24,0.8)';
     const thick = def.boss ? 9 : 6;
     ctx.fillRect(x - w / 2 - 1, top - 1, w + 2, thick);

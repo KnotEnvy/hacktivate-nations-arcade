@@ -39,6 +39,8 @@ interface Float {
   cogs?: number;
 }
 
+/** Height of a tower's head above the floor, in pixels. */
+const MUZZLE = 20;
 const MAX_RINGS = 40;
 const MAX_LINES = 24;
 const MAX_FLOATS = 24;
@@ -102,7 +104,8 @@ export class Effects {
     if (this.floats.length >= MAX_FLOATS) this.floats.shift();
     const top = BOARD.y + 36;
     this.floats.push({
-      x,
+      // Kept on the sheet, so a word at a drawer's mouth is not cut in half.
+      x: Math.max(BOARD.x + 44, Math.min(BOARD.x + BOARD.w - 44, x)),
       y: Math.max(top, y),
       t: 0,
       value,
@@ -170,7 +173,10 @@ export class Effects {
       }
       case 'zap':
         this.line(
-          e.points.map((v, i) => (i % 2 ? py(v) : px(v))),
+          // The arc leaves from the brass ball, high above the block.
+          e.points.map((v, i) =>
+            i === 1 ? py(v) - MUZZLE * 1.6 : i % 2 ? py(v) : px(v)
+          ),
           '#c8f6ff',
           3,
           0.16,
@@ -179,7 +185,7 @@ export class Effects {
         break;
       case 'beam':
         this.line(
-          [px(e.x), py(e.y), px(e.tx), py(e.ty)],
+          [px(e.x), py(e.y) - MUZZLE * 1.4, px(e.tx), py(e.ty)],
           '#fff2c4',
           5,
           0.2,
@@ -272,6 +278,8 @@ export class Effects {
       const a = Math.atan2(s.ty - s.y, s.tx - s.x);
       const dx = Math.cos(a);
       const dy = Math.sin(a);
+      // Fired from the toy's head, settling to the floor as it closes.
+      y -= MUZZLE * Math.min(1, Math.hypot(s.tx - s.x, s.ty - s.y) / 2);
       if (s.kind === 'longbow') {
         ctx.strokeStyle = '#f8ecd2';
         ctx.lineWidth = 3;

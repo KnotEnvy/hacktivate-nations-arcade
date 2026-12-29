@@ -23,7 +23,7 @@ import {
 } from './types';
 import { schedule, waveGroups } from './waves';
 import {
-  DIFFICULTIES,
+  difficultyHp,
   laysFor,
   mapOf,
   random,
@@ -46,6 +46,11 @@ const LEAP_TIME = 0.6;
 const LOB_TIME = 0.42;
 const CHAIN_FALLOFF = 0.7;
 const CHAIN_JUMP = 1.6;
+/** What Glue and Chalk are worth to the towers around them. */
+export const GLUED_SPLASH = 1.8;
+export const BOW_MARKED = 1.6;
+export const BOW_BULL = 2.2;
+export const MARK_BOUNTY = 0.2;
 const WAVE_BONUS = 12;
 const WAVE_BONUS_STEP = 2;
 
@@ -54,7 +59,10 @@ export const isFlying = (e: Enemy): boolean => !!ENEMIES[e.kind].flying;
 export function hpScale(world: World, kind: EnemyKind): number {
   const map = mapOf(world);
   const wave = ENEMIES[kind].boss ? 0 : world.wave;
-  let k = map.toughness * DIFFICULTIES[world.difficulty].hp * (1 + 0.12 * wave);
+  let k =
+    map.toughness *
+    difficultyHp(world.difficulty, world.wave) *
+    (1 + 0.12 * wave);
   const past = world.wave - map.waves.length + 1;
   if (past > 0) k *= Math.pow(1.09, past);
   return k;
@@ -196,12 +204,14 @@ function harm(world: World, e: Enemy, hit: Hit): void {
   }
   let dmg = hit.amount;
   if (!hit.soft) {
-    const armour = Math.max(0, armourOf(e) - (hit.pierce ?? 0));
+    // Chalk finds the seams: marked tin turns only half as much aside.
+    const plate = e.markT > 0 ? armourOf(e) / 2 : armourOf(e);
+    const armour = Math.max(0, plate - (hit.pierce ?? 0));
     if (armour > 0) dmg = Math.max(dmg * 0.2, dmg - armour);
   }
   if (e.markT > 0) dmg *= 1 + e.mark;
   if (e.freezeT > 0) dmg *= 1.25;
-  if (hit.splash && e.glueT > 0) dmg *= 1.5;
+  if (hit.splash && e.glueT > 0) dmg *= GLUED_SPLASH;
   if (e.kind === 'tick' && e.phase === 1) dmg *= 1.6;
   if (hit.tower) hit.tower.dealt += Math.min(dmg, e.hp);
   e.hp -= dmg;
@@ -215,6 +225,8 @@ function kill(world: World, e: Enemy, hit: Hit): void {
   const def = ENEMIES[e.kind];
   let reward = def.reward + (def.reward > 2 ? Math.floor(world.wave / 6) : 0);
   if (hit.mint) reward = Math.round(reward * 1.5);
+  // A marked toy is a tallied one.
+  if (e.markT > 0 && reward > 0) reward += Math.round(reward * MARK_BOUNTY);
   world.cogs += reward;
   world.tally.kills++;
   if (def.boss) world.tally.bosses++;
@@ -241,7 +253,7 @@ function speedOf(world: World, e: Enemy): number {
   let speed = ENEMIES[e.kind].speed;
   if (e.slowT > 0) speed *= 1 - e.slow;
   if (e.hasteT > 0) speed *= 1.35;
-  if (e.kind === 'hare' && e.straight >= 2) speed *= 2.4;
+  if (e.kind === 'hare' && e.straight >= 2 && e.glueT <= 0) speed *= 2.4;
   if (e.kind === 'tick') speed *= e.phase === 1 ? 0 : e.phase === 2 ? 2.4 : 1;
   if (e.kind === 'clockmaker' && e.phase === 2) speed *= 1.7;
   if (isFlying(e)) return speed;
@@ -379,8 +391,10 @@ function arrive(world: World, e: Enemy): void {
     setHeading(e, next);
     return;
   }
-  const digs = e.kind === 'mole' && e.charges > 0;
-  const hops = e.kind === 'frog' && e.timer <= 0;
+  // Gummed feet neither dig nor spring.
+  const free = e.glueT <= 0;
+  const digs = free && e.kind === 'mole' && e.charges > 0;
+  const hops = free && e.kind === 'frog' && e.timer <= 0;
   if (digs || hops) {
     const far = shortcut(world, e, digs ? 4 : 3);
     if (far >= 0) {
@@ -863,7 +877,7 @@ function strike(
 ): void {
   let amount = load.damage;
   const bow = tower?.kind === 'longbow';
-  if (bow && e.markT > 0) amount *= e.bull ? 1.7 : 1.3;
+  if (bow && e.markT > 0) amount *= e.bull ? BOW_BULL : BOW_MARKED;
   harm(world, e, { amount, pierce: load.pierce, tower, mint });
   if (
     tower &&

@@ -1,5 +1,6 @@
 import { ENEMIES } from '../content/enemies';
 import { MAPS } from '../content/maps';
+import { WALL_SHAPES } from '../content/pieces';
 import { startWave, stepBattle } from '../sim/battle';
 import { cellAt, readLayout, route } from '../sim/board';
 import { effectiveStats } from '../sim/effective';
@@ -9,8 +10,12 @@ import {
   checkCells,
   chooseCrest,
   createWorld,
+  DIFFICULTIES,
+  difficultyHp,
   layPiece,
   refreshField,
+  reroll,
+  shelve,
   undo,
   upgradeTower,
   type World,
@@ -106,6 +111,82 @@ describe('laying blocks', () => {
     const fused = effectiveStats(w, w.towers[0]);
     expect(fused.damage).toBeGreaterThan(plain.damage);
     expect(fused.range).toBeGreaterThan(plain.range);
+  });
+});
+
+describe('the drawer', () => {
+  it('always holds a shape a wall can grow from', () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      const w = world(seed % 10, seed);
+      for (let draw = 0; draw < 12; draw++) {
+        expect(w.hand.some(p => WALL_SHAPES.has(p.shape))).toBe(true);
+        w.cogs = 100;
+        w.lays = 1;
+        expect(reroll(w).ok).toBe(true);
+      }
+    }
+  });
+
+  it('sets one block aside, swaps it back and can undo that', () => {
+    const w = world();
+    const [first, second] = w.hand;
+    expect(shelve(w, first.uid).ok).toBe(true);
+    expect(w.shelf?.uid).toBe(first.uid);
+    expect(w.hand).toHaveLength(3);
+    expect(w.hand.map(p => p.uid)).not.toContain(first.uid);
+
+    expect(shelve(w, second.uid).ok).toBe(true);
+    expect(w.shelf?.uid).toBe(second.uid);
+    expect(w.hand.map(p => p.uid)).toContain(first.uid);
+
+    expect(undo(w).ok).toBe(true);
+    expect(w.shelf?.uid).toBe(first.uid);
+    expect(undo(w).ok).toBe(true);
+    expect(w.shelf).toBeNull();
+    expect(w.hand[0].uid).toBe(first.uid);
+  });
+
+  it('lays a block straight from the shelf', () => {
+    const w = world();
+    const uid = deal(w, 'i4', 1);
+    expect(shelve(w, uid).ok).toBe(true);
+    expect(layPiece(w, uid, 6, 3).ok).toBe(true);
+    expect(w.shelf).toBeNull();
+    expect(w.blocks.filter(Boolean)).toHaveLength(4);
+  });
+});
+
+describe('difficulty and support', () => {
+  it('opens gently and comes to full strength by the eighth wave', () => {
+    DIFFICULTIES.forEach((d, i) => {
+      const at = (wave: number) => difficultyHp(i as 0 | 1 | 2, wave);
+      expect([at(0), at(1), at(2)]).toEqual([d.opening, d.opening, d.opening]);
+      expect(at(7)).toBeCloseTo(d.hp);
+      expect(at(30)).toBeCloseTo(d.hp);
+    });
+    expect(DIFFICULTIES[2].opening).toBeLessThan(1.1);
+  });
+
+  it('pays more for a chalked toy', () => {
+    const pay = (marked: boolean) => {
+      const w = world();
+      w.phase = 'wave';
+      w.queue = [{ at: 0, kind: 'oilcan', entry: 0 }];
+      stepBattle(w, 1 / 60);
+      const toy = w.enemies[0];
+      if (marked) {
+        toy.markT = 5;
+        toy.mark = 0.4;
+      }
+      // Glue's slow burn finishes it off.
+      toy.hp = 0.01;
+      toy.dot = 10;
+      toy.dotT = 1;
+      const before = w.cogs;
+      stepBattle(w, 1 / 60);
+      return w.cogs - before;
+    };
+    expect(pay(true)).toBeGreaterThan(pay(false));
   });
 });
 
