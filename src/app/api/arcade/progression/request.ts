@@ -11,11 +11,31 @@ import {
   type ValidatedChallengeSync,
 } from '@/lib/trustedProgression';
 
+/** Whether a run was sent as it ended, or waited in the offline queue. */
+export type Arrival = 'live' | 'late';
+
+/** Longer than a slow request takes: the run waited in the queue. */
+const LATE_AFTER_MS = 2 * 60 * 1000;
+
+// Only the player's own browser can say how long it held a run, so this records
+// what arrived late honestly; it is no proof against a cheat.
+const arrivalOf = (queuedMs: unknown): Arrival | null =>
+  typeof queuedMs === 'number' && Number.isFinite(queuedMs) && queuedMs >= 0
+    ? queuedMs > LATE_AFTER_MS
+      ? 'late'
+      : 'live'
+    : null;
+
 export type ProgressionAction =
   | { action: 'bootstrap' }
-  | { action: 'record-session'; session: TrustedGameSessionInput & { clientMutationId: string } }
+  | {
+      action: 'record-session';
+      session: TrustedGameSessionInput & { clientMutationId: string };
+      arrival: Arrival | null;
+    }
+  | { action: 'daily-challenges' }
   | { action: 'claim-achievements'; achievementIds: string[] }
-  | { action: 'sync-challenges'; challenges: ValidatedChallengeSync[] }
+  | { action: 'sync-challenges' }
   | { action: 'claim-challenge'; challenge: ValidatedChallengeSync }
   | { action: 'unlock-tier'; tier: number }
   | { action: 'unlock-game'; gameId: string };
@@ -59,8 +79,14 @@ export const parseProgressionRequest = (body: unknown): ProgressionAction => {
       if (!clientMutationId || clientMutationId.length > MAX_ID_LENGTH) {
         return reject('A valid client mutation id is required.');
       }
-      return { action: 'record-session', session: { ...session, clientMutationId } };
+      return {
+        action: 'record-session',
+        session: { ...session, clientMutationId },
+        arrival: arrivalOf(body.queuedMs),
+      };
     }
+    case 'daily-challenges':
+      return { action: 'daily-challenges' };
     case 'claim-achievements': {
       const ids = body.achievementIds;
       if (!Array.isArray(ids) || ids.length > MAX_ACHIEVEMENT_IDS || !ids.every(isId)) {
@@ -73,10 +99,10 @@ export const parseProgressionRequest = (body: unknown): ProgressionAction => {
       if (!Array.isArray(challenges) || challenges.length > MAX_SYNCED_CHALLENGES) {
         return reject('challenges must be a short list.');
       }
-      return {
-        action: 'sync-challenges',
-        challenges: validateTrustedChallengeSync(challenges.map(parseChallenge)),
-      };
+      // Older pages still send the tasks they chose. They are checked and
+      // accepted, so a queued copy drains, but nothing in them is stored.
+      validateTrustedChallengeSync(challenges.map(parseChallenge));
+      return { action: 'sync-challenges' };
     }
     case 'claim-challenge': {
       const [challenge] = validateTrustedChallengeSync([

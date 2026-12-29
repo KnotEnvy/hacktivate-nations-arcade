@@ -228,7 +228,7 @@ export function useArcadeRunRecorder({
       const next = UserService.applyExperience(
         level,
         experience,
-        UserService.experienceForRun(run.score, coins, level)
+        UserService.experienceForRun(coins, run.timePlayedMs, level)
       );
       raiseLevel(next.level, next.experience);
       return { previousLevel: level, level: next.level };
@@ -318,6 +318,7 @@ export function useArcadeRunRecorder({
           achievementService.takeRunMetrics(gameId)
         ),
         clientMutationId: createMutationId(),
+        finishedAt: Date.now(),
       };
       const coins = data.coinsEarned || 0;
       setProblem(null);
@@ -349,6 +350,12 @@ export function useArcadeRunRecorder({
             return;
           }
           queueSyncOperation({ kind: 'trusted-session-record', payload: run });
+          // 409: the server does not have this game's unlock. It may be queued
+          // ahead of the run, so keep the run, but show nothing for it yet.
+          if (error instanceof TrustedProgressionRequestError && error.status === 409) {
+            setProblem(`Run not saved yet: ${error.message}`);
+            return;
+          }
           applyOffline(run, coins);
         });
     },

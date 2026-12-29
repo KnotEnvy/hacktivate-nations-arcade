@@ -53,6 +53,12 @@ interface FakeOptions {
   readError?: { table: string; error: DbError };
 }
 
+const MIGRATION_007 = ['assign_daily_challenges', 'commit_arcade_session_checked'];
+
+/** The calls that record a run, in order. */
+const commits = (database: ReturnType<typeof createFakeDatabase>) =>
+  database.rpc.mock.calls.filter(([name]) => name.startsWith('commit_'));
+
 const createFakeDatabase = (options: FakeOptions = {}) => {
   const rows: Record<string, unknown> = {
     profiles: { id: user.id, username: 'Player', avatar: null },
@@ -80,6 +86,12 @@ const createFakeDatabase = (options: FakeOptions = {}) => {
       select: () => query,
       eq: () => query,
       gte: () => query,
+      in: () => query,
+      is: () => query,
+      update: (value: unknown) => {
+        writes.push({ table, rows: value });
+        return query;
+      },
       maybeSingle: () => {
         single = true;
         return query;
@@ -104,6 +116,10 @@ const createFakeDatabase = (options: FakeOptions = {}) => {
 
   const calls: Record<string, number> = {};
   const rpc = jest.fn<Promise<RpcResult>, [string, Record<string, unknown>]>(async name => {
+    // Unless a test says otherwise, migration 007 is not applied.
+    if (!options.rpc?.[name] && MIGRATION_007.includes(name)) {
+      return { data: null, error: { message: 'Could not find the function', code: 'PGRST202' } };
+    }
     const answers = options.rpc?.[name] ?? [];
     const index = Math.min(calls[name] ?? 0, answers.length - 1);
     calls[name] = (calls[name] ?? 0) + 1;
@@ -258,16 +274,17 @@ describe('POST /api/arcade/progression', () => {
       const result = await send(run({ level: 35, experience: 999999 }), database);
 
       expect(result.status).toBe(200);
-      const [name, args] = database.rpc.mock.calls[0];
+      const [name, args] = commits(database)[0];
       expect(name).toBe('commit_arcade_session');
-      // 6000 / 100 + 5 pickups * 10 coins; XP = 6000 / 10 + coins.
+      // 6000 / 100 + 5 pickups * 10 coins; XP = coins + 240 a minute, at most twice the coins.
+      const coins = Number(args._reward);
       expect(args).toMatchObject({
         _user_id: user.id,
         _mutation_id: 'mut-1',
         _expected_games_played: 0,
         _play_seconds: 90,
         _level: 1,
-        _experience: 600 + Number(args._reward),
+        _experience: coins + Math.min(360, 2 * coins),
         _achievements: expect.arrayContaining([{ id: 'first_jump', reward: 50 }]),
         _challenges: [{ challengeId: row.challenge_id, progress: 5000, payout: 200 }],
       });
@@ -288,7 +305,7 @@ describe('POST /api/arcade/progression', () => {
         rpc: { commit_arcade_session: [committed()] },
       });
       await send(run({ metrics: { distance: 9000 } }), database);
-      expect(database.rpc.mock.calls[0][1]._challenges).toEqual([
+      expect(commits(database)[0][1]._challenges).toEqual([
         expect.objectContaining({ progress: 0 }),
       ]);
     });
@@ -299,7 +316,7 @@ describe('POST /api/arcade/progression', () => {
         rpc: { commit_arcade_session: [committed()] },
       });
       await send(run(), database);
-      const ids = (database.rpc.mock.calls[0][1]._achievements as Array<{ id: string }>).map(a => a.id);
+      const ids = (commits(database)[0][1]._achievements as Array<{ id: string }>).map(a => a.id);
       expect(ids).toContain('daily_player');
     });
 
@@ -324,7 +341,7 @@ describe('POST /api/arcade/progression', () => {
         rpc: { commit_arcade_session: [{ data: { status: 'conflict' } }, committed()] },
       });
       expect((await send(run(), retried)).status).toBe(200);
-      expect(retried.rpc).toHaveBeenCalledTimes(2);
+      expect(commits(retried)).toHaveLength(2);
 
       const stuck = createFakeDatabase({
         rpc: { commit_arcade_session: [{ data: { status: 'conflict' } }] },
@@ -337,6 +354,27 @@ describe('POST /api/arcade/progression', () => {
         rpc: { commit_arcade_session: [{ data: { status: 'rate_limited' } }] },
       });
       expect((await send(run(), database)).status).toBe(429);
+    });
+
+    test.each([
+      [900, 'live'],
+      [15 * 60 * 1000, 'late'],
+    ])('labels a score held for %i ms as %s', async (queuedMs, arrival) => {
+      const database = createFakeDatabase({ rpc: { commit_arcade_session_checked: [committed()] } });
+      expect((await send(run({ queuedMs }), database)).status).toBe(200);
+      expect(commits(database)).toEqual([
+        ['commit_arcade_session_checked', expect.objectContaining({ _arrival: arrival })],
+      ]);
+    });
+
+    test('saves a run the same way before migration 007 is applied', async () => {
+      const database = createFakeDatabase({ rpc: { commit_arcade_session: [committed()] } });
+      expect((await send(run({ queuedMs: 0 }), database)).status).toBe(200);
+      expect(commits(database).map(([name]) => name)).toEqual([
+        'commit_arcade_session_checked',
+        'commit_arcade_session',
+      ]);
+      expect(commits(database)[1][1]).not.toHaveProperty('_arrival');
     });
 
     test('still saves runs before migration 005 is applied', async () => {
@@ -359,7 +397,7 @@ describe('POST /api/arcade/progression', () => {
         achievementIds: ['first_jump'],
         diagnostics: { challengeUpdatesApplied: 0, mutationId: 'mut-1' },
       });
-      expect(database.rpc.mock.calls[1][1]).toMatchObject({
+      expect(commits(database)[1][1]).toMatchObject({
         _client_mutation_id: 'mut-1',
         _next_games_played: 1,
         // The old function appends the new id itself; earlier ids must survive.
@@ -378,38 +416,19 @@ describe('POST /api/arcade/progression', () => {
       completed: true,
     });
 
-    test('are assigned with no progress, at most three a day, never overwritten', async () => {
-      const database = createFakeDatabase({ challengeRows: [challengeRow('cross_high_scorer')] });
-      const result = await send(
-        {
-          action: 'sync-challenges',
-          challenges: [
-            synced('cross_high_scorer'),
-            synced('cross_daily_grind'),
-            synced('cross_coin_hunter'),
-            synced('cross_persistent_player'),
-          ],
-        },
-        database
-      );
-
-      expect(result.body).toEqual({ synced: 2 });
-      expect(database.writes).toEqual([
-        {
-          table: 'challenge_assignments',
-          rows: [
-            expect.objectContaining({ progress: 0, completed_at: null }),
-            expect.objectContaining({ progress: 0, completed_at: null }),
-          ],
-        },
-      ]);
+    test.each([
+      ['today', today],
+      ['a future day', dayFromNow(5)],
+    ])('sent by an older page for %s are accepted and not stored', async (_name, day) => {
+      const result = await send({ action: 'sync-challenges', challenges: [synced('cross_high_scorer', day)] });
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ synced: 0 });
+      expect(result.database.writes.filter(write => write.table === 'challenge_assignments')).toEqual([]);
+      expect(result.database.rpc).not.toHaveBeenCalled();
     });
 
-    test.each([
-      ['a future day', dayFromNow(5)],
-      ['an impossible date', '2026-99-01'],
-    ])('are refused for %s', async (_name, day) => {
-      const result = await send({ action: 'sync-challenges', challenges: [synced('cross_high_scorer', day)] });
+    test('with an impossible date are still refused', async () => {
+      const result = await send({ action: 'sync-challenges', challenges: [synced('cross_high_scorer', '2026-99-01')] });
       expect(result.status).toBe(400);
       expect(result.database.writes).toEqual([]);
     });

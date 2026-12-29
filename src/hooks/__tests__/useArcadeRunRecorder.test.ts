@@ -122,7 +122,7 @@ describe('useArcadeRunRecorder', () => {
       kind: 'trusted-session-record',
       payload: { gameId: 'runner', score: 6000, clientMutationId: expect.any(String) },
     });
-    expect(userService.getProfile().experience).toBe(710);
+    expect(userService.getProfile().experience).toBe(330);
     expect(currencyService.getCurrentCoins()).toBeGreaterThanOrEqual(200);
     expect(titles(notify)).toContain('Challenge Complete!|High Scorer - +200 coins');
 
@@ -153,6 +153,20 @@ describe('useArcadeRunRecorder', () => {
     await waitFor(() => expect(currencyService.getCurrentCoins()).toBe(40));
 
     expect(queueSyncOperation).not.toHaveBeenCalled();
+    expect(userService.getProfile().experience).toBe(0);
+    expect(userService.getStats().gamesPlayed).toBe(0);
+  });
+
+  test('keeps a run for later when the server does not have the unlock yet', async () => {
+    const reason = 'Speed Racer is not unlocked on this account.';
+    const record = jest.fn().mockRejectedValue(new TrustedProgressionRequestError(reason, 409));
+    const { hook, userService, queueSyncOperation } = setup(record);
+
+    act(() => hook.result.current.recordRun('runner', gameData));
+    await waitFor(() => expect(hook.result.current.problem).toBe(`Run not saved yet: ${reason}`));
+
+    // The unlock may be queued ahead of it, so the run is kept but nothing is shown for it.
+    expect(queueSyncOperation).toHaveBeenCalledTimes(1);
     expect(userService.getProfile().experience).toBe(0);
     expect(userService.getStats().gamesPlayed).toBe(0);
   });

@@ -75,7 +75,7 @@ export const planSessionCommit = (
   const next = UserService.applyExperience(
     account.level,
     account.experience,
-    UserService.experienceForRun(session.score, reward, account.level)
+    UserService.experienceForRun(reward, session.timePlayedMs ?? 0, account.level)
   );
   const bonusCoins = UserService.getNewMilestones(account.level, next.level).reduce(
     (total, milestone) => total + milestone.bonusCoins,

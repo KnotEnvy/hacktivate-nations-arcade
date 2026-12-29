@@ -29,6 +29,7 @@ import { useArcadeUnlockState } from '@/hooks/useArcadeUnlockState';
 import { useArcadeSupabaseSync, type SyncEvents } from '@/hooks/useArcadeSupabaseSync';
 import { useArcadeRunRecorder } from '@/hooks/useArcadeRunRecorder';
 import { TrustedProgressionRequestError } from '@/services/SupabaseArcadeService';
+import { useDailyChallengeRollover } from '@/hooks/useDailyChallengeRollover';
 import { isDailyMultiplierActive } from '@/lib/challenges';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import {
@@ -292,6 +293,8 @@ export function ArcadeHub() {
   });
   schedulePlayerSyncRef.current = schedulePlayerSync;
   runWhileHydratingRef.current = runWhileHydrating;
+
+  useDailyChallengeRollover({ challengeService, supabaseService, session, unlockedGames });
 
   const {
     recordRun,

@@ -142,9 +142,14 @@ describe('daily challenges', () => {
 });
 
 describe('experience', () => {
-  test('is score/10 plus coins, scaled by perks, and never goes down', () => {
-    expect(UserService.experienceForRun(6000, 110, 1)).toBe(710);
-    expect(UserService.experienceForRun(6000, 110, 7)).toBe(781);
+  test('is coins earned plus active minutes, scaled by perks, and never goes down', () => {
+    expect(UserService.experienceForRun(400, 120_000, 1)).toBe(880);
+    expect(UserService.experienceForRun(400, 120_000, 7)).toBe(968);
+    // Time counts for no more than twice the coins, so sitting idle pays nothing.
+    expect(UserService.experienceForRun(0, 3_600_000, 1)).toBe(0);
+    expect(UserService.experienceForRun(10, 3_600_000, 1)).toBe(30);
+    // Time beyond the four hour limit is not counted.
+    expect(UserService.experienceForRun(1_000_000, 1e9, 1)).toBe(1_057_600);
     expect(UserService.applyExperience(3, 100, 0)).toEqual({ level: 3, experience: 4000 });
     expect(UserService.applyExperience(1, 0, 4000)).toEqual({ level: 3, experience: 4000 });
   });

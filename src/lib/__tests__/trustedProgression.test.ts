@@ -28,11 +28,12 @@ describe('trustedProgression helpers', () => {
       timePlayedMs: 4321.8,
       clientMutationId: 'session-1',
       metrics: {
-        distance: 2400.4,
+        distance: 1400.4,
         combo: 8.9,
         powerup_types: 3.1,
       },
     };
+    payload.metrics.powerupsUsed = 4;
 
     expect(validateTrustedGameSession(payload)).toEqual({
       gameId: 'runner',
@@ -41,9 +42,10 @@ describe('trustedProgression helpers', () => {
       timePlayedMs: 4321,
       clientMutationId: 'session-1',
       metrics: {
-        distance: 2400.4,
+        distance: 1400.4,
         combo: 8.9,
         powerup_types: 3.1,
+        powerupsUsed: 4,
       },
     });
   });
@@ -248,15 +250,15 @@ describe('trustedProgression helpers', () => {
       },
       currentSettings: {
         processedSessionMutationIds: ['session-1'],
-        playedGameIds: ['runner'],
-        bestScoresByGame: { runner: 500 },
+        playedGameIds: ['snake'],
+        bestScoresByGame: { snake: 500 },
       },
       currentGamesPlayed: 4,
       currentTotalPlayTime: 120,
       session: validateTrustedGameSession({
-        gameId: 'snake',
+        gameId: 'runner',
         score: 1500,
-        pickups: 8,
+        pickups: 12,
         timePlayedMs: 32_000,
         clientMutationId: 'session-progression-state',
         metrics: {
@@ -286,8 +288,8 @@ describe('trustedProgression helpers', () => {
       },
       settings: {
         processedSessionMutationIds: ['session-1'],
-        playedGameIds: ['runner', 'snake'],
-        bestScoresByGame: { runner: 500, snake: 1500 },
+        playedGameIds: ['snake', 'runner'],
+        bestScoresByGame: { snake: 500, runner: 1500 },
       },
     });
   });

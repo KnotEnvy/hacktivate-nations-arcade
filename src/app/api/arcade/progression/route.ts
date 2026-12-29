@@ -3,7 +3,7 @@ import { AVAILABLE_GAMES } from '@/data/Games';
 import { ACHIEVEMENTS } from '@/data/Achievements';
 import { createSupabaseServerClient } from '@/lib/supabase';
 import type { Json } from '@/lib/supabase.types';
-import { DAILY_CHALLENGE_COUNT, getChallengeTemplate } from '@/lib/challenges';
+import { getChallengeTemplate, getDayKey } from '@/lib/challenges';
 import {
   hasImplementedGamesInTier,
   isGameImplemented,
@@ -23,14 +23,14 @@ import {
   getTierUnlockCost,
   isDefaultUnlockedGame,
 } from '@/lib/unlocks';
-import { parseProgressionRequest } from './request';
+import { ensureDailyChallenges, ownedGameIds } from './dailySet';
+import { parseProgressionRequest, type Arrival } from './request';
 import { challengePayout, planSessionCommit } from './sessionPlan';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_BODY_BYTES = 32 * 1024;
 const COMMIT_ATTEMPTS = 4;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Client = ReturnType<typeof createSupabaseServerClient>;
 type User = {
@@ -255,15 +255,19 @@ const recordSession = async (
   client: Client,
   user: User,
   session: TrustedGameSessionInput & { clientMutationId: string },
+  arrival: Arrival | null,
   rows: Rows
 ) => {
+  // A day's first contact can be a run (a tab left open over midnight, or an
+  // older page): its tasks must exist before the run is counted toward them.
+  await ensureDailyChallenges(client, user.id, rows.playerState.unlocked_games);
   let current = rows;
   for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt += 1) {
     if (attempt > 0) current = await ensureUserRows(client, user);
     const snapshot = await loadSnapshot(client, user.id, current);
     const plan = planSessionCommit(session, snapshot, new Date());
 
-    const { data, error } = await client.rpc('commit_arcade_session', {
+    const args = {
       _user_id: user.id,
       _mutation_id: session.clientMutationId,
       _expected_games_played: snapshot.gamesPlayed,
@@ -282,7 +286,15 @@ const recordSession = async (
         progress: update.progress,
         payout: challengePayout(update.challengeId, snapshot.level),
       })),
-    });
+    };
+    // 007 labels the run's leaderboard rows; without it the run saves the same.
+    let response = arrival
+      ? await client.rpc('commit_arcade_session_checked', { ...args, _arrival: arrival })
+      : null;
+    if (!response || isMissingFunction(response.error)) {
+      response = await client.rpc('commit_arcade_session', args);
+    }
+    const { data, error } = response;
     if (isMissingFunction(error)) {
       return commitWithoutMigration(client, user.id, session, snapshot.settings, plan);
     }
@@ -324,75 +336,6 @@ const recordSession = async (
   }
 
   return jsonError('Your account is busy. This run will be retried.', 503);
-};
-
-/**
- * Store today's assignments. Insert-only: an existing row holds progress and
- * payment state that a sync must never touch.
- */
-const assignChallenges = async (
-  client: Client,
-  userId: string,
-  challenges: ValidatedChallengeSync[]
-) => {
-  const now = Date.now();
-  const startOfToday = Math.floor(now / DAY_MS) * DAY_MS;
-  // A day's assignments expire at its end. Tomorrow's are allowed for a browser
-  // clock that runs ahead; anything later would be a challenge factory.
-  if (challenges.some(c => Date.parse(c.expiresAt) > startOfToday + 2 * DAY_MS)) {
-    return jsonError('Challenge date is in the future.', 400);
-  }
-  const current = challenges.filter(c => Date.parse(c.expiresAt) > now);
-  if (current.length === 0) {
-    return NextResponse.json({ synced: 0 });
-  }
-
-  const { data: existing, error } = await client
-    .from('challenge_assignments')
-    .select('challenge_id, expires_at')
-    .eq('user_id', userId)
-    .gte('expires_at', new Date(now).toISOString());
-  if (error) fail('load challenges', error);
-
-  const known = new Set((existing ?? []).map(row => row.challenge_id));
-  const perDay = new Map<number, number>();
-  (existing ?? []).forEach(row => {
-    const day = Date.parse(row.expires_at);
-    perDay.set(day, (perDay.get(day) ?? 0) + 1);
-  });
-
-  const added = current.filter(challenge => {
-    if (known.has(challenge.challengeId)) return false;
-    const day = Date.parse(challenge.expiresAt);
-    const count = perDay.get(day) ?? 0;
-    if (count >= DAILY_CHALLENGE_COUNT) return false;
-    known.add(challenge.challengeId);
-    perDay.set(day, count + 1);
-    return true;
-  });
-
-  if (added.length > 0) {
-    const { error: insertError } = await client.from('challenge_assignments').upsert(
-      added.map(challenge => ({
-        user_id: userId,
-        challenge_id: challenge.challengeId,
-        title: challenge.title,
-        description: challenge.description,
-        type: challenge.type,
-        game_id: challenge.gameId,
-        target: challenge.target,
-        // Progress comes from recorded runs only.
-        progress: 0,
-        reward: challenge.reward,
-        completed_at: null,
-        expires_at: challenge.expiresAt,
-      })),
-      { onConflict: 'user_id,challenge_id', ignoreDuplicates: true }
-    );
-    if (insertError) fail('assign challenges', insertError);
-  }
-
-  return NextResponse.json({ synced: added.length });
 };
 
 const claimChallenge = async (
@@ -542,10 +485,30 @@ export async function POST(request: Request) {
     switch (action.action) {
       case 'bootstrap':
         return NextResponse.json({ playerState, wallet });
-      case 'record-session':
-        return await recordSession(client, user, action.session, rows);
+      case 'record-session': {
+        const { gameId } = action.session;
+        // 409, not 400: the browser keeps the run queued behind an unlock it
+        // has not yet delivered, and drops it only if that changes nothing.
+        if (!ownedGameIds(playerState.unlocked_games).includes(gameId)) {
+          const title = AVAILABLE_GAMES.find(entry => entry.id === gameId)?.title ?? gameId;
+          return jsonError(`${title} is not unlocked on this account.`, 409);
+        }
+        return await recordSession(client, user, action.session, action.arrival, rows);
+      }
+      case 'daily-challenges': {
+        const now = new Date();
+        return NextResponse.json({
+          day: getDayKey(now),
+          challenges: await ensureDailyChallenges(
+            client,
+            user.id,
+            playerState.unlocked_games,
+            now
+          ),
+        });
+      }
       case 'sync-challenges':
-        return await assignChallenges(client, user.id, action.challenges);
+        return NextResponse.json({ synced: 0 });
       case 'claim-challenge':
         return await claimChallenge(client, user.id, action.challenge, playerState.level);
       case 'unlock-tier': {
