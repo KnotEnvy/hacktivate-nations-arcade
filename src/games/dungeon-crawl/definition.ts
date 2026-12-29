@@ -4,9 +4,9 @@ export const definition: GameDefinition = {
   id: 'dungeon-crawl',
   controls: [
     { action: 'Move', keys: 'WASD / arrows · left stick', touch: 'Stick' },
-    { action: 'Attack, confirm', keys: 'Space or J · pad A', touch: 'Attack, or tap a choice' },
+    { action: 'Attack, confirm', keys: 'Space or J · pad A', touch: 'Hit, or tap a choice' },
     { action: 'Dash', keys: 'Shift or C · pad Y', touch: 'Dash' },
-    { action: 'Dagger', keys: 'X or K · pad B', touch: 'Dagger' },
+    { action: 'Dagger', keys: 'X or K · pad B', touch: 'Toss' },
     { action: 'Class skill', keys: 'Q or L · pad LB', touch: 'Skill' },
     { action: 'Spell, next spell', keys: 'V, G · pad X, RT', touch: 'Spell, tap the cycle mark' },
     { action: 'Scroll', keys: 'F or O · pad LT', touch: 'Tap the scroll' },
@@ -17,13 +17,15 @@ export const definition: GameDefinition = {
   ],
   touch: {
     stick: 'full',
+    // Two to a row even in a landscape gutter, attack under the thumb. A label
+    // longer than these widens its button and the stack climbs over the header.
     buttons: [
-      { code: 'Space', label: 'Attack' },
-      { code: 'KeyC', label: 'Dash' },
-      { code: 'KeyX', label: 'Dagger' },
-      { code: 'KeyQ', label: 'Skill' },
       { code: 'KeyV', label: 'Spell' },
       { code: 'KeyE', label: 'Use' },
+      { code: 'KeyQ', label: 'Skill' },
+      { code: 'KeyX', label: 'Toss' },
+      { code: 'KeyC', label: 'Dash' },
+      { code: 'Space', label: 'Hit' },
     ],
   },
   gamepad: { 2: 'KeyV', 6: 'KeyF', 7: 'KeyG', 10: 'KeyI', 11: 'KeyR' },
