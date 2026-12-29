@@ -571,7 +571,7 @@ function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
     const title = reading.idle ? 'Nothing happens' : !woken ? 'No one wakes' : reading.glances ? `${shaped}: glances off` : reading.blunted ? `${shaped}: warded` : shaped;
     const bad = !woken || reading.glances || reading.blunted;
     text(ctx, title, 22, 36, { size: 23, weight: 800, color: bad ? INK.danger : reading.shapes.length ? INK.lampHot : INK.paper });
-    const effects = reading.idle ? 'Two of a colour wake a lantern.' : reading.effects || 'No effect on the foes.';
+    const effects = reading.idle ? 'No one standing has that colour.' : reading.effects || 'No effect on the foes.';
     text(ctx, effects, 22, 63, { size: 20, weight: 600 });
     text(ctx, turnCost(screen), 22, 91, { size: 19, weight: 600, color: reading.idle ? INK.good : INK.lamp });
     if (screen.inkNote) text(ctx, 'Out of ink: it returns next turn.', 22, 117, { size: 19, weight: 600, color: INK.coin });
