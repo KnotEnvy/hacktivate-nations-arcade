@@ -189,6 +189,9 @@ export class PuzzleQuestGame extends BaseGame {
     this.hitStop.reset();
     if (this.data.run) {
       this.draft = { classId: this.data.run.classId, difficulty: this.data.run.difficulty };
+    } else {
+      // Someone who has never finished a fight starts gently unless they say otherwise.
+      this.draft.difficulty = this.data.meta.taught ? 'journeyman' : 'novice';
     }
     this.refresh();
   }

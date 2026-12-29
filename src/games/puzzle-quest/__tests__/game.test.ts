@@ -89,6 +89,11 @@ describe('Puzzle Quest in the cabinet', () => {
     expect(battle.round).toBe(2);
   });
 
+  it('offers a newcomer the gentle road', () => {
+    const h = boot();
+    expect(begin(h).difficulty).toBe('novice');
+  });
+
   it('keeps the quest across a restart and starts the score afresh', () => {
     const h = boot();
     const run = begin(h);
