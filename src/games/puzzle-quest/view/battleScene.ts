@@ -107,7 +107,8 @@ export class BattleScene {
   private cursor = 27;
   private usingKeys = false;
   private drag: { from: number; x: number; y: number } | null = null;
-  private buffered: [number, number] | null = null;
+  /** A swap asked for while the glass was moving, and the panes it meant. */
+  private buffered: { a: number; b: number; panes: [number, number] } | null = null;
   private aiming: string | null = null;
   private hover: number | null = null;
   private thinking: { t: number; dur: number; action: Action; stops: number[] } | null = null;
@@ -192,7 +193,7 @@ export class BattleScene {
     this.selected = null;
     if (!this.canAct()) {
       if (this.state.winner) return;
-      this.buffered = [a, b];
+      this.buffered = { a, b, panes: [this.board.gemAt(a).id, this.board.gemAt(b).id] };
       this.rush = 2.4;
       return;
     }
@@ -380,10 +381,14 @@ export class BattleScene {
     }
 
     if (this.buffered) {
-      const [a, b] = this.buffered;
+      const { a, b, panes } = this.buffered;
       this.buffered = null;
-      this.trySwap(a, b);
-      return;
+      const cells = this.state.board.cells;
+      // Only if those very panes are still there: never swap strangers.
+      if (cells[a].id === panes[0] && cells[b].id === panes[1]) {
+        this.trySwap(a, b);
+        return;
+      }
     }
     this.rush = 1;
     this.idle += dt;

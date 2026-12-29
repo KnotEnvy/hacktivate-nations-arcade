@@ -1,4 +1,4 @@
-import { CLASS_IDS } from '../content/classes';
+import { CLASSES, CLASS_IDS } from '../content/classes';
 import { BOT_SKILLS, botRunStep } from '../logic/bot';
 import {
   buy,
@@ -101,11 +101,12 @@ describe('the quest', () => {
   it('applies relics that cost something, and shrines that give', () => {
     const run = newRun('rubricator', 'journeyman', 3);
     gainRelic(run, 'hollow-candle');
-    expect(run.maxHp).toBe(70);
+    const lowered = CLASSES.rubricator.hp - 10;
+    expect(run.maxHp).toBe(lowered);
     run.at = run.map[0].id;
     run.phase = { k: 'shrine' };
     expect(takeShrine(run, 'vigil')).toBe(true);
-    expect(run.maxHp).toBe(78);
+    expect(run.maxHp).toBe(lowered + 8);
     expect(run.phase.k).toBe('map');
   });
 

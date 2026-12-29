@@ -189,10 +189,13 @@ function reap(
     }
     if (big && s.classId === 'glazier') addWard(s, ev, 'player', 2 * big);
     if (s.classId === 'glazier' && step.triggered.length) {
-      hurt(s, ev, 'enemy', 2 * step.triggered.length, 'spell');
+      hurt(s, ev, 'enemy', 4 * step.triggered.length, 'spell');
     }
     if (big && has(s, 'bookmark')) heal(s, ev, 'player', 4 * big);
-    if (leafMatches && s.classId === 'apiarist') heal(s, ev, 'player', leafMatches);
+    if (leafMatches && s.classId === 'apiarist') {
+      heal(s, ev, 'player', leafMatches);
+      hurt(s, ev, 'enemy', 2 * leafMatches, 'spell', true);
+    }
     if (florinMatches && has(s, 'scales')) {
       hurt(s, ev, 'enemy', 3 * florinMatches, 'spell');
     }
@@ -203,7 +206,7 @@ function reap(
   if (skulls) {
     let bonus = s[actor].status.fury > 0 ? 3 : 0;
     if (player) {
-      if (s.classId === 'rubricator') bonus += 2;
+      if (s.classId === 'rubricator') bonus += 1;
       if (has(s, 'black-letter')) bonus += 3;
     } else {
       bonus += enemyOf(s).skullPower;

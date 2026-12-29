@@ -2,12 +2,12 @@
 // the traveller's own page beside it. Also the spellbook.
 
 import { CHAPTERS, chapterDef } from '../../content/chapters';
-import { CLASSES } from '../../content/classes';
+import { CLASSES, DIFFICULTIES } from '../../content/classes';
 import { ENEMY_BY_ID } from '../../content/enemies';
 import { RELIC_BY_ID } from '../../content/relics';
 import { SPELLS } from '../../content/spells';
 import { COLORS } from '../../logic/board';
-import { LOADOUT_SIZE, openNodes, type MapNode, type NodeKind, type Run } from '../../logic/campaign';
+import { LOADOUT_SIZE, nodeScale, openNodes, type MapNode, type NodeKind, type Run } from '../../logic/campaign';
 import { gemSprite } from '../../render/gems';
 import { goldFill, icon, plaque, vine, type Icon } from '../../render/ornaments';
 import { miniature } from '../../render/portraits';
@@ -96,7 +96,7 @@ function preview(c: Ctx, run: Run, node: MapNode): void {
   if (enemy) {
     miniature(c, enemy.id, 46, 487, 80, 86);
     text(c, node.kind === 'elite' ? `Gilded ${enemy.name}` : enemy.name, 138, 506, { size: 17, weight: 800 });
-    const hp = Math.round(enemy.hp * (node.kind === 'elite' ? 1.25 : 1) * (run.difficulty === 'novice' ? 0.8 : run.difficulty === 'master' ? 1.2 : 1));
+    const hp = Math.round(enemy.hp * DIFFICULTIES[run.difficulty].enemyHp * nodeScale(node));
     text(c, `${kind.label}, ${hp} health`, 138, 524, { size: 13, weight: 700, color: VERMILION });
     paragraph(c, enemy.tip, 138, 545, 428, { size: 13, weight: 500, color: INK_SOFT }, 16);
   } else {

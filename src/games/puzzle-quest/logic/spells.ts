@@ -141,10 +141,10 @@ export function applySpell(
       wound(3);
       return runBoard(s, ev, caster, { destroy: rowCells(rowOf(target)) });
     case 'final-flourish':
-      wound(s.enemy.hp * 2 < s.enemy.maxHp ? 28 : 18);
+      wound(s.enemy.hp * 2 < s.enemy.maxHp ? 24 : 16);
       break;
     case 'oak-gall':
-      for (const c of COLORS) changeMana(s, ev, 'enemy', c, -6);
+      for (const c of COLORS) changeMana(s, ev, 'enemy', c, -5);
       break;
     case 'cinder-script':
       repaintAll(s, ev, 'tide', 'ember');
@@ -153,7 +153,7 @@ export function applySpell(
       addWard(s, ev, caster, 6);
       break;
     case 'glass-cutter':
-      wound(4);
+      wound(6);
       return runBoard(s, ev, caster, { destroy: columnCells(colOf(target)) });
     case 'kiln-kiss':
       transform(s, ev, caster, [{ index: target, special: 'burst' }]);
@@ -184,7 +184,7 @@ export function applySpell(
       heal(s, ev, caster, 12);
       break;
     case 'falling-pane':
-      wound(6 + Math.floor(s.player.ward / 2));
+      wound(9 + Math.floor(s.player.ward / 2));
       break;
     case 'lancet-light':
       transform(
@@ -211,17 +211,22 @@ export function applySpell(
       gag(2);
       break;
     case 'pollinate':
-      paint(s, ev, caster, 5, 'leaf');
+      paint(s, ev, caster, 4, 'leaf');
       break;
     case 'drowsy-nectar':
       setStatus(s, ev, foe, 'daze', 1);
       breakCharge(s, ev);
       break;
     case 'wax-seal':
-      repaintAll(s, ev, 'skull', 'leaf');
+      transform(
+        s,
+        ev,
+        caster,
+        choose(s, 5, gem => gem.type === 'skull').map(index => ({ index, type: 'leaf' as const }))
+      );
       break;
     case 'queens-wrath':
-      wound(5 + 3 * s.enemy.status.venom);
+      wound(6 + 3 * s.enemy.status.venom);
       break;
 
     case 'shell':

@@ -1,6 +1,7 @@
 import { TextEncoder } from 'util';
 import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
 import { definition } from '../definition';
+import { doSwap } from '../logic/battle';
 import { legalMoves } from '../logic/board';
 import { PuzzleQuestGame } from '../PuzzleQuestGame';
 
@@ -53,7 +54,10 @@ function begin(h: Harness & { game: PuzzleQuestGame }) {
 beforeEach(() => {
   held.clear();
   pointer = null;
+  jest.spyOn(Math, 'random').mockReturnValue(0.42);
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 describe('Puzzle Quest in the cabinet', () => {
   it('opens a quest with the keyboard alone', () => {
@@ -74,15 +78,19 @@ describe('Puzzle Quest in the cabinet', () => {
   it('swaps by clicking two neighbours, and the beast answers', () => {
     const h = boot();
     const run = begin(h);
-    const board = run.battle!.board;
-    const before = board.cells.map(g => g.id).join();
-    const [a, b] = legalMoves(board)[0];
-    click(h, ...cell(a));
-    click(h, ...cell(b));
-    expect(board.cells.map(g => g.id).join()).not.toBe(before);
-    // Long enough for the cascade, any extra turns aside, and the reply.
-    step(h, 600);
-    expect(run.battle!.round + Number(run.battle!.turn === 'player')).toBeGreaterThan(1);
+    const battle = run.battle!;
+    // A swap that hands the turn over, so there is a reply to wait for.
+    const move = legalMoves(battle.board).find(([a, b]) => {
+      const trial = JSON.parse(JSON.stringify(battle)) as typeof battle;
+      doSwap(trial, a, b);
+      return trial.turn === 'enemy';
+    })!;
+    click(h, ...cell(move[0]));
+    click(h, ...cell(move[1]));
+    expect(battle.turn).toBe('enemy');
+    for (let i = 0; i < 100 && battle.turn === 'enemy'; i++) step(h, 30);
+    expect(battle.turn).toBe('player');
+    expect(battle.round).toBe(2);
   });
 
   it('keeps the quest across a restart and starts the score afresh', () => {

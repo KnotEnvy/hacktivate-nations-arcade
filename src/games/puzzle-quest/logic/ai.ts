@@ -104,7 +104,7 @@ function hunger(s: BattleState, side: Side): Record<Color, number> {
 
 function skullBonus(s: BattleState, side: Side): number {
   const fury = s[side].status.fury > 0 ? 3 : 0;
-  if (side === 'player') return fury + (s.classId === 'rubricator' ? 2 : 0);
+  if (side === 'player') return fury + (s.classId === 'rubricator' ? 1 : 0);
   return fury + enemyOf(s).skullPower + (s.enraged ? 2 : 0);
 }
 

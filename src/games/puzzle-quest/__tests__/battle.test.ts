@@ -42,7 +42,8 @@ describe('the duel', () => {
     const skulls = staged(line('skull'));
     const before = skulls.enemy.hp;
     expect(doSwap(skulls, 2, 10)).not.toBeNull();
-    expect(skulls.enemy.hp).toBeLessThanOrEqual(before - 5);
+    // Three skulls and the Rubricator's red ink.
+    expect(skulls.enemy.hp).toBeLessThan(before - 3);
 
     const colour = staged(line('dusk'));
     doSwap(colour, 2, 10);

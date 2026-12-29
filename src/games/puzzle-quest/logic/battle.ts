@@ -47,6 +47,8 @@ export interface BattleSetup {
   maxHp: number;
   /** Extra toughness for endless depth; 1 in the campaign. */
   scale?: number;
+  /** How hard it strikes for where in the book it lives. */
+  menace?: number;
   phoenixUsed?: boolean;
 }
 
@@ -71,7 +73,7 @@ export function createBattle(setup: BattleSetup): BattleState {
     difficulty: setup.difficulty,
     relics: [...setup.relics],
     loadout: [...setup.loadout],
-    power: difficulty.enemyDamage * (1 + (scale - 1) * 0.6),
+    power: difficulty.enemyDamage * (1 + (scale - 1) * 0.6) * (setup.menace ?? 1),
     rng,
     weights,
     board: createBoard(rng, weights),

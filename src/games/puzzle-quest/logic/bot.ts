@@ -135,6 +135,11 @@ export function wantsSpell(s: BattleState, spellId: string): boolean {
       return me.ward < 8;
     case 'fevered-hand':
       return me.status.fury === 0;
+    case 'scorching-rubric':
+      // Burns do not stack: wait for the last one to die down.
+      return foe.status.scorch < 3;
+    case 'sting':
+      return foe.status.venom < 7;
     case 'smoke-hive':
       return Boolean(s.charge) || foe.status.gag === 0;
     case 'drowsy-nectar':
@@ -144,9 +149,9 @@ export function wantsSpell(s: BattleState, spellId: string): boolean {
     case 'cinder-script':
       return count('tide') >= 9;
     case 'wax-seal':
-      return count('skull') >= 8;
+      return count('skull') >= 5;
     case 'falling-pane':
-      return me.ward >= 6 || foe.hp <= 8;
+      return me.ward >= 3 || foe.hp <= 10;
     case 'queens-wrath':
       return foe.status.venom >= 3 || foe.hp <= 8;
     default:

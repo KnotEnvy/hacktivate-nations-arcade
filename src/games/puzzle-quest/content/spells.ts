@@ -5,7 +5,7 @@ const PLAYER: SpellDef[] = [
   {
     id: 'red-stroke',
     name: 'Red Stroke',
-    cost: { ember: 9 },
+    cost: { ember: 10 },
     quick: true,
     target: 'none',
     text: 'Deal 11 damage.',
@@ -45,18 +45,18 @@ const PLAYER: SpellDef[] = [
   {
     id: 'final-flourish',
     name: 'Final Flourish',
-    cost: { ember: 13, dusk: 11 },
+    cost: { ember: 14, dusk: 11 },
     quick: false,
     target: 'none',
-    text: 'Deal 18. 28 if it is below half.',
+    text: 'Deal 16. 24 if it is below half.',
   },
   {
     id: 'oak-gall',
     name: 'Oak Gall',
-    cost: { dusk: 10 },
+    cost: { dusk: 13 },
     quick: true,
     target: 'none',
-    text: 'Sour 6 of each enemy colour.',
+    text: 'Sour 5 of each enemy colour.',
   },
   {
     id: 'cinder-script',
@@ -70,7 +70,7 @@ const PLAYER: SpellDef[] = [
   {
     id: 'came-ward',
     name: 'Came Ward',
-    cost: { tide: 10 },
+    cost: { tide: 9 },
     quick: true,
     target: 'none',
     text: 'Raise 6 ward.',
@@ -81,7 +81,7 @@ const PLAYER: SpellDef[] = [
     cost: { tide: 8 },
     quick: true,
     target: 'column',
-    text: 'Shatter a column. +4 damage.',
+    text: 'Shatter a column. +6 damage.',
   },
   {
     id: 'kiln-kiss',
@@ -121,7 +121,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 8 },
     quick: true,
     target: 'none',
-    text: 'Damage = 6 + half your ward.',
+    text: 'Damage = 9 + half your ward.',
   },
   {
     id: 'lancet-light',
@@ -151,7 +151,7 @@ const PLAYER: SpellDef[] = [
   {
     id: 'swarm',
     name: 'Swarm',
-    cost: { leaf: 8, dusk: 6 },
+    cost: { leaf: 7, dusk: 4 },
     quick: true,
     target: 'none',
     text: '4 stings of 2, through ward.',
@@ -159,7 +159,7 @@ const PLAYER: SpellDef[] = [
   {
     id: 'smoke-hive',
     name: 'Smoke',
-    cost: { dusk: 10 },
+    cost: { dusk: 8 },
     quick: true,
     target: 'none',
     text: 'No enemy spells for 2 turns.',
@@ -167,10 +167,10 @@ const PLAYER: SpellDef[] = [
   {
     id: 'pollinate',
     name: 'Pollinate',
-    cost: { leaf: 9 },
+    cost: { leaf: 11 },
     quick: true,
     target: 'none',
-    text: '5 gems blossom into Leaf.',
+    text: '4 gems blossom into Leaf.',
   },
   {
     id: 'drowsy-nectar',
@@ -183,18 +183,18 @@ const PLAYER: SpellDef[] = [
   {
     id: 'wax-seal',
     name: 'Wax Seal',
-    cost: { dusk: 8 },
+    cost: { dusk: 11 },
     quick: true,
     target: 'none',
-    text: 'Every skull becomes Leaf.',
+    text: 'Up to 5 skulls become Leaf.',
   },
   {
     id: 'queens-wrath',
     name: 'Queen’s Wrath',
-    cost: { leaf: 12, dusk: 10 },
+    cost: { leaf: 10, dusk: 9 },
     quick: false,
     target: 'none',
-    text: 'Deal 5 + 3 for each Venom.',
+    text: 'Deal 6 + 3 for each Venom.',
   },
 ];
 

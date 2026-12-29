@@ -69,7 +69,7 @@ export class PuzzleQuestGame extends BaseGame {
   manifest: GameManifest = {
     id: 'puzzle-quest',
     title: 'Puzzle Quest',
-    thumbnail: '/games/puzzle-quest/puzzle-quest-thumb.svg',
+    thumbnail: '/games/puzzle-quest/puzzle-quest-thumb.webp',
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 180,
     tier: 3,

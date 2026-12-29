@@ -218,10 +218,14 @@ export function openNodes(run: Run): number[] {
   return nodeById(run, run.at)?.next ?? [];
 }
 
-const scaleFor = (run: Run, node?: MapNode): number => {
-  if (run.endless !== null) return 1 + run.endless * 0.07;
-  return node?.kind === 'elite' ? 1.25 : 1;
-};
+/** How much sturdier a gilded beast is than a plain one. */
+export const nodeScale = (node?: MapNode): number => (node?.kind === 'elite' ? 1.25 : 1);
+
+const scaleFor = (run: Run, node?: MapNode): number =>
+  run.endless !== null ? 1 + run.endless * 0.07 : nodeScale(node);
+
+/** The early pages forgive; the last ones do not. */
+const MENACE = [0.65, 0.95, 1.08, 1.2];
 
 function startBattle(run: Run, enemyId: string, scale: number): void {
   run.battle = createBattle({
@@ -234,6 +238,7 @@ function startBattle(run: Run, enemyId: string, scale: number): void {
     hp: run.hp,
     maxHp: run.maxHp,
     scale,
+    menace: run.endless === null ? MENACE[run.chapter - 1] : MENACE[3],
     phoenixUsed: run.phoenixUsed,
   });
   run.phase = { k: 'battle' };
