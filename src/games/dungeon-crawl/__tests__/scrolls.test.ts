@@ -134,7 +134,7 @@ describe('read-scroll flow (public metric surface)', () => {
   test('F reads the held scroll once and empties the satchel', () => {
     const h = initGame(new DungeonCrawlGame());
     const held = wireHeldKeys(h);
-    held.add('Digit1');
+    held.add('Digit1').add('Space');
     h.game.update(1 / 60); // pick a class -> Lastlight
     held.clear();
     // v4 Wave B — scrolls are read in the depths; set out through the gate.

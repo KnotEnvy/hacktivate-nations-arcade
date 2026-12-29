@@ -478,7 +478,7 @@ function resumeInTown(saved: SavedHero): {
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60);
   held.clear();
   for (let i = 0; i < 4; i++) h.game.update(1 / 60);

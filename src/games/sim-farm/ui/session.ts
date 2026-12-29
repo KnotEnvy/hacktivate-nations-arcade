@@ -10,7 +10,7 @@ import { newFarm } from '../sim/newFarm';
 import { isRipe, ownedTiles } from '../sim/rules';
 import type { SaveData } from '../sim/save';
 import type { Command, Farm, FarmEvent, Result, Tone } from '../sim/types';
-import type { App, Lens, ScreenId, SoilChoice, Tool } from './app';
+import type { App, Lens, Question, ScreenId, SoilChoice, Tool } from './app';
 
 /**
  * Score banked by one run is capped by time actually played. Anything over the
@@ -39,6 +39,10 @@ export interface SessionHooks {
   sleep(): void;
 }
 
+/** A farm that has seen a night is worth a copy; a lost or won challenge is done. */
+const worthKeeping = (farm: Farm): boolean =>
+  farm.day > farm.start && !(farm.mode === 'challenge' && farm.over);
+
 const hasSomethingGrowing = (farm: Farm): boolean =>
   farm.animals.chicken + farm.animals.cow + farm.animals.sheep > 0 ||
   ownedTiles(farm).some(i => farm.tiles[i].crop && !farm.tiles[i].dead);
@@ -59,20 +63,30 @@ export class Session implements App {
   /** The town board has been opened; the last lesson. */
   townSeen = false;
   touch = false;
+  question: Question | null = null;
   private dirty = false;
+  private spares: SaveData;
 
+  /**
+   * `spareStore` holds the farm each slot had before it was last replaced,
+   * apart from the save so three kept copies cannot push it over its limit.
+   */
   constructor(
     private readonly store: SaveStore,
+    private readonly spareStore: SaveStore,
     private readonly hooks: SessionHooks,
     private readonly newSeed: () => number
   ) {
     this.save = store.load();
+    this.spares = spareStore.load();
     this.farm = this.titleFarm();
   }
 
   /** Back to the title with whatever the save now holds. */
   reset(): void {
     this.save = this.store.load();
+    this.spares = this.spareStore.load();
+    this.question = null;
     this.farm = this.titleFarm();
     this.playing = false;
     this.screen = 'title';
@@ -155,6 +169,10 @@ export class Session implements App {
 
   back(): void {
     if (this.screen === 'farm') return;
+    if (this.screen === 'confirm' && this.question) {
+      this.go(this.question.back);
+      return;
+    }
     const inFarm =
       this.playing &&
       ['seeds', 'soil', 'market', 'town', 'estate'].includes(this.screen);
@@ -180,7 +198,50 @@ export class Session implements App {
     this.go(farm.over ? 'over' : farm.report ? 'report' : 'farm');
   }
 
+  ask(question: Question): void {
+    this.question = question;
+    this.go('confirm');
+  }
+
+  spare(mode: ModeId): Farm | null {
+    return this.spares.farms[mode];
+  }
+
+  private storeSpare(mode: ModeId, farm: Farm | null): boolean {
+    const next = { ...this.spares, farms: { ...this.spares.farms, [mode]: farm } };
+    if (!this.spareStore.store(next)) return false;
+    this.spares = next;
+    return true;
+  }
+
+  /** Copy a slot before writing over it. False leaves the slot alone. */
+  private setAside(mode: ModeId): boolean {
+    const old = this.save.farms[mode];
+    if (!old || !worthKeeping(old) || this.storeSpare(mode, old)) return true;
+    this.say('Could not keep a copy, so nothing changed', 'bad');
+    return false;
+  }
+
+  /** Swap the kept copy back in; what it displaces is kept in its place. */
+  restore(mode: ModeId): void {
+    const kept = this.spare(mode);
+    if (!kept) return;
+    const current = this.save.farms[mode];
+    this.save.farms[mode] = kept;
+    if (
+      !this.store.store(this.save) ||
+      !this.storeSpare(mode, current && worthKeeping(current) ? current : null)
+    ) {
+      this.save.farms[mode] = current;
+      this.store.store(this.save);
+      this.say('Could not bring it back', 'bad');
+    }
+    this.farm = this.titleFarm();
+    this.go('title');
+  }
+
   start(mode: ModeId, challenge?: ChallengeId): void {
+    if (!this.setAside(mode)) return this.go('title');
     const farm = newFarm(mode, this.newSeed(), challenge ?? null);
     this.save.farms[mode] = farm;
     this.dirty = true;
@@ -196,7 +257,7 @@ export class Session implements App {
 
   /** A finished story farm carries on without a deadline. */
   keepFarming(): void {
-    if (this.farm.mode !== 'campaign') return;
+    if (this.farm.mode !== 'campaign' || !this.setAside('endless')) return;
     this.farm.mode = 'endless';
     this.farm.over = null;
     this.farm.report = null;

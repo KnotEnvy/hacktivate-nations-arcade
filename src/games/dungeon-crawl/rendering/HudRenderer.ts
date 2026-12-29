@@ -69,6 +69,8 @@ function forTouch(text: string): string {
   return text
     .replace(/press E/g, 'tap USE')
     .replace(/press F/g, 'tap the scroll slot')
+    .replace('V TO CAST', 'TAP SPELL')
+    .replace('THE QUEST BOARD AWAITS', 'TAP THE QUEST BOARD')
     .replace('I TO EQUIP', 'TAP THE BAG');
 }
 
@@ -260,7 +262,8 @@ export class HudRenderer {
 
   /**
    * The floor plaque: a small hanging sign between the hero panel and the map,
-   * so arriving never hides the room you arrived in.
+   * so arriving never hides the room you arrived in. Over an open dialog it
+   * hangs above the buttons instead (`bottom`), clear of the title.
    */
   renderBanner(
     ctx: CanvasRenderingContext2D,
@@ -270,6 +273,7 @@ export class HudRenderer {
     underBossBar: boolean,
     still: boolean,
     touch = false,
+    bottom?: number,
   ): void {
     const total = OVERLAY.BANNER_FADE_IN + OVERLAY.BANNER_HOLD + OVERLAY.BANNER_FADE_OUT;
     const elapsed = total - timer;
@@ -286,9 +290,9 @@ export class HudRenderer {
     width = Math.max(width, ...lines.map(t => measure(ctx, t, 20)));
     const w = Math.min(max, Math.max(200, width + 40));
     const h = 16 + titles.length * 26 + lines.length * 24 + (lines.length ? 8 : 0);
-    const x = 444 - w / 2;
+    const x = (bottom === undefined ? 444 : VIEW.WIDTH / 2) - w / 2;
     const rise = still ? 0 : Math.round((1 - Math.min(1, elapsed / OVERLAY.BANNER_FADE_IN)) * 12);
-    const y = (underBossBar ? 92 : 12) - rise;
+    const y = (bottom === undefined ? (underBossBar ? 92 : 12) : bottom - h) - rise;
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));

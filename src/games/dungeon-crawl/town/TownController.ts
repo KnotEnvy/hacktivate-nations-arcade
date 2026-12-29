@@ -122,6 +122,9 @@ export interface TownCtx {
 }
 
 const INTERACT_RADIUS = 34;
+/** A tap may land on the doorstep or on the front of the building above it. */
+const TAP_RADIUS = 48;
+const TAP_LIFT = 16;
 
 export class TownController {
   readonly plan: FloorPlan;
@@ -205,42 +208,45 @@ export class TownController {
     }
     player.update(ctx.dt, moveX, moveY, this.plan.map);
 
-    // Nearest station in reach.
-    this.nearStation = null;
-    let best = INTERACT_RADIUS;
-    // Wave Q2 — the Waydoor is simply not there for a hero who has not
-    // performed the rite: it never becomes the nearest station, so it has no
-    // prompt and E cannot open it. One gate, read from the save.
-    const waysOpen = planesOpen(ctx.hero, LEVEL_CAP);
-    for (const station of Object.keys(this.spots) as TownStation[]) {
-      if (station === 'waydoor' && !waysOpen) continue;
-      const spot = this.spots[station];
-      const dist = Math.hypot(spot.x - player.x, spot.y - player.y);
-      if (dist < best) {
-        best = dist;
-        this.nearStation = station;
-      }
-    }
+    this.nearStation = this.stationNear(player.x, player.y, INTERACT_RADIUS, ctx.hero);
 
     const interactDown = input?.isKeyPressed('KeyE') ?? false;
     if (!interactDown || ctx.edges.interactWas || !this.nearStation) return;
+    this.enter(this.nearStation, ctx);
+  }
 
+  /** A tap on a building in the world opens it, so nobody has to walk there. */
+  tapAt(x: number, y: number, ctx: Pick<TownCtx, 'hero' | 'pickRumor' | 'playSound'>): void {
+    if (this.overlay !== 'none') return;
+    const station = this.stationNear(x, y + TAP_LIFT, TAP_RADIUS, ctx.hero);
+    if (station) this.enter(station, ctx);
+  }
+
+  private stationNear(x: number, y: number, reach: number, hero: TownCtx['hero']): TownStation | null {
+    let nearest: TownStation | null = null;
+    let best = reach;
+    // Wave Q2 — the Waydoor is simply not there for a hero who has not
+    // performed the rite: it never becomes the nearest station, so it has no
+    // prompt and neither E nor a tap opens it. One gate, read from the save.
+    const waysOpen = planesOpen(hero, LEVEL_CAP);
+    for (const station of Object.keys(this.spots) as TownStation[]) {
+      if (station === 'waydoor' && !waysOpen) continue;
+      const spot = this.spots[station];
+      const dist = Math.hypot(spot.x - x, spot.y - y);
+      if (dist < best) {
+        best = dist;
+        nearest = station;
+      }
+    }
+    return nearest;
+  }
+
+  private enter(station: TownStation, ctx: Pick<TownCtx, 'hero' | 'pickRumor' | 'playSound'>): void {
     this.selection = 0;
     this.boardPage = 'quests';
     ctx.playSound('click', 0.4);
     // The gate and the board both open the quest list — confirming departs.
-    this.overlay =
-      this.nearStation === 'smith'
-        ? 'smith'
-        : this.nearStation === 'alchemist'
-          ? 'alchemist'
-          : this.nearStation === 'inn'
-            ? 'inn'
-            : this.nearStation === 'temple'
-              ? 'temple'
-              : this.nearStation === 'waydoor'
-                ? 'waydoor'
-                : 'quests';
+    this.overlay = station === 'gate' ? 'quests' : station;
     if (this.overlay === 'inn') this.rollRumor(ctx);
   }
 
@@ -267,7 +273,11 @@ export class TownController {
   /** A fresh line from the selected patron's pool for the hero's story stage. */
   private rollRumor(ctx: Pick<TownCtx, 'hero' | 'pickRumor'>): void {
     const npc = NPCS[ALL_NPC_IDS[this.selection]];
-    this.innRumor = ctx.pickRumor(npc.rumors[storyStage(ctx.hero)]);
+    const pool = npc.rumors[storyStage(ctx.hero)];
+    const line = ctx.pickRumor(pool);
+    // Another word should be another one, not the line already on the table.
+    this.innRumor =
+      line === this.innRumor ? pool[(pool.indexOf(line) + 1) % pool.length] : line;
   }
 
   // ---------------------------------------------------------------- quest board
@@ -276,10 +286,11 @@ export class TownController {
     const { input } = ctx;
     if (!input) return;
 
-    // v4 Wave C — Up/Down flips between the contracts page and the sagas page.
+    // v4 Wave C — the tabs sit side by side, so Left/Right turns the page and
+    // Up/Down walks the list.
     const flip =
-      (input.isUpPressed() && !ctx.edges.navUpWas) ||
-      (input.isDownPressed() && !ctx.edges.navDownWas);
+      (input.isLeftPressed() && !ctx.edges.navLeftWas) ||
+      (input.isRightPressed() && !ctx.edges.navRightWas);
     if (flip) {
       this.boardPage = this.boardPage === 'quests' ? 'sagas' : 'quests';
       this.selection = 0;
@@ -375,6 +386,7 @@ export class TownController {
       const price = gear.prices[tier];
       if (hero.gold < price) {
         ctx.playSound('error', 0.4);
+        ctx.showBanner(gear.name, 'NOT ENOUGH GOLD');
         return;
       }
       hero.gold -= price;
@@ -398,6 +410,7 @@ export class TownController {
     }
     if (hero.gold < provision.price) {
       ctx.playSound('error', 0.4);
+      ctx.showBanner(provision.name, 'NOT ENOUGH GOLD');
       return;
     }
     hero.gold -= provision.price;
@@ -438,6 +451,7 @@ export class TownController {
       const price = TownController.liftPrice(hero.level);
       if (hero.gold < price) {
         ctx.playSound('error', 0.4);
+        ctx.showBanner('THE RITE OF LIFTING', 'NOT ENOUGH GOLD');
         return;
       }
       const lifted = CURSES[hero.curse];
@@ -625,18 +639,18 @@ export class TownController {
   }
 
   /**
-   * Move the open counter's cursor. The counters are lists, so UP/DOWN work
-   * as well, except on the board where they turn the page.
+   * Move the open counter's cursor. The counters are lists, so UP/DOWN walk
+   * them; LEFT/RIGHT do too, except on the board where they turn the page.
    */
   private navigate(ctx: TownCtx, count: number): void {
     const input = ctx.input!;
-    const lists = this.overlay !== 'quests';
+    const sideways = this.overlay !== 'quests';
     const back =
-      (input.isLeftPressed() && !ctx.edges.navLeftWas) ||
-      (lists && input.isUpPressed() && !ctx.edges.navUpWas);
+      (input.isUpPressed() && !ctx.edges.navUpWas) ||
+      (sideways && input.isLeftPressed() && !ctx.edges.navLeftWas);
     const forward =
-      (input.isRightPressed() && !ctx.edges.navRightWas) ||
-      (lists && input.isDownPressed() && !ctx.edges.navDownWas);
+      (input.isDownPressed() && !ctx.edges.navDownWas) ||
+      (sideways && input.isRightPressed() && !ctx.edges.navRightWas);
     if (back) {
       this.selection = (this.selection + count - 1) % count;
       ctx.playSound('click', 0.3);

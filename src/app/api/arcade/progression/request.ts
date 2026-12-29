@@ -17,8 +17,8 @@ export type ProgressionAction =
   | { action: 'claim-achievements'; achievementIds: string[] }
   | { action: 'sync-challenges'; challenges: ValidatedChallengeSync[] }
   | { action: 'claim-challenge'; challenge: ValidatedChallengeSync }
-  | { action: 'unlock-tier'; tier: number }
-  | { action: 'unlock-game'; gameId: string };
+  | { action: 'unlock-tier'; tier: number; expectedCost?: number }
+  | { action: 'unlock-game'; gameId: string; expectedCost?: number };
 
 const MAX_ACHIEVEMENT_IDS = 256;
 const MAX_SYNCED_CHALLENGES = 16;
@@ -31,6 +31,14 @@ const reject = (message: string): never => {
 
 const isId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
+
+/** The price the player saw. Browsers from before it was sent leave it out. */
+const parseExpectedCost = (value: unknown): { expectedCost?: number } => {
+  if (value === undefined) return {};
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+    ? { expectedCost: value }
+    : reject('expectedCost must be a whole number.');
+};
 
 const parseChallenge = (value: unknown): TrustedChallengeSyncInput => {
   if (!isPlainObject(value) || !isId(value.challengeId)) {
@@ -89,11 +97,15 @@ export const parseProgressionRequest = (body: unknown): ProgressionAction => {
       if (typeof tier !== 'number' || !Number.isInteger(tier) || tier < 0 || tier > MAX_TIER) {
         return reject('tier must be a whole number.');
       }
-      return { action: 'unlock-tier', tier };
+      return { action: 'unlock-tier', tier, ...parseExpectedCost(body.expectedCost) };
     }
     case 'unlock-game':
       return isId(body.gameId)
-        ? { action: 'unlock-game', gameId: body.gameId }
+        ? {
+            action: 'unlock-game',
+            gameId: body.gameId,
+            ...parseExpectedCost(body.expectedCost),
+          }
         : reject('gameId is required.');
     default:
       return reject('Unsupported progression action.');

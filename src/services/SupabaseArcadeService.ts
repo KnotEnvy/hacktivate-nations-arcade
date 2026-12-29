@@ -7,7 +7,13 @@ type DbClient = SupabaseClient<Database>;
 type LeaderboardPeriod = Database['public']['Enums']['leaderboard_period'];
 
 export class TrustedProgressionRequestError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** 'price_changed': `cost` is what it costs now. */
+    readonly code?: string,
+    readonly cost?: number
+  ) {
     super(message);
     this.name = 'TrustedProgressionRequestError';
   }
@@ -90,6 +96,19 @@ export interface TrustedGameSessionInput extends LeaderboardScoreInput {
   clientMutationId?: string;
 }
 
+/** One stored cloud save. The last two are absent before migration 006. */
+export interface CloudSave {
+  payload: Json;
+  updated_at: string;
+  revision?: number;
+  write_id?: string | null;
+}
+
+export type SaveGameResult =
+  | { status: 'saved'; revision: number; updatedAt: string }
+  /** Nothing was written: the stored save is not the one this was based on. */
+  | { status: 'conflict'; server: CloudSave };
+
 export interface TrustedWalletMutationResult {
   balance: number;
   rewardAwarded?: number;
@@ -99,6 +118,8 @@ export interface TrustedWalletMutationResult {
   level?: number;
   experience?: number;
   bonusCoins?: number;
+  /** The database cannot pay some of this run yet; the server kept a record. */
+  rewardsHeld?: boolean;
   challenges?: Array<{ challengeId: string; progress: number; completed: boolean }>;
   challengeRewards?: Array<{ challengeId: string; title: string; reward: number }>;
   diagnostics?: {
@@ -110,6 +131,14 @@ export interface TrustedWalletMutationResult {
 interface SupabaseRequestOptions {
   accessToken?: string;
 }
+
+interface UnlockRequestOptions extends SupabaseRequestOptions {
+  /** The price the player agreed to. The server refuses a different one. */
+  expectedCost?: number;
+}
+
+/** A reply slower than this counts as none; the request is safe to repeat. */
+const REQUEST_TIMEOUT_MS = 20_000;
 
 const throwOnError = (error: PostgrestError | null, context: string) => {
   if (error) {
@@ -165,17 +194,70 @@ export class SupabaseArcadeService {
   }
 
   /** Read the caller's cloud save for one game (null when none exists). */
-  async fetchGameSave(userId: string, gameId: string, options?: SupabaseRequestOptions) {
+  async fetchGameSave(
+    userId: string,
+    gameId: string,
+    options?: SupabaseRequestOptions
+  ): Promise<CloudSave | null> {
     const client = this.getClient(options);
-    const { data, error } = await client
-      .from('game_saves')
-      .select('payload, updated_at')
-      .eq('user_id', userId)
-      .eq('game_id', gameId)
-      .maybeSingle();
+    const read = (columns: string) =>
+      client
+        .from('game_saves')
+        .select(columns)
+        .eq('user_id', userId)
+        .eq('game_id', gameId)
+        .maybeSingle();
+
+    let { data, error } = await read('payload, updated_at, revision, write_id');
+    // 42703: no such column. 006 has not been applied.
+    if (error?.code === '42703') ({ data, error } = await read('payload, updated_at'));
 
     throwOnError(error, 'fetchGameSave');
-    return data;
+    return data as unknown as CloudSave | null;
+  }
+
+  /**
+   * Save, but only over the revision this copy was based on (0: none stored).
+   * Null when the database has no such function yet; use upsertGameSave then.
+   */
+  async saveGame(
+    gameId: string,
+    payload: Json,
+    write: { baseRevision: number; writeId: string; keepReplaced?: boolean },
+    options?: SupabaseRequestOptions
+  ): Promise<SaveGameResult | null> {
+    const { data, error } = await this.getClient(options).rpc('save_game', {
+      _game_id: gameId,
+      _payload: payload,
+      _base_revision: write.baseRevision,
+      _write_id: write.writeId,
+      _keep_replaced: write.keepReplaced ?? false,
+    });
+    if (error?.code === 'PGRST202' || error?.code === '42883') return null;
+    throwOnError(error, 'saveGame');
+
+    const answer = data as {
+      status?: string;
+      revision: number;
+      updatedAt: string;
+      writeId?: string | null;
+      payload?: Json;
+    } | null;
+    if (answer?.status === 'saved') {
+      return { status: 'saved', revision: answer.revision, updatedAt: answer.updatedAt };
+    }
+    if (answer?.status === 'conflict' && answer.payload !== undefined) {
+      return {
+        status: 'conflict',
+        server: {
+          payload: answer.payload,
+          updated_at: answer.updatedAt,
+          revision: answer.revision,
+          write_id: answer.writeId ?? null,
+        },
+      };
+    }
+    throw new Error('saveGame returned no result.');
   }
 
   /**
@@ -401,24 +483,34 @@ export class SupabaseArcadeService {
       throw new Error('Trusted progression requests require an access token.');
     }
 
-    const response = await fetch('/api/arcade/progression', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${options.accessToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const body = (await response.json().catch(() => null)) as
-      | { error?: string }
-      | null;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let response: Response;
+    let body: { error?: string; code?: string; cost?: number } | null;
+    try {
+      response = await fetch('/api/arcade/progression', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${options.accessToken}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      body = await response.json().catch(() => null);
+    } finally {
+      clearTimeout(timeout);
+    }
     if (!response.ok) {
       throw new TrustedProgressionRequestError(
         body?.error || `[Trusted progression] request failed with ${response.status}`,
-        response.status
+        response.status,
+        body?.code,
+        body?.cost
       );
     }
+    // An empty answer is not a confirmation: the caller must ask again.
+    if (!body) throw new Error('[Trusted progression] the answer was unreadable.');
 
     return body as TResponse;
   }
@@ -499,7 +591,7 @@ export class SupabaseArcadeService {
     );
   }
 
-  async unlockTierTrusted(tier: number, options?: SupabaseRequestOptions) {
+  async unlockTierTrusted(tier: number, options?: UnlockRequestOptions) {
     return this.postTrustedProgression<{
       balance: number;
       unlockedGames: string[];
@@ -509,12 +601,13 @@ export class SupabaseArcadeService {
       {
         action: 'unlock-tier',
         tier,
+        expectedCost: options?.expectedCost,
       },
       options
     );
   }
 
-  async unlockGameTrusted(gameId: string, options?: SupabaseRequestOptions) {
+  async unlockGameTrusted(gameId: string, options?: UnlockRequestOptions) {
     return this.postTrustedProgression<{
       balance: number;
       unlockedGames: string[];
@@ -524,6 +617,7 @@ export class SupabaseArcadeService {
       {
         action: 'unlock-game',
         gameId,
+        expectedCost: options?.expectedCost,
       },
       options
     );

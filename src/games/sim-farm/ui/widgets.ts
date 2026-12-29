@@ -124,13 +124,19 @@ export function paintPanel(ctx: Ctx, title: string, rect: Rect = PANEL): void {
 }
 
 export function closeButton(app: App, rect: Rect = PANEL): Widget {
-  return button(
-    'close',
-    { x: rect.x + rect.w - 96, y: rect.y + 4, w: 90, h: 90 },
-    { icon: toolIcon('close'), iconSize: 40 },
-    () => app.back(),
-    false
-  );
+  // A small face in the corner margin, with a finger-sized target around it.
+  const face: Rect = { x: rect.x + rect.w - 74, y: rect.y + 8, w: 66, h: 66 };
+  return {
+    x: rect.x + rect.w - 88,
+    y: rect.y,
+    w: 88,
+    h: 90,
+    ring: face,
+    id: 'close',
+    press: () => app.back(),
+    draw: (ctx, state) =>
+      paintButton(ctx, face, { icon: toolIcon('close'), iconSize: 32 }, state.held),
+  };
 }
 
 /** A row of tabs under the heading. */

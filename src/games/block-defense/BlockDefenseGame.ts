@@ -243,15 +243,15 @@ export class BlockDefenseGame extends BaseGame {
     this.extendedGameData = lifetimeMetrics(this.campaign.save);
   }
 
-  private settle(): void {
-    this.refreshScore();
-    this.campaign.bank();
+  /** The shell has a receipt by now, so what was owed can be cleared. */
+  protected onGameEnd(): void {
+    if (!this.tornDown) this.campaign.bank();
   }
 
   finishRun(): void {
     if (this.isRunning) {
       if (this.battle) this.campaign.checkpoint(this.battle.world);
-      this.settle();
+      this.refreshScore();
     }
     super.finishRun();
   }

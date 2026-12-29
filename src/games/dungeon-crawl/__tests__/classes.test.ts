@@ -190,11 +190,11 @@ describe('class-select flow (public metric contract)', () => {
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    held.add('Digit2'); // pick -> the bloodline page
+    held.add('Digit2').add('Space'); // pick -> the bloodline page
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60); // releasing arms the lineage digits
-    held.add('Digit1'); // forge a HUMAN (card 1)
+    held.add('Digit1').add('Space'); // forge a HUMAN (card 1)
     h.game.update(1 / 60);
     const picked = ALL_CLASS_IDS[1];
     const s = metrics(h);
@@ -212,11 +212,11 @@ describe('class-select flow (public metric contract)', () => {
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    held.add('Digit1');
+    held.add('Digit1').add('Space');
     h.game.update(1 / 60); // pick fighter -> the bloodline page
     held.clear();
     h.game.update(1 / 60); // releasing arms the lineage digits
-    held.add('Digit1');
+    held.add('Digit1').add('Space');
     h.game.update(1 / 60); // forge a HUMAN -> Lastlight
     held.clear();
     // v4 Wave B — abilities live in the depths; set out through the gate.
@@ -240,15 +240,16 @@ describe('class-select flow (public metric contract)', () => {
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    held.add('Digit3');
+    held.add('Digit3').add('Space');
     h.game.update(1 / 60); // pick -> the bloodline page
     held.clear();
     h.game.update(1 / 60); // releasing arms the lineage digits
-    held.add('Digit1');
+    held.add('Digit1').add('Space');
     h.game.update(1 / 60); // forge a HUMAN
     const picked = ALL_CLASS_IDS[2];
     expect(metrics(h)[`${picked}_depth`]).toBe(1);
     held.clear();
+    h.game.update(1 / 60); // the confirm comes up before the run is restarted
     h.game.restart?.();
     let s = metrics(h);
     // Back at the title page — no class is active yet.
@@ -261,7 +262,7 @@ describe('class-select flow (public metric contract)', () => {
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    held.add('Digit3');
+    held.add('Digit3').add('Space');
     h.game.update(1 / 60);
     s = metrics(h);
     expect(s[`${picked}_depth`]).toBe(1);

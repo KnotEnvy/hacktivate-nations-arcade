@@ -27,8 +27,7 @@ import {
 import { inside, type Choice, type Rect } from './rendering/ui';
 import { LevelSession, type SessionEvent } from './systems/level';
 import {
-    addToLeaderboard, LEVEL_COUNT, loadInventory, loadLeaderboard, loadProgress, loadStats,
-    saveInventory, saveProgress, saveStats, type LeaderboardEntry, type LifetimeStats, type Progress,
+    addToLeaderboard, cavernSave, LEVEL_COUNT, type LeaderboardEntry, type LifetimeStats, type Progress,
 } from './systems/persistence';
 import { Run, type BreakdownLine } from './systems/run';
 import { Cutscene } from './systems/story';
@@ -129,17 +128,18 @@ export class PlatformGame extends BaseGame {
     }
 
     protected onGameEnd(): void {
-        saveStats(this.stats);
+        this.saveAll();
         this.extendedGameData = this.run.metrics(this.stats);
         this.services?.audio?.stopMusic?.(1);
         this.track = null;
     }
 
     private load(): void {
-        this.stats = loadStats();
-        this.progress = loadProgress();
-        this.inventory = loadInventory();
-        this.board = loadLeaderboard();
+        const save = cavernSave.load();
+        this.stats = save.stats;
+        this.progress = save.progress;
+        this.inventory = save.inventory;
+        this.board = save.leaderboard;
     }
 
     private go(screen: Screen): void {
@@ -174,7 +174,7 @@ export class PlatformGame extends BaseGame {
     private newGame(): void {
         this.retryOffer = null;
         this.inventory = emptyInventory();
-        saveInventory(this.inventory);
+        this.saveAll();
         this.run = new Run(0);
         this.playScenes(INTRO_SCENES, () => this.startLevel(0));
     }
@@ -267,7 +267,7 @@ export class PlatformGame extends BaseGame {
         this.track = null;
         this.services?.audio?.stopMusic?.(1.5);
         if (timeUp) this.sound.play('die');
-        saveStats(this.stats);
+        this.saveAll();
         this.go('fall');
     }
 
@@ -294,9 +294,13 @@ export class PlatformGame extends BaseGame {
     }
 
     private saveAll(): void {
-        saveProgress(this.progress);
-        saveStats(this.stats);
-        saveInventory(this.inventory);
+        cavernSave.store({
+            version: 1,
+            stats: this.stats,
+            progress: this.progress,
+            inventory: this.inventory,
+            leaderboard: this.board,
+        });
     }
 
     /** Tell the achievement service what has been done so far, and say so. */
@@ -507,7 +511,7 @@ export class PlatformGame extends BaseGame {
         for (const event of events) {
             if (event.type === 'trapHit') this.lastHurtBy = 'trap';
             else if (event.type === 'combat' && event.event.type === 'hurt') this.lastHurtBy = 'guard';
-            else if (event.type === 'collect' && event.item.type.startsWith('item_')) saveInventory(this.inventory);
+            else if (event.type === 'collect' && event.item.type.startsWith('item_')) this.saveAll();
             else if (event.type === 'bossDown') this.report();
             else if (event.type === 'exit') this.finishLevel(session);
             else if (event.type === 'owl') this.takeOwl(session);
@@ -652,6 +656,7 @@ export class PlatformGame extends BaseGame {
             deaths: this.run.deaths,
             date: Date.now(),
         });
+        this.saveAll();
         this.sound.play('relic');
         entry.then();
     }

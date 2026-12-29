@@ -75,11 +75,11 @@ function startWithFighter(h: Harness): Set<string> {
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60); // pick fighter -> the bloodline page
   held.clear();
   h.game.update(1 / 60); // releasing arms the lineage digits
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60); // forge a HUMAN (card 1) -> town
   held.clear();
   h.game.update(1 / 60);
@@ -245,13 +245,13 @@ describe('the saga board page', () => {
     };
   }
 
-  test('Up/Down flips pages; confirm departs on the hero CURRENT chapter', () => {
+  test('Left/Right turns the page; confirm departs on the hero CURRENT chapter', () => {
     const town = new TownController();
     town.overlay = 'quests';
     const departed: QuestDef[] = [];
 
     // Flip to the saga page.
-    town.update(boardCtx(new Set(['ArrowDown']), departed, {}));
+    town.update(boardCtx(new Set(['ArrowRight']), departed, {}));
     expect(town.boardPage).toBe('sagas');
 
     // A fresh hero departs on chapter 1 of the first saga.
@@ -299,7 +299,7 @@ describe('saga flow through victory', () => {
     // level-up draft BEFORE Lastlight (designed: level up right at the gate)
     // — and no interlude replays for a re-told chapter.
     expect(game.state).toBe('levelUp');
-    held.add('Digit1');
+    held.add('Digit1').add('Space');
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);

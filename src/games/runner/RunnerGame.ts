@@ -315,9 +315,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
   // The title and the tutorial are not a run; death decides it.
   protected runPhase(): RunPhase {
-    const state = this.gameState;
-    if (state === 'menu' || state === 'tutorial') return 'menu';
-    if (state !== 'death-animation' && state !== 'stats-recap') return 'play';
+    if (this.gameState === 'menu' || this.gameState === 'tutorial') return 'menu';
+    if (this.gameState !== 'death-animation' && this.gameState !== 'stats-recap') return 'play';
     // Falling in the tutorial settles nothing: it was never a run.
     return this.hasPlayed() ? 'decided' : 'menu';
   }

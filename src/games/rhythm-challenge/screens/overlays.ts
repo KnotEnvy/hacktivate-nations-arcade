@@ -56,8 +56,8 @@ export interface StageNotices {
   still: boolean;
   /** Beats left in the count-in, or null once playing. */
   count: number | null;
-  /** Rewound after a pause. */
-  resuming: boolean;
+  /** Rewound after a pause: beats until the spot it stopped at, or null. */
+  resumingIn: number | null;
   hint: string | null;
   lastLoop: number | null;
 }
@@ -82,8 +82,18 @@ export function drawNotices(
       off: 6,
       align: 'center',
     });
-  } else if (n.resuming) {
+  } else if (n.resumingIn !== null) {
     slip(ctx, palette, 'PICK IT BACK UP', n.cx, 150, 30, 280);
+    // Counted along with the two ticks, smaller than the opening count.
+    if (n.resumingIn <= 2) {
+      headline(ctx, String(n.resumingIn), n.cx, 250, {
+        size: 76,
+        color: palette.over,
+        ghost: palette.inkA,
+        off: 4,
+        align: 'center',
+      });
+    }
   } else if (n.hint) {
     // At the very top, where nothing is close enough to need reading.
     slip(ctx, palette, n.hint, n.cx, 40, 20, 340);

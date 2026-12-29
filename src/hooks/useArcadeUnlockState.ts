@@ -1,5 +1,6 @@
 'use client';
 
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AchievementService } from '@/services/AchievementService';
 import { PLAYABLE_GAME_CATALOG, sanitizeUnlockedGameIds } from '@/lib/gameCatalog';
@@ -71,7 +72,7 @@ export function useArcadeUnlockState({
       unlocksRef.current = { tiers: normalizedTiers, games: normalizedGames };
       setUnlockedTiers(normalizedTiers);
       setUnlockedGames(normalizedGames);
-      localStorage.setItem(
+      writeDevice(
         UNLOCKS_STORAGE_KEY,
         JSON.stringify({ tiers: normalizedTiers, games: normalizedGames })
       );
@@ -86,7 +87,7 @@ export function useArcadeUnlockState({
   );
 
   useEffect(() => {
-    const savedUnlocks = localStorage.getItem(UNLOCKS_STORAGE_KEY);
+    const savedUnlocks = readDevice(UNLOCKS_STORAGE_KEY);
     if (savedUnlocks) {
       try {
         const parsed = JSON.parse(savedUnlocks) as {
@@ -105,7 +106,7 @@ export function useArcadeUnlockState({
       return;
     }
 
-    const legacyTiersRaw = localStorage.getItem(LEGACY_UNLOCKED_TIERS_KEY);
+    const legacyTiersRaw = readDevice(LEGACY_UNLOCKED_TIERS_KEY);
     if (!legacyTiersRaw) return;
 
     try {

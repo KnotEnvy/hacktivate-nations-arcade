@@ -11,6 +11,7 @@ import { getGameDefinition } from '@/games/definitions';
 import type { SoundName } from '@/services/AudioManager';
 import type { SessionOutcome } from '@/services/Analytics';
 import { GAME_CONFIG } from '@/lib/constants';
+import { announceRun } from '@/services/runReceipts';
 
 export abstract class BaseGame implements GameModule {
   protected canvas!: HTMLCanvasElement;
@@ -28,6 +29,11 @@ export abstract class BaseGame implements GameModule {
   private resultTaken = false;
   /** Set by a game whose outcome does not say how the run reads. */
   protected endingWords: RunEnding | null = null;
+  /**
+   * No receipt was kept for this end (torn down mid-run, or never played), so
+   * a game must not clear anything it still owes.
+   */
+  protected tornDown = false;
 
   protected score: number = 0;
   protected pickups: number = 0;
@@ -113,8 +119,7 @@ export abstract class BaseGame implements GameModule {
   getEnding(): RunEnding {
     if (!this.hasPlayed()) return 'quit';
     const own =
-      this.endingWords ??
-      getGameDefinition(this.manifest.id)?.ending?.(this);
+      this.endingWords ?? getGameDefinition(this.manifest.id)?.ending?.(this);
     if (own) return own;
     if (this.endGameOutcome === 'completed') return 'won';
     return this.endGameOutcome === 'abandoned' ? 'quit' : 'lost';
@@ -170,6 +175,7 @@ export abstract class BaseGame implements GameModule {
       // Leaving the cabinet is not a defeat: no game-over sting.
       this.endGameSound = null;
       this.endGameOutcome = 'abandoned';
+      this.tornDown = true;
       this.endGame();
     }
     this.onDestroy?.();
@@ -233,6 +239,7 @@ export abstract class BaseGame implements GameModule {
   }
 
   restart(): void {
+    this.tornDown = false;
     this.score = 0;
     this.pickups = 0;
     this.gameTime = 0;
@@ -267,12 +274,15 @@ export abstract class BaseGame implements GameModule {
 
     this.isRunning = false;
     const finalScore = this.getScore();
-
-    // Nothing was played: nothing to sound, pay or report.
+    // Nothing was played: nothing to sound, pay, report or keep a receipt for.
     if (!this.hasPlayed()) {
+      this.tornDown = true;
       this.onGameEnd?.(finalScore);
       return;
     }
+
+    // First of all: onGameEnd may clear what this run earned from the save.
+    if (!this.tornDown) announceRun(this.manifest.id, finalScore);
 
     // The end-of-run sound (see endGameSound).
     if (this.endGameSound) this.services?.audio?.playSound?.(this.endGameSound);
@@ -298,6 +308,8 @@ export abstract class BaseGame implements GameModule {
     );
 
     this.onGameEnd?.(finalScore);
+    // Many games add their achievement figures in onGameEnd.
+    if (!this.tornDown) announceRun(this.manifest.id, this.getScore());
   }
 
   protected renderUI(ctx: CanvasRenderingContext2D): void {

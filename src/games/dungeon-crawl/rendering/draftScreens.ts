@@ -17,7 +17,7 @@ export interface RosterLine {
   lineage?: string;
 }
 
-const PICK_KEYS = 'LEFT/RIGHT choose · SPACE takes it · 1-4';
+const PICK_KEYS = 'UP/DOWN choose · SPACE takes it · 1-4';
 
 export function renderClassSelect(
   ctx: CanvasRenderingContext2D,
@@ -75,7 +75,7 @@ export function renderLineageSelect(
   };
   drawChoiceScreen(ctx, hits, {
     title: 'CHOOSE YOUR BLOODLINE',
-    keys: `A ${className} is about to be forged · 1-4`,
+    keys: `UP/DOWN choose · SPACE forges your ${className} · 1-4`,
     touch: `A ${className} is about to be forged`,
     rows: ids.map(id => ({
       name: LINEAGES[id].name,
@@ -122,7 +122,7 @@ export function renderBoonDraft(
   const def = pickDef(chosen);
   drawChoiceScreen(ctx, hits, {
     title: `LEVEL ${newLevel}!`,
-    keys: 'Choose your training · LEFT/RIGHT · SPACE',
+    keys: 'Choose your training · UP/DOWN · SPACE',
     touch: 'Choose your training, then TRAIN',
     rows: choices.map(pick => ({
       name: pickDef(pick).name,
@@ -158,7 +158,7 @@ export function renderRelicDraft(
   const owned = ownedCount(relic.id);
   drawChoiceScreen(ctx, hits, {
     title: 'CHOOSE A RELIC',
-    keys: 'Claim one, then descend · LEFT/RIGHT · SPACE',
+    keys: 'Claim one, then descend · UP/DOWN · SPACE',
     touch: 'Claim one, then descend',
     rows: choices.map(id => ({ name: RELICS[id].name, icon: RELICS[id].icon, color: RELICS[id].color })),
     selected,
