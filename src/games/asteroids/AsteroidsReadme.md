@@ -19,7 +19,8 @@ slowly. From sector 45 nothing levels off.
 
 Keep flying. From sector 4, sitting in one place, creeping, or holding a turn
 and spraying brings ringed saucers that fire a fan, one more each time. Turning
-for too long without letting go also jams the guns until you do.
+for too long without letting go also jams the guns until you do. Quick aiming
+left and right is fine.
 
 Saucers: the drifter sprays, the hunter leads its shots and dodges, the thief
 carries off power-ups (shoot it to get them back).

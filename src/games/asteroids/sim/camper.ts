@@ -11,6 +11,8 @@ const SPIN_LIMIT = 4;
  * more than two thirds of the time ever builds up.
  */
 const UNWIND = 2;
+/** A swing back the other way is free this long, so quick aiming never jams. */
+const AIMING = 0.35;
 /** Jammed guns work again once the spin has unwound to this. */
 const CLEARED = 1;
 /** The share of its patience at which the ship is warned. */
@@ -31,6 +33,8 @@ export interface Watched {
 export class Camper {
   private still = 0;
   private spin = 0;
+  private swing = 0;
+  private way = 0;
   private locked = false;
   private x = 0;
   private y = 0;
@@ -40,6 +44,8 @@ export class Camper {
     this.y = y;
     this.still = 0;
     this.spin = 0;
+    this.swing = 0;
+    this.way = 0;
     this.locked = false;
   }
 
@@ -58,13 +64,18 @@ export class Camper {
   }
 
   /**
-   * `turning` is whether a turn key is held. True on the step the
+   * `turn` is the way it is turning: -1, 0 or 1. True on the step the
    * patience runs out, or the guns jam.
    */
-  update(ship: Watched, turning: boolean, dt: number, limit: number): boolean {
-    this.spin = turning
-      ? Math.min(SPIN_LIMIT, this.spin + dt)
-      : Math.max(0, this.spin - dt * UNWIND);
+  update(ship: Watched, turn: number, dt: number, limit: number): boolean {
+    if (turn !== 0) {
+      if (turn !== this.way) this.swing = 0;
+      this.way = turn;
+      this.swing += dt;
+      if (this.swing > AIMING) this.spin = Math.min(SPIN_LIMIT, this.spin + dt);
+    } else {
+      this.spin = Math.max(0, this.spin - dt * UNWIND);
+    }
     const jamming = !this.locked && this.spin >= SPIN_LIMIT;
     if (jamming) this.locked = true;
     else if (this.spin <= CLEARED) this.locked = false;

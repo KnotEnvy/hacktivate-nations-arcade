@@ -550,8 +550,8 @@ export class World {
     const p = this.ship;
     if (this.wave < 4 || !p.alive) return;
     const threat = threatFor(this.wave);
-    const turning = c.left !== c.right;
-    if (!this.camper.update(p, turning, dt, threat.campLimit)) return;
+    const turn = Number(c.right) - Number(c.left);
+    if (!this.camper.update(p, turn, dt, threat.campLimit)) return;
     // every repeat offence brings one more
     this.found = Math.min(3, this.found + 1);
     const kind = threat.lap || this.found > 1 ? 'hunter' : 'drifter';

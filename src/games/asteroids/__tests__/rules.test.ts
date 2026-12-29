@@ -234,6 +234,18 @@ describe('asteroids pressure', () => {
     expect(world.jammed).toBe(true);
   });
 
+  test('quick aiming left and right never jams the guns', () => {
+    const world = newWorld();
+    world.startWave(5);
+    world.deploy();
+    for (let i = 0; i < 60 * 20; i++) {
+      const right = i % 36 < 18;
+      world.ship.invulnerable = 1;
+      world.step(1 / 60, { ...IDLE, right, left: !right, fire: true });
+      expect(world.jammed).toBe(false);
+    }
+  });
+
   test('a deflector save costs the chain and recharges slower later', () => {
     const recharge = (wave: number) => {
       const world = newWorld();
