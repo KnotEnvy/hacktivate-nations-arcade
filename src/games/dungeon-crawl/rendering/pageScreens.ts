@@ -80,12 +80,12 @@ export function renderTitle(
   });
   if (!hits.touch) {
     label(ctx, 'move WASD · sword SPACE · dagger X · dash SHIFT', 400, 478, {
-      size: 18,
+      size: 20,
       align: 'center',
       color: PALETTE.textDim,
     });
     label(ctx, 'ability Q · spell V · use E · pack I · sheet TAB', 400, 504, {
-      size: 18,
+      size: 20,
       align: 'center',
       color: PALETTE.textDim,
     });
@@ -135,13 +135,13 @@ export function renderVictory(
   if (ledger.dupeGold > 0) y = ledgerRow(ctx, 'DUPLICATES SOLD', `+${ledger.dupeGold}g`, y);
   if (ledger.veiledNames.length > 0) {
     y = paragraph(ctx, `THE VEILS LIFT: ${ledger.veiledNames.join(', ')}`, 130, y, 540, {
-      size: 18,
+      size: 20,
       maxLines: 2,
     });
   }
   if (ledger.curseName) {
     paragraph(ctx, `${ledger.curseName} clings. The temple can lift it.`, 130, y + 4, 540, {
-      size: 18,
+      size: 20,
       color: '#ff8a8a',
       maxLines: 2,
     });
@@ -223,7 +223,7 @@ export function renderRecap(ctx: CanvasRenderingContext2D, hits: UiHits, recap: 
   if (stats.veiledNames.length > 0) notes.push([`The veils lift: ${stats.veiledNames.join(', ')}`, PALETTE.textWarm]);
   for (const [text, color] of notes) {
     if (y > 478) break;
-    y = paragraph(ctx, text, 400, y, 660, { size: 18, align: 'center', color, maxLines: 1 });
+    y = paragraph(ctx, text, 400, y, 660, { size: 20, align: 'center', color, maxLines: 1 });
   }
 
   if (recap.timer > OVERLAY.RECAP_INPUT_LOCKOUT) {

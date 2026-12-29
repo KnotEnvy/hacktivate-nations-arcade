@@ -73,8 +73,9 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { playCue } from './audio/sfx';
 import { UiHits } from './ui/hits';
 import { InputBuffer } from './systems/InputBuffer';
+import { worldZoom } from './ui/draw';
 import { keepTabOnGame, TapInput } from './ui/tapInput';
-import { renderDarkness } from './rendering/lights';
+import { emitTorchEmbers, renderDarkness } from './rendering/lights';
 import { TileRenderer } from './rendering/TileRenderer';
 
 type GameState = ScreenState;
@@ -121,6 +122,7 @@ export class DungeonCrawlGame extends BaseGame {
   private hits = new UiHits();
   private pad = new TapInput(() => this.services?.input);
   private sheetPage = 0;
+  private zoom = 1;
   private buffer = new InputBuffer();
   private releaseTab: (() => void) | null = null;
   private camX = 0;
@@ -960,7 +962,7 @@ export class DungeonCrawlGame extends BaseGame {
       this.player.y,
       Lighting.playerTorchRadius(this.player.torchBonus()),
     );
-    this.emitTorchEmbers();
+    emitTorchEmbers(this.plan.torches, this.player, this.biome, this.particles);
   }
 
   /** Set out from the gate (thin delegate — QuestDirector owns the flow). */
@@ -1148,7 +1150,7 @@ export class DungeonCrawlGame extends BaseGame {
       this.player.y,
       Lighting.playerTorchRadius(this.player.torchBonus()),
     );
-    this.emitTorchEmbers();
+    emitTorchEmbers(this.plan.torches, this.player, this.biome, this.particles);
     this.updateMusicIntensity();
   }
 
@@ -1497,22 +1499,13 @@ export class DungeonCrawlGame extends BaseGame {
   private updateCamera(): void {
     const worldW = this.map.cols * TILE;
     const worldH = this.map.rows * TILE;
-    this.camX = Math.max(0, Math.min(worldW - VIEW.WIDTH, this.player.x - VIEW.WIDTH / 2));
-    this.camY = Math.max(0, Math.min(worldH - VIEW.HEIGHT, this.player.y - VIEW.HEIGHT / 2));
-    if (worldW <= VIEW.WIDTH) this.camX = (worldW - VIEW.WIDTH) / 2;
-    if (worldH <= VIEW.HEIGHT) this.camY = (worldH - VIEW.HEIGHT) / 2;
-  }
-
-  private emitTorchEmbers(): void {
-    for (const torch of this.plan.torches) {
-      const x = torch.tx * TILE + TILE / 2;
-      const y = torch.ty * TILE + TILE / 2;
-      if (Math.abs(x - this.player.x) > VIEW.WIDTH / 2 + TILE) continue;
-      if (Math.abs(y - this.player.y) > VIEW.HEIGHT / 2 + TILE) continue;
-      if (Math.random() < 0.02) {
-        this.particles.ember(x, y - 6, Math.random() < 0.5 ? this.biome.flameOuter : this.biome.flameInner);
-      }
-    }
+    this.zoom = worldZoom(this.canvas, this.hits.touch);
+    const w = VIEW.WIDTH / this.zoom;
+    const h = VIEW.HEIGHT / this.zoom;
+    this.camX = Math.max(0, Math.min(worldW - w, this.player.x - w / 2));
+    this.camY = Math.max(0, Math.min(worldH - h, this.player.y - h / 2));
+    if (worldW <= w) this.camX = (worldW - w) / 2;
+    if (worldH <= h) this.camY = (worldH - h) / 2;
   }
 
   private updateMusicIntensity(): void {
@@ -1605,16 +1598,22 @@ export class DungeonCrawlGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const offset = this.shake.getOffset();
+    const zoom = this.zoom;
     ctx.save();
-    ctx.translate(Math.round(-this.camX + offset.x), Math.round(-this.camY + offset.y));
+    ctx.scale(zoom, zoom);
+    // Whole screen pixels, so tiles never show seams.
+    ctx.translate(
+      Math.round((offset.x - this.camX) * zoom) / zoom,
+      Math.round((offset.y - this.camY) * zoom) / zoom,
+    );
 
     this.tiles.renderTiles(
       ctx,
       this.map,
       this.camX,
       this.camY,
-      VIEW.WIDTH,
-      VIEW.HEIGHT,
+      VIEW.WIDTH / zoom,
+      VIEW.HEIGHT / zoom,
       this.gameTime,
       this.stairsLocked,
       this.biome,
@@ -1660,6 +1659,8 @@ export class DungeonCrawlGame extends BaseGame {
 
     // Darkness + torchlight (screen space) — assembly AND composite live in
     // rendering/lights.ts; the orchestrator only says what is on screen.
+    ctx.save();
+    ctx.scale(zoom, zoom);
     renderDarkness(ctx, this.lighting, {
       player: this.player,
       torches: this.plan.torches,
@@ -1672,12 +1673,13 @@ export class DungeonCrawlGame extends BaseGame {
       flashLights: this.juice.lights(),
       camX: this.camX - offset.x,
       camY: this.camY - offset.y,
-      width: VIEW.WIDTH,
-      height: VIEW.HEIGHT,
+      width: VIEW.WIDTH / zoom,
+      height: VIEW.HEIGHT / zoom,
       floor: this.floor,
       darkness: this.biome.darkness, // a plane is lit by what it IS
       tint: { shade: this.biome.shade ?? '4, 2, 8', glow: this.biome.flameOuter },
     });
+    ctx.restore();
   }
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {

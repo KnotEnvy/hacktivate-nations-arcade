@@ -65,7 +65,7 @@ export function header(
     const width = ctx.measureText?.(`${gold}`)?.width ?? 48;
     drawIcon(ctx, 'coin', 766 - width - 18, 45, 22, PALETTE.gold);
   }
-  label(ctx, help, 32, 86, { size: 18, color: PALETTE.textDim });
+  label(ctx, help, 32, 86, { size: 20, color: PALETTE.textDim });
 }
 
 export function tabStrip(
@@ -127,14 +127,14 @@ export function drawList(
     drawIcon(ctx, row.icon, x + 24, mid, 24, row.color);
     const textX = x + 46;
     const color = on ? PALETTE.textWarm : '#d3bfa0';
-    let lines = wrap(ctx, row.name, w - 54, 19, true);
+    let lines = wrap(ctx, row.name, w - 54, 20, true);
     if (row.tag !== undefined && lines.length === 1) {
-      label(ctx, lines[0], textX, mid - 3, { size: 19, bold: true, color });
-      label(ctx, row.tag, textX, mid + 19, { size: 17, color: row.tagColor ?? PALETTE.textDim });
+      label(ctx, lines[0], textX, mid - 3, { size: 20, bold: true, color });
+      label(ctx, row.tag, textX, mid + 19, { size: 20, color: row.tagColor ?? PALETTE.textDim });
     } else {
       lines = lines.slice(0, 2);
       const start = mid + 7 - (lines.length - 1) * 11;
-      lines.forEach((line, n) => label(ctx, line, textX, start + n * 22, { size: 19, bold: true, color }));
+      lines.forEach((line, n) => label(ctx, line, textX, start + n * 22, { size: 20, bold: true, color }));
     }
     hits.add(x, y, w, rowH, { kind: 'select', index: i });
   }

@@ -122,7 +122,7 @@ export class HudRenderer {
       let x = 14;
       for (const [buff, remaining] of s.buffs) {
         bar(ctx, x, y, 48, 9, remaining / PICKUPS.POTION_DURATION, BUFF_COLORS[buff]);
-        label(ctx, buff.toUpperCase(), x, y + 25, { size: 18, color: BUFF_COLORS[buff] });
+        label(ctx, buff.toUpperCase(), x, y + 25, { size: 20, color: BUFF_COLORS[buff] });
         x += 96;
       }
       y += 34;
@@ -133,7 +133,7 @@ export class HudRenderer {
         const known = count - s.veiledRelics.filter(v => v === id).length;
         if (known <= 0) continue;
         drawIcon(ctx, RELICS[id].icon, x, y + 9, 18, RELICS[id].color);
-        if (known > 1) label(ctx, `${known}`, x + 9, y + 16, { size: 18, bold: true });
+        if (known > 1) label(ctx, `${known}`, x + 9, y + 16, { size: 20, bold: true });
         x += known > 1 ? 36 : 25;
         if (x > 260) {
           x = 22;
@@ -209,7 +209,7 @@ export class HudRenderer {
       if (!hits.touch) {
         label(ctx, slot.key, x + size / 2, y + size - 5, { size: 14, bold: true, align: 'center' });
       }
-      if (slot.badge) label(ctx, slot.badge, x + size - 5, y + 17, { size: 18, bold: true, align: 'right' });
+      if (slot.badge) label(ctx, slot.badge, x + size - 5, y + 17, { size: 20, bold: true, align: 'right' });
       hits.add(x, y - 6, size, size + 14, { kind: 'key', code: slot.code });
       x += size + SLOT.gap;
     }
