@@ -44,6 +44,7 @@ export interface ScreenView {
   activeSpell: SpellId | null;
   score: number;
   gameTime: number;
+  over: boolean;
 }
 
 export function renderStateScreen(ctx: CanvasRenderingContext2D, hits: UiHits, view: ScreenView): void {
@@ -55,12 +56,12 @@ export function renderStateScreen(ctx: CanvasRenderingContext2D, hits: UiHits, v
       break;
     case 'victory':
       if (quests.activeQuest && quests.victoryLedger) {
-        renderVictory(ctx, hits, quests.activeQuest.name, quests.victoryLedger, quests.victoryTimer);
+        renderVictory(ctx, hits, quests.activeQuest.name, quests.victoryLedger, quests.victoryTimer, view.over);
       }
       break;
     case 'interlude':
       if (quests.pendingInterlude) {
-        renderInterlude(ctx, hits, quests.pendingInterlude, quests.interludeTimer);
+        renderInterlude(ctx, hits, quests.pendingInterlude, quests.interludeTimer, view.over);
       }
       break;
     case 'sheet':
@@ -135,6 +136,7 @@ export function renderStateScreen(ctx: CanvasRenderingContext2D, hits: UiHits, v
           retired: recap.retired,
           hasHero: progression.hasCharacter(),
           retireHold: recap.retireHold,
+          over: view.over,
         });
       }
       break;

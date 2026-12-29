@@ -1601,6 +1601,12 @@ export class DungeonCrawlGame extends BaseGame {
 
   // ------------------------------------------------------------ render
 
+  /** The finished page is drawn once more, without what can no longer be pressed. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+    this.onRenderUI(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const offset = this.shake.getOffset();
     const zoom = WORLD_ZOOM;
@@ -1803,6 +1809,7 @@ export class DungeonCrawlGame extends BaseGame {
       activeSpell: this.activeSpell(),
       score: this.score,
       gameTime: this.gameTime,
+      over: this.isGameOver(),
     });
   }
 }
