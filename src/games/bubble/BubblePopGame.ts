@@ -1,33 +1,59 @@
-// ===== src/games/bubble/BubblePopGame.ts =====
+// Bubble Pop: blow soap bubbles up into the tank, match three to pop them and
+// let whatever was hanging from them fall, before the press reaches the line.
 
 import { BaseGame } from '@/games/shared/BaseGame';
-import { GameManifest, GameScore } from '@/lib/types';
+import { flashAlpha, HitStop, Shake } from '@/games/shared/fx/juice';
+import { PressTracker } from '@/games/shared/input/PressTracker';
+import { GameSave } from '@/games/shared/save/GameSave';
+import type { GameManifest, GameScore } from '@/lib/types';
+import { SFX } from './audio/sfx';
+import { LEVELS } from './content/levels';
+import { angleTo, clampAngle, trace } from './core/aim';
+import type { Special } from './core/board';
+import { cellY, LAUNCH_X, LAUNCH_Y } from './core/geometry';
+import {
+  BubbleRun,
+  FEVER_MULTIPLIERS,
+  FEVER_NAMES,
+  type RunEvent,
+} from './core/run';
+import { BubbleArt, TINTS } from './render/bubbles';
+import { Effects } from './render/effects';
+import {
+  drawBoard,
+  drawFlight,
+  drawForecast,
+  drawLoose,
+  drawPreview,
+  preview,
+  type Jolt,
+  type Preview,
+} from './render/field';
+import { drawHud, drawMap, drawReport, mapNodeAt } from './render/hud';
+import {
+  drawBolt,
+  drawClearCard,
+  drawLauncher,
+  SPECIAL_INFO,
+} from './render/launcher';
+import type { Ctx } from './render/kit';
+import { DISH, Scene } from './render/scene';
+import { parseSave, withClear, type BubbleSave } from './state/progress';
 
-// Entities
-import { Bubble, PowerUpType, BUBBLE_COLORS } from './entities/Bubble';
-import { Shooter } from './entities/Shooter';
+const LEFT_KEYS = ['ArrowLeft', 'KeyA'] as const;
+const RIGHT_KEYS = ['ArrowRight', 'KeyD'] as const;
+const FIRE_KEYS = ['Space', 'ArrowUp', 'KeyW', 'Enter'] as const;
+const SWAP_KEYS = ['ArrowDown', 'KeyS', 'KeyX'] as const;
+const FINE_KEYS = ['ShiftLeft', 'ShiftRight'] as const;
+const KEYS = [
+  ...LEFT_KEYS,
+  ...RIGHT_KEYS,
+  ...FIRE_KEYS,
+  ...SWAP_KEYS,
+  ...FINE_KEYS,
+];
 
-// Systems
-import { BubbleGrid, MatchResult } from './systems/BubbleGrid';
-import { ParticleSystem } from './systems/ParticleSystem';
-import { ScreenShake } from './systems/ScreenShake';
-import { ComboSystem } from './systems/ComboSystem';
-import { FeverSystem } from './systems/FeverSystem';
-import { BackgroundSystem } from './systems/BackgroundSystem';
-
-type GameState = 'ready' | 'playing' | 'shooting' | 'processing' | 'game-over' | 'victory' | 'stats-recap';
-
-interface GameStats {
-  bubblesPopped: number;
-  cascadePops: number;
-  powerUpsUsed: number;
-  shotsTotal: number;
-  shotsHit: number;
-  maxCombo: number;
-  maxChain: number;
-  maxFever: number;
-  perfectClears: number;
-}
+type Screen = 'map' | 'play';
 
 export class BubblePopGame extends BaseGame {
   manifest: GameManifest = {
@@ -35,1073 +61,518 @@ export class BubblePopGame extends BaseGame {
     title: 'Bubble Pop',
     thumbnail: '/games/bubble/bubble-thumb.svg',
     inputSchema: ['keyboard', 'touch'],
-    assetBudgetKB: 50,
+    assetBudgetKB: 80,
     tier: 1,
-    description: 'Pop bubbles by matching 3 or more! Chain combos and use power-ups to clear the board!'
+    description:
+      'Blow soap bubbles into the tank, match three and drop the rest.',
   };
 
-  // Core systems
-  private grid!: BubbleGrid;
-  private shooter!: Shooter;
-  private particles!: ParticleSystem;
-  private screenShake!: ScreenShake;
-  private comboSystem!: ComboSystem;
-  private feverSystem!: FeverSystem;
-  private backgroundSystem!: BackgroundSystem;
+  private screen: Screen = 'play';
+  private run!: BubbleRun;
+  private readonly store = new GameSave<BubbleSave>('bubble', parseSave);
+  private save: BubbleSave = parseSave(null);
+  private selected = 0;
+  private lastTank: number | null = null;
+  private best = 0;
+  private newBest = false;
 
-  // Game state
-  private gameState: GameState = 'ready';
-  private readyTimer: number = 2;
+  private readonly press = new PressTracker();
+  private armed = false;
+  private coarse = false;
+  private angle = -Math.PI / 2;
+  private turning = 0;
+  private mouse = { x: -1, y: -1 };
+  private dragging = false;
 
-  // Grid configuration
-  private readonly GRID_COLS = 10;
-  private readonly GRID_ROWS = 15;
-  private readonly BUBBLE_SIZE = 38;
-  private gridOffsetX: number = 0;
-  private gridOffsetY: number = 50;
+  private art!: BubbleArt;
+  private scene!: Scene;
+  private readonly fx = new Effects();
+  private readonly shake = new Shake(10, 0.012, 2.2);
+  private readonly hitStop = new HitStop();
+  private jolt: Jolt | null = null;
+  private plan: Preview | null = null;
+  private planKey = '';
 
-  // Progressive difficulty
-  private ceilingDescentTimer: number = 0;
-  private ceilingDescentInterval: number = 30; // seconds between descent
-  private ceilingDescentSpeed: number = 1; // multiplier
-  private isFrozen: boolean = false;
-  private freezeTimer: number = 0;
-  private readonly FREEZE_DURATION = 10;
-
-  // Danger zone
-  private readonly DANGER_LINE_Y = 450;
-
-  // Stats
-  private stats: GameStats = {
-    bubblesPopped: 0,
-    cascadePops: 0,
-    powerUpsUsed: 0,
-    shotsTotal: 0,
-    shotsHit: 0,
-    maxCombo: 0,
-    maxChain: 0,
-    maxFever: 0,
-    perfectClears: 0,
-  };
-
-  // Input state
-  private lastMouseX: number = 0;
-  private lastMouseY: number = 0;
-  private isAiming: boolean = false;
-
-  // Power-up spawn tracking
-  private shotsSincePowerUp: number = 0;
-  private readonly POWERUP_SPAWN_INTERVAL = 8;
-
-  // Processing state
-  private processingDelay: number = 0;
-
-  // Stats recap
-  private recapTimer: number = 0;
-  private showingRecap: boolean = false;
-
-  // Score popups
-  private scorePopups: { x: number; y: number; score: number; life: number; maxLife: number }[] = [];
-
-  // Ambient particle timer
-  private ambientTimer: number = 0;
-
-  // Last fever level for pulse effects
-  private lastFeverLevel: number = 0;
+  private clock = 0;
+  private shownDrop = 0;
+  private shownScore = 0;
+  private flash = 0;
+  private kick = 0;
+  private swapAge = 9;
+  private clearAge = 0;
+  private bolt: { y: number; life: number } | null = null;
+  private lastClear: { stars: number; bonus: number; shots: number } | null =
+    null;
 
   protected onInit(): void {
-    // Calculate grid offset to center it
-    this.gridOffsetX = (this.canvas.width - this.GRID_COLS * this.BUBBLE_SIZE) / 2;
-
-    // Initialize systems
-    this.grid = new BubbleGrid({
-      cols: this.GRID_COLS,
-      rows: this.GRID_ROWS,
-      bubbleSize: this.BUBBLE_SIZE,
-      offsetX: this.gridOffsetX,
-      offsetY: this.gridOffsetY,
-    });
-
-    this.shooter = new Shooter({
-      x: this.canvas.width / 2,
-      y: this.canvas.height - 60,
-      canvasWidth: this.canvas.width,
-      canvasHeight: this.canvas.height,
-    });
-
-    this.particles = new ParticleSystem();
-    this.screenShake = new ScreenShake();
-    this.comboSystem = new ComboSystem();
-    this.feverSystem = new FeverSystem();
-    this.backgroundSystem = new BackgroundSystem(this.canvas.width, this.canvas.height);
-
-    // Fill initial bubbles (5 rows)
-    this.grid.fillInitialBubbles(5);
-
-    // Load initial bubbles for shooter
-    this.loadNextBubbles();
-
-    this.gameState = 'ready';
+    this.renderBaseHud = false;
+    this.endGameSound = null;
+    this.coarse =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(pointer: coarse)')?.matches === true;
+    this.art = new BubbleArt();
+    this.scene = new Scene();
+    this.begin();
   }
 
   protected onRestart(): void {
-    // Reset all systems
-    this.grid.reset();
-    this.grid.fillInitialBubbles(5);
-
-    this.particles.clear();
-    this.screenShake.stop();
-    this.comboSystem.reset();
-    this.feverSystem.reset();
-
-    // Reset state
-    this.gameState = 'ready';
-    this.readyTimer = 2;
-    this.ceilingDescentTimer = 0;
-    this.ceilingDescentSpeed = 1;
-    this.isFrozen = false;
-    this.freezeTimer = 0;
-    this.shotsSincePowerUp = 0;
-    this.processingDelay = 0;
-    this.showingRecap = false;
-    this.recapTimer = 0;
-    this.scorePopups = [];
-    this.ambientTimer = 0;
-    this.lastFeverLevel = 0;
-
-    // Reset stats
-    this.stats = {
-      bubblesPopped: 0,
-      cascadePops: 0,
-      powerUpsUsed: 0,
-      shotsTotal: 0,
-      shotsHit: 0,
-      maxCombo: 0,
-      maxChain: 0,
-      maxFever: 0,
-      perfectClears: 0,
-    };
-
-    // Reload shooter
-    this.loadNextBubbles();
+    this.begin();
   }
 
-  private loadNextBubbles(): void {
-    // Load current bubble if empty
-    if (!this.shooter.currentBubble) {
-      const color = this.grid.getRandomAvailableColor();
-      const powerUp = this.shouldSpawnPowerUp() ? this.getRandomPowerUp() : undefined;
-      this.shooter.setCurrentBubble(color, powerUp);
-      if (powerUp) {
-        this.shotsSincePowerUp = 0;
-      }
-    }
-
-    // Load next bubble if empty
-    if (!this.shooter.nextBubble) {
-      const color = this.grid.getRandomAvailableColor();
-      this.shooter.setNextBubble(color);
-    }
+  protected onPause(): void {
+    // A drag that was interrupted must not fire when the game comes back.
+    this.armed = false;
+    this.dragging = false;
   }
 
-  private shouldSpawnPowerUp(): boolean {
-    this.shotsSincePowerUp++;
-    return this.shotsSincePowerUp >= this.POWERUP_SPAWN_INTERVAL && Math.random() < 0.4;
+  private begin(): void {
+    this.save = this.store.load();
+    this.best = this.save.best;
+    this.newBest = false;
+    this.selected =
+      this.lastTank ?? Math.min(this.save.unlocked, LEVELS.length);
+    this.endGameOutcome = 'died';
+    this.clock = 0;
+    this.newRun(this.selected);
+    // Someone who has never cleared a tank has nothing to choose between.
+    this.screen = this.save.unlocked > 0 ? 'map' : 'play';
   }
 
-  private getRandomPowerUp(): PowerUpType {
-    const types: PowerUpType[] = ['bomb', 'rainbow', 'lightning', 'freeze', 'star'];
-    const weights = [0.25, 0.2, 0.2, 0.2, 0.15];
-
-    const rand = Math.random();
-    let cumulative = 0;
-    for (let i = 0; i < types.length; i++) {
-      cumulative += weights[i];
-      if (rand < cumulative) {
-        return types[i];
-      }
-    }
-    return 'bomb';
+  private newRun(tank: number): void {
+    this.run = new BubbleRun(Math.floor(Math.random() * 0x7fffffff), tank);
+    this.fx.clear();
+    this.shake.reset();
+    this.hitStop.reset();
+    this.press.reset();
+    this.armed = false;
+    this.angle = -Math.PI / 2;
+    this.turning = 0;
+    this.mouse = { x: -1, y: -1 };
+    this.dragging = false;
+    this.jolt = null;
+    this.plan = null;
+    this.planKey = '';
+    this.shownDrop = 0;
+    this.shownScore = 0;
+    this.flash = 0;
+    this.kick = 0;
+    this.swapAge = 9;
+    this.bolt = null;
+    this.lastClear = null;
+    this.extendedGameData = this.run.metrics();
   }
+
+  private openTank(tank: number): void {
+    this.lastTank = tank;
+    this.newRun(tank);
+    this.screen = 'play';
+    this.sound('confirm');
+  }
+
+  // ----------------------------------------------------------------- update
 
   protected onUpdate(dt: number): void {
-    // Handle stats recap
-    if (this.showingRecap) {
-      this.updateRecap(dt);
-      return;
-    }
+    this.clock += dt;
+    this.press.update(this.services.input, KEYS, dt);
+    if (this.press.isTouch()) this.coarse = true;
+    if (!this.armed) {
+      // Whatever pressed Start, or picked a tank, must be let go first.
+      this.armed =
+        !this.press.pointerDown() && !KEYS.some(k => this.press.isDown(k));
+      this.mouse = this.services.input.getMousePosition();
+    } else if (this.screen === 'map') this.mapInput();
+    else this.playInput(dt);
 
-    // Update systems
-    this.particles.update(dt);
-    this.screenShake.update(dt);
-    this.backgroundSystem.update(dt);
-    this.updateScorePopups(dt);
+    if (this.screen !== 'play') return;
 
-    // Ambient particles (subtle background bubbles)
-    this.ambientTimer += dt;
-    if (this.ambientTimer > 0.8 && this.gameState === 'playing') {
-      this.ambientTimer = 0;
-      this.particles.createAmbientBubble(this.canvas.width, this.canvas.height);
-    }
-
-    // Fever level change pulse
-    const currentFeverLevel = this.feverSystem.getLevel();
-    if (currentFeverLevel > this.lastFeverLevel && currentFeverLevel > 0) {
-      this.particles.createFeverPulse(this.canvas.width, this.canvas.height, currentFeverLevel);
-      this.screenShake.shake(3 + currentFeverLevel, 0.15);
-    }
-    this.lastFeverLevel = currentFeverLevel;
-
-    // Danger zone warning - subtle continuous shake when critical
-    if (this.gameState === 'playing') {
-      const lowestY = this.grid.getLowestBubbleY();
-      const dangerZoneStart = this.DANGER_LINE_Y - 150;
-      const dangerLevel = Math.max(0, Math.min(1, (lowestY - dangerZoneStart) / 150));
-
-      if (dangerLevel > 0.7 && Math.sin(this.gameTime * 15) > 0.8) {
-        this.screenShake.shake(2 + dangerLevel * 3, 0.1);
-      }
-    }
-
-    // Handle ready countdown
-    if (this.gameState === 'ready') {
-      this.updateReady(dt);
-      return;
-    }
-
-    // Handle game over
-    if (this.gameState === 'game-over' || this.gameState === 'victory') {
-      // Wait for input
-      if (this.services.input.isActionPressed()) {
-        this.showingRecap = true;
-        this.recapTimer = 0;
-      }
-      return;
-    }
-
-    // Update game systems
-    this.comboSystem.update(dt);
-    this.feverSystem.update(dt);
-    this.grid.update(dt);
-    this.shooter.update(dt);
-
-    // Handle freeze
-    if (this.isFrozen) {
-      this.freezeTimer -= dt;
-      if (this.freezeTimer <= 0) {
-        this.isFrozen = false;
-      }
-    }
-
-    // Handle ceiling descent
-    if (!this.isFrozen && this.gameState === 'playing') {
-      this.ceilingDescentTimer += dt * this.ceilingDescentSpeed;
-      if (this.ceilingDescentTimer >= this.ceilingDescentInterval) {
-        this.ceilingDescentTimer = 0;
-        this.descendCeiling();
-      }
-    }
-
-    // Handle input
-    this.handleInput();
-
-    // Handle processing delay (after matches)
-    if (this.gameState === 'processing') {
-      this.processingDelay -= dt;
-      if (this.processingDelay <= 0) {
-        this.finishProcessing();
-      }
-      return;
-    }
-
-    // Handle shooting
-    if (this.gameState === 'shooting') {
-      this.updateShooting(dt);
-    }
-
-    // Check win/lose conditions
-    this.checkGameConditions();
+    const run = this.run;
+    const step = this.hitStop.filter(dt);
+    if (run.phase === 'over') run.tickOver(step);
+    else run.update(step);
+    this.consume();
+    this.updateShow(dt);
+    if (run.finished) this.endGame();
   }
 
-  private updateReady(dt: number): void {
-    this.readyTimer -= dt;
-
-    // Check for early start
-    if (this.services.input.isActionPressed() || this.readyTimer <= 0) {
-      this.gameState = 'playing';
-      this.services.audio.playSound('powerup');
+  private updateShow(dt: number): void {
+    const run = this.run;
+    this.fx.update(dt);
+    this.shake.update(dt);
+    this.flash = Math.max(0, this.flash - dt * 2.8);
+    this.kick = Math.max(0, this.kick - dt * 7);
+    this.swapAge += dt;
+    this.clearAge = run.phase === 'cleared' ? this.clearAge + dt : 0;
+    if (this.jolt) this.jolt.age += dt;
+    if (this.bolt) {
+      this.bolt.life -= dt;
+      if (this.bolt.life <= 0) this.bolt = null;
     }
+    this.shownDrop += (run.drop - this.shownDrop) * Math.min(1, dt * 11);
+    const gap = run.score - this.shownScore;
+    this.shownScore =
+      Math.abs(gap) < 5
+        ? run.score
+        : Math.round(this.shownScore + gap * Math.min(1, dt * 11));
+    this.score = run.score;
+    this.updatePlan();
   }
 
-  private updateRecap(dt: number): void {
-    this.recapTimer += dt;
-
-    // Continue to game over after input or timeout
-    if ((this.recapTimer > 1 && this.services.input.isActionPressed()) || this.recapTimer > 6) {
-      this.endGame();
+  private updatePlan(): void {
+    const run = this.run;
+    if (run.phase !== 'aim' && run.phase !== 'load') {
+      this.plan = null;
+      this.planKey = '';
+      return;
     }
+    const path = trace(run.board, this.angle, run.drop);
+    const end = path.path[path.path.length - 1];
+    const id = [
+      this.angle.toFixed(3),
+      path.cell.r,
+      path.cell.c,
+      Math.round(end.x),
+      run.current,
+      run.stats.shots,
+      run.drop,
+      run.levelIndex,
+    ].join();
+    if (id === this.planKey) return;
+    this.planKey = id;
+    this.plan = preview(run.board, run.current, path, run.drop);
   }
 
-  private handleInput(): void {
-    if (this.gameState !== 'playing') return;
-
-    // Touch/mouse input for aiming
-    const touches = this.services.input.getTouches?.() || [];
-    if (touches.length > 0) {
-      const touch = touches[0];
-      this.lastMouseX = touch.x;
-      this.lastMouseY = touch.y;
-      this.shooter.aimAt(touch.x, touch.y);
-      this.isAiming = true;
-    }
-
-    // Keyboard aiming
-    const leftPressed = this.services.input.isLeftPressed();
-    const rightPressed = this.services.input.isRightPressed();
-    if (leftPressed || rightPressed) {
-      this.shooter.aimWithKeys(leftPressed, rightPressed, 1 / 60);
-    }
-
-    // Swap bubbles with down
-    if (this.services.input.isDownPressed()) {
-      this.shooter.swapBubbles();
-      this.services.audio.playSound('click');
-    }
-
-    // Shooting
-    const shootPressed = this.services.input.isActionPressed() || this.services.input.isUpPressed();
-    if (shootPressed && this.shooter.isReadyToShoot()) {
-      this.shoot();
-    }
-  }
-
-  private shoot(): void {
-    const bubble = this.shooter.shoot();
-    if (!bubble) return;
-
-    this.gameState = 'shooting';
-    this.stats.shotsTotal++;
-    this.services.audio.playSound('jump');
-
-    // Trail particles
-    if (bubble.color) {
-      this.particles.createShootTrail(
-        this.shooter.x,
-        this.shooter.y,
-        BUBBLE_COLORS[bubble.color].primary
+  private mapInput(): void {
+    const move = this.press.anyJustPressed(LEFT_KEYS)
+      ? -1
+      : this.press.anyJustPressed(RIGHT_KEYS)
+        ? 1
+        : this.press.justPressed('ArrowUp')
+          ? -4
+          : this.press.anyJustPressed(['ArrowDown', 'KeyS'])
+            ? 4
+            : 0;
+    if (move) {
+      const next = Math.max(
+        0,
+        Math.min(this.save.unlocked, this.selected + move)
       );
+      if (next !== this.selected) {
+        this.selected = next;
+        this.sound('move');
+      }
+    }
+    if (this.press.anyJustPressed(['Space', 'Enter', 'KeyW'])) {
+      this.openTank(this.selected);
+      return;
+    }
+    if (this.press.pointerJustReleased()) {
+      const p = this.press.pointerPosition();
+      const node = mapNodeAt(p.x, p.y);
+      if (node !== null && node <= this.save.unlocked) this.openTank(node);
     }
   }
 
-  private updateShooting(dt: number): void {
-    void dt;
-    const bubble = this.shooter.getShootingBubble();
-    if (!bubble) {
-      this.gameState = 'playing';
-      return;
+  private playInput(dt: number): void {
+    const run = this.run;
+    const held = (codes: readonly string[]) =>
+      codes.some(code => this.press.isDown(code));
+    const turn = (held(RIGHT_KEYS) ? 1 : 0) - (held(LEFT_KEYS) ? 1 : 0);
+    if (turn) {
+      // A tap nudges; holding speeds up.
+      this.turning = Math.min(1, this.turning + dt / 0.55);
+      const speed = held(FINE_KEYS) ? 0.22 : 0.45 + this.turning ** 2 * 1.75;
+      this.angle = clampAngle(this.angle + turn * speed * dt);
+    } else this.turning = 0;
+
+    const mouse = this.services.input.getMousePosition();
+    const touch = this.press.isTouch();
+    if (
+      !touch &&
+      Math.hypot(mouse.x - this.mouse.x, mouse.y - this.mouse.y) > 1
+    ) {
+      this.angle = angleTo(mouse.x, mouse.y);
     }
+    this.mouse = mouse;
 
-    // Check if hit ceiling first
-    if (this.grid.isAtCeiling(bubble.y, bubble.radius)) {
-      const ceilingSnap = this.grid.findCeilingSnapPosition(bubble.x);
-      if (ceilingSnap) {
-        this.landBubble(bubble, ceilingSnap);
-        return;
-      }
-      // Fallback: calculate grid position directly
-      const gridX = Math.round((bubble.x - this.gridOffsetX - this.BUBBLE_SIZE / 2) / this.BUBBLE_SIZE);
-      const clampedGridX = Math.max(0, Math.min(this.GRID_COLS - 1, gridX));
-      this.landBubble(bubble, { gridX: clampedGridX, gridY: 0 });
-      return;
+    if (this.press.anyJustPressed(SWAP_KEYS) || this.press.rightJustPressed()) {
+      this.swap();
     }
+    if (this.press.anyJustPressed(FIRE_KEYS)) run.fire(this.angle);
 
-    // Check for collision with any bubble in the grid
-    const collision = this.grid.checkCollision(bubble.x, bubble.y, bubble.radius);
-
-    if (collision.collided && collision.snapPosition) {
-      this.landBubble(bubble, collision.snapPosition);
-      return;
+    const p = this.press.pointerPosition();
+    if (this.press.pointerJustPressed()) {
+      const onDish = Math.hypot(p.x - DISH.x, p.y - DISH.y) < DISH.r + 14;
+      const onWand = Math.hypot(p.x - LAUNCH_X, p.y - LAUNCH_Y) < 34;
+      if (onDish || onWand) this.swap();
+      else this.dragging = true;
     }
-
-    // Fallback: check original snap position method (for edge cases)
-    const snapPos = this.grid.findSnapPosition(bubble.x, bubble.y);
-    if (snapPos) {
-      const pos = this.grid.getScreenPosition(snapPos.gridX, snapPos.gridY);
-      const dist = Math.sqrt((bubble.x - pos.x) ** 2 + (bubble.y - pos.y) ** 2);
-
-      if (dist < this.BUBBLE_SIZE * 0.6) {
-        this.landBubble(bubble, snapPos);
-      }
-    }
-  }
-
-  private landBubble(bubble: Bubble, snapPos: { gridX: number; gridY: number }): void {
-    // Place bubble in grid
-    bubble.gridX = snapPos.gridX;
-    bubble.gridY = snapPos.gridY;
-
-    const result = this.grid.addBubble(bubble);
-    this.shooter.clearShootingBubble();
-
-    // Landing dust effect
-    const landPos = this.grid.getScreenPosition(snapPos.gridX, snapPos.gridY);
-    this.particles.createLandingDust(landPos.x, landPos.y);
-
-    // Handle power-up effects
-    if (result.powerUpTriggered) {
-      this.handlePowerUpEffect(result.powerUpTriggered, bubble);
-      this.stats.powerUpsUsed++;
-    }
-
-    // Handle matches
-    if (result.matches.length > 0) {
-      this.handleMatches(result);
-      this.stats.shotsHit++;
-
-      // Start processing delay for cascades
-      this.gameState = 'processing';
-      this.processingDelay = 0.4;
+    if (!this.dragging) return;
+    // Pulling below the wand calls the shot off.
+    const cancelled = p.y > LAUNCH_Y - 6;
+    if (this.press.pointerDown()) {
+      if (!cancelled) this.angle = angleTo(p.x, p.y);
     } else {
-      // No match - end combo chain
-      this.comboSystem.endShot();
-      this.gameState = 'playing';
-      this.loadNextBubbles();
-    }
-
-    this.services.audio.playSound('success');
-  }
-
-  private handleMatches(result: MatchResult): void {
-    const matchCount = result.matches.length;
-
-    // Add to fever
-    this.feverSystem.addPops(matchCount);
-
-    // Calculate score with multipliers
-    const comboResult = this.comboSystem.addPop(matchCount);
-    const feverMultiplier = this.feverSystem.getMultiplier();
-    const baseScore = matchCount * 100;
-    const totalScore = Math.floor(baseScore * comboResult.multiplier * feverMultiplier);
-
-    this.score += totalScore;
-    this.stats.bubblesPopped += matchCount;
-
-    // Update max stats
-    if (this.comboSystem.getCombo() > this.stats.maxCombo) {
-      this.stats.maxCombo = this.comboSystem.getCombo();
-    }
-    if (this.grid.getCurrentChain() > this.stats.maxChain) {
-      this.stats.maxChain = this.grid.getCurrentChain();
-    }
-    if (this.feverSystem.getMaxLevelReached() > this.stats.maxFever) {
-      this.stats.maxFever = this.feverSystem.getMaxLevelReached();
-    }
-
-    // Calculate center of matches for score popup
-    let centerX = 0, centerY = 0;
-    for (const bubble of result.matches) {
-      centerX += bubble.x;
-      centerY += bubble.y;
-    }
-    centerX /= matchCount;
-    centerY /= matchCount;
-
-    // Create score popup
-    this.addScorePopup(centerX, centerY, totalScore);
-    this.particles.createScorePopup(centerX, centerY, totalScore);
-
-    // Pop particles
-    for (const bubble of result.matches) {
-      if (bubble.color) {
-        this.particles.createBubblePop(bubble.x, bubble.y, bubble.color);
+      this.dragging = false;
+      if (!cancelled) {
+        this.angle = angleTo(p.x, p.y);
+        run.fire(this.angle);
       }
     }
+  }
 
-    // Screen effects based on combo
-    if (comboResult.isComboActive) {
-      this.screenShake.shake(this.comboSystem.getShakeIntensity(), 0.2);
-      this.particles.createComboFlash(
-        this.canvas.width,
-        this.canvas.height,
-        this.comboSystem.getCombo()
-      );
+  private swap(): void {
+    if (this.run.swap()) {
+      this.swapAge = 0;
+      this.planKey = '';
     }
+  }
 
-    // Big match bonus (5+ bubbles)
-    if (matchCount >= 5) {
-      this.particles.createPerfectShot(centerX, centerY);
-    }
+  // ----------------------------------------------------------------- events
 
-    // Cascade bonus
-    if (result.orphans.length > 0) {
-      const cascadeBonus = result.orphans.length * 50 * feverMultiplier;
-      this.score += Math.floor(cascadeBonus);
-      this.stats.cascadePops += result.orphans.length;
-      this.stats.bubblesPopped += result.orphans.length;
+  private sound(name: keyof typeof SFX, volume = 1, rate = 1, delay = 0): void {
+    const audio = this.services.audio;
+    audio.playSfx?.(SFX[name], {
+      volume,
+      rate: rate * (0.97 + Math.random() * 0.06),
+      when: delay ? (audio.getAudioTime?.() ?? 0) + delay : undefined,
+    });
+  }
 
-      for (const orphan of result.orphans) {
-        if (orphan.color) {
-          this.particles.createCascade(orphan.x, orphan.y, orphan.color);
+  private consume(): void {
+    const events = this.run.events;
+    if (!events.length) return;
+    for (const event of events) this.react(event);
+    events.length = 0;
+    this.extendedGameData = this.run.metrics();
+  }
+
+  private react(event: RunEvent): void {
+    const run = this.run;
+    switch (event.type) {
+      case 'level':
+        this.shownDrop = 0;
+        this.lastClear = null;
+        this.fx.announce(
+          run.level.name,
+          event.index < LEVELS.length
+            ? `Tank ${event.index + 1}: free every bubble`
+            : 'Endless water',
+          '#7fe0e8',
+          1.7
+        );
+        break;
+      case 'fire':
+        this.kick = 1;
+        this.sound('fire', 0.8);
+        break;
+      case 'bounce':
+        this.sound('bounce', 0.8);
+        this.fx.burst(event.x, event.y, '#bfe4ff');
+        break;
+      case 'stick':
+        this.sound('stick', 0.9);
+        this.jolt = { x: event.x, y: event.y, age: 0 };
+        break;
+      case 'pop':
+        if (event.order < 6) {
+          this.sound('pop', 0.8, 1 + Math.min(event.order, 8) * 0.05);
         }
-      }
-
-      // Add cascade score popup
-      if (result.orphans.length > 0) {
-        const cascadeCenter = result.orphans[Math.floor(result.orphans.length / 2)];
-        this.addScorePopup(cascadeCenter.x, cascadeCenter.y + 30, Math.floor(cascadeBonus));
-      }
-    }
-
-    this.services.audio.playSound('coin');
-  }
-
-  private addScorePopup(x: number, y: number, score: number): void {
-    this.scorePopups.push({
-      x,
-      y,
-      score,
-      life: 1.2,
-      maxLife: 1.2
-    });
-  }
-
-  private updateScorePopups(dt: number): void {
-    this.scorePopups = this.scorePopups.filter(popup => {
-      popup.life -= dt;
-      popup.y -= 40 * dt; // Float upward
-      return popup.life > 0;
-    });
-  }
-
-  private handlePowerUpEffect(type: PowerUpType, bubble: Bubble): void {
-    switch (type) {
-      case 'bomb':
-        this.particles.createBombExplosion(bubble.x, bubble.y);
-        this.screenShake.shake(15, 0.4);
-        this.services.audio.playSound('collision');
+        this.fx.burst(event.x, event.y, TINTS[event.kind].body);
         break;
-
-      case 'rainbow':
-        this.particles.createRainbowBurst(bubble.x, bubble.y);
-        this.services.audio.playSound('unlock');
+      case 'score':
+        this.scored(event);
         break;
-
-      case 'lightning':
-        this.particles.createLightningStrike(this.canvas.width / 2, bubble.y, this.canvas.width);
-        this.screenShake.shake(8, 0.3);
-        this.services.audio.playSound('powerup');
+      case 'splash':
+        if (event.order < 2) this.sound('splash', 0.55, 1 + event.order * 0.2);
+        this.fx.splash(event.x, TINTS[event.kind].body);
         break;
-
-      case 'freeze':
-        this.particles.createFreezeEffect(bubble.x, bubble.y);
-        this.isFrozen = true;
-        this.freezeTimer = this.FREEZE_DURATION;
-        this.services.audio.playSound('success');
+      case 'special':
+        this.special(event.special, event.x, event.y);
         break;
-
-      case 'star':
-        this.particles.createStarBurst(bubble.x, bubble.y);
-        this.services.audio.playSound('unlock');
+      case 'ready':
+        this.sound('ready');
+        this.fx.popup(
+          `${SPECIAL_INFO[event.special].name} NEXT`,
+          DISH.x - 40,
+          DISH.y - 46,
+          20,
+          '#ffe2a0'
+        );
+        break;
+      case 'fever':
+        this.sound('fever', 0.9, 1 + event.level * 0.06);
+        this.fx.popup(
+          `${FEVER_NAMES[event.level]} ×${FEVER_MULTIPLIERS[event.level]}`,
+          400,
+          250,
+          34,
+          '#ffb561'
+        );
+        break;
+      case 'idle':
+        this.sound('warn', 0.7);
+        this.fx.popup('Too slow: the press creeps', 400, 350, 21, '#ff9aa6');
+        break;
+      case 'warn':
+        this.sound('warn');
+        this.fx.popup('A miss drops the press', 400, 310, 21, '#ff9aa6');
+        break;
+      case 'ceiling':
+        this.sound('ceiling');
+        this.shake.add(0.55);
+        break;
+      case 'swap':
+        this.sound('swap', 0.8);
+        break;
+      case 'clear':
+        this.cleared(event);
+        break;
+      case 'over':
+        this.endGameOutcome = 'died';
+        this.sound('over');
+        this.shake.add(1);
+        this.fx.announce('OVER THE LINE', '', '#ff8c99', 1.8);
         break;
     }
   }
 
-  private finishProcessing(): void {
-    this.comboSystem.endShot();
-    this.gameState = 'playing';
-    this.loadNextBubbles();
-
-    // Check for perfect clear
-    if (this.grid.isEmpty()) {
-      this.stats.perfectClears++;
-      this.score += 5000;
-      this.particles.createVictory(this.canvas.width, this.canvas.height);
-      this.services.audio.playSound('unlock');
-
-      // Refill grid with fewer rows
-      this.grid.fillInitialBubbles(3);
-      this.ceilingDescentSpeed += 0.2; // Increase difficulty
+  private scored(event: Extract<RunEvent, { type: 'score' }>): void {
+    const total = event.popped + event.dropped;
+    this.jolt = { x: event.x, y: event.y, age: 0 };
+    this.fx.popup(
+      `+${event.points}`,
+      event.x,
+      event.y + 8,
+      total > 7 ? 30 : 23
+    );
+    this.shake.add(Math.min(0.6, total * 0.04));
+    if (total >= 7) {
+      this.hitStop.trigger(0.08);
+      this.flash = Math.min(1, total / 16);
+    }
+    if (event.dropped >= 10) {
+      this.fx.announce('CASCADE!', `${event.dropped} fell`, '#ffe2a0', 1.2);
+    } else if (event.dropped >= 4) {
+      this.fx.popup(`${event.dropped} DROPPED`, 400, 400, 28, '#7fe0e8');
     }
   }
 
-  private descendCeiling(): void {
-    this.grid.addRow();
-    this.particles.createCeilingWarning(this.canvas.width, this.gridOffsetY);
-    this.screenShake.shake(5, 0.2);
-    this.services.audio.playSound('click');
+  private special(type: Special, x: number, y: number): void {
+    this.sound(type);
+    this.shake.add(type === 'bomb' ? 0.8 : 0.45);
+    this.flash = 0.8;
+    const color = {
+      bomb: '#ff9b4a',
+      rainbow: '#ff9ff3',
+      lightning: '#ffe14d',
+      freeze: '#a8e6ff',
+      star: '#ffd23d',
+    }[type];
+    this.fx.sparks(x, y, color, type === 'bomb' ? 30 : 18);
+    if (type === 'lightning') this.bolt = { y, life: 0.3 };
+    this.fx.popup(SPECIAL_INFO[type].name, x, y - 54, 26, color);
   }
 
-  private checkGameConditions(): void {
-    // Check lose condition - bubbles reached danger line
-    const lowestY = this.grid.getLowestBubbleY();
-    if (lowestY >= this.DANGER_LINE_Y) {
-      this.gameState = 'game-over';
-      this.screenShake.shake(20, 0.5);
-      this.services.audio.playSound('collision');
+  private cleared(event: Extract<RunEvent, { type: 'clear' }>): void {
+    const tank = this.run.levelIndex;
+    this.lastClear = event;
+    this.endGameOutcome = 'completed';
+    this.save = withClear(this.save, tank, event.stars);
+    this.store.store(this.save);
+    this.lastTank = Math.min(tank + 1, LEVELS.length);
+    this.flash = 1;
+    this.sound('clear');
+    for (let i = 0; i < event.stars; i++) {
+      this.sound('star1', 0.9, 1 + i * 0.19, 0.5 + i * 0.3);
     }
-
-    // Check win condition - all bubbles cleared (handled in finishProcessing)
-  }
-
-  protected onRender(ctx: CanvasRenderingContext2D): void {
-    ctx.save();
-
-    // Apply screen shake
-    const shakeOffset = this.screenShake.getOffset();
-    ctx.translate(shakeOffset.x, shakeOffset.y);
-
-    // Background
-    this.backgroundSystem.render(ctx);
-
-    // Fever overlay
-    this.feverSystem.render(ctx, this.canvas.width, this.canvas.height);
-
-    // Game area
-    this.backgroundSystem.renderGameArea(ctx, this.gridOffsetY + this.grid.ceilingOffset);
-
-    // Danger zone indicator - calculate danger level based on lowest bubble
-    const lowestY = this.grid.getLowestBubbleY();
-    const dangerZoneStart = this.DANGER_LINE_Y - 150; // Start warning 150px above danger line
-    const dangerLevel = Math.max(0, Math.min(1, (lowestY - dangerZoneStart) / 150));
-    this.backgroundSystem.renderDangerZone(ctx, this.DANGER_LINE_Y, dangerLevel);
-
-    // Shooter area
-    this.backgroundSystem.renderShooterArea(ctx);
-
-    // Bubble grid
-    this.grid.render(ctx);
-
-    // Shooter
-    this.shooter.render(ctx);
-
-    // Particles
-    this.particles.render(ctx);
-
-    // Score popups
-    this.renderScorePopups(ctx);
-
-    ctx.restore();
-  }
-
-  private renderScorePopups(ctx: CanvasRenderingContext2D): void {
-    for (const popup of this.scorePopups) {
-      const progress = 1 - popup.life / popup.maxLife;
-      const alpha = popup.life / popup.maxLife;
-      const scale = 1 + progress * 0.3;
-
-      ctx.save();
-      ctx.translate(popup.x, popup.y);
-      ctx.scale(scale, scale);
-      ctx.globalAlpha = alpha;
-
-      // Score text with glow
-      const scoreText = `+${popup.score}`;
-      ctx.font = 'bold 20px Arial';
-      ctx.textAlign = 'center';
-
-      // Glow
-      ctx.shadowColor = popup.score >= 500 ? '#FBBF24' : popup.score >= 200 ? '#22C55E' : '#FFFFFF';
-      ctx.shadowBlur = 10;
-
-      // Outline
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 3;
-      ctx.strokeText(scoreText, 0, 0);
-
-      // Fill
-      ctx.fillStyle = popup.score >= 500 ? '#FBBF24' : popup.score >= 200 ? '#22C55E' : '#FFFFFF';
-      ctx.fillText(scoreText, 0, 0);
-
-      ctx.restore();
-    }
-  }
-
-  protected onRenderUI(ctx: CanvasRenderingContext2D): void {
-    // Stats recap screen
-    if (this.showingRecap) {
-      this.renderRecap(ctx);
-      return;
-    }
-
-    // Ready countdown
-    if (this.gameState === 'ready') {
-      this.renderReadyScreen(ctx);
-      return;
-    }
-
-    // Game over screen
-    if (this.gameState === 'game-over') {
-      this.renderGameOver(ctx);
-      return;
-    }
-
-    // Victory screen
-    if (this.gameState === 'victory') {
-      this.renderVictory(ctx);
-      return;
-    }
-
-    // Playing UI
-    this.renderPlayingUI(ctx);
-  }
-
-  private renderReadyScreen(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-    const cx = this.canvas.width / 2;
-    const cy = this.canvas.height / 2;
-    const time = this.gameTime;
-
-    // Animated decorative bubbles
-    const bubbleColors = ['#EF4444', '#3B82F6', '#22C55E', '#FBBF24', '#A855F7', '#F97316'];
     for (let i = 0; i < 6; i++) {
-      const angle = (time * 0.5 + i * Math.PI / 3);
-      const radius = 120 + Math.sin(time * 2 + i) * 10;
-      const bx = cx + Math.cos(angle) * radius;
-      const by = cy - 30 + Math.sin(angle) * radius * 0.4;
-      const size = 20 + Math.sin(time * 3 + i * 2) * 5;
-
-      ctx.save();
-      ctx.globalAlpha = 0.7;
-
-      // Bubble gradient
-      const gradient = ctx.createRadialGradient(bx - size * 0.3, by - size * 0.3, 0, bx, by, size);
-      gradient.addColorStop(0, '#FFFFFF');
-      gradient.addColorStop(0.3, bubbleColors[i]);
-      gradient.addColorStop(1, bubbleColors[i]);
-
-      ctx.fillStyle = gradient;
-      ctx.beginPath();
-      ctx.arc(bx, by, size, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Shine
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-      ctx.beginPath();
-      ctx.arc(bx - size * 0.25, by - size * 0.25, size * 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      this.fx.burst(180 + i * 88, 120 + (i % 2) * 120, '#7fe0e8');
     }
-
-    // Title with glow
-    ctx.save();
-    ctx.shadowColor = '#A855F7';
-    ctx.shadowBlur = 20;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 52px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('BUBBLE POP', cx, cy - 50);
-    ctx.restore();
-
-    // Subtitle
-    ctx.font = '20px Arial';
-    ctx.fillStyle = '#94A3B8';
-    ctx.fillText('Match 3+ bubbles to pop them!', cx, cy + 5);
-
-    // Countdown or start prompt
-    if (this.readyTimer > 0) {
-      const countdownScale = 1 + Math.sin(time * 10) * 0.1;
-      ctx.save();
-      ctx.translate(cx, cy + 70);
-      ctx.scale(countdownScale, countdownScale);
-      ctx.font = 'bold 48px Arial';
-      ctx.fillStyle = '#FBBF24';
-      ctx.shadowColor = '#FBBF24';
-      ctx.shadowBlur = 15;
-      ctx.fillText(`${Math.ceil(this.readyTimer)}`, 0, 0);
-      ctx.restore();
-    } else {
-      const pulseAlpha = 0.7 + Math.sin(time * 4) * 0.3;
-      ctx.globalAlpha = pulseAlpha;
-      ctx.font = 'bold 24px Arial';
-      ctx.fillStyle = '#22C55E';
-      ctx.fillText('Tap or Press SPACE to start!', cx, cy + 70);
-      ctx.globalAlpha = 1;
+    if (tank === LEVELS.length - 1) {
+      this.fx.announce('EVERY TANK CLEAR!', 'open water next', '#ffe2a0', 2.4);
     }
-
-    // Controls hint with icons
-    ctx.font = '14px Arial';
-    ctx.fillStyle = '#64748B';
-    ctx.fillText('🎮 Arrow Keys / Touch to aim', cx, this.canvas.height - 80);
-    ctx.fillText('🎯 Space / Tap to shoot  |  ⬇️ Swap bubbles', cx, this.canvas.height - 55);
-  }
-
-  private renderPlayingUI(ctx: CanvasRenderingContext2D): void {
-    // Combo display
-    this.comboSystem.renderComboUI(ctx, this.canvas.width / 2, 20);
-
-    // Fever meter
-    this.feverSystem.renderHUD(ctx, this.canvas.width - 130, this.getHudStartY(), 120);
-
-    // Freeze indicator
-    if (this.isFrozen) {
-      ctx.fillStyle = '#06B6D4';
-      ctx.font = 'bold 16px Arial';
-      ctx.textAlign = 'left';
-      ctx.fillText(`FREEZE: ${this.freezeTimer.toFixed(1)}s`, 20, this.getHudStartY() + 20);
-    }
-
-    // Ceiling descent warning
-    const timeToDescend = this.ceilingDescentInterval - this.ceilingDescentTimer;
-    if (timeToDescend <= 5 && !this.isFrozen) {
-      const urgency = 1 - (timeToDescend / 5); // 0 to 1 as time runs out
-      const pulse = Math.sin(this.gameTime * (10 + urgency * 10));
-      const pulseScale = 1 + pulse * 0.1 * urgency;
-
-      ctx.save();
-      ctx.translate(this.canvas.width / 2, this.canvas.height - 110);
-      ctx.scale(pulseScale, pulseScale);
-
-      // Glow effect
-      if (urgency > 0.5) {
-        ctx.shadowColor = '#EF4444';
-        ctx.shadowBlur = 10 + urgency * 15;
-      }
-
-      ctx.fillStyle = pulse > 0 ? '#EF4444' : '#FCA5A5';
-      ctx.font = `bold ${14 + urgency * 4}px Arial`;
-      ctx.textAlign = 'center';
-
-      const warningText = timeToDescend <= 2 ? 'CEILING DROPPING!' : `Ceiling in ${timeToDescend.toFixed(1)}s!`;
-      ctx.fillText(warningText, 0, 0);
-      ctx.restore();
-    }
-
-    // Bubble count
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '14px Arial';
-    ctx.textAlign = 'left';
-    ctx.fillText(`Bubbles: ${this.grid.getBubbleCount()}`, 20, this.canvas.height - 20);
-
-    // Shots counter
-    ctx.textAlign = 'right';
-    ctx.fillText(`Shots: ${this.stats.shotsTotal}`, this.canvas.width - 20, this.canvas.height - 20);
-  }
-
-  private renderGameOver(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-    const cx = this.canvas.width / 2;
-    const cy = this.canvas.height / 2;
-    const time = this.gameTime;
-
-    // Animated broken bubbles falling
-    for (let i = 0; i < 8; i++) {
-      const x = cx + (i - 3.5) * 50;
-      const yOffset = Math.sin(time * 2 + i) * 10;
-      const y = cy - 100 + yOffset + (time % 2) * 20;
-      const alpha = 0.3 + Math.sin(time + i) * 0.1;
-
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#4B5563';
-      ctx.beginPath();
-      ctx.arc(x, y, 15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Title with shake effect
-    ctx.save();
-    const shakeX = Math.sin(time * 20) * 2;
-    ctx.shadowColor = '#EF4444';
-    ctx.shadowBlur = 25;
-    ctx.fillStyle = '#EF4444';
-    ctx.font = 'bold 52px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('GAME OVER', cx + shakeX, cy - 40);
-    ctx.restore();
-
-    // Score with glow
-    ctx.save();
-    ctx.shadowColor = '#FFFFFF';
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 36px Arial';
-    ctx.fillText(`Score: ${this.score.toLocaleString()}`, cx, cy + 25);
-    ctx.restore();
-
-    // Pulsing continue prompt
-    const pulseAlpha = 0.6 + Math.sin(time * 4) * 0.4;
-    ctx.globalAlpha = pulseAlpha;
-    ctx.font = '20px Arial';
-    ctx.fillStyle = '#94A3B8';
-    ctx.fillText('Press SPACE to continue', cx, cy + 90);
-    ctx.globalAlpha = 1;
-  }
-
-  private renderVictory(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-    const cx = this.canvas.width / 2;
-    const cy = this.canvas.height / 2;
-    const time = this.gameTime;
-
-    // Celebratory bubbles rising
-    for (let i = 0; i < 10; i++) {
-      const x = cx + (i - 4.5) * 40;
-      const yBase = cy + 150;
-      const yOffset = ((time * 50 + i * 30) % 300);
-      const y = yBase - yOffset;
-      const size = 12 + Math.sin(time * 3 + i) * 4;
-      const hue = (i * 36 + time * 50) % 360;
-
-      ctx.save();
-      ctx.globalAlpha = 1 - yOffset / 300;
-      ctx.fillStyle = `hsl(${hue}, 80%, 60%)`;
-      ctx.beginPath();
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Title with rainbow glow
-    ctx.save();
-    const hue = (time * 100) % 360;
-    ctx.shadowColor = `hsl(${hue}, 80%, 60%)`;
-    ctx.shadowBlur = 30;
-    ctx.fillStyle = '#FBBF24';
-    ctx.font = 'bold 56px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('VICTORY!', cx, cy - 40);
-    ctx.restore();
-
-    // Score with glow
-    ctx.save();
-    ctx.shadowColor = '#FBBF24';
-    ctx.shadowBlur = 15;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 40px Arial';
-    ctx.fillText(`${this.score.toLocaleString()}`, cx, cy + 30);
-    ctx.restore();
-
-    // Pulsing continue prompt
-    const pulseAlpha = 0.6 + Math.sin(time * 4) * 0.4;
-    ctx.globalAlpha = pulseAlpha;
-    ctx.font = '20px Arial';
-    ctx.fillStyle = '#22C55E';
-    ctx.fillText('Press SPACE to continue', cx, cy + 90);
-    ctx.globalAlpha = 1;
-  }
-
-  private renderRecap(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.92)';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-    const cx = this.canvas.width / 2;
-    let y = 60;
-
-    // Title
-    ctx.fillStyle = this.gameState === 'victory' ? '#FBBF24' : '#EF4444';
-    ctx.font = 'bold 36px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText(this.gameState === 'victory' ? 'VICTORY!' : 'GAME OVER', cx, y);
-    y += 50;
-
-    // Score
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 48px Arial';
-    ctx.fillText(this.score.toLocaleString(), cx, y);
-    y += 50;
-
-    // Stats grid
-    const stats = [
-      { icon: '💥', label: 'Bubbles Popped', value: this.stats.bubblesPopped.toString(), color: '#EF4444' },
-      { icon: '🔗', label: 'Cascade Pops', value: this.stats.cascadePops.toString(), color: '#A855F7' },
-      { icon: '🎯', label: 'Accuracy', value: `${this.stats.shotsTotal > 0 ? Math.round((this.stats.shotsHit / this.stats.shotsTotal) * 100) : 0}%`, color: '#22C55E' },
-      { icon: '🔥', label: 'Max Combo', value: `${this.stats.maxCombo}x`, color: '#F59E0B' },
-      { icon: '⚡', label: 'Max Chain', value: this.stats.maxChain.toString(), color: '#3B82F6' },
-      { icon: '🌡️', label: 'Max Fever', value: `Lv.${this.stats.maxFever}`, color: '#EC4899' },
-    ];
-
-    const gridCols = 3;
-    const gridWidth = Math.min(this.canvas.width - 40, 360);
-    const cellWidth = gridWidth / gridCols;
-    const startX = cx - gridWidth / 2;
-
-    for (let i = 0; i < stats.length; i++) {
-      const stat = stats[i];
-      const col = i % gridCols;
-      const row = Math.floor(i / gridCols);
-      const x = startX + col * cellWidth + cellWidth / 2;
-      const rowY = y + row * 60;
-
-      // Animate in
-      const delay = i * 0.1;
-      const alpha = Math.min(1, Math.max(0, (this.recapTimer - delay) * 3));
-      ctx.globalAlpha = alpha;
-
-      ctx.font = '20px Arial';
-      ctx.fillText(stat.icon, x, rowY);
-
-      ctx.fillStyle = stat.color;
-      ctx.font = 'bold 18px Arial';
-      ctx.fillText(stat.value, x, rowY + 22);
-
-      ctx.fillStyle = '#64748B';
-      ctx.font = '11px Arial';
-      ctx.fillText(stat.label, x, rowY + 36);
-    }
-
-    ctx.globalAlpha = 1;
-    y += 140;
-
-    // Power-ups used
-    if (this.stats.powerUpsUsed > 0) {
-      ctx.fillStyle = '#FBBF24';
-      ctx.font = 'bold 14px Arial';
-      ctx.fillText(`Power-ups Used: ${this.stats.powerUpsUsed}`, cx, y);
-      y += 25;
-    }
-
-    // Perfect clears
-    if (this.stats.perfectClears > 0) {
-      ctx.fillStyle = '#22C55E';
-      ctx.font = 'bold 14px Arial';
-      ctx.fillText(`Perfect Clears: ${this.stats.perfectClears}`, cx, y);
-      y += 25;
-    }
-
-    // Continue hint
-    const continueAlpha = Math.sin(this.recapTimer * 4) * 0.3 + 0.7;
-    ctx.globalAlpha = continueAlpha;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '16px Arial';
-    ctx.fillText('Tap or Press SPACE to continue', cx, this.canvas.height - 40);
-    ctx.globalAlpha = 1;
   }
 
   protected onGameEnd(finalScore: GameScore): void {
-    // Extended game data for achievements
-    this.extendedGameData = {
-      bubbles_popped: this.stats.bubblesPopped,
-      cascade_pops: this.stats.cascadePops,
-      powerups_used: this.stats.powerUpsUsed,
-      shots_total: this.stats.shotsTotal,
-      shots_hit: this.stats.shotsHit,
-      accuracy: this.stats.shotsTotal > 0 ? Math.round((this.stats.shotsHit / this.stats.shotsTotal) * 100) : 0,
-      max_combo: this.stats.maxCombo,
-      max_chain: this.stats.maxChain,
-      max_fever: this.stats.maxFever,
-      perfect_clears: this.stats.perfectClears,
+    if (finalScore.timePlayedMs <= 0 || finalScore.score <= 0) return;
+    this.newBest = finalScore.score > this.save.best && this.save.best > 0;
+    this.save = {
+      ...this.save,
+      best: Math.max(this.save.best, finalScore.score),
     };
-
-    // Track analytics
-    this.services?.analytics?.trackGameSpecificStat?.('bubble', 'bubbles_popped', this.stats.bubblesPopped);
-    this.services?.analytics?.trackGameSpecificStat?.('bubble', 'max_combo', this.stats.maxCombo);
-    this.services?.analytics?.trackGameSpecificStat?.('bubble', 'max_chain', this.stats.maxChain);
-    this.services?.analytics?.trackGameSpecificStat?.('bubble', 'powerups_used', this.stats.powerUpsUsed);
-    this.services?.analytics?.trackGameSpecificStat?.('bubble', 'perfect_clears', this.stats.perfectClears);
-
-    super.onGameEnd?.(finalScore);
+    this.best = this.save.best;
+    this.store.store(this.save);
   }
 
-  protected onResize(width: number, height: number): void {
-    this.gridOffsetX = (width - this.GRID_COLS * this.BUBBLE_SIZE) / 2;
-    this.shooter?.resize(width, height);
-    this.backgroundSystem?.resize(width, height);
+  // ---------------------------------------------------------------- drawing
+
+  private drawScene(ctx: Ctx, live: boolean): void {
+    const run = this.run;
+    const time = this.clock;
+    ctx.save();
+    this.shake.apply(ctx);
+    this.scene.drawBack(ctx, time, run.tension);
+    this.scene.drawPress(ctx, this.shownDrop);
+    drawBoard(ctx, this.art, run, this.shownDrop, time, this.jolt);
+    this.scene.drawLine(ctx, time, run.tension);
+    if (live && this.plan) {
+      drawForecast(ctx, this.plan, this.shownDrop, time, run.levelIndex < 2);
+      drawPreview(ctx, this.art, this.plan, run.current, time);
+    }
+    drawFlight(ctx, this.art, run);
+    this.scene.drawFront(ctx);
+    drawLauncher(ctx, this.art, this.scene, {
+      run,
+      angle: this.angle,
+      kick: this.kick,
+      swapAge: this.swapAge,
+      time,
+      coarse: this.coarse,
+    });
+    drawLoose(ctx, this.art, run, time);
+    this.scene.drawWater(ctx, time);
+    if (live) {
+      if (this.bolt) drawBolt(ctx, this.bolt.y, this.bolt.life);
+      this.fx.draw(ctx);
+    }
+    ctx.restore();
+    if (live && this.flash > 0) {
+      ctx.fillStyle = `rgba(220, 245, 255, ${flashAlpha(0.2 * this.flash)})`;
+      ctx.fillRect(0, 0, 800, 600);
+    }
+  }
+
+  protected onRender(ctx: Ctx): void {
+    if (this.screen === 'map') {
+      this.scene.drawBack(ctx, this.clock, 0);
+      this.scene.drawWater(ctx, this.clock);
+      return;
+    }
+    this.drawScene(ctx, true);
+  }
+
+  protected onRenderUI(ctx: Ctx): void {
+    if (this.screen === 'map') {
+      drawMap(ctx, this.save, this.selected, this.clock, this.coarse);
+      return;
+    }
+    drawHud(ctx, this.run, this.shownScore, this.clock);
+    // Banners sit in the open water under the lowest bubble.
+    const floor = cellY(this.run.board.lowestRow, this.run.drop);
+    this.fx.drawBanner(ctx, Math.max(300, Math.min(430, floor + 80)));
+    if (this.lastClear && this.run.phase === 'cleared') {
+      drawClearCard(ctx, this.lastClear, this.clearAge);
+    }
+  }
+
+  protected onRenderEnded(ctx: Ctx): void {
+    if (this.screen === 'map') {
+      this.onRender(ctx);
+      drawMap(ctx, this.save, this.selected, this.clock, this.coarse);
+      return;
+    }
+    this.drawScene(ctx, false);
+    drawHud(ctx, this.run, this.run.score, this.clock);
+    drawReport(ctx, this.run, this.best, this.newBest);
   }
 }
