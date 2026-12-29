@@ -1,0 +1,370 @@
+// The simulation's vocabulary. Nothing in sim/ draws, plays a sound or reads
+// input devices: it takes intents, advances a World and reports SimEvents, so
+// tests and balance runs can drive exactly what the player plays.
+
+export type KindId = 'vela' | 'brugg' | 'sable' | 'oryx' | 'juno' | 'pell';
+export type ArenaId = 'ring' | 'brass' | 'ember' | 'salt' | 'crown';
+export type PersonaId =
+  | 'opportunist'
+  | 'duelist'
+  | 'bully'
+  | 'coward'
+  | 'showman';
+export type Difficulty = 'squire' | 'gladiator' | 'champion';
+export type BossId = 'ironstag' | 'mirage' | 'sunqueen';
+
+export type Shape =
+  /** A wedge around the facing direction, from the attacker's centre. */
+  | { t: 'arc'; reach: number; half: number }
+  /** A straight lane out in front. */
+  | { t: 'line'; len: number; width: number }
+  /** A disc `off` units ahead (negative is behind, 0 is centred). */
+  | { t: 'circle'; r: number; off: number };
+
+export interface HitSpec {
+  dmg: number;
+  /** Stagger damage against the poise meter. */
+  poise: number;
+  /** Knockback speed in units per second. */
+  push: number;
+  down?: boolean;
+  /** Cannot be parried; drawn with a red warning. */
+  unblockable?: boolean;
+  /** Drags the victim toward the attacker instead of away. */
+  pull?: boolean;
+}
+
+export type SwingSound = 'blade' | 'heavy' | 'thrust' | 'chain' | 'punch';
+
+export interface Move extends HitSpec {
+  id: string;
+  startup: number;
+  active: number;
+  recovery: number;
+  /** Seconds into recovery after which the next attack may start. */
+  cancel: number;
+  /** Distance stepped forward over startup and active. */
+  lunge: number;
+  shape: Shape;
+  sound: SwingSound;
+  /** The step passes through bodies instead of stopping at them. */
+  through?: boolean;
+}
+
+export interface Strike {
+  /** Seconds into the script when it lands. */
+  at: number;
+  dur: number;
+  /** Seconds of ground warning before `at`. */
+  warn?: number;
+  shape: Shape;
+  /** Where it is centred: on the caster, or fixed when the script begins. */
+  anchor: 'self' | 'target' | 'spread';
+  hit: HitSpec;
+  /** Re-hits the same victim after this many seconds. */
+  every?: number;
+  /** Offset applied to the facing direction, for sweeps. */
+  turn?: number;
+}
+
+/** A scripted special: a signature move or a champion's set piece. */
+export interface Script {
+  id: string;
+  name: string;
+  duration: number;
+  /** Window in which the caster cannot be hit. */
+  invuln?: [number, number];
+  motion: 'stand' | 'drift' | 'leap' | 'blink' | 'charge';
+  /** For leap and charge: when the movement happens. */
+  travel?: [number, number];
+  /** Charge speed in units per second. */
+  speed?: number;
+  strikes: Strike[];
+}
+
+export interface KitStats {
+  hp: number;
+  speed: number;
+  poise: number;
+  /** Divides knockback taken. */
+  weight: number;
+  dodgeDist: number;
+  dodgeTime: number;
+  iframes: number;
+  charges: number;
+  parryWindow: number;
+}
+
+export interface Kit {
+  id: KindId;
+  name: string;
+  title: string;
+  style: string;
+  passive: { name: string; text: string };
+  signature: { name: string; text: string };
+  stats: KitStats;
+  lights: Move[];
+  heavy: Move;
+  /** Heavy holds to charge up to this many seconds (0 = no charge). */
+  charge: number;
+  script: Script;
+  /** 1..3 for the select screen. */
+  rating: { power: number; speed: number; reach: number; ease: number };
+}
+
+export interface Intent {
+  mx: number;
+  my: number;
+  attack: boolean;
+  heavy: boolean;
+  heavyHeld: boolean;
+  dodge: boolean;
+  parry: boolean;
+  sig: boolean;
+  /** Direction the player wants to face (mouse aim), in radians. */
+  aim: number | null;
+}
+
+export const emptyIntent = (): Intent => ({
+  mx: 0,
+  my: 0,
+  attack: false,
+  heavy: false,
+  heavyHeld: false,
+  dodge: false,
+  parry: false,
+  sig: false,
+  aim: null,
+});
+
+export type FighterState =
+  | 'free'
+  | 'attack'
+  | 'charge'
+  | 'dodge'
+  | 'parry'
+  | 'hurt'
+  | 'stagger'
+  | 'down'
+  | 'getup'
+  | 'script'
+  | 'taunt'
+  | 'ko'
+  | 'victory';
+
+export interface AiMind {
+  persona: PersonaId;
+  targetId: number;
+  think: number;
+  /** Seconds left holding an attack token (0 = none). */
+  token: number;
+  tokenRest: number;
+  orbit: number;
+  /** Attack id already reacted to, so each swing gets one roll. */
+  seen: number;
+  react: { at: number; kind: 'dodge' | 'parry'; dir: number } | null;
+  /** Lights still to throw in the current string. */
+  string: number;
+  wantHeavy: boolean;
+  chargeFor: number;
+  mood: 'engage' | 'circle' | 'flee' | 'taunt';
+  moodTime: number;
+  /** For the reaction icon over their head. */
+  emote: 'none' | 'alert' | 'scared' | 'angry' | 'glee';
+  emoteTime: number;
+  mx: number;
+  my: number;
+}
+
+export interface Strikezone {
+  x: number;
+  y: number;
+  face: number;
+  done: boolean;
+}
+
+export interface Fighter {
+  id: number;
+  kind: KindId;
+  name: string;
+  isPlayer: boolean;
+  boss: BossId | null;
+  variant: number;
+  scale: number;
+  radius: number;
+  stats: KitStats;
+  /** Outgoing damage multiplier. */
+  power: number;
+  /** Stretches startup so rivals telegraph more on easier settings. */
+  windup: number;
+
+  x: number;
+  y: number;
+  /** Walking velocity, for animation. */
+  vx: number;
+  vy: number;
+  /** Knockback velocity. */
+  kx: number;
+  ky: number;
+  face: number;
+
+  hp: number;
+  maxHp: number;
+  poise: number;
+  calm: number;
+  sig: number;
+
+  state: FighterState;
+  t: number;
+  /** Length of the current timed state. */
+  dur: number;
+  move: Move | null;
+  /** Unique per swing so reactions and multi-hits can be tracked. */
+  swing: number;
+  combo: number;
+  comboGrace: number;
+  charge: number;
+  dodgeDir: number;
+  script: Script | null;
+  zones: Strikezone[];
+  hit: Map<number, number>;
+  /** Seconds into a dodge that already counted as perfect. */
+  dodged: boolean;
+
+  invuln: number;
+  freeze: number;
+  riposte: number;
+  empowered: number;
+  tempo: number;
+  tempoTime: number;
+  charges: number;
+  recharge: number;
+  burn: number;
+  slow: number;
+  flash: number;
+  hazardRest: number;
+  /** True while knockback can still slam a wall or bowl someone over. */
+  flying: boolean;
+  lastHitBy: number;
+  secondWind: boolean;
+  unshaken: number;
+  hitsTaken: number;
+
+  buf: {
+    attack: number;
+    heavy: number;
+    dodge: number;
+    parry: number;
+    sig: number;
+  };
+
+  boons: Map<string, number>;
+  ai: AiMind | null;
+}
+
+export interface Hazard {
+  kind: 'spikes' | 'sweeper' | 'vent' | 'sink' | 'geyser' | 'stone';
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  period: number;
+  warn: number;
+  on: number;
+  angle: number;
+  /** Rolling stone velocity. */
+  vx: number;
+  vy: number;
+}
+
+export interface Gift {
+  kind: 'gourd' | 'drum';
+  x: number;
+  y: number;
+  /** Seconds until it lands. */
+  fall: number;
+  life: number;
+}
+
+export type SimEvent =
+  | {
+      t: 'swing';
+      x: number;
+      y: number;
+      sound: SwingSound;
+      player: boolean;
+      heavy: boolean;
+    }
+  | {
+      t: 'hit';
+      x: number;
+      y: number;
+      by: number;
+      to: number;
+      dmg: number;
+      heavy: boolean;
+      sweet: boolean;
+      player: boolean;
+      angle: number;
+    }
+  | { t: 'parry'; x: number; y: number; by: number; to: number; player: boolean }
+  | { t: 'dodge'; x: number; y: number; player: boolean }
+  | { t: 'perfect'; x: number; y: number; player: boolean }
+  | { t: 'stagger'; x: number; y: number; id: number; player: boolean }
+  | { t: 'down'; x: number; y: number; id: number; player: boolean }
+  | {
+      t: 'ko';
+      x: number;
+      y: number;
+      id: number;
+      by: number;
+      player: boolean;
+      byPlayer: boolean;
+      cause: 'blow' | 'hazard' | 'ring' | 'wall' | 'burn';
+    }
+  | { t: 'wall'; x: number; y: number; id: number; player: boolean }
+  | { t: 'hazard'; x: number; y: number; kind: Hazard['kind'] }
+  | { t: 'script'; x: number; y: number; id: number; player: boolean }
+  | { t: 'strike'; x: number; y: number; r: number; player: boolean }
+  | { t: 'charge'; x: number; y: number; player: boolean }
+  | { t: 'taunt'; x: number; y: number; id: number; player: boolean }
+  | { t: 'gift'; x: number; y: number; kind: Gift['kind']; taken: boolean }
+  | { t: 'ring' }
+  | { t: 'favour'; level: number };
+
+export interface Tally {
+  damageDealt: number;
+  damageTaken: number;
+  kos: number;
+  parries: number;
+  perfects: number;
+  hazardKos: number;
+  peakFavour: number;
+  /** Favour-weighted score earned in this bout. */
+  score: number;
+}
+
+export interface World {
+  arena: ArenaId;
+  difficulty: Difficulty;
+  time: number;
+  radius: number;
+  ringRadius: number;
+  ringDelay: number;
+  fighters: Fighter[];
+  hazards: Hazard[];
+  gifts: Gift[];
+  events: SimEvent[];
+  rng: () => number;
+  favour: number;
+  favourLevel: number;
+  recentMoves: string[];
+  giftClock: number;
+  nextId: number;
+  swingId: number;
+  tally: Tally;
+  /** Player-facing assists. */
+  lockOn: boolean;
+  damageAssist: boolean;
+  lockedId: number;
+}
