@@ -6,7 +6,7 @@ import type { GameManifest, GameScore } from '@/lib/types';
 import { Sounds } from './audio/sfx';
 import { levelFor } from './progress/campaign';
 import { parseSave, type SaveData } from './progress/save';
-import { clearSheets, fitSheets, paintAhead, paintSoon } from './render/paint';
+import { clearSheets, fitSheets, holdPainting, paintAhead, paintSoon } from './render/paint';
 import { Input, type Host, type Screen } from './scenes/common';
 import { screenFor } from './scenes/open';
 import { TitleScreen } from './scenes/title';
@@ -50,7 +50,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
     this.save = this.store.load();
     this.input.disarm();
     this.clock = 0;
-    this.screen = new TitleScreen(this);
+    this.go(new TitleScreen(this));
   }
 
   protected onUpdate(dt: number): void {
@@ -87,6 +87,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
 
   go(screen: Screen): void {
     this.screen = screen;
+    holdPainting();
   }
 
   enter(): void {

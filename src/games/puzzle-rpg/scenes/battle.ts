@@ -12,6 +12,8 @@ import {
   skillReady,
   takeTurn,
   castSkill,
+  idleStroke,
+  inkLimit,
 } from '../battle/engine';
 import { adjacent, cellAt, colOf, COLS, rowOf, ROWS } from '../battle/path';
 import type { BattleEvent, BattleState, Difficulty } from '../battle/types';
@@ -19,6 +21,7 @@ import { ENEMIES } from '../content/enemies';
 import { HEROES } from '../content/heroes';
 import { NODE_BY_ID, REGIONS } from '../content/regions';
 import { claim, nodeBattle, oilForBattle } from '../progress/campaign';
+import { paintSoon } from '../render/paint';
 import { Screen, type Button, type Host } from './common';
 import { cellAtPoint, cellCentre, foeSpots, onBoard, slotBox } from './layout';
 import { Effects, Playback, snapshot } from './playback';
@@ -28,7 +31,7 @@ import { MapScreen } from './map';
 import { TownScreen } from './town';
 import { TowerScreen } from './tower';
 import { drawBattle } from './battle-view';
-import { warmFight } from './warm';
+import { fightJobs } from './warm';
 
 /** Whether a stroke would only scratch a great foe that has turned. */
 function glances(s: BattleState, events: readonly BattleEvent[]): boolean {
@@ -48,9 +51,10 @@ export interface Reading {
   shapes: string[];
   lines: Array<{ hero: number; runes: number; wakes: boolean; great: boolean }>;
   damage: number;
-  falls: number;
-  heal: number;
-  ward: number;
+  /** What the party's half of the turn would do, in words. */
+  effects: string;
+  /** Nothing at all: letting go keeps the turn. */
+  idle: boolean;
   ring: number[];
 }
 
@@ -76,6 +80,12 @@ export class BattleScreen extends Screen {
   ghost: number[] = [];
   /** Seconds left in which a second press really leaves the fight. */
   leaving = 0;
+  /** Turns for which the once-only note about ink stays up. */
+  inkNote = 0;
+  /** Seconds left of the note that an idle stroke cost nothing. */
+  private spared = 0;
+  /** The idle stroke last let go; drawn again it passes the turn. */
+  private passing = '';
   private after: (() => Screen) | null = null;
   private lastStep: { dx: number; dy: number } | null = null;
   private downAt = { x: 0, y: 0 };
@@ -92,7 +102,7 @@ export class BattleScreen extends Screen {
   private warm(): void {
     const { heroes, foes } = this.state;
     const coming = foes.flatMap(f => (f.id === 'mothmother' ? ['moth' as const] : f.id === 'keeper' ? ['echo' as const] : []));
-    warmFight(this.region, heroes.map(h => h.id), [...foes.map(f => f.id), ...coming]);
+    paintSoon(fightJobs(this.region, heroes.map(h => h.id), [...foes.map(f => f.id), ...coming]));
   }
 
   get state(): BattleState {
@@ -136,6 +146,8 @@ export class BattleScreen extends Screen {
   get tip(): string | null {
     const { save, input } = this.host;
     if (this.aiming !== null) return 'Pick a rune for the skill.';
+    if (this.spared > 0) return 'Nothing would happen, so your turn is kept.';
+    if (this.inkNote > 0) return 'Each rune costs one ink. It all comes back next turn.';
     if (save.stats.battles === 0 && this.node === 'r1-0') {
       if (this.state.turn === 1) {
         return input.keyboard
@@ -166,9 +178,19 @@ export class BattleScreen extends Screen {
     } else if (canExtend(this.state, this.path, cell)) {
       this.path.push(cell);
       this.host.sounds.step(this.path.length);
+      this.teachInk();
     } else return false;
     this.read();
     return true;
+  }
+
+  /** Ink first matters when a stroke runs out of it: say how it works then, once. */
+  private teachInk(): void {
+    const { save } = this.host;
+    if (this.path.length < inkLimit(this.state) || save.tips.includes('ink')) return;
+    save.tips.push('ink');
+    this.inkNote = 2;
+    this.host.persist();
   }
 
   private read(): void {
@@ -181,17 +203,36 @@ export class BattleScreen extends Screen {
     if (this.reading?.key === key) return;
     const s = this.state;
     const plan = planStroke(s, path);
-    const { events } = previewStroke(s, path);
+    const preview = previewStroke(s, path);
+    const { events } = preview;
     let damage = 0;
     let falls = 0;
     let heal = 0;
+    let veils = 0;
+    let washed = 0;
+    // Shield lands on everyone standing alike, so one of them speaks for all.
+    const shielded = s.heroes.findIndex(h => h.hp > 0);
     let ward = 0;
     for (const e of events) {
-      if (e.t === 'hit') damage += e.dmg;
+      if (e.t === 'hit') {
+        damage += e.dmg;
+        if (e.veiled) veils++;
+      }
       if (e.t === 'fall') falls++;
       if (e.t === 'heal') heal += e.n;
-      if (e.t === 'ward') ward = Math.max(ward, 0) + (e.hero === 0 ? e.n : 0);
+      if (e.t === 'ward' && e.hero === shielded) ward += e.n;
+      if (e.t === 'clear') washed += e.washed.length;
     }
+    const woken = plan.order.some(o => o.wakes);
+    const charges = s.heroes.some((h, i) => h.hp > 0 && preview.state.heroes[i].charge > h.charge);
+    const effects: string[] = [];
+    if (damage) effects.push(`${damage} damage`);
+    if (falls) effects.push(`${falls} down`);
+    if (heal) effects.push(`${heal} heal`);
+    if (ward) effects.push(`${ward} shield`);
+    if (veils) effects.push(`${veils} veil`);
+    if (washed) effects.push('washes ink');
+    if (!woken && charges) effects.push('fills lanterns');
     const shapes: string[] = [];
     if (plan.shapes.ring.length) shapes.push('Ring');
     if (plan.shapes.line) shapes.push('Line');
@@ -205,9 +246,8 @@ export class BattleScreen extends Screen {
       shapes,
       lines: plan.order.map(o => ({ hero: o.hero, runes: o.runes, wakes: o.wakes, great: o.great })),
       damage,
-      falls,
-      heal,
-      ward,
+      effects: effects.join('  ·  '),
+      idle: idleStroke(s, preview, path),
       ring: plan.shapes.ring,
       glances: glances(s, events),
       blunted: tone < 1,
@@ -224,11 +264,23 @@ export class BattleScreen extends Screen {
   commit(): void {
     if (this.path.length < 2 || this.playback) return;
     const s = this.state;
+    // A stroke that would do nothing is put down again, free. The same one a
+    // second time is meant: it passes the turn, so no board can ever stick.
+    const stroke = `${s.turn}:${this.path.join()}`;
+    if (this.reading?.idle && this.passing !== stroke) {
+      this.passing = stroke;
+      this.spared = 2.5;
+      this.host.sounds.play('knock', 0.5, 1.3);
+      return this.cancel();
+    }
+    this.spared = 0;
+    this.passing = '';
     const before = snapshot(s);
     const rings = s.rings;
     const events = takeTurn(s, this.path);
     if (!events.length) return this.cancel();
     this.ghost = [];
+    this.inkNote = Math.max(0, this.inkNote - 1);
     this.host.save.stats.rings += s.rings - rings;
     this.host.stat('prpg_rings', this.host.save.stats.rings);
     this.cancel();
@@ -412,6 +464,7 @@ export class BattleScreen extends Screen {
     this.fx.update(moving);
     this.fall += moving;
     this.leaving = Math.max(0, this.leaving - dt);
+    this.spared = Math.max(0, this.spared - dt);
 
     if (this.playback) {
       // A tap or a key hurries the telling along.

@@ -816,6 +816,22 @@ export function previewStroke(
   return { state, events };
 }
 
+/**
+ * A stroke that would leave the fight as it was: nobody wakes, no lantern
+ * fills, no ink washes off and nothing is ringed. Only the runes would change.
+ */
+export function idleStroke(
+  s: BattleState,
+  preview: { state: BattleState; events: readonly BattleEvent[] },
+  path: readonly number[]
+): boolean {
+  return (
+    preview.events.every(e => e.t === 'clear' && !e.washed.length) &&
+    !planStroke(s, path).shapes.ring.length &&
+    s.heroes.every((h, i) => h.hp <= 0 || preview.state.heroes[i].charge === h.charge)
+  );
+}
+
 /** Play one whole turn. An illegal path changes nothing. */
 export function takeTurn(
   s: BattleState,

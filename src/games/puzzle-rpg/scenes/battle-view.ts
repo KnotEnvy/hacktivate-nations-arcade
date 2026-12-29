@@ -536,22 +536,28 @@ function drawInk(ctx: Ctx, screen: BattleScreen): void {
   }
 }
 
+/** What letting go of this stroke costs, and the way out of it. */
+function turnCost(screen: BattleScreen): string {
+  if (screen.reading?.idle) return 'Let go: your turn is kept.';
+  if (screen.mode === 'keys') return 'Uses your turn · Backspace undoes';
+  if (screen.mode === 'tap') return 'Uses your turn · tap away to cancel';
+  return 'Uses your turn · slide off to cancel';
+}
+
 function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
   const { reading } = screen;
   if (screen.playback) return;
   if (reading) {
-    tag(ctx, 10, 8, 384, 68, 'dark');
     const woken = reading.lines.filter(l => l.wakes).length;
+    tag(ctx, 10, 8, 384, screen.inkNote ? 122 : 96, 'dark');
     const shaped = reading.shapes.length ? reading.shapes.join(' + ') : 'Stroke';
-    const title = !woken ? 'No one wakes' : reading.glances ? `${shaped}: glances off` : reading.blunted ? `${shaped}: warded` : shaped;
+    const title = reading.idle ? 'Nothing happens' : !woken ? 'No one wakes' : reading.glances ? `${shaped}: glances off` : reading.blunted ? `${shaped}: warded` : shaped;
     const bad = !woken || reading.glances || reading.blunted;
     text(ctx, title, 22, 36, { size: 23, weight: 800, color: bad ? INK.danger : reading.shapes.length ? INK.lampHot : INK.paper });
-    const bits: string[] = [];
-    if (reading.damage) bits.push(`${reading.damage} damage`);
-    if (reading.falls) bits.push(`${reading.falls} down`);
-    if (reading.heal) bits.push(`${reading.heal} heal`);
-    if (reading.ward) bits.push(`${reading.ward} shield`);
-    text(ctx, woken ? bits.join('  ·  ') || 'Guard' : 'Two runes wake a lantern.', 22, 64, { size: 20, weight: 600 });
+    const effects = reading.idle ? 'Two of a colour wake a lantern.' : reading.effects || 'No effect on the foes.';
+    text(ctx, effects, 22, 63, { size: 20, weight: 600 });
+    text(ctx, turnCost(screen), 22, 91, { size: 19, weight: 600, color: reading.idle ? INK.good : INK.lamp });
+    if (screen.inkNote) text(ctx, 'Out of ink: it returns next turn.', 22, 117, { size: 19, weight: 600, color: INK.coin });
     return;
   }
   const tip = screen.tip;

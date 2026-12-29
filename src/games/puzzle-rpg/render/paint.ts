@@ -148,6 +148,11 @@ export const clearSheets = (): void => {
   waiting = [...soon];
 };
 
+/** Keep queued paintings off a new screen's first frames. */
+export const holdPainting = (ms = 250): void => {
+  restUntil = Math.max(restUntil, performance.now() + ms);
+};
+
 /** What a screen will soon want, in place of whatever the last one asked for. */
 export function paintSoon(jobs: readonly Job[]): void {
   soon = jobs;
@@ -167,8 +172,15 @@ export function paintAhead(budget = 4): void {
   if (spent > 8) restUntil = from + spent * 5;
 }
 
-/** A canvas may put its drawing off until first use; make it happen now. */
+const settled = new WeakSet<HTMLCanvasElement>();
+
+/**
+ * A canvas may put its drawing off until first use; make it happen now. Once
+ * is enough: reading one canvas back again and again moves it off the GPU.
+ */
 export function settle(canvas: HTMLCanvasElement): void {
+  if (settled.has(canvas)) return;
+  settled.add(canvas);
   canvas.getContext('2d')?.getImageData?.(0, 0, 1, 1);
 }
 
