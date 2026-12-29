@@ -57,7 +57,7 @@ export class FloatingTextSystem {
     for (const t of this.texts) {
       ctx.globalAlpha = Math.max(0, Math.min(1, (t.life / t.maxLife) * 1.6));
       ctx.fillStyle = t.color;
-      ctx.font = `bold ${Math.round(12 * t.scale)}px monospace`;
+      ctx.font = `bold ${Math.round(18 * t.scale)}px monospace`;
       ctx.fillText(t.text, Math.round(t.x), Math.round(t.y));
     }
     ctx.globalAlpha = 1;

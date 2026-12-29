@@ -53,6 +53,7 @@ export class Minimap {
     playerX: number,
     playerY: number,
     bossPos: { x: number; y: number } | null,
+    colors: { wall: string; floor: string },
   ): void {
     if (this.cols === 0) return;
     const scale = Math.max(2, Math.min(3, Math.floor(150 / this.cols)));
@@ -73,11 +74,11 @@ export class Minimap {
         const tile = map.get(tx, ty);
         if (tile === Tile.Void) continue;
         if (TileMap.isSolidTile(tile)) {
-          ctx.fillStyle = tile === Tile.LockedDoor ? PALETTE.doorLocked : '#4d4238';
+          ctx.fillStyle = tile === Tile.LockedDoor ? PALETTE.doorLocked : colors.wall;
         } else if (tile === Tile.Stairs) {
           ctx.fillStyle = PALETTE.stairsGlow;
         } else {
-          ctx.fillStyle = '#241d16';
+          ctx.fillStyle = colors.floor;
         }
         ctx.fillRect(ox + tx * scale, oy + ty * scale, scale, scale);
       }

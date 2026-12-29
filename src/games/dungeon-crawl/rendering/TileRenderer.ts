@@ -16,13 +16,9 @@ import { Pickup } from '../entities/Pickup';
 import { Player } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
 import { Urn } from '../entities/Urn';
-
-/** Deterministic per-tile hash for floor variation. */
-function tileHash(tx: number, ty: number): number {
-  let h = (tx * 374761393 + ty * 668265263) | 0;
-  h = (h ^ (h >> 13)) * 1274126177;
-  return ((h ^ (h >> 16)) >>> 0) / 4294967296;
-}
+import { drawWindup, SILHOUETTES } from './bestiary';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { drawCliff, drawCrackedWall, drawDoor, drawFloor, drawStairs, drawWall } from './terrain';
 
 export class TileRenderer {
   /** Bolts + daggers (mage mana bolts glow arcane; plain daggers stay steel). */
@@ -74,6 +70,7 @@ export class TileRenderer {
     const x1 = Math.min(map.cols - 1, Math.floor((camX + viewW) / TILE) + 1);
     const y1 = Math.min(map.rows - 1, Math.floor((camY + viewH) / TILE) + 1);
 
+    const drift = getPlayerSettings().reducedMotion ? 0 : time; // the planes hold still
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const tile = map.get(tx, ty);
@@ -91,111 +88,32 @@ export class TileRenderer {
           continue;
         }
         switch (tile) {
-          case Tile.Floor: {
-            const h = tileHash(tx, ty);
-            ctx.fillStyle = h < 0.5 ? biome.floorA : biome.floorB;
-            ctx.fillRect(px, py, TILE, TILE);
-            // Sparse cracks / rubble give the stone texture.
-            if (h > 0.93) {
-              ctx.fillStyle = biome.floorCrack;
-              ctx.fillRect(px + 6 + Math.floor(h * 12), py + 10, 10, 2);
-              ctx.fillRect(px + 10 + Math.floor(h * 8), py + 12, 2, 6);
-            } else if (h < 0.04) {
-              ctx.fillStyle = biome.floorCrack;
-              ctx.fillRect(px + 12, py + 18, 4, 4);
-            }
+          case Tile.Floor:
+            drawFloor(ctx, map, biome, tx, ty, drift);
             break;
-          }
           case Tile.Wall:
-          case Tile.TorchWall: {
-            // Wave Q2 — past the gate a solid tile is not masonry, it is where
-            // the plane stops. Nothing about it CHANGES (collision, line of
-            // sight, the stairs/key BFS and secret seals all read the same
-            // tile) — it simply reads as the edge of the world.
+          case Tile.TorchWall:
+            // Past the gate a solid tile is not masonry, it is where the plane
+            // stops. Nothing about it CHANGES (collision, sight, pathing and
+            // secret seals read the same tile); it is drawn as a drop.
             if (biome.style === 'void') {
               this.drawVoid(ctx, px, py, tx, ty, biome);
-              if (tile === Tile.TorchWall) this.drawTorch(ctx, px, py, time, tx, ty, biome);
-              break;
+              drawCliff(ctx, map, biome, tx, ty);
+            } else {
+              drawWall(ctx, map, biome, tx, ty);
             }
-            ctx.fillStyle = biome.wallFace;
-            ctx.fillRect(px, py, TILE, TILE);
-            ctx.fillStyle = biome.wallTop;
-            ctx.fillRect(px, py, TILE, 10);
-            // Brick seams.
-            ctx.fillStyle = biome.wallEdge;
-            ctx.fillRect(px, py + 10, TILE, 2);
-            ctx.fillRect(px, py + 22, TILE, 2);
-            const offset = ty % 2 === 0 ? 8 : 20;
-            ctx.fillRect(px + offset, py + 12, 2, 10);
-            ctx.fillRect(px + ((offset + 14) % TILE), py + 24, 2, 8);
             if (tile === Tile.TorchWall) this.drawTorch(ctx, px, py, time, tx, ty, biome);
             break;
-          }
-          case Tile.CrackedWall: {
-            // v4 Wave C — reads as a wall, but hairline fractures betray the
-            // hollow behind it (a player-sourced blast breaks it open).
-            ctx.fillStyle = biome.wallFace;
-            ctx.fillRect(px, py, TILE, TILE);
-            ctx.fillStyle = biome.wallTop;
-            ctx.fillRect(px, py, TILE, 10);
-            ctx.fillStyle = biome.wallEdge;
-            ctx.fillRect(px, py + 10, TILE, 2);
-            ctx.fillRect(px, py + 22, TILE, 2);
-            // Hairline cracks branching from mid-face.
-            ctx.fillStyle = biome.floorCrack;
-            ctx.fillRect(px + 14, py + 6, 2, 10);
-            ctx.fillRect(px + 10, py + 14, 6, 2);
-            ctx.fillRect(px + 16, py + 16, 2, 8);
-            ctx.fillRect(px + 18, py + 22, 6, 2);
-            ctx.fillRect(px + 8, py + 24, 2, 6);
+          case Tile.CrackedWall:
+            drawCrackedWall(ctx, map, biome, tx, ty);
             break;
-          }
-          case Tile.Door: {
-            ctx.fillStyle = biome.floorA;
-            ctx.fillRect(px, py, TILE, TILE);
-            ctx.fillStyle = PALETTE.doorWood;
-            ctx.fillRect(px + 2, py, 4, TILE);
-            ctx.fillRect(px + TILE - 6, py, 4, TILE);
+          case Tile.Door:
+          case Tile.LockedDoor:
+            drawDoor(ctx, map, biome, tx, ty, tile === Tile.LockedDoor);
             break;
-          }
-          case Tile.LockedDoor: {
-            ctx.fillStyle = biome.wallFace;
-            ctx.fillRect(px, py, TILE, TILE);
-            ctx.fillStyle = PALETTE.doorWood;
-            ctx.fillRect(px + 3, py + 2, TILE - 6, TILE - 4);
-            ctx.fillStyle = PALETTE.wallEdge;
-            ctx.fillRect(px + 3, py + 14, TILE - 6, 2);
-            // Golden padlock.
-            ctx.fillStyle = PALETTE.doorLocked;
-            ctx.fillRect(px + 12, py + 16, 8, 8);
-            ctx.fillStyle = PALETTE.keyGold;
-            ctx.fillRect(px + 14, py + 18, 4, 4);
+          case Tile.Stairs:
+            drawStairs(ctx, biome, tx, ty, stairsLocked, time);
             break;
-          }
-          case Tile.Stairs: {
-            ctx.fillStyle = biome.floorCrack;
-            ctx.fillRect(px, py, TILE, TILE);
-            // Descending steps.
-            for (let step = 0; step < 4; step++) {
-              const inset = step * 4;
-              const shade = stairsLocked ? 40 - step * 8 : 70 - step * 12;
-              ctx.fillStyle = `rgb(${shade + 90}, ${shade + 50}, ${shade + 10})`;
-              ctx.fillRect(px + inset, py + inset, TILE - inset * 2, 4);
-            }
-            if (!stairsLocked) {
-              const pulse = 0.5 + 0.5 * Math.sin(time * 4);
-              ctx.fillStyle = `rgba(255, 184, 77, ${0.25 + 0.3 * pulse})`;
-              ctx.fillRect(px + 8, py + 8, TILE - 16, TILE - 16);
-              // Wave K — motes rise from the open stairwell, beckoning down.
-              for (let m = 0; m < 3; m++) {
-                const t = (time * 0.6 + m * 0.37) % 1;
-                const mx = px + 6 + ((m * 11 + 3) % (TILE - 12));
-                ctx.fillStyle = `rgba(255, 208, 120, ${(1 - t) * 0.65})`;
-                ctx.fillRect(mx, Math.round(py + TILE - 6 - t * (TILE - 10)), 2, 2);
-              }
-            }
-            break;
-          }
         }
       }
     }
@@ -272,7 +190,7 @@ export class TileRenderer {
     biome: BiomePalette,
   ): void {
     // Sconce.
-    ctx.fillStyle = '#241a10';
+    ctx.fillStyle = biome.cold ? '#3a4258' : '#241a10';
     ctx.fillRect(px + 13, py + 16, 6, 10);
     // Animated flame — two stacked blocks that jitter deterministically.
     const flick = Math.sin(time * 11 + tx * 3.1 + ty * 1.7);
@@ -430,7 +348,10 @@ export class TileRenderer {
       ctx.translate(-px, -py);
     }
 
-    switch (enemy.config.behavior) {
+    const sprite = { ctx, enemy, px, py, half, body, accent, time };
+    const own = SILHOUETTES[enemy.config.id];
+    if (own) own(sprite);
+    else switch (enemy.config.behavior) {
       case 'wander': // blobs amble; walkers chase
       case 'chase': {
         const id = enemy.config.id;
@@ -470,9 +391,8 @@ export class TileRenderer {
           ctx.fillRect(px - 4, py - 1, 3, 3); // the glands that light the warrens
           ctx.fillRect(px + 2, py - 1, 3, 3);
           ctx.fillRect(px - 1, py + half - 5, 3, 3);
-        } else if (id === 'zombie' || id === 'drowned-one') {
-          // v3 — zombie: lurching shambler, arms out, one dead eye. THE FINALE
-          // — the drowned one shares the lurch; the palette tells them apart.
+        } else if (id === 'zombie') {
+          // v3 — zombie: lurching shambler, arms out, one dead eye.
           const lurch = Math.round(Math.sin(time * 3 + enemy.id) * 2);
           ctx.fillStyle = body;
           ctx.fillRect(px - 6 + lurch, py - 4, 12, half * 2 - 6);
@@ -483,9 +403,8 @@ export class TileRenderer {
           ctx.fillRect(px - 6 + lurch, py + 2, 12, 3);
           ctx.fillStyle = '#e8f6d8';
           ctx.fillRect(px - 2 + lurch, py - half + 3, 2, 2);
-        } else if (id === 'ghoul' || id === 'chaos-croaker') {
-          // v3 — ghoul: hunched low, long claws, pale hungry eyes. THE FINALE
-          // — the croaker squats on the same frame; its colours are its own.
+        } else if (id === 'ghoul') {
+          // v3 — ghoul: hunched low, long claws, pale hungry eyes.
           const crouch = Math.round(Math.abs(Math.sin(time * 10 + enemy.id)) * 2);
           ctx.fillStyle = body;
           ctx.fillRect(px - 6, py - half + 6 + crouch, 12, half * 2 - 8 - crouch);
@@ -508,11 +427,8 @@ export class TileRenderer {
           ctx.fillStyle = accent;
           ctx.fillRect(px + 6, py - half - 5, 4, 4); // spearhead
           ctx.fillRect(px - 2, py - half + 2, 2, 2); // eye
-        } else if (id === 'cinder-hound' || id === 'barrow-hound' || id === 'gear-hound') {
-          // v3 — cinder hound: low quadruped at a run, ember eye. Wave P — the
-          // barrow hound shares the gait; the palette tells them apart. THE
-          // FINALE — so does the Brass Marches' gear-hound, which was reading
-          // as a floating ribcage with no legs at all.
+        } else if (id === 'cinder-hound') {
+          // v3 — cinder hound: low quadruped at a run, ember eye.
           const gait = Math.sin(time * 16 + enemy.id) > 0 ? 1 : -1;
           ctx.fillStyle = body;
           ctx.fillRect(px - half + 1, py - 3, half * 2 - 2, 7); // body
@@ -750,6 +666,7 @@ export class TileRenderer {
     }
 
     if (squash > 0) ctx.restore(); // Wave K — undo the hit squash
+    if (enemy.windup > 0) drawWindup(sprite);
   }
 
   drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void {
@@ -983,16 +900,19 @@ export class TileRenderer {
       }
     }
     // Price tag under the pedestal.
+    ctx.fillStyle = 'rgba(8, 5, 3, 0.82)';
+    ctx.fillRect(px - 24, py + 13, 48, 21);
     ctx.fillStyle = PALETTE.gold;
-    ctx.font = 'bold 11px monospace';
+    ctx.font = 'bold 18px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`${item.price}g`, px, py + 20);
+    ctx.fillText(`${item.price}g`, px, py + 30);
   }
 
-  drawUrn(ctx: CanvasRenderingContext2D, urn: Urn): void {
+  drawUrn(ctx: CanvasRenderingContext2D, urn: Urn, cold = false): void {
     const px = Math.round(urn.x);
     const py = Math.round(urn.y);
-    const clay = urn.variant === 2 ? '#7a5638' : '#8a6244';
+    const warm = urn.variant === 2 ? '#7a5638' : '#8a6244';
+    const clay = cold ? (urn.variant === 2 ? '#4a5a78' : '#5a6a86') : warm;
     ctx.fillStyle = clay;
     if (urn.variant === 1) {
       // Squat pot.
@@ -1003,9 +923,9 @@ export class TileRenderer {
       ctx.fillRect(px - 6, py - 8, 12, 17);
       ctx.fillRect(px - 8, py - 2, 16, 6);
     }
-    ctx.fillStyle = '#54401f';
+    ctx.fillStyle = cold ? '#28344e' : '#54401f';
     ctx.fillRect(px - 6, py - 1, 12, 2); // band
-    ctx.fillStyle = '#2b2118';
+    ctx.fillStyle = cold ? '#161c2c' : '#2b2118';
     ctx.fillRect(px - 4, py - 10, 8, 3); // mouth
   }
 
@@ -1014,30 +934,34 @@ export class TileRenderer {
    * innocent disguise (approaching ANY chest should stay tense); the padlock
    * and keyhole are the honest tell once the torchlight reaches it.
    */
-  drawChest(ctx: CanvasRenderingContext2D, chest: Chest, time: number): void {
+  drawChest(ctx: CanvasRenderingContext2D, chest: Chest, time: number, cold = false): void {
+    const body = cold ? '#4a5878' : '#7c5226';
+    const lid = cold ? '#3c4866' : '#6b4520';
+    const band = cold ? '#232c46' : '#54401f';
+    const hollow = cold ? '#101526' : '#241407';
     const jig = chest.jiggle > 0 ? Math.round(Math.sin(time * 40) * 2) : 0;
     const px = Math.round(chest.x) + jig;
     const py = Math.round(chest.y);
     if (chest.opened) {
       // Lid thrown back, dark and emptied.
-      ctx.fillStyle = '#6b4520';
+      ctx.fillStyle = lid;
       ctx.fillRect(px - 11, py - 13, 22, 5);
-      ctx.fillStyle = '#5c3d1e';
+      ctx.fillStyle = band;
       ctx.fillRect(px - 11, py - 6, 22, 13);
-      ctx.fillStyle = '#241407';
+      ctx.fillStyle = hollow;
       ctx.fillRect(px - 9, py - 4, 18, 9);
       return;
     }
-    ctx.fillStyle = '#7c5226';
+    ctx.fillStyle = body;
     ctx.fillRect(px - 11, py - 7, 22, 16);
-    ctx.fillStyle = '#6b4520';
+    ctx.fillStyle = lid;
     ctx.fillRect(px - 11, py - 11, 22, 7); // lid
-    ctx.fillStyle = '#54401f';
+    ctx.fillStyle = band;
     ctx.fillRect(px - 11, py - 1, 22, 2); // band
     // The padlock.
     ctx.fillStyle = PALETTE.gold;
     ctx.fillRect(px - 3, py - 3, 7, 8);
-    ctx.fillStyle = '#241407';
+    ctx.fillStyle = hollow;
     ctx.fillRect(px - 1, py - 1, 3, 3); // keyhole
     // A passing glint so the box catches the eye (Wave K idiom).
     if (Math.floor(time * 2.5 + (px % 7)) % 5 === 0) {

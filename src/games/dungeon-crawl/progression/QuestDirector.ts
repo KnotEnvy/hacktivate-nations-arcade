@@ -21,7 +21,7 @@ import { STAT_TUNING } from '../data/stats';
 import { Rng } from '../dungeon/rng';
 import { Player } from '../entities/Player';
 import { Inventory } from '../systems/Inventory';
-import type { VictoryLedger } from '../rendering/HudRenderer';
+import type { VictoryLedger } from '../rendering/pageScreens';
 import { DraftInput } from './DraftFlow';
 import { ProgressionController } from './ProgressionController';
 

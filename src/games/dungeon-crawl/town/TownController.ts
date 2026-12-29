@@ -35,7 +35,16 @@ import { FloorPlan } from '../dungeon/DungeonGenerator';
 import { Tile, TileMap } from '../dungeon/TileMap';
 import { Player } from '../entities/Player';
 import { SavedHero } from '../persistence/CharacterStore';
-import type { HudRenderer } from '../rendering/HudRenderer';
+import {
+  renderAlchemist,
+  renderInn,
+  renderQuestBoard,
+  renderSagaBoard,
+  renderSmith,
+  renderTemple,
+  renderWaydoor,
+} from '../rendering/townScreens';
+import type { UiHits } from '../ui/hits';
 
 /**
  * Wave P — how far Lastlight leans into a live arc. The town must stay warm and
@@ -62,6 +71,7 @@ export const TOWN_PALETTE: BiomePalette = {
   flameOuter: '#ffb84d',
   flameInner: '#ffe8b0',
   hazardStyle: 'vent',
+  shade: '12, 8, 14',
 };
 
 export type TownOverlay =
@@ -253,7 +263,7 @@ export class TownController {
   }
 
   /** A fresh line from the selected patron's pool for the hero's story stage. */
-  private rollRumor(ctx: TownCtx): void {
+  private rollRumor(ctx: Pick<TownCtx, 'hero' | 'pickRumor'>): void {
     const npc = NPCS[ALL_NPC_IDS[this.selection]];
     this.innRumor = ctx.pickRumor(npc.rumors[storyStage(ctx.hero)]);
   }
@@ -543,25 +553,27 @@ export class TownController {
 
   // ---------------------------------------------------------------- rendering
 
-  /** v4 Wave C — the town routes its own overlay to the HUD's pure views. */
-  renderOverlay(ctx: CanvasRenderingContext2D, hud: HudRenderer, hero: SavedHero | null): void {
+  /** The town routes its own overlay to the pure views. */
+  renderOverlay(ctx: CanvasRenderingContext2D, hits: UiHits, hero: SavedHero | null): void {
     if (this.overlay === 'quests') {
       if (this.boardPage === 'sagas') {
-        hud.renderSagaBoard(
+        renderSagaBoard(
           ctx,
+          hits,
           visibleSagaIds(hero?.sagas),
           hero?.sagas ?? {},
           this.selection,
           hero?.level ?? 1,
         );
       } else {
-        hud.renderQuestBoard(ctx, boardQuestIds(hero?.level ?? 1), this.selection, hero?.level ?? 1);
+        renderQuestBoard(ctx, hits, boardQuestIds(hero?.level ?? 1), this.selection, hero?.level ?? 1);
       }
     } else if (this.overlay === 'inn') {
-      hud.renderInn(ctx, ALL_NPC_IDS, this.selection, this.innRumor);
+      renderInn(ctx, hits, ALL_NPC_IDS, this.selection, this.innRumor);
     } else if (this.overlay === 'smith') {
-      hud.renderSmith(
+      renderSmith(
         ctx,
+        hits,
         ALL_GEAR_IDS,
         this.selection,
         id => hero?.gear[id] ?? 0,
@@ -569,16 +581,18 @@ export class TownController {
         hero?.level ?? 1,
       );
     } else if (this.overlay === 'alchemist') {
-      hud.renderAlchemist(
+      renderAlchemist(
         ctx,
+        hits,
         ALCHEMIST_PROVISION_IDS,
         this.selection,
         id => hero?.provisions.includes(id) ?? false,
         hero?.gold ?? 0,
       );
     } else if (this.overlay === 'temple') {
-      hud.renderTemple(
+      renderTemple(
         ctx,
+        hits,
         hero?.curse ?? null,
         TownController.liftPrice(hero?.level ?? 1),
         TEMPLE_PROVISION_IDS,
@@ -591,7 +605,7 @@ export class TownController {
       );
     } else if (this.overlay === 'waydoor') {
       const road = PLANAR_SAGA_IDS[0];
-      hud.renderWaydoor(ctx, TownController.waydoorOffers(hero), this.selection, {
+      renderWaydoor(ctx, hits, TownController.waydoorOffers(hero), this.selection, {
         done: chaptersDone(hero?.sagas, road),
         total: SAGAS[road].quests.length,
       });
@@ -600,13 +614,32 @@ export class TownController {
 
   // ---------------------------------------------------------------- shared
 
+  /** A tap on a list row. */
+  select(index: number, ctx: Pick<TownCtx, 'hero' | 'pickRumor' | 'playSound'>): void {
+    if (index === this.selection) return;
+    this.selection = index;
+    ctx.playSound('click', 0.3);
+    if (this.overlay === 'inn') this.rollRumor(ctx);
+  }
+
+  /**
+   * Move the open counter's cursor. The counters are lists, so UP/DOWN work
+   * as well, except on the board where they turn the page.
+   */
   private navigate(ctx: TownCtx, count: number): void {
     const input = ctx.input!;
-    if (input.isLeftPressed() && !ctx.edges.navLeftWas) {
+    const lists = this.overlay !== 'quests';
+    const back =
+      (input.isLeftPressed() && !ctx.edges.navLeftWas) ||
+      (lists && input.isUpPressed() && !ctx.edges.navUpWas);
+    const forward =
+      (input.isRightPressed() && !ctx.edges.navRightWas) ||
+      (lists && input.isDownPressed() && !ctx.edges.navDownWas);
+    if (back) {
       this.selection = (this.selection + count - 1) % count;
       ctx.playSound('click', 0.3);
     }
-    if (input.isRightPressed() && !ctx.edges.navRightWas) {
+    if (forward) {
       this.selection = (this.selection + 1) % count;
       ctx.playSound('click', 0.3);
     }
