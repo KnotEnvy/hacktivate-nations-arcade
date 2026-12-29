@@ -1,13 +1,16 @@
 // What is being said, what waits to be said, and what has been heard.
 import { TILE_SIZE } from '../data/TileTypes';
 import { getTileAt, type LevelDefinition } from '../levels/LevelData';
-import type { StoryEvent, StoryTrigger } from '../levels/StoryData';
+import { isStoryCard, type StoryEvent, type StoryTrigger } from '../levels/StoryData';
 
 const CHARS_PER_SECOND = 55;
 /** A press sooner than this after a line appears is treated as leftover mashing. */
 const GUARD_SECONDS = 0.25;
 /** Longest page: three rows of type large enough for an upright phone. */
 export const PAGE_CHARS = 96;
+
+/** How long a typed-out line stays before it turns by itself. */
+export const readingSeconds = (text: string): number => 1.6 + text.length * 0.04;
 
 /** Where a page may end, best first: after a sentence, after a clause, between words. */
 const BREAKS = [/[.!?]["']?(?= )/g, /[,;:](?= )| -(?= )/g, /\S(?= )/g];
@@ -75,6 +78,8 @@ export class StoryDirector {
     private readonly queue: StoryEvent[] = [];
     private age = 0;
     private shown = 0;
+    /** Seconds the whole page has been on screen. */
+    private settled = 0;
 
     constructor(
         private readonly events: StoryEvent[],
@@ -89,15 +94,32 @@ export class StoryDirector {
         return found.length > 0;
     }
 
-    /** Queue a line, heard before or not. */
+    /** Queue a line, heard before or not. Story cards go ahead of chamber text. */
     say(event: StoryEvent): void {
         this.seen.add(event.id);
-        this.queue.push(event);
-        if (!this.active) this.next();
+        if (!this.active) {
+            this.queue.push(event);
+            this.next();
+        } else if (!isStoryCard(event)) {
+            this.queue.push(event);
+        } else if (!isStoryCard(this.active)) {
+            // The chamber text steps aside and is heard again afterwards.
+            this.queue.unshift(this.active);
+            this.active = event;
+            this.turn(0);
+        } else {
+            const chamber = this.queue.findIndex(queued => !isStoryCard(queued));
+            this.queue.splice(chamber < 0 ? this.queue.length : chamber, 0, event);
+        }
     }
 
     get open(): boolean {
         return this.active !== null;
+    }
+
+    /** The chamber waits: a story card is up. */
+    get blocking(): boolean {
+        return this.active !== null && isStoryCard(this.active);
     }
 
     private get pages(): readonly string[] {
@@ -132,6 +154,9 @@ export class StoryDirector {
         if (!this.active) return;
         this.age += dt;
         this.shown = Math.min(this.text.length, this.shown + dt * CHARS_PER_SECOND);
+        if (!this.revealed || this.blocking) return;
+        this.settled += dt;
+        if (this.settled >= readingSeconds(this.text)) this.pass();
     }
 
     /** A confirm press: finish the page, turn it, or move to the next line. */
@@ -141,6 +166,10 @@ export class StoryDirector {
             this.shown = this.text.length;
             return;
         }
+        this.pass();
+    }
+
+    private pass(): void {
         if (this.page < this.pages.length - 1) this.turn(this.page + 1);
         else this.next();
     }
@@ -160,15 +189,17 @@ export class StoryDirector {
         this.page = page;
         this.age = 0;
         this.shown = 0;
+        this.settled = 0;
     }
 }
 
-/** A set scene: lines in order, skippable as a whole. */
+/** A set scene: lines in order, turning by themselves, skippable as a whole. */
 export class Cutscene<Line extends { text: string }> {
     index = 0;
     /** Seconds since the current line began. */
     age = 0;
     private shown = 0;
+    private settled = 0;
     private readonly lines: readonly Line[];
 
     constructor(lines: readonly Line[]) {
@@ -190,9 +221,15 @@ export class Cutscene<Line extends { text: string }> {
     update(dt: number): void {
         this.age += dt;
         this.shown = Math.min(this.line.text.length, this.shown + dt * CHARS_PER_SECOND);
+        if (this.revealed) this.settled += dt;
     }
 
-    /** A confirm press. True when the last line has been passed. */
+    /** The line has been up long enough to have been read. */
+    get read(): boolean {
+        return this.settled >= readingSeconds(this.line.text);
+    }
+
+    /** Turn the line. True when the last line has been passed. */
     advance(): boolean {
         if (this.age < GUARD_SECONDS) return false;
         if (!this.revealed) {
@@ -203,6 +240,7 @@ export class Cutscene<Line extends { text: string }> {
         this.index++;
         this.age = 0;
         this.shown = 0;
+        this.settled = 0;
         return false;
     }
 }

@@ -26,6 +26,8 @@ import {
 export interface HudView {
   run: DrillRun;
   score: number;
+  /** What this run has banked so far: the arcade's own score. */
+  banked: number;
   /** "14/30" style goal, or a wave number. */
   goal: string;
   goalLabel: string;
@@ -67,7 +69,7 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
       maxWidth: 78,
     });
   } else {
-    text(ctx, 'SCORE', 200, 41, { size: 20, color: CREAM_DIM });
+    text(ctx, 'ROUND', 200, 41, { size: 20, color: CREAM_DIM });
   }
 
   board(ctx, 296, 8, 208, 62);
@@ -98,6 +100,20 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
   const a = -Math.PI / 2 + (view.clock % 10) * (Math.PI / 5);
   ctx.lineTo(701 + Math.cos(a) * 10, 40 + Math.sin(a) * 10);
   ctx.stroke();
+
+  // The arcade counts only what is banked, so say which number is which.
+  text(
+    ctx,
+    `BANKED ${formatScore(view.banked)}`,
+    view.showStrikes ? 152 : 20,
+    86,
+    {
+      size: 20,
+      color: CREAM_DIM,
+      align: 'left',
+      outline: true,
+    }
+  );
 
   if (view.showStrikes) {
     for (let i = 0; i < STRIKES; i++) {

@@ -6,6 +6,7 @@ import { BALLS, type BallId } from '../content/balls';
 import { LANE_HALF } from '../logic/oil';
 import { ARROW_Z, BALL_R, mph, releaseSpeed } from '../logic/physics';
 import type { Button } from '../ui/buttons';
+import { SETUP_ROWS } from '../ui/layout';
 import { arrow, heading, INK, INK_DIM, plate, star, text } from '../ui/paint';
 import { boardOf } from '../logic/boards';
 import { paintBall } from './ball';
@@ -38,20 +39,50 @@ export function drawSetup(ctx: Ctx, view: SetupView): void {
     ['aim', 'AIM', `board ${boardOf(view.target)}`],
     ['spin', 'HOOK', hookLabel(view.hook)],
   ];
-  plate(ctx, 4, 402, 202, 196, 'rgba(36,17,9,0.94)');
+  const at = SETUP_ROWS[view.touch ? 'touch' : 'mouse'];
+  const panelTop = at.top - (view.touch ? 4 : 8);
+  plate(ctx, 4, panelTop, 202, 598 - panelTop, 'rgba(36,17,9,0.94)');
   rows.forEach(([id, label, value], i) => {
-    const y = 410 + i * 64;
-    if (view.selected === id && !view.touch) {
-      ctx.fillStyle = 'rgba(232,169,60,0.24)';
-      ctx.fillRect(8, y - 3, 194, 60);
+    const y = at.top + i * at.step;
+    const active = view.selected === id;
+    // The row the keys (or the last thumb) are working is lit and framed.
+    if (active) {
+      ctx.fillStyle = '#e8a93c';
+      if (view.touch) ctx.fillRect(8, y, 194, at.header - 1);
+      else ctx.fillRect(66, y - 1, 78, 56);
+      ctx.strokeStyle = '#ffd27a';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(6, y - 2, 198, at.header + at.h + (view.touch ? 1 : 4));
     }
     for (const [suffix, dir] of [['-', -1], ['+', 1]] as const) {
       const b = view.buttons.find(x => x.id === `${id}${suffix}`)!;
-      plate(ctx, b.x, b.y, b.w, b.h, '#7a2a17', '#e8a93c', 10);
-      arrow(ctx, b.x + b.w / 2, b.y + b.h / 2, dir);
+      plate(
+        ctx,
+        b.x,
+        b.y,
+        b.w,
+        b.h,
+        active ? '#a93a1f' : '#7a2a17',
+        '#e8a93c',
+        10
+      );
+      arrow(
+        ctx,
+        b.x + b.w / 2,
+        b.y + b.h / 2,
+        dir,
+        view.touch ? 18 : undefined
+      );
     }
-    text(ctx, label, 105, y + 15, 17, INK_DIM);
-    text(ctx, value, 105, y + 39, 20, INK, 'center', 78);
+    const dim = active ? '#2a140c' : INK_DIM;
+    const bright = active ? '#2a140c' : INK;
+    if (view.touch) {
+      text(ctx, label, 14, y + 11, 17, dim, 'left', 80);
+      text(ctx, value, 196, y + 11, 18, bright, 'right', 108);
+    } else {
+      text(ctx, label, 105, y + 15, 17, dim);
+      text(ctx, value, 105, y + 39, 20, bright, 'center', 74);
+    }
   });
 
   const ball = view.buttons.find(b => b.id === 'ball')!;

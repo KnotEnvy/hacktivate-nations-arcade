@@ -70,7 +70,20 @@ export abstract class MenuScreen implements Screen {
     this.app.backdrop.draw(ctx, this.dim);
     this.paint(ctx);
     this.menu.draw(ctx, this.list());
+    if (this.app.touch) padKey(ctx, this.back() !== null);
   }
+}
+
+/** What the pad's buttons do off the ice. */
+function padKey(ctx: Ctx, canGoBack: boolean): void {
+  const style = {
+    font: sansFont(18, 800),
+    color: INK.creamDim,
+    align: 'right' as const,
+    halo: 4,
+  };
+  text(ctx, 'SHOOT: CONFIRM', 788, canGoBack ? 24 : 34, style);
+  if (canGoBack) text(ctx, 'PASS: BACK', 788, 46, style);
 }
 
 export function heading(ctx: Ctx, title: string, sub?: string): void {

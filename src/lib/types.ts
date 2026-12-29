@@ -1,4 +1,5 @@
 // ===== src/lib/types.ts =====
+import type { Earning } from '@/lib/earnings';
 import type { InputManager } from '@/services/InputManager';
 import type { AudioManager } from '@/services/AudioManager';
 import type { Analytics } from '@/services/Analytics';
@@ -84,6 +85,8 @@ export interface GameScore {
   pickups: number;
   timePlayedMs: number;
   coinsEarned: number;
+  /** Set by a game whose score waited in its save (lib/earnings.ts). */
+  earnings?: Earning[];
 }
 
 export interface Challenge {

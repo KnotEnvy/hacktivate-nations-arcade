@@ -43,13 +43,30 @@ export const trickResultButtons = (hasNext: boolean): Button[] => [
   box('next', 502, 420, 176, 64, !hasNext),
 ];
 
-export const setupButtons = (): Button[] => [
-  box('stand-', 10, 410, 54, 54),
-  box('stand+', 146, 410, 54, 54),
-  box('aim-', 10, 474, 54, 54),
-  box('aim+', 146, 474, 54, 54),
-  box('spin-', 10, 538, 54, 54),
-  box('spin+', 146, 538, 54, 54),
-  box('ball', 610, 298, 180, 96),
-  box('bowl', 650, 464, 140, 126),
-];
+/**
+ * STAND, AIM and HOOK with a pair of arrows each. On a touch screen they are
+ * stacked taller, so every arrow is 44 CSS px on a 390 px phone.
+ */
+export const SETUP_ROWS = {
+  mouse: { top: 410, step: 64, header: 0, x: [10, 146], w: 54, h: 54 },
+  touch: { top: 252, step: 116, header: 22, x: [8, 108], w: 94, h: 92 },
+} as const;
+
+export const setupButtons = (touch = false): Button[] => {
+  const at = SETUP_ROWS[touch ? 'touch' : 'mouse'];
+  return [
+    ...['stand', 'aim', 'spin'].flatMap((id, i) =>
+      ['-', '+'].map((sign, side) =>
+        box(
+          `${id}${sign}`,
+          at.x[side],
+          at.top + i * at.step + at.header,
+          at.w,
+          at.h
+        )
+      )
+    ),
+    box('ball', 610, 298, 180, 96),
+    box('bowl', 650, 464, 140, 126),
+  ];
+};

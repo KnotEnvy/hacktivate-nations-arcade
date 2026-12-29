@@ -1,10 +1,10 @@
 // Health, clock, score and gems while playing; the boss bar and short cues.
 import { VIEW_H, VIEW_W } from '../core/config';
-import type { Speaker } from '../levels/StoryData';
+import type { Speaker, StoryEvent } from '../levels/StoryData';
 import type { LevelSession } from '../systems/level';
 import { crystalShard, disc, fillPoly, glow, stroke, wrapText } from './paint';
 import { SPEAKER_COLOR, SPEAKER_NAME } from './portraits';
-import { BAD, outlined, panel, text } from './ui';
+import { BAD, INK, outlined, panel, text, type Rect } from './ui';
 import { sansFont } from '@/games/shared/hud/canvasUi';
 
 export interface HudState {
@@ -12,6 +12,8 @@ export interface HudState {
     banner: { text: string; left: number } | null;
     bark: { speaker: Speaker; text: string; left: number } | null;
     toast: { text: string; left: number } | null;
+    /** The chamber's name, shown while play already runs. */
+    card: { level: number; left: number } | null;
     /** Contextual prompt, already worded for the device. */
     hint: string | null;
     hurtPulse: number;
@@ -19,14 +21,14 @@ export interface HudState {
 }
 
 export const freshHud = (): HudState => ({
-    time: 0, banner: null, bark: null, toast: null, hint: null, hurtPulse: 0, gemPulse: 0,
+    time: 0, banner: null, bark: null, toast: null, card: null, hint: null, hurtPulse: 0, gemPulse: 0,
 });
 
 export function updateHud(hud: HudState, dt: number): void {
     hud.time += dt;
     hud.hurtPulse = Math.max(0, hud.hurtPulse - dt);
     hud.gemPulse = Math.max(0, hud.gemPulse - dt);
-    for (const key of ['banner', 'bark', 'toast'] as const) {
+    for (const key of ['banner', 'bark', 'toast', 'card'] as const) {
         const item = hud[key];
         if (item && (item.left -= dt) <= 0) hud[key] = null;
     }
@@ -50,11 +52,45 @@ function heart(ctx: CanvasRenderingContext2D, x: number, y: number, full: boolea
     ctx.restore();
 }
 
+/** Chamber text goes low when Kael (or a shout) has the top of the screen. */
+export const captionLow = (hud: HudState, headY: number): boolean => hud.bark !== null || headY < 250;
+
+const CAPTION_W = 660;
+const CAPTION_SIZE = 25;
+const CAPTION_LINE = 31;
+
+/** A line of chamber text, read while moving. Returns where it was drawn. */
+export function drawCaption(
+    ctx: CanvasRenderingContext2D,
+    line: StoryEvent,
+    body: string,
+    visible: number,
+    low: boolean,
+): Rect {
+    ctx.font = sansFont(CAPTION_SIZE, 700);
+    const rows = wrapText(ctx, body, CAPTION_W - 30);
+    const h = 40 + rows.length * CAPTION_LINE;
+    const x = (VIEW_W - CAPTION_W) / 2;
+    const y = low ? VIEW_H - h - 48 : 116;
+    const color = SPEAKER_COLOR[line.speaker];
+    panel(ctx, { x, y, w: CAPTION_W, h }, color, 'rgba(6,8,16,0.8)');
+    text(ctx, line.title ?? SPEAKER_NAME[line.speaker], VIEW_W / 2, y + 19, 20, color, 'sans', 'center', 800);
+    let left = visible;
+    rows.forEach((row, i) => {
+        if (left <= 0) return;
+        text(ctx, row.slice(0, left), VIEW_W / 2, y + 48 + i * CAPTION_LINE, CAPTION_SIZE, INK);
+        left -= row.length + 1;
+    });
+    return { x, y, w: CAPTION_W, h };
+}
+
 export function drawHud(
     ctx: CanvasRenderingContext2D,
     session: LevelSession,
     hud: HudState,
     gemsInLevel: number,
+    /** Chamber text is using the top, so the prompt moves to the foot. */
+    promptLow: boolean,
 ): void {
     const { player, run } = session;
 
@@ -84,7 +120,7 @@ export function drawHud(
     text(ctx, `${run.level.gems}/${gemsInLevel}`, VIEW_W - 26, 63, 20, '#cfe4ff', 'mono', 'right');
 
     bossBar(ctx, session);
-    cues(ctx, session, hud);
+    cues(ctx, session, hud, promptLow);
 }
 
 /** What Kael carries, and whether his hand is on it. */
@@ -144,7 +180,7 @@ function bossBar(ctx: CanvasRenderingContext2D, session: LevelSession): void {
     }
 }
 
-function cues(ctx: CanvasRenderingContext2D, session: LevelSession, hud: HudState): void {
+function cues(ctx: CanvasRenderingContext2D, session: LevelSession, hud: HudState, promptLow: boolean): void {
     // Words sit under the top bar, clear of the fight on the floor
     const top = 100;
     if (hud.banner) {
@@ -170,7 +206,7 @@ function cues(ctx: CanvasRenderingContext2D, session: LevelSession, hud: HudStat
         text(ctx, SPEAKER_NAME[hud.bark.speaker], VIEW_W / 2, top + 19, 20, SPEAKER_COLOR[hud.bark.speaker], 'sans', 'center', 800);
         lines.forEach((line, i) => text(ctx, line, VIEW_W / 2, top + 48 + i * 31, 25));
         ctx.globalAlpha = 1;
-    } else if (hud.hint && !hud.toast && !hud.banner && !session.story.open) {
-        outlined(ctx, hud.hint, VIEW_W / 2, top - 14, 21, '#eaf8ff');
+    } else if (hud.hint && !hud.toast && !hud.banner && !session.story.blocking) {
+        outlined(ctx, hud.hint, VIEW_W / 2, promptLow ? VIEW_H - 24 : top - 14, 21, '#eaf8ff');
     }
 }

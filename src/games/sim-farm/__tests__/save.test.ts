@@ -16,6 +16,7 @@ function fullSave(): SaveData {
   playFarm(challenge, { strategy: 'expert', seed: 7 }, 20);
   save.farms = { campaign, endless, challenge };
   save.unpaid = 1234;
+  save.owed = [['a-visit', 0, 1234, 0, 0]];
   save.taught = true;
   save.life.harvests = 99;
   save.life.cleared = ['dry'];
@@ -54,6 +55,7 @@ describe('the save', () => {
     raw.farms.endless.tiles = [1, 2, 3];
     raw.farms.challenge.challenge = 'moon';
     raw.unpaid = -50;
+    raw.owed = [['a-visit', 9, 1, 0, 0]];
     const loaded = parseSave(raw);
     const farm = loaded.farms.campaign!;
     expect(farm.money).toBe(0);

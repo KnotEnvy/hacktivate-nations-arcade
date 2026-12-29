@@ -33,6 +33,8 @@ export interface Screen {
 
 export interface Host {
   readonly save: SaveData;
+  /** Score banked this arcade run: what the arcade's own readout shows. */
+  readonly banked: number;
   readonly audio: GalleryAudio;
   readonly effects: Effects;
   /** Seconds the game has been on screen, for idle animation. */

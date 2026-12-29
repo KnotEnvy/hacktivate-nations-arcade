@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useArcadeRunRecorder } from '@/hooks/useArcadeRunRecorder';
 import { createDailyChallengeId } from '@/lib/challenges';
+import type { Earning } from '@/lib/earnings';
 import { AchievementService } from '@/services/AchievementService';
 import { ChallengeService } from '@/services/ChallengeService';
 import { CurrencyService } from '@/services/CurrencyService';
@@ -140,7 +141,7 @@ describe('useArcadeRunRecorder', () => {
     const { hook, currencyService, userService, outbox, notify } = setup(record);
 
     act(() => hook.result.current.recordRun('runner', gameData));
-    await waitFor(() => expect(userService.getProfile().experience).toBe(710));
+    await waitFor(() => expect(userService.getProfile().experience).toBe(330));
 
     expect(outbox.getItems()[0]).toMatchObject({
       kind: 'trusted-session-record',
@@ -180,6 +181,52 @@ describe('useArcadeRunRecorder', () => {
     expect(outbox.getItems()).toEqual([]);
     expect(userService.getProfile().experience).toBe(0);
     expect(userService.getStats().gamesPlayed).toBe(0);
+  });
+
+  test('keeps a run for later when the server does not have the unlock yet', async () => {
+    const reason = 'Speed Racer is not unlocked on this account.';
+    const record = jest
+      .fn()
+      .mockRejectedValue(new TrustedProgressionRequestError(reason, 409, 'not_unlocked'));
+    const { hook, userService, outbox } = setup(record);
+
+    act(() => hook.result.current.recordRun('runner', gameData));
+    await waitFor(() => expect(hook.result.current.problem).toBe(`Run not saved yet: ${reason}`));
+
+    // Its unlock may still arrive, so the run is kept but nothing is shown for it.
+    expect(outbox.getItems()).toHaveLength(1);
+    expect(userService.getProfile().experience).toBe(0);
+    expect(userService.getStats().gamesPlayed).toBe(0);
+  });
+
+  test('sends the time the run was played, not the time it was handed over', async () => {
+    const record = jest.fn().mockResolvedValue({ balance: 500, rewardAwarded: 110 });
+    const { hook } = setup(record);
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    act(() => hook.result.current.startPlaying());
+    act(() => announceRun('runner', gameData));
+
+    now.mockReturnValue(9_000_000);
+    act(() => hook.result.current.recordRun('runner', gameData));
+
+    await waitFor(() => expect(record).toHaveBeenCalled());
+    expect(record.mock.calls[0][0].finishedAt).toBe(1_000_000);
+  });
+
+  test('says so when a run was too late to count toward daily challenges', async () => {
+    const { hook } = setup(
+      jest.fn().mockResolvedValue({ balance: 20, rewardAwarded: 10, challengesClosed: true })
+    );
+    act(() => hook.result.current.recordRun('runner', gameData));
+    await waitFor(() => expect(hook.result.current.problem).toMatch(/did not count toward daily/));
+  });
+
+  test('says so when part of a run was paid before from another copy of the save', async () => {
+    const { hook } = setup(
+      jest.fn().mockResolvedValue({ balance: 20, rewardAwarded: 0, alreadyPaid: true })
+    );
+    act(() => hook.result.current.recordRun('runner', gameData));
+    await waitFor(() => expect(hook.result.current.problem).toMatch(/already paid/));
   });
 
   test('never lowers a level, and claims no coins for a server without 005', async () => {
@@ -224,10 +271,12 @@ describe('useArcadeRunRecorder', () => {
     const game = create();
     initGame(game);
     const inside = game as unknown as {
-      session?: { save: { unpaid: number } };
-      campaign?: { save: { unpaid: number } };
+      session?: { save: { unpaid: number; owed: Earning[] } };
+      campaign?: { save: { unpaid: number; owed: Earning[] } };
     };
-    (inside.session ?? inside.campaign)!.save.unpaid = 500;
+    const { save } = (inside.session ?? inside.campaign)!;
+    save.unpaid = 500;
+    save.owed = [['visit', 0, 500, 0, 0]];
     // Only a run that was played is kept, or clears anything.
     (game as unknown as { playTime: number }).playTime = 1;
 
@@ -254,6 +303,7 @@ describe('useArcadeRunRecorder', () => {
     expect(items).toHaveLength(1);
     expect(items[0].payload).toMatchObject({
       clientMutationId: (draft.payload as { clientMutationId: string }).clientMutationId,
+      earnings: [['visit', 0, 500, 0, 0]],
     });
     expect(items[0].draft).toBeUndefined();
   });

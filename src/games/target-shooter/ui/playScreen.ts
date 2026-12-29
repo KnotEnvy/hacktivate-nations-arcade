@@ -430,11 +430,24 @@ export class PlayScreen implements Screen {
           );
         }
         break;
-      case 'jam':
+      case 'jam': {
         audio.play('jam');
-        effects.float(400, 470, 'JAM', '#ff8a90', 26);
+        // Above the sights and the gauge, where the player is looking.
+        const at = this.show.run.reticle;
+        // With the gauge over the sights the word goes over that, unless the
+        // plaques are in the way.
+        const above = this.host.kind === 'touch' || at.y > 400;
+        const y = !above ? at.y - 52 : at.y > 220 ? at.y - 96 : at.y + 56;
+        effects.float(
+          Math.max(80, Math.min(720, at.x)),
+          Math.max(110, Math.min(420, y)),
+          'JAM',
+          '#ff8a90',
+          26
+        );
         this.shake.add(0.2);
         break;
+      }
       case 'gasp':
         audio.play('gasp');
         break;
@@ -522,6 +535,7 @@ export class PlayScreen implements Screen {
       run,
       over: this.host.over,
       score: show.score,
+      banked: this.host.banked,
       goal: `${run.progress}/${run.goal}`,
       goalLabel: endless
         ? `WAVE ${endless.wave}`
@@ -565,12 +579,8 @@ export class PlayScreen implements Screen {
           ? 'Press R again while the needle is on the brass'
           : 'Press R or right-click again on the brass';
     }
-    if (this.firstTime && run.time < 6) {
-      if (run.def.sequence) return 'Only the lit bell counts';
-      if (run.def.banksOnly) return 'Only bounced shots count';
-      if (run.def.wind && !newcomer)
-        return 'Ribbons show the wind: aim into it';
-    }
+    // What is different about this drill, the first time it is played.
+    if (this.firstTime && run.time < 6 && run.def.tip) return run.def.tip;
     if (!newcomer) return null;
     if (run.hits < 3) {
       if (touch) {
@@ -578,7 +588,10 @@ export class PlayScreen implements Screen {
           ? 'Drag to aim. Tap to fire.'
           : 'Drag to aim. Lift your finger to fire.';
       }
-      return keys ? 'Arrows aim. Space fires.' : 'Aim at the tin and click';
+      if (keys) return 'Arrows aim. Space fires.';
+      return run.def.id === 'warm-up'
+        ? 'Aim at the tin and click'
+        : 'Aim at a target and click';
     }
     if (rifle.inMag <= 2 && !reload) {
       return touch ? 'Tap LOAD to reload' : 'R or right-click reloads';
@@ -622,7 +635,9 @@ export class PlayScreen implements Screen {
     host.effects.drawWrecks(ctx);
     this.machine?.drawDebris(ctx);
     this.crowd.drawShout(ctx);
-    drawFront(ctx, scene);
+    const hint = host.over ? null : this.hint();
+    // The hint takes the name plate's place while it is up.
+    drawFront(ctx, scene, !hint);
     drawRibbons(ctx, run.wind, host.time, still);
     drawRifle(ctx, id, run.aim, this.recoil, loading);
     drawFlash(ctx, id, run.aim, this.flash, this.turn);
@@ -683,7 +698,6 @@ export class PlayScreen implements Screen {
       });
       ctx.globalAlpha = 1;
     }
-    const hint = host.over ? null : this.hint();
     if (hint) drawHint(ctx, hint, 1);
   }
 

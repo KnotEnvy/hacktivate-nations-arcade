@@ -14,18 +14,18 @@ import {
     STORY_BY_LEVEL, type CutsceneLine,
 } from './levels/StoryData';
 import { Camera } from './rendering/Camera';
-import { CUT_SKIP, drawCutscene } from './rendering/cutscenes';
+import { drawCutscene } from './rendering/cutscenes';
 import { Effects } from './rendering/effects';
 import { react, type Stage } from './rendering/feedback';
-import { drawHud, freshHud, updateHud, type HudState } from './rendering/hud';
+import { captionLow, drawCaption, drawHud, freshHud, updateHud, type HudState } from './rendering/hud';
 import { drawTriumph, Scene } from './rendering/scene';
 import {
-    BACK_RECT, choiceRects, dialogueSkip, drawChoice, drawDialogue, drawFall, drawIntroCard, drawLevelSelect,
+    BACK_RECT, CHAMBER_CARD_SECONDS, choiceRects, dialogueSkip, drawChamberCard, drawChoice, drawDialogue, drawFall, drawLevelSelect,
     drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, type VictoryView, fallRects, levelRects, nameRects, NUMERALS,
     pauseRects, titleRects,
 } from './rendering/screens';
 import { inside, type Choice, type Rect } from './rendering/ui';
-import { LevelSession, type SessionEvent } from './systems/level';
+import { LevelSession, type Checkpoint, type SessionEvent } from './systems/level';
 import {
     addToLeaderboard, cavernSave, LEVEL_COUNT, type LeaderboardEntry, type LifetimeStats, type Progress,
 } from './systems/persistence';
@@ -33,13 +33,14 @@ import { Run, type BreakdownLine } from './systems/run';
 import { Cutscene } from './systems/story';
 
 export type Screen =
-    | 'title' | 'levels' | 'cutscene' | 'intro' | 'playing' | 'pause'
+    | 'title' | 'levels' | 'cutscene' | 'playing' | 'pause'
     | 'tally' | 'triumph' | 'fall' | 'name' | 'victory';
 
 type Track = 'epic_tension' | 'action_intense' | 'epic_heroic';
 
 const GAME_ID = 'platform-adventure';
-const INTRO_SECONDS = 1.8;
+/** A press sooner than this is not meant for the story that just appeared. */
+const STORY_GUARD = 0.3;
 const TALLY_STEP = 0.3;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 /** The achievement types this game reports while it is being played. */
@@ -92,6 +93,10 @@ export class PlatformGame extends BaseGame {
 
     /** Lines already heard in this chamber, kept across retries. */
     private heard = new Set<string>();
+    /** The last solved ground in this chamber; a death goes back to it. */
+    private checkpoint: Checkpoint | null = null;
+    /** Where the chamber text was last drawn, so a tap on it turns the page. */
+    private captionBox: Rect | null = null;
     private cutscene: Cutscene<CutsceneLine> | null = null;
     private afterCutscene: () => void = () => {};
     private tally: { lines: BreakdownLine[]; counted: number } = { lines: [], counted: 0 };
@@ -185,12 +190,19 @@ export class PlatformGame extends BaseGame {
         this.startLevel(level);
     }
 
-    private startLevel(index: number, retry = false): void {
-        if (!retry) {
+    /** `retryCost` is the seconds a retry takes off; null for a first entry. */
+    private startLevel(index: number, retryCost: number | null = null): void {
+        if (retryCost === null) {
             this.heard = new Set();
+            this.checkpoint = null;
             this.run.enterLevel(ALL_LEVELS[index].timeBonus);
         }
         const session = new LevelSession(index, this.run, this.inventory, this.stats, this.heard);
+        if (retryCost !== null) {
+            if (this.checkpoint) session.restore(this.checkpoint, retryCost);
+            else this.run.retryLevel(retryCost);
+            this.score = this.run.score;
+        }
         this.session = session;
         this.reached = index;
         this.scene.build(session);
@@ -202,8 +214,13 @@ export class PlatformGame extends BaseGame {
         this.camera.reset();
         this.camera.setLevelBounds(session.world.pixelWidth, session.world.pixelHeight);
         this.camera.snapTo(session.player);
-        this.go('intro');
+        // Play starts at once: the chamber's name sits to one side as it does
+        this.hud.card = { level: index, left: CHAMBER_CARD_SECONDS };
+        this.captionBox = null;
+        this.go('playing');
         this.sound.play('uiPick');
+        this.music('epic_tension');
+        session.begin();
     }
 
     private playScenes(lines: readonly CutsceneLine[], then: () => void): void {
@@ -273,9 +290,9 @@ export class PlatformGame extends BaseGame {
 
     private retryLevel(): void {
         const index = this.session?.index ?? 0;
-        this.run.retryLevel(this.fall.timeUp ? 0 : TIMER.deathPenalty);
-        this.score = this.run.score;
-        this.startLevel(index, true);
+        // A spent clock is only given back with the whole chamber
+        if (this.fall.timeUp) this.checkpoint = null;
+        this.startLevel(index, this.fall.timeUp ? 0 : TIMER.deathPenalty);
     }
 
     /** Ask for initials if the score earns a place, then carry on. */
@@ -334,13 +351,6 @@ export class PlatformGame extends BaseGame {
             case 'title': this.updateTitle(controls); break;
             case 'levels': this.updateLevels(controls); break;
             case 'cutscene': this.updateCutscene(controls, step); break;
-            case 'intro':
-                if (this.age > INTRO_SECONDS || (this.age > 0.3 && (controls.confirm || controls.tap))) {
-                    this.go('playing');
-                    this.music('epic_tension');
-                    this.session?.begin();
-                }
-                break;
             case 'playing': this.updatePlaying(controls, step); break;
             case 'pause': this.updatePause(controls); break;
             case 'tally': this.updateTally(controls); break;
@@ -413,8 +423,9 @@ export class PlatformGame extends BaseGame {
         if (!scene) return;
         scene.update(dt);
         this.murmur(scene.line.speaker, scene.characters, scene.revealed);
-        const skipped = controls.back || (controls.tap !== null && inside(CUT_SKIP, controls.tap));
-        if (skipped || ((controls.confirm || controls.tap) && scene.advance())) {
+        // One press leaves the story; it turns by itself for whoever stays
+        const skipped = this.age >= STORY_GUARD && (controls.confirm || controls.back || controls.tap !== null);
+        if (skipped || ((controls.navX > 0 || scene.read) && scene.advance())) {
             this.cutscene = null;
             this.sound.play('uiMove');
             this.afterCutscene();
@@ -450,7 +461,7 @@ export class PlatformGame extends BaseGame {
         if (!session) return;
         this.effects.update(dt);
 
-        if (session.story.open) {
+        if (session.story.blocking) {
             this.queued = nothingQueued();
             this.converse(session, controls, dt);
             return;
@@ -465,10 +476,29 @@ export class PlatformGame extends BaseGame {
             return;
         }
 
-        const events = this.simulate(session, controls.intent, dt);
+        const tappedText = this.readAlong(session, controls, dt);
+        // A click that turns the page is not also a punch
+        const intent = tappedText ? { ...controls.intent, strikePressed: false } : controls.intent;
+        const events = this.simulate(session, intent, dt);
         react(events, session, this.stage());
         this.score = this.run.score;
         this.follow(events, session, dt);
+    }
+
+    /** Chamber text types itself out beside the play. True if a tap turned it. */
+    private readAlong(session: LevelSession, controls: Controls, dt: number): boolean {
+        const story = session.story;
+        if (!story.open) this.captionBox = null;
+        // The chamber's name is read first
+        if (!story.open || this.hud.card) return false;
+        story.touch = this.input.touch;
+        story.update(dt);
+        const line = story.active;
+        if (line) this.murmur(line.speaker, story.characters, story.revealed);
+        const tap = controls.tap;
+        if (!tap || !this.captionBox || !inside(this.captionBox, tap)) return false;
+        story.advance();
+        return true;
     }
 
     /** Advance the chamber; presses made during a hit-stop are held, not lost. */
@@ -509,7 +539,11 @@ export class PlatformGame extends BaseGame {
         this.hud.hint = this.hintFor(session);
 
         for (const event of events) {
-            if (event.type === 'trapHit') this.lastHurtBy = 'trap';
+            if (event.type === 'trapHit' || event.type === 'graze') this.lastHurtBy = 'trap';
+            else if (event.type === 'checkpoint') {
+                this.checkpoint = event.checkpoint;
+                this.hud.toast = { text: 'Checkpoint', left: 2 };
+            }
             else if (event.type === 'combat' && event.event.type === 'hurt') this.lastHurtBy = 'guard';
             else if (event.type === 'collect' && event.item.type.startsWith('item_')) this.saveAll();
             else if (event.type === 'bossDown') this.report();
@@ -589,8 +623,8 @@ export class PlatformGame extends BaseGame {
         this.sound.play('uiPick');
         if (chosen === 0) this.go('playing');
         else if (chosen === 1) {
-            this.run.retryLevel(0);
-            this.startLevel(this.session?.index ?? 0, true);
+            this.checkpoint = null;
+            this.startLevel(this.session?.index ?? 0, 0);
         } else {
             this.endingWords = 'quit';
             this.conclude(false);
@@ -616,7 +650,7 @@ export class PlatformGame extends BaseGame {
         return [
             this.fall.timeUp
                 ? { label: 'Try the chamber again', detail: 'The clock is restored' }
-                : { label: 'Continue', detail: `This chamber again, ${TIMER.deathPenalty} seconds lost` },
+                : { label: 'Continue', detail: `${this.checkpoint ? 'From the checkpoint' : 'This chamber again'}, ${TIMER.deathPenalty} seconds lost` },
             { label: 'End Run' },
         ];
     }
@@ -702,7 +736,7 @@ export class PlatformGame extends BaseGame {
         if (this.screen === 'victory') drawVictory(ctx, this.victory(''), this.clock);
         else if (this.screen === 'fall') {
             drawFall(ctx, { ...this.fall, score: this.run.score, items: [], rects: [], selected: 0 }, this.age);
-        } else if (session) drawHud(ctx, session, this.hud, session.world.totalGems);
+        } else if (session) drawHud(ctx, session, { ...this.hud, hint: null }, session.world.totalGems, false);
     }
 
     private victory(prompt: string): VictoryView {
@@ -724,6 +758,7 @@ export class PlatformGame extends BaseGame {
         const session = this.session;
         const touch = this.input.touch;
         const press = touch ? 'Tap to continue' : 'Space to continue';
+        const skipPrompt = touch ? 'Tap to skip the story' : 'Space: skip story    Right arrow: next line';
         switch (this.screen) {
             case 'title': {
                 const items = this.titleItems();
@@ -735,19 +770,16 @@ export class PlatformGame extends BaseGame {
                 break;
             case 'cutscene': {
                 const scene = this.cutscene;
-                if (scene) drawCutscene(ctx, scene.line, scene.characters, scene.index === 0 ? scene.age : 1, this.clock, press);
+                if (scene) drawCutscene(ctx, scene.line, scene.characters, scene.index === 0 ? scene.age : 1, this.clock, skipPrompt);
                 break;
             }
-            case 'intro':
-                if (session) drawIntroCard(ctx, session.index, this.age);
-                break;
             case 'playing':
             case 'triumph':
                 if (session) this.renderPlaying(ctx, session, press);
                 break;
             case 'pause':
                 if (session) {
-                    drawHud(ctx, session, this.hud, session.world.totalGems);
+                    drawHud(ctx, session, this.hud, session.world.totalGems, false);
                     drawPause(ctx, this.selected, pauseRects(), ALL_LEVELS[session.index].name);
                 }
                 break;
@@ -771,11 +803,19 @@ export class PlatformGame extends BaseGame {
     }
 
     private renderPlaying(ctx: CanvasRenderingContext2D, session: LevelSession, press: string): void {
-        if (this.screen === 'playing') drawHud(ctx, session, this.hud, session.world.totalGems);
-        const line = session.story.active;
-        if (line) {
+        const playing = this.screen === 'playing';
+        const story = session.story;
+        const line = story.active;
+        const { card } = this.hud;
+        // Words go to whichever end of the screen Kael is not in
+        const low = captionLow(this.hud, (session.player.y - this.camera.getOffset().y) * ZOOM);
+        const captioned = playing && line !== null && !story.blocking && !session.choiceOpen && !card;
+        if (playing) drawHud(ctx, session, this.hud, session.world.totalGems, captioned && !low);
+        if (playing && card && !story.blocking) drawChamberCard(ctx, card.level, card.left, low);
+        this.captionBox = captioned ? drawCaption(ctx, line, story.text, story.characters, low) : null;
+        if (line && story.blocking) {
             const atTop = this.dialogueAtTop(session);
-            const { text, characters, position } = session.story;
+            const { text, characters, position } = story;
             const prompt = position ? `${position}  ${press}` : press;
             drawDialogue(ctx, line, text, characters, this.clock, this.scene.theme, atTop, prompt, dialogueSkip(atTop));
         } else if (session.choiceOpen) {

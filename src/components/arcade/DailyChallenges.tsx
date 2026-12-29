@@ -3,6 +3,8 @@
 
 import { useEffect, useState } from 'react';
 import { Challenge, ChallengeService } from '@/services/ChallengeService';
+import { isDailyMultiplierActive } from '@/lib/challenges';
+import { ECONOMY } from '@/lib/constants';
 import { Panel, PanelHeader } from '@/components/ui/Panel';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Icon } from '@/components/ui/Icon';
@@ -13,12 +15,33 @@ interface DailyChallengesProps {
   challengeService: ChallengeService;
 }
 
+const resetsIn = (expiresAt: Date, now: number): string => {
+  const minutes = Math.ceil((expiresAt.getTime() - now) / 60_000);
+  if (minutes <= 0) return 'Resetting now';
+  const hours = Math.floor(minutes / 60);
+  return `Resets in ${hours > 0 ? `${hours}h ` : ''}${minutes % 60}m`;
+};
+
 export function DailyChallenges({ challengeService }: DailyChallengesProps) {
   const [challenges, setChallenges] = useState<Challenge[]>([]);
+
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = window.setInterval(tick, 30_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
 
   useEffect(() => {
     setChallenges(challengeService.getChallenges());
     const unsubscribe = challengeService.onChallengesChanged(newChallenges => {
+      // The countdown moves with the set, not on the next tick.
+      setNow(Date.now());
       setChallenges(newChallenges);
     });
 
@@ -32,7 +55,7 @@ export function DailyChallenges({ challengeService }: DailyChallengesProps) {
   if (dailyChallenges.length === 0) {
     return (
       <Panel>
-        <PanelHeader eyebrow="Resets at midnight" title="Daily challenges" />
+        <PanelHeader eyebrow="Resets at midnight UTC" title="Daily challenges" />
         <p className="mt-4 text-sm text-ink-muted">No challenges available</p>
       </Panel>
     );
@@ -40,11 +63,13 @@ export function DailyChallenges({ challengeService }: DailyChallengesProps) {
 
   const completedCount = dailyChallenges.filter(c => c.completed).length;
   const allDone = completedCount === dailyChallenges.length;
+  const resets = resetsIn(dailyChallenges[0].expiresAt, now);
+  const bonus = ECONOMY.DAILY_CHALLENGE_MULTIPLIER;
 
   return (
     <Panel testId="daily-challenges">
       <PanelHeader
-        eyebrow="Resets at midnight"
+        eyebrow={resets}
         title="Daily challenges"
         actions={
           <Tag tone={allDone ? 'good' : 'neutral'}>
@@ -53,6 +78,12 @@ export function DailyChallenges({ challengeService }: DailyChallengesProps) {
           </Tag>
         }
       />
+
+      <p className={cn('mt-3 text-[13px]', allDone ? 'text-good' : 'text-ink-muted')}>
+        {isDailyMultiplierActive(dailyChallenges)
+          ? `All done: ${bonus}x coins until the reset.`
+          : `Finish all three for ${bonus}x coins until the reset.`}
+      </p>
 
       <div className="mt-4 space-y-2.5">
         {dailyChallenges.map(challenge => {

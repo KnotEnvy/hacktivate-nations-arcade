@@ -11,7 +11,15 @@ import { BALLS, BALL_ORDER, type BallId } from './content/balls';
 import { RIVALS } from './content/rivals';
 import { TRICKS } from './content/tricks';
 import type { VenueId } from './content/venues';
-import { bowl, finalScore, newMatch, scoreBonus, type Call, type Match } from './logic/match';
+import {
+  bowl,
+  finalScore,
+  newMatch,
+  scoreBonus,
+  type Call,
+  type Match,
+} from './logic/match';
+import { oilAdvice } from './logic/advice';
 import { PATTERNS, type PatternId } from './logic/oil';
 import { ALL_PINS, mph, type Hit, type ShotResult, type Throw } from './logic/physics';
 import { ballUnlocked, bowlSave, totalStars, trickOpen, tricksCleared, type BowlSave } from './logic/save';
@@ -98,7 +106,10 @@ export class BowlingGame extends BaseGame {
   private slow = 0;
   private mood = 0;
   private lastPower: number | null = null;
-  private call: (CallView & { duration: number; next: Call | null }) | null = null;
+  /** How to answer worn oil, when the chosen line has stopped working. */
+  private advice: string | null = null;
+  private call: (CallView & { duration: number; next: Call | null }) | null =
+    null;
   private turn = new RivalTurn(() => this.rng());
   private rivalNote: RivalNote | null = null;
   private result: ResultCard = { score: 0, rivalScore: 0, stats: [], news: [], coins: 0 };
@@ -197,8 +208,9 @@ export class BowlingGame extends BaseGame {
         return layout.rackButtons(i => ballUnlocked(this.save, BALL_ORDER[i]));
       default:
         if (this.phase === 'result') return layout.resultButtons();
-        if (this.phase === 'trickResult') return layout.trickResultButtons(this.hasNextTrick());
-        return layout.setupButtons();
+        if (this.phase === 'trickResult')
+          return layout.trickResultButtons(this.hasNextTrick());
+        return layout.setupButtons(this.touchUi);
     }
   }
 
@@ -296,6 +308,7 @@ export class BowlingGame extends BaseGame {
   private nextBall(): void {
     const open = BALL_ORDER.filter(id => ballUnlocked(this.save, id));
     this.chooseBall(open[(open.indexOf(this.save.ball) + 1) % open.length]);
+    this.readLane();
     this.sound('select');
   }
 
@@ -349,6 +362,24 @@ export class BowlingGame extends BaseGame {
     this.stateTime = 0;
     this.call = null;
     this.controls.rest();
+    this.readLane();
+  }
+
+  /** Before a first ball, see whether wear has carried this line off. */
+  private readLane(): void {
+    const fullRack =
+      this.deck.pins.length === ALL_PINS.length &&
+      this.deck.pins.every(p => p.status === 'standing');
+    if (this.mode === 'trick' || !fullRack) {
+      this.advice = null;
+      return;
+    }
+    const { stance, target, hook } = this.controls;
+    this.advice = oilAdvice(
+      this.deck.oil,
+      { stance, target, hook, power: this.lastPower ?? 0.65 },
+      this.save.ball
+    );
   }
 
   private finish(): void {
@@ -379,7 +410,9 @@ export class BowlingGame extends BaseGame {
 
     switch (this.phase) {
       case 'setup':
-        this.handle(this.controls.aim(this.press, dt, layout.setupButtons()));
+        this.handle(
+          this.controls.aim(this.press, dt, layout.setupButtons(this.touchUi))
+        );
         break;
       case 'meter':
         this.handle(this.controls.swinging(this.press, dt));
@@ -416,6 +449,7 @@ export class BowlingGame extends BaseGame {
     switch (event.kind) {
       case 'tick':
         this.sound('tick');
+        this.readLane();
         break;
       case 'ball':
         this.nextBall();
@@ -932,13 +966,19 @@ export class BowlingGame extends BaseGame {
   private renderCorners(ctx: CanvasRenderingContext2D): void {
     if (this.mode !== 'league') return;
     const rival = RIVALS[this.rung];
-    plate(ctx, 8, 214, 132, 170, 'rgba(36,17,9,0.92)', '#e8a93c', 14);
-    drawPortrait(ctx, rival.portrait, 74, 344, 112, 'calm');
-    text(ctx, rival.nickname, 74, 364, 16, '#fdf1d4', 'center', 122);
+    // The taller touch controls take the left side, so the rival stands right.
+    const [x, y] = this.touchUi ? [660, 108] : [8, 214];
+    plate(ctx, x, y, 132, 170, 'rgba(36,17,9,0.92)', '#e8a93c', 14);
+    drawPortrait(ctx, rival.portrait, x + 66, y + 130, 112, 'calm');
+    text(ctx, rival.nickname, x + 66, y + 150, 16, '#fdf1d4', 'center', 122);
   }
 
   private renderHints(ctx: CanvasRenderingContext2D): void {
     const touch = this.touchUi;
+    if (this.advice && this.phase === 'setup') {
+      drawBanner(ctx, this.advice);
+      return;
+    }
     if (this.save.games > 0 || this.mode === 'trick') return;
     let hint = '';
     if (this.throws === 0) hint = touch ? 'Press BOWL to swing, tap to throw' : 'Space to swing, Space again to throw';

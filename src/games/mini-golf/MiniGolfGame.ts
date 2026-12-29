@@ -12,6 +12,7 @@ import { HOLES, TOTAL_PAR } from './content/holes';
 import {
   STEP,
   compileCourse,
+  forecastJump,
   newBall,
   stepBall,
   strike,
@@ -37,6 +38,7 @@ import {
   drawBall,
   drawBumpers,
   drawCup,
+  drawForecast,
   drawMechanisms,
   drawSlopeFlow,
   drawTunnels,
@@ -713,7 +715,16 @@ export class MiniGolfGame extends BaseGame {
         monoFont(20, 800),
         t
       );
-      if (this.hole === 0 && this.strokes === 0 && !this.dragAnchor) this.drawCoach(ctx);
+      const forecast = forecastJump(
+        this.course,
+        this.ball,
+        this.angle,
+        this.power,
+        this.holeTime
+      );
+      if (forecast) drawForecast(ctx, forecast, sansFont(19, 800));
+      if (this.hole === 0 && this.strokes === 0 && !this.dragAnchor)
+        this.drawCoach(ctx);
     }
     this.drawParticles(ctx);
     ctx.restore();

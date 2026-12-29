@@ -61,7 +61,9 @@ const buildRun = (
   gameId: string,
   data: GameScore,
   tracked: Record<string, number>,
-  clientMutationId: string
+  clientMutationId: string,
+  /** When it was played: the server counts daily tasks for that day. */
+  finishedAt: number
 ): Run => ({
   gameId,
   score: data.score || 0,
@@ -69,6 +71,8 @@ const buildRun = (
   timePlayedMs: data.timePlayedMs || 0,
   metrics: collectSessionMetrics(gameId, data, tracked),
   clientMutationId,
+  finishedAt,
+  ...(data.earnings && { earnings: data.earnings }),
 });
 
 export function useArcadeRunRecorder({
@@ -96,7 +100,7 @@ export function useArcadeRunRecorder({
   /** Who started playing: a run is theirs even if someone else signs in. */
   const player = useRef<string | undefined>(undefined);
   /** The run a game has announced and the shell has not handed over yet. */
-  const openRun = useRef<{ gameId: string; id: string } | null>(null);
+  const openRun = useRef<{ gameId: string; id: string; finishedAt: number } | null>(null);
 
   const startPlaying = useCallback(() => {
     player.current = signedIn.current;
@@ -109,7 +113,7 @@ export function useArcadeRunRecorder({
         const owner = player.current ?? signedIn.current;
         if (!owner) return;
         if (openRun.current?.gameId !== gameId) {
-          openRun.current = { gameId, id: createMutationId() };
+          openRun.current = { gameId, id: createMutationId(), finishedAt: Date.now() };
         }
         keepReceipt(
           {
@@ -118,7 +122,8 @@ export function useArcadeRunRecorder({
               gameId,
               data,
               achievementService.peekRunMetrics(gameId),
-              openRun.current.id
+              openRun.current.id,
+              openRun.current.finishedAt
             ),
           },
           owner
@@ -237,6 +242,14 @@ export function useArcadeRunRecorder({
         setProblem(
           'Your run is saved. Its bonus rewards are on hold while the arcade is updated, and will be paid after a later run.'
         );
+      } else if (result.alreadyPaid) {
+        setProblem(
+          'Your run is saved. Some of it was already paid from another copy of this save, so only the rest was paid.'
+        );
+      } else if (result.challengesClosed) {
+        setProblem(
+          'Your run is saved and paid. It was played on an earlier day, so it did not count toward daily challenges.'
+        );
       }
     },
     [announceChallenge, raiseLevel, reconcileTrustedBalance, unlockAchievements, updateChallenges]
@@ -285,7 +298,7 @@ export function useArcadeRunRecorder({
       const next = UserService.applyExperience(
         level,
         experience,
-        UserService.experienceForRun(run.score, coins, level)
+        UserService.experienceForRun(coins, run.timePlayedMs, level)
       );
       raiseLevel(next.level, next.experience);
       return { previousLevel: level, level: next.level };
@@ -359,11 +372,18 @@ export function useArcadeRunRecorder({
     (gameId: string, data: GameScore) => {
       const owner = player.current ?? signedIn.current;
       if (!owner) return;
-      const id =
-        openRun.current?.gameId === gameId ? openRun.current.id : createMutationId();
+      const open = openRun.current?.gameId === gameId ? openRun.current : null;
+      const id = open?.id ?? createMutationId();
+      const finishedAt = open?.finishedAt ?? Date.now();
       openRun.current = null;
 
-      const run = buildRun(gameId, data, achievementService.takeRunMetrics(gameId), id);
+      const run = buildRun(
+        gameId,
+        data,
+        achievementService.takeRunMetrics(gameId),
+        id,
+        finishedAt
+      );
       const coins = data.coinsEarned || 0;
       setProblem(null);
 
@@ -376,6 +396,11 @@ export function useArcadeRunRecorder({
             return;
           }
           if (delivery.status === 'waiting') {
+            // Kept until the game is unlocked: show nothing for it yet.
+            if (delivery.held) {
+              setProblem(`Run not saved yet: ${delivery.held}`);
+              return;
+            }
             applyOffline(run, coins);
             return;
           }

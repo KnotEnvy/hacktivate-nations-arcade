@@ -302,11 +302,13 @@ export class ResultsScreen implements Screen {
 
     const news: string[] = [];
     if (award.newBest) news.push('New best');
-    news.push(
-      award.banked > 0
-        ? `${formatScore(award.banked)} banked`
-        : 'Beat your best to bank score'
-    );
+    const total = formatScore(this.host.banked);
+    if (award.banked > 0) {
+      news.push(`+${formatScore(award.banked)} banked, ${total} in all`);
+    } else {
+      news.push('Beat your best to bank score');
+      if (this.host.banked > 0) news.push(`${total} banked`);
+    }
     text(ctx, news.join('  ·  '), award.tickets ? 340 : 400, 420, {
       size: 21,
       color: CREAM_DIM,

@@ -9,7 +9,7 @@ import { drawGuard } from './guards';
 import { HeroArt } from './hero';
 import { Lighting, type Light } from './lighting';
 import { glow, stroke } from './paint';
-import { drawDoor, drawItem, drawMechanisms, drawOwl, drawSeeker, drawSpectral, drawTorch, drawTrap } from './props';
+import { drawDoor, drawItem, drawLip, drawMechanisms, drawOwl, drawSeeker, drawSpectral, drawTorch, drawTrap } from './props';
 import { Terrain } from './terrain';
 import { themeFor, type Theme } from './theme';
 
@@ -73,11 +73,12 @@ export class Scene {
             const x = world.seeker.x + (freed ? -T * 1.4 : 0);
             drawSeeker(ctx, x - camX, world.seeker.y + T - camY, time, freed, session.run.seekerChoice === 'left');
         }
+        for (const lip of world.lips) drawLip(ctx, lip, camX, camY);
         for (const trap of world.traps) drawTrap(ctx, trap, camX, camY, time, theme);
         for (const item of world.collectibles) if (!item.collected) drawItem(ctx, item, camX, camY, theme);
         this.terrain?.drawSecrets(ctx, camX, camY, time);
         for (const guard of guards) drawGuard(ctx, guard, camX, camY, time);
-        this.hero.draw(ctx, player, camX, camY, time, options.highContrast, session.story.open);
+        this.hero.draw(ctx, player, world, camX, camY, time, options.highContrast, session.story.blocking);
 
         ctx.restore();
 

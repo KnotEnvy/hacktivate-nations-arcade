@@ -1,6 +1,7 @@
 // The player's sitting: which farm is open, what has been earned and not yet
 // banked, and the one path by which commands reach the rules and the save.
 
+import { earn, newVisit, settleOwed } from '@/games/shared/save/purse';
 import type { CropId } from '../content/crops';
 import type { ChallengeId, ModeId } from '../content/modes';
 import type { SfxName } from '../audio/sfx';
@@ -65,6 +66,8 @@ export class Session implements App {
   touch = false;
   question: Question | null = null;
   private dirty = false;
+  /** Names what is earned from here on (see purse.ts). */
+  private visit = newVisit();
   private spares: SaveData;
 
   /**
@@ -85,6 +88,7 @@ export class Session implements App {
   /** Back to the title with whatever the save now holds. */
   reset(): void {
     this.save = this.store.load();
+    this.visit = newVisit();
     this.spares = this.spareStore.load();
     this.question = null;
     this.farm = this.titleFarm();
@@ -124,6 +128,7 @@ export class Session implements App {
     if (!result.ok) return result;
 
     this.save.unpaid += farm.score - score;
+    earn(this.save.owed, this.visit, farm.score - score);
     const life = this.save.life;
     for (const key of ['harvests', 'orders', 'made', 'goals', 'rotated', 'seasons'] as const) {
       life[key] += Math.max(0, farm.totals[key] - before[key]);
@@ -305,6 +310,8 @@ export class Session implements App {
   /** The run shell has paid out this much. */
   settle(paid: number): void {
     this.save.unpaid = Math.max(0, this.save.unpaid - paid);
+    this.save.owed = settleOwed(this.save.owed, paid);
+    this.visit = newVisit();
     this.dirty = true;
     this.flush();
   }
