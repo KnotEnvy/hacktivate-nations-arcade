@@ -3,6 +3,7 @@
 
 import { createRng } from '@/games/shared/fx/juice';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   CEILING_Y,
   D,
@@ -13,6 +14,7 @@ import {
   WALL_L,
   WALL_R,
 } from '../core/geometry';
+import { TankDepth } from './depth';
 import {
   blit,
   BRASS,
@@ -94,10 +96,6 @@ function wall(): Layer {
         ctx.fillRect(x - 11, y + 2, 22, 3);
       }
     }
-    // The tank's dark glass.
-    ctx.fillStyle = 'rgba(9, 13, 40, 0.78)';
-    roundRectPath(ctx, WALL_L - 6, 8, WALL_R - WALL_L + 12, 506, 14);
-    ctx.fill();
   });
 }
 
@@ -131,6 +129,7 @@ function frame(): Layer {
 export class Scene {
   private readonly back = wall();
   private readonly front = frame();
+  private readonly depth = new TankDepth();
   private readonly drifters = Array.from({ length: 7 }, (_, i) => {
     const rng = createRng(70 + i);
     return {
@@ -144,8 +143,10 @@ export class Scene {
     softBubble(ctx, 32, 32, 30, 0.5)
   );
 
-  drawBack(ctx: Ctx, time: number, tension: number): void {
+  drawBack(ctx: Ctx, time: number, tension: number, lean = 0): void {
     blit(ctx, this.back, 0, 0);
+    const still = getPlayerSettings().reducedMotion;
+    this.depth.draw(ctx, still ? 0 : time, still ? 0 : lean);
     for (const d of this.drifters) {
       const y = 620 - ((time * d.speed + d.offset) % 700);
       const x = d.x + Math.sin(time * 0.7 + d.offset) * 8;
@@ -200,8 +201,8 @@ export class Scene {
     ctx.stroke();
     ctx.restore();
     if (alert) {
-      text(ctx, 'THE LINE', WALL_L + 8, LINE_Y + 19, {
-        size: 16,
+      text(ctx, 'THE LINE', WALL_L + 8, LINE_Y + 23, {
+        size: 20,
         color: '#ff8c99',
         outline: true,
       });

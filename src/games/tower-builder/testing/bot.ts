@@ -4,7 +4,7 @@
 import { createRng } from '@/games/shared/fx/juice';
 import { BLOCKS } from '../content/blocks';
 import * as C from '../core/constants';
-import type { TowerRun } from '../core/run';
+import { STORM_FLOOR, type TowerRun } from '../core/run';
 
 export interface BotSkill {
   /** Standard deviation of press timing, in seconds. */
@@ -13,13 +13,15 @@ export interface BotSkill {
   wait: number;
   /** Whether it uses the hold card. */
   holds?: boolean;
+  /** Whether it watches the level and sets floors against a lean. */
+  reads?: boolean;
 }
 
 export const SKILLS = {
   beginner: { jitter: 0.09, wait: 0.5 },
-  average: { jitter: 0.045, wait: 0.35, holds: true },
-  good: { jitter: 0.028, wait: 0.25, holds: true },
-  expert: { jitter: 0.016, wait: 0.2, holds: true },
+  average: { jitter: 0.045, wait: 0.35, holds: true, reads: true },
+  good: { jitter: 0.028, wait: 0.25, holds: true, reads: true },
+  expert: { jitter: 0.016, wait: 0.2, holds: true, reads: true },
 } satisfies Record<string, BotSkill>;
 
 export function createBot(skill: BotSkill, seed: number) {
@@ -55,7 +57,14 @@ export function createBot(skill: BotSkill, seed: number) {
     const n = run.floors.length - 1;
     const later = run.swayPhase + (fall * Math.PI * 2) / C.SWAY_PERIOD;
     const sway = n > 0 ? run.swayAmp * Math.sin(later) : 0;
-    const target = run.floors[n].x + sway;
+    let target = run.floors[n].x + sway;
+    const lean = run.floors[n].x - C.CENTER;
+    if (skill.reads && run.height >= STORM_FLOOR - 1) {
+      if (run.instability > C.COUNTER_FROM) {
+        // Set it deliberately to the light side.
+        target -= Math.sign(lean) * Math.min(C.COUNTER_AIM, Math.abs(lean));
+      }
+    }
     const timeTo = (target - run.trolleyX) / (run.trolleyDir * run.swingSpeed);
     const due = timeTo - aim.error;
     if (due <= dt / 2 && due > -dt * 2) {

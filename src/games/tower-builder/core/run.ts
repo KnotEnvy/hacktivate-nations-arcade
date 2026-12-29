@@ -38,9 +38,19 @@ export interface RunOptions {
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));
 
-/** How far off plumb the top may sit before a tower of this height goes. */
+/** The first floor of the storm, where wind and settling begin. */
+export const STORM_FLOOR = BIOMES[3].from;
+
+/**
+ * How far off plumb the top may sit before a tower of this height goes. Low
+ * towers get some slack, which runs out as the storm arrives.
+ */
 export const leanLimit = (floors: number): number =>
-  clamp(84 - floors * 1.6, 30, 84);
+  clamp(84 - floors * 1.6 + Math.max(0, STORM_FLOOR - floors), 30, 84);
+
+/** How much of an overhang stays on at this floor. */
+export const mortar = (floor: number): number =>
+  C.MORTAR_KEEP * clamp(1 - (floor - 1) / (C.FOUNDATION_FLOORS - 1), 0, 1);
 
 export class TowerRun {
   readonly rank: number;
@@ -86,6 +96,8 @@ export class TowerRun {
   swayAmp = 0;
   wobble = 0;
   inDanger = false;
+  /** Past the limit with one floor left to put it right. */
+  critical = false;
   wind: Wind = { state: 'calm', timer: 4, dir: 1 };
   slowTimer = 0;
   widenNext = false;
@@ -321,48 +333,39 @@ export class TowerRun {
         : 'rough';
     const precision = clamp(overlap / block.w, 0, 1);
 
+    const floor = index + 1;
+    const windy = floor >= STORM_FLOOR;
+    const lean = top.x - C.CENTER;
+    // A floor set on the light side drags the whole top back with it.
+    const counter = windy && !perfect && off * lean < 0 && Math.abs(lean) > 4;
+
     let x: number;
     let w: number;
     if (perfect) {
       w = Math.max(top.w, block.w);
       // A clean floor also pulls the tower back towards plumb.
-      x =
-        top.x +
-        clamp(C.CENTER - top.x, -C.PERFECT_STRAIGHTEN, C.PERFECT_STRAIGHTEN);
+      x = top.x + clamp(-lean, -C.PERFECT_STRAIGHTEN, C.PERFECT_STRAIGHTEN);
       this.streak++;
       this.perfects++;
       this.bestStreak = Math.max(this.bestStreak, this.streak);
       this.wobble *= 0.45;
     } else {
-      w = overlap;
-      x = top.x + (left + right) / 2;
+      // While the mortar is wet, the floor holds on to some of its overhang
+      // and settles nearly square.
+      const wet = mortar(floor);
+      w = overlap + (block.w - overlap) * wet;
+      const centre = counter ? off : ((left + right) / 2) * (1 - wet);
+      x = top.x + centre;
       this.streak = 0;
       this.wobble = Math.min(1, this.wobble + (Math.abs(off) / block.w) * 1.4);
-      const h = block.h;
-      for (const [a, b] of [
-        [off - block.w / 2, left],
-        [right, off + block.w / 2],
-      ]) {
-        if (b - a <= 0.5) continue;
-        const side = a + b < left + right ? -1 : 1;
-        this.addPiece({
-          x: this.topX + (a + b) / 2,
-          h,
-          w: b - a,
-          vx: side * (60 + this.rng() * 60),
-          vy: 60 + this.rng() * 50,
-          spin: side * (2 + this.rng() * 3),
-          type: block.type,
-          index: index + 1,
-        });
-        this.events.push({
-          type: 'cut',
-          width: b - a,
-          x: this.topX + (a + b) / 2,
-          h,
-        });
+      this.trim(block, off, centre - w / 2, centre + w / 2, floor);
+      if (windy && !counter) {
+        x +=
+          Math.sign(lean) *
+          Math.min(C.SETTLE_MAX, Math.abs(lean) * C.SETTLE_RATE);
       }
     }
+    if (this.wind.state === 'blow') x += this.wind.dir * C.GUST_PUSH;
 
     if (block.type === 'glass' && !perfect) {
       w = Math.max(C.MIN_OVERLAP, w - C.GLASS_SHATTER);
@@ -421,7 +424,12 @@ export class TowerRun {
       this.events.push({ type: 'grow', amount: grown, x: shownX, w, h });
     }
 
-    if (this.instability >= 1) {
+    if (this.instability < 1) this.critical = false;
+    else if (windy && !this.critical) {
+      // From the storm up the tower always groans once before it goes.
+      this.critical = true;
+      this.events.push({ type: 'creak' });
+    } else {
       this.collapse();
       return;
     }
@@ -432,6 +440,35 @@ export class TowerRun {
 
     this.phase = 'settle';
     this.timer = C.SETTLE_TIME;
+  }
+
+  /** Drop whatever hangs outside `from`..`to`, both relative to the top. */
+  private trim(
+    block: FallingBlock,
+    off: number,
+    from: number,
+    to: number,
+    floor: number
+  ): void {
+    const h = block.h;
+    for (const [a, b, side] of [
+      [off - block.w / 2, from, -1],
+      [to, off + block.w / 2, 1],
+    ]) {
+      if (b - a <= 0.5) continue;
+      const x = this.topX + (a + b) / 2;
+      this.addPiece({
+        x,
+        h,
+        w: b - a,
+        vx: side * (60 + this.rng() * 60),
+        vy: 60 + this.rng() * 50,
+        spin: side * (2 + this.rng() * 3),
+        type: block.type,
+        index: floor,
+      });
+      this.events.push({ type: 'cut', width: b - a, x, h });
+    }
   }
 
   private checkBalance(): void {
@@ -574,7 +611,7 @@ export class TowerRun {
   }
 
   private updateWind(dt: number): void {
-    const stormy = biomeIndex(this.height) === 3;
+    const stormy = this.height >= STORM_FLOOR;
     const wind = this.wind;
     if (!stormy && wind.state === 'calm') {
       wind.timer = 2;
@@ -593,7 +630,8 @@ export class TowerRun {
       this.events.push({ type: 'gust', dir: wind.dir });
     } else {
       wind.state = 'calm';
-      wind.timer = 4;
+      // Gusts are rarer in the thin air above the storm.
+      wind.timer = biomeIndex(this.height) > 3 ? 6 : 4;
     }
   }
 

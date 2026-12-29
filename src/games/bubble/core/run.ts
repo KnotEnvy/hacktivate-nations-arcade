@@ -87,6 +87,8 @@ export type RunEvent =
   | { type: 'fire'; shot: Shot }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'stick'; x: number; y: number }
+  /** A miss took half the combo. */
+  | { type: 'slip'; combo: number; was: number }
   | { type: 'pop'; x: number; y: number; kind: Kind; order: number }
   | {
       type: 'score';
@@ -348,6 +350,7 @@ export class BubbleRun {
     } else {
       this.chain = 0;
       this.events.push({ type: 'stick', ...at });
+      this.slip();
     }
 
     if (special === 'freeze') {
@@ -366,6 +369,15 @@ export class BubbleRun {
 
     if (this.board.colored === 0) this.clearLevel();
     else if (!this.checkLoss()) this.loadNext();
+  }
+
+  /** A miss costs half the combo, never all of a long one. */
+  private slip(): void {
+    const was = this.combo;
+    if (!was) return;
+    this.combo = Math.floor(was / 2);
+    if (!this.combo) this.comboLeft = 0;
+    this.events.push({ type: 'slip', combo: this.combo, was });
   }
 
   private scoreShot(

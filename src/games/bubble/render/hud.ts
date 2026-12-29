@@ -1,7 +1,9 @@
 // The side plaques, the tank map and the end-of-run slip.
 
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { LEVELS } from '../content/levels';
+import { isColor } from '../core/board';
 import {
   CHARGE_NEEDED,
   COMBO_TIME,
@@ -27,8 +29,9 @@ import {
   type Ctx,
 } from './kit';
 
-const LEFT = { x: 8, w: 138 };
-const RIGHT = { x: 654, w: 138 };
+// Side text is at least 20px: an upright phone shows the canvas at half size.
+const LEFT = { x: 4, w: 142 };
+const RIGHT = { x: 654, w: 142 };
 
 function meter(
   ctx: Ctx,
@@ -47,8 +50,13 @@ function meter(
   ctx.fill();
 }
 
-const heading = (ctx: Ctx, value: string, x: number, y: number) =>
-  text(ctx, value, x, y, { size: 16, color: MUTED, align: 'center' });
+const heading = (
+  ctx: Ctx,
+  value: string,
+  x: number,
+  y: number,
+  color = MUTED
+) => text(ctx, value, x, y, { size: 20, color, align: 'center' });
 
 const figure = (
   ctx: Ctx,
@@ -70,107 +78,135 @@ export function drawHud(
   ctx: Ctx,
   run: BubbleRun,
   shownScore: number,
-  time: number
+  time: number,
+  /** Seconds since a miss last cost combo. */
+  slipAge: number
 ): void {
   const l = LEFT.x + LEFT.w / 2;
-  plaque(ctx, LEFT.x, 12, LEFT.w, 86);
+  plaque(ctx, LEFT.x, 8, LEFT.w, 100);
   heading(
     ctx,
     run.levelIndex < LEVELS.length ? `TANK ${run.levelIndex + 1}` : 'ENDLESS',
     l,
     36
   );
-  wrapCentered(ctx, run.level.name, l, 60, LEFT.w - 16, 17);
+  wrapCentered(ctx, run.level.name, l, 62, LEFT.w - 12, 20);
 
-  plaque(ctx, LEFT.x, 108, LEFT.w, 78);
-  heading(ctx, 'SCORE', l, 132);
-  figure(ctx, String(shownScore), l, 168, shownScore > 99999 ? 22 : 27);
+  plaque(ctx, LEFT.x, 116, LEFT.w, 78);
+  heading(ctx, 'SCORE', l, 143);
+  figure(ctx, String(shownScore), l, 178, shownScore > 99999 ? 22 : 27);
 
-  plaque(ctx, LEFT.x, 196, LEFT.w, 104);
-  heading(ctx, 'TO FREE', l, 220);
-  figure(ctx, String(run.board.colored), l, 258, 34);
+  plaque(ctx, LEFT.x, 202, LEFT.w, 100);
+  heading(ctx, 'TO FREE', l, 229);
+  figure(ctx, String(run.board.colored), l, 266, 34);
   meter(
     ctx,
     LEFT.x + 16,
-    274,
+    279,
     LEFT.w - 32,
     1 - run.board.colored / Math.max(1, run.startColored),
     '#27c872'
   );
 
   // Stars still on offer for this tank.
-  plaque(ctx, LEFT.x, 310, LEFT.w, 100);
+  plaque(ctx, LEFT.x, 310, LEFT.w, 108);
   const stars =
     run.levelShots < run.par[0] ? 3 : run.levelShots < run.par[1] ? 2 : 1;
   for (let i = 0; i < 3; i++) {
-    starShape(ctx, l - 34 + i * 34, 340, 15, i < stars);
+    starShape(ctx, l - 36 + i * 36, 338, 16, i < stars);
   }
-  figure(ctx, String(run.levelShots), l, 380, 22);
+  figure(ctx, String(run.levelShots), l, 380, 24);
   text(
     ctx,
     stars > 1 ? `${stars} stars by ${run.par[3 - stars]}` : 'shots used',
     l,
-    400,
-    { size: 14, color: MUTED, align: 'center' }
+    408,
+    { size: 20, color: MUTED, align: 'center' }
   );
 
   drawCeiling(ctx, run, time);
+  drawCombo(ctx, run, slipAge);
 
   const r = RIGHT.x + RIGHT.w / 2;
-  plaque(ctx, RIGHT.x, 148, RIGHT.w, 92);
-  heading(ctx, 'COMBO', r, 172);
-  figure(
-    ctx,
-    run.combo > 0 ? `${run.combo}` : '-',
-    r,
-    206,
-    30,
-    run.combo >= 5 ? '#c2410c' : NAVY
-  );
-  if (run.combo > 0) {
-    // Time left to keep the combo.
-    ctx.fillStyle = '#c2410c';
-    const w = (RIGHT.w - 48) * Math.max(0, run.comboLeft / COMBO_TIME);
-    ctx.fillRect(r - w / 2, 212, w, 4);
-  }
-  text(ctx, `score ×${comboMultiplier(run.combo)}`, r, 232, {
-    size: 15,
-    color: MUTED,
-    align: 'center',
-  });
+  drawFever(ctx, run);
 
-  const fever = run.feverLevel;
-  plaque(ctx, RIGHT.x, 250, RIGHT.w, 82);
-  text(
+  plaque(ctx, RIGHT.x, 346, RIGHT.w, 80);
+  const ready = run.charge >= CHARGE_NEEDED || !isColor(run.next);
+  heading(ctx, ready ? 'SPECIAL!' : 'SPECIAL', r, 376);
+  meter(
     ctx,
-    fever ? `${FEVER_NAMES[fever]} ×${FEVER_MULTIPLIERS[fever]}` : 'FEVER',
+    RIGHT.x + 16,
+    392,
+    RIGHT.w - 32,
+    ready ? 1 : run.charge / CHARGE_NEEDED,
+    '#a764ff'
+  );
+}
+
+/** Name on one line, multiplier on another: "INFERNO ×2.5" will not fit. */
+function drawFever(ctx: Ctx, run: BubbleRun): void {
+  const r = RIGHT.x + RIGHT.w / 2;
+  const fever = run.feverLevel;
+  plaque(ctx, RIGHT.x, 258, RIGHT.w, 80);
+  heading(
+    ctx,
+    fever ? FEVER_NAMES[fever] : 'FEVER',
     r,
-    276,
-    { size: 16, color: fever ? '#c2410c' : MUTED, align: 'center' }
+    284,
+    fever ? '#c2410c' : MUTED
   );
   const next = FEVER_STEPS[fever + 1];
   meter(
     ctx,
     RIGHT.x + 16,
-    292,
+    294,
     RIGHT.w - 32,
     next ? (run.meter - FEVER_STEPS[fever]) / (next - FEVER_STEPS[fever]) : 1,
     '#ff8f2b'
   );
+  text(ctx, `score ×${FEVER_MULTIPLIERS[fever]}`, r, 328, {
+    size: 20,
+    color: fever ? '#c2410c' : MUTED,
+    align: 'center',
+  });
+}
 
-  plaque(ctx, RIGHT.x, 342, RIGHT.w, 82);
-  const ready =
-    run.charge >= CHARGE_NEEDED ||
-    !['red', 'orange', 'yellow', 'green', 'blue', 'purple'].includes(run.next);
-  heading(ctx, ready ? 'SPECIAL!' : 'SPECIAL', r, 368);
-  meter(
+/** How long the combo sign says what a miss took. */
+const SLIP_SHOWN = 1.2;
+
+function drawCombo(ctx: Ctx, run: BubbleRun, slipAge: number): void {
+  const r = RIGHT.x + RIGHT.w / 2;
+  const slipped = slipAge < SLIP_SHOWN;
+  const calm = getPlayerSettings().reducedMotion;
+  const shake =
+    slipped && !calm ? Math.sin(slipAge * 45) * 4 * (1 - slipAge) : 0;
+  plaque(ctx, RIGHT.x, 150, RIGHT.w, 100);
+  heading(
     ctx,
-    RIGHT.x + 16,
-    384,
-    RIGHT.w - 32,
-    ready ? 1 : run.charge / CHARGE_NEEDED,
-    '#a764ff'
+    slipped ? 'HALVED' : 'COMBO',
+    r + shake,
+    178,
+    slipped ? '#b3174a' : MUTED
   );
+  figure(
+    ctx,
+    run.combo > 0 ? `${run.combo}` : '-',
+    r + shake,
+    213,
+    30,
+    slipped ? '#b3174a' : run.combo >= 5 ? '#c2410c' : NAVY
+  );
+  if (run.combo > 0) {
+    // Time left to keep the combo.
+    ctx.fillStyle = '#c2410c';
+    const w = (RIGHT.w - 48) * Math.max(0, run.comboLeft / COMBO_TIME);
+    ctx.fillRect(r - w / 2, 218, w, 4);
+  }
+  text(ctx, `score ×${comboMultiplier(run.combo)}`, r, 240, {
+    size: 20,
+    color: MUTED,
+    align: 'center',
+  });
 }
 
 /** Pips count misses until the press moves. */
@@ -178,27 +214,27 @@ function drawCeiling(ctx: Ctx, run: BubbleRun, time: number): void {
   const r = RIGHT.x + RIGHT.w / 2;
   const left = run.level.patience - run.pressure;
   const urgent = left <= 1 && !run.frozen;
-  plaque(ctx, RIGHT.x, 12, RIGHT.w, 126);
+  plaque(ctx, RIGHT.x, 8, RIGHT.w, 134);
   heading(ctx, run.frozen ? 'FROZEN' : 'PRESS IN', r, 36);
   figure(
     ctx,
     String(run.frozen || left),
     r,
-    74,
+    73,
     34,
     run.frozen ? '#1178b8' : urgent ? '#d6293f' : NAVY
   );
-  text(ctx, run.frozen ? 'shots safe' : left === 1 ? 'miss' : 'misses', r, 94, {
-    size: 15,
+  text(ctx, run.frozen ? 'shots safe' : left === 1 ? 'miss' : 'misses', r, 97, {
+    size: 20,
     color: urgent ? '#d6293f' : MUTED,
     align: 'center',
   });
   const { creep } = run.level;
   if (creep && !run.frozen) {
-    // Endless water also presses on a shot count.
+    // Later tanks also press on a shot count, hit or miss.
     const shots = creep - (run.levelShots % creep);
-    text(ctx, `or ${shots} ${shots === 1 ? 'shot' : 'shots'}`, r, 122, {
-      size: 17,
+    text(ctx, `or ${shots} ${shots === 1 ? 'shot' : 'shots'}`, r, 126, {
+      size: 20,
       color: shots === 1 ? '#d6293f' : NAVY,
       align: 'center',
     });
@@ -213,8 +249,8 @@ function drawCeiling(ctx: Ctx, run: BubbleRun, time: number): void {
     disc(
       ctx,
       x + shake,
-      116,
-      Math.min(7, step / 2 - 1.5),
+      119,
+      Math.min(8, step / 2 - 1.5),
       used ? CORAL : 'rgba(27, 35, 80, 0.18)'
     );
   }
@@ -346,8 +382,8 @@ function endlessButton(
   ctx.fillStyle = open ? PORCELAIN : '#2f3454';
   roundRectPath(ctx, left + 4, top + 4, w - 8, h - 8, h / 2 - 4);
   ctx.fill();
-  text(ctx, 'ENDLESS', x, y + 6, {
-    size: 17,
+  text(ctx, 'ENDLESS', x, y + 7, {
+    size: 20,
     color: open ? NAVY : '#9aa0bd',
     align: 'center',
   });
@@ -386,8 +422,8 @@ export function drawReport(
     display: true,
     weight: 900,
   });
-  text(ctx, newBest ? 'NEW BEST' : `best ${best}`, 400, 152, {
-    size: 19,
+  text(ctx, newBest ? 'NEW BEST' : `best ${best}`, 400, 154, {
+    size: 20,
     color: newBest ? '#b35300' : MUTED,
     align: 'center',
   });
@@ -400,7 +436,7 @@ export function drawReport(
   ];
   cells.forEach(([name, value], i) => {
     const x = 245 + i * 103;
-    text(ctx, name, x, 190, { size: 15, color: MUTED, align: 'center' });
+    text(ctx, name, x, 190, { size: 20, color: MUTED, align: 'center' });
     text(ctx, value, x, 220, {
       size: 24,
       align: 'center',
@@ -417,12 +453,12 @@ export function drawReport(
     run.levelIndex < LEVELS.length
       ? `tank ${run.levelIndex + 1}`
       : 'open water';
-  text(ctx, `${s.clears} tanks cleared · stopped in ${tank}`, 400, 270, {
-    size: 19,
+  text(ctx, `${s.clears} tanks cleared · stopped in ${tank}`, 400, 272, {
+    size: 20,
     align: 'center',
   });
-  text(ctx, `Next: ${run.board.colored} left in ${run.level.name}`, 400, 302, {
-    size: 19,
+  text(ctx, `Next: ${run.board.colored} left in ${run.level.name}`, 400, 306, {
+    size: 20,
     color: '#1557b8',
     align: 'center',
   });

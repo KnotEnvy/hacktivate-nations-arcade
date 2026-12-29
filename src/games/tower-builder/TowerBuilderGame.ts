@@ -11,7 +11,7 @@ import { SFX, type SfxName } from './audio/sfx';
 import { BIOMES } from './content/biomes';
 import { BLOCKS, POWERUPS } from './content/blocks';
 import * as C from './core/constants';
-import { TowerRun } from './core/run';
+import { STORM_FLOOR, TowerRun } from './core/run';
 import type { BlockType, RunEvent } from './core/types';
 import {
   craneLayer,
@@ -32,6 +32,7 @@ import {
   box,
   CREAM,
   cutText,
+  INK,
   type Ctx,
   type Layer,
 } from './render/paper';
@@ -86,6 +87,7 @@ export class TowerBuilderGame extends BaseGame {
   private seen = new Set<BlockType>(['brick']);
   private creakAt = 0;
   private lag = 0;
+  private mortarTold = false;
 
   protected onInit(): void {
     this.renderBaseHud = false;
@@ -126,6 +128,7 @@ export class TowerBuilderGame extends BaseGame {
     this.seen = new Set<BlockType>(['brick']);
     this.creakAt = 0;
     this.lag = 0;
+    this.mortarTold = false;
     this.endGameOutcome = 'died';
     this.extendedGameData = this.run.metrics();
   }
@@ -242,6 +245,10 @@ export class TowerBuilderGame extends BaseGame {
         } else {
           this.shake.add(event.precision < 0.7 ? 0.6 : 0.35);
           this.sound('rip', 0.8);
+          if (!this.mortarTold && this.run.height < C.FOUNDATION_FLOORS) {
+            this.mortarTold = true;
+            this.fx.stamp('WET MORTAR', 'it saves part of a slip', CREAM, 262);
+          }
           if (event.precision < 0.7) {
             this.feel('wince', 0.9);
             this.sound('gasp', 0.6);
@@ -282,7 +289,7 @@ export class TowerBuilderGame extends BaseGame {
         const biome = BIOMES[event.index];
         const extra =
           biome.name === 'STORM'
-            ? ' · watch the windsock'
+            ? ' · now the lean matters'
             : biome.name === 'STRATOSPHERE'
               ? ' · thin air'
               : '';
@@ -326,6 +333,21 @@ export class TowerBuilderGame extends BaseGame {
       case 'danger':
         this.sound('creak');
         break;
+      case 'creak': {
+        const top = this.run.floors[this.run.floors.length - 1];
+        this.sound('groan');
+        this.sound('gasp', 0.8);
+        this.shake.add(0.7);
+        this.feel('wince', 1.6);
+        this.fx.stamp(
+          'LAST CHANCE',
+          `build to the ${top.x < C.CENTER ? 'right' : 'left'}`,
+          '#ff8a75',
+          252,
+          1.8
+        );
+        break;
+      }
       case 'gustWarn':
         this.sound('gustWarn');
         break;
@@ -382,6 +404,7 @@ export class TowerBuilderGame extends BaseGame {
     drawWindsock(ctx, run.wind, time);
     this.drawPlumb(ctx, ground);
     this.drawTower(ctx, ground);
+    this.drawCounterweight(ctx, ground);
 
     if (run.balloon && run.phase !== 'toppling') {
       const y = ground - run.balloon.floor * C.FLOOR_H;
@@ -458,6 +481,44 @@ export class TowerBuilderGame extends BaseGame {
         { index: i, lit, perfect: floor.perfect }
       );
     }
+  }
+
+  /** From the storm up: a dashed floor showing where to take the lean off. */
+  private drawCounterweight(ctx: Ctx, ground: number): void {
+    const run = this.run;
+    if (run.phase !== 'swing' || run.height < STORM_FLOOR) return;
+    if (!run.critical && run.instability <= C.COUNTER_FROM) return;
+    const lean = run.floors[run.floors.length - 1].x - C.CENTER;
+    const way = lean < 0 ? 1 : -1;
+    const x = run.topX + way * C.COUNTER_AIM;
+    const y = ground - (run.floors.length + 1) * C.FLOOR_H;
+    const w = run.hookWidth;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([9, 6]);
+    for (const [color, width] of [
+      [INK, 5],
+      [CREAM, 2.5],
+    ] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.strokeRect(x - w / 2, y + 2, w, C.FLOOR_H - 4);
+    }
+    ctx.setLineDash([]);
+    // An arrow on the side to build towards.
+    const tip = x + way * (w / 2 + 34);
+    const mid = y + C.FLOOR_H / 2;
+    ctx.beginPath();
+    ctx.moveTo(tip, mid);
+    ctx.lineTo(tip - way * 20, mid - 13);
+    ctx.lineTo(tip - way * 20, mid + 13);
+    ctx.closePath();
+    ctx.fillStyle = CREAM;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawCrane(ctx: Ctx, ground: number): void {

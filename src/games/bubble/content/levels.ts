@@ -20,7 +20,7 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'First Lather',
     patience: 7,
-    par: [7, 12],
+    par: [6, 12],
     rows: [
       'RRBBYYYBBRR',
       'RRBBYYBBRR',
@@ -32,7 +32,7 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'Washing Line',
     patience: 6,
-    par: [11, 18],
+    par: [8, 18],
     rows: [
       'RRGGBBYYGGR',
       'RGGBBYYGGR',
@@ -46,7 +46,7 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'Twin Spouts',
     patience: 6,
-    par: [13, 22],
+    par: [9, 22],
     rows: [
       'BBGGRYRGGBB',
       'BGGRRYRGGB',
@@ -61,7 +61,7 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'The Keystone',
     patience: 6,
-    par: [15, 24],
+    par: [12, 24],
     rows: [
       'RRGGBOBGGRR',
       'RGGBBOOGGR',
@@ -75,7 +75,7 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'Chandelier',
     patience: 5,
-    par: [14, 22],
+    par: [11, 22],
     rows: [
       'OOBBGGRRBBO',
       'OBBGGRRBBO',
@@ -90,7 +90,7 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'Stepping Stones',
     patience: 5,
-    par: [21, 33],
+    par: [15, 33],
     rows: [
       'YYPPRGRPPYY',
       'YPPRGGRPPY',
@@ -104,8 +104,9 @@ export const LEVELS: readonly Level[] = [
   },
   {
     name: 'Lantern Rings',
-    patience: 5,
-    par: [21, 33],
+    patience: 4,
+    creep: 4,
+    par: [13, 33],
     rows: [
       'GGRRBOBYYPP',
       'GRRBBOBYYP',
@@ -119,8 +120,9 @@ export const LEVELS: readonly Level[] = [
   },
   {
     name: 'Zigzag Drain',
-    patience: 5,
-    par: [15, 24],
+    patience: 3,
+    creep: 3,
+    par: [11, 24],
     rows: [
       'RRYYGGBBPPO',
       'RYYGGBBPPO',
@@ -135,8 +137,9 @@ export const LEVELS: readonly Level[] = [
   },
   {
     name: 'Jellyfish',
-    patience: 4,
-    par: [15, 24],
+    patience: 3,
+    creep: 5,
+    par: [12, 24],
     rows: [
       'OOGGPPPRRBB',
       'OGGPBBPRRB',
@@ -151,8 +154,9 @@ export const LEVELS: readonly Level[] = [
   },
   {
     name: 'The Sluice Gate',
-    patience: 4,
-    par: [25, 38],
+    patience: 3,
+    creep: 8,
+    par: [21, 38],
     rows: [
       'BBGGRPRGGBB',
       'BGGRRPRRGG',
@@ -167,7 +171,8 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'Whirlpool',
     patience: 4,
-    par: [21, 33],
+    creep: 4,
+    par: [14, 33],
     rows: [
       'RRYYOOGGBBP',
       'RYYOOGGBBP',
@@ -183,7 +188,8 @@ export const LEVELS: readonly Level[] = [
   {
     name: 'The Great Foam',
     patience: 3,
-    par: [24, 38],
+    creep: 5,
+    par: [16, 38],
     rows: [
       'RRYYBBOOGGP',
       'RYYBBOOGGP',

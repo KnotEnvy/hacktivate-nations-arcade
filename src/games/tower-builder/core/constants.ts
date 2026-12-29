@@ -19,8 +19,8 @@ export const GOOD_WINDOW = 16;
 /** A thinner sliver than this slides off. */
 export const MIN_OVERLAP = 6;
 
-export const SWING_SPEED = 185;
-export const SWING_SPEED_PER_FLOOR = 8;
+export const SWING_SPEED = 145;
+export const SWING_SPEED_PER_FLOOR = 9;
 export const SWING_SPEED_MAX = 420;
 /** Past the stars the crane only gets quicker. */
 export const HIGH_ALTITUDE = 36;
@@ -45,6 +45,22 @@ export const STREAK_GROWTH = 16;
 export const GARDEN_GROWTH = 26;
 export const GLASS_SHATTER = 10;
 export const PERFECT_STRAIGHTEN = 6;
+
+/** Below this floor the mortar is wet: part of an overhang stays on. */
+export const FOUNDATION_FLOORS = 26;
+/** Share of the overhang that stays on the first floor; it fades to nothing. */
+export const MORTAR_KEEP = 0.85;
+
+// From the storm upward the lean is the thing to watch.
+/** An off-centre floor lets the tower settle this much further over. */
+export const SETTLE_RATE = 0.4;
+export const SETTLE_MAX = 8;
+/** A floor set down in a gust is shoved this far. */
+export const GUST_PUSH = 11;
+/** A lean past this share of the limit is worth correcting. */
+export const COUNTER_FROM = 0.45;
+/** How far to the light side a counterweight floor wants to go. */
+export const COUNTER_AIM = 18;
 export const STEEL_STRAIGHTEN = 10;
 
 export const SWAY_PERIOD = 2.8;
