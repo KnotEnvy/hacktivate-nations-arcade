@@ -161,7 +161,7 @@ export function recordSong(p: Progress, result: SongResult): Reward {
   const key = recordKey(result.songId, result.difficulty);
   const old = p.records[key];
   const grade = GRADES.indexOf(result.grade);
-  const newBest = !old || result.score > old.score;
+  const newBest = result.score > (old?.score ?? 0);
   p.records[key] = {
     score: Math.max(old?.score ?? 0, result.score),
     accuracy: Math.max(old?.accuracy ?? 0, result.accuracy),

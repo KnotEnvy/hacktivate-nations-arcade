@@ -58,6 +58,13 @@ describe('the save', () => {
     expect(parseProgress(JSON.parse(JSON.stringify(p)))).toEqual(p);
   });
 
+  it('calls nothing a new best until there is a score', () => {
+    const p = freshProgress();
+    expect(recordSong(p, result('tidewater', 0, 0)).newBest).toBe(false);
+    expect(recordSong(p, result('tidewater', 0, 0)).newBest).toBe(false);
+    expect(recordSong(p, result('tidewater', 10, 1)).newBest).toBe(true);
+  });
+
   it('opens the headline records after three songs', () => {
     const p = freshProgress();
     const headline = SONGS[SONGS.length - 1].id;
