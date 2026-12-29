@@ -14,7 +14,9 @@ const ONLY = (process.env.CAPTURE_GAMES ?? '').split(',').map(s => s.trim()).fil
 const wanted = (id: string) => ONLY.length === 0 || ONLY.includes(id);
 
 // Whatever is registered, so a new game is captured without editing a list.
-const registry = fs.readFileSync(path.resolve(process.cwd(), 'src/games/registry.ts'), 'utf8');
+const registry = fs
+  .readFileSync(path.resolve(process.cwd(), 'src/games/registry.ts'), 'utf8')
+  .replace(/^\s*\/\/.*$/gm, '');
 const GAMES = [...registry.matchAll(/registerGame\('([a-z0-9-]+)'/g)].map(match => match[1]);
 
 // Playwright's default caret hiding edits inputs; done before React hydrates,
