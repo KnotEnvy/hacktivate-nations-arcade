@@ -264,13 +264,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'block-defense',
     title: 'Block Defense',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    thumbnail: '/games/block-defense/block-defense-thumb.jpg',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 200,
     tier: 3,
     category: 'Strategy',
     tagline: 'Build the line, hold the line',
-    description: 'Coming soon!',
+    description:
+      'A wooden siege on the drafting table. Lay the blocks, bend the road, fuse the walls and hold the line against the clockwork.',
   },
 
   // Tier 4
