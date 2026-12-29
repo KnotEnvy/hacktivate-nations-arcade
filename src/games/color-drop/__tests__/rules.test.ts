@@ -56,7 +56,7 @@ describe('matching', () => {
     const before = JSON.stringify(grid);
     expect(swapWorks(grid, { r: 0, c: 0 }, { r: 0, c: 1 })).toBe(false);
     expect(
-      playSwap(boardOf(grid), dispenser(), { r: 0, c: 0 }, { r: 0, c: 1 }, 0)
+      playSwap(boardOf(grid), dispenser(), { r: 0, c: 0 }, { r: 0, c: 1 })
     ).toEqual([]);
     expect(JSON.stringify(grid)).toBe(before);
   });
@@ -67,7 +67,7 @@ describe('matching', () => {
     [6, 'prism'],
   ] as const)('keeps the special a line of %i earns', (length, special) => {
     const [grid, from, to] = lineOf(length);
-    const waves = playSwap(boardOf(grid), dispenser(), from, to, 0);
+    const waves = playSwap(boardOf(grid), dispenser(), from, to);
     expect(waves[0].born).toHaveLength(1);
     const made = waves[0].born[0];
     expect(made.drop.special).toBe(special);
@@ -92,27 +92,17 @@ describe('matching', () => {
       boardOf(grid),
       dispenser(),
       { r: 7, c: 3 },
-      { r: 7, c: 2 },
-      0
+      { r: 7, c: 2 }
     );
     expect(waves[0].born[0].drop.special).toBe('bomb');
     expect(waves[0].cleared).toHaveLength(5);
-  });
-
-  it('pays more for each wave of a chain', () => {
-    const [grid, from, to] = lineOf(3);
-    const first = playSwap(boardOf(grid), dispenser(), from, to, 0)[0];
-    const [again, a, b] = lineOf(3);
-    const later = playSwap(boardOf(again), dispenser(), a, b, 4)[0];
-    expect(first.points).toBe(30);
-    expect(later.points).toBe(90);
   });
 
   it('fires a line clearer caught in a match, and whatever that catches', () => {
     const [grid, from, to] = lineOf(3);
     grid[7][0]!.special = 'row';
     grid[7][6]!.special = 'col';
-    const wave = playSwap(boardOf(grid), dispenser(), from, to, 0)[0];
+    const wave = playSwap(boardOf(grid), dispenser(), from, to)[0];
     expect(wave.effects.map(e => e.kind).sort()).toEqual(['col', 'row']);
     expect(wave.cleared.length).toBe(8 + 7);
   });
@@ -128,13 +118,7 @@ describe('pairing specials', () => {
     return {
       grid,
       wave: () =>
-        playSwap(
-          boardOf(grid),
-          dispenser(),
-          { r: 4, c: 3 },
-          { r: 4, c: 4 },
-          0
-        )[0],
+        playSwap(boardOf(grid), dispenser(), { r: 4, c: 3 }, { r: 4, c: 4 })[0],
     };
   };
 
@@ -162,6 +146,84 @@ describe('pairing specials', () => {
   it('turns a colour into specials when a prism meets one', () => {
     const { wave } = pair('prism', 'bomb');
     expect(wave().primed.length).toBeGreaterThan(5);
+  });
+});
+
+/** Hands out these colours in turn, then ones that make nothing. */
+const feeding = (...colors: number[]) => {
+  let spare = 0;
+  return new Dispenser(
+    () => ((colors.shift() ?? [1, 2][spare++ % 2]) + 0.5) / 6
+  );
+};
+
+describe('the chain', () => {
+  it('adds a link for a match of drops that could be seen coming', () => {
+    const grid = quiet();
+    paint(
+      grid,
+      [
+        [7, 0],
+        [7, 1],
+        [7, 3],
+      ],
+      0
+    );
+    // These two will fall beside the drop the swap moves to the right.
+    paint(
+      grid,
+      [
+        [6, 1],
+        [6, 2],
+      ],
+      4
+    );
+    const waves = playSwap(
+      boardOf(grid),
+      feeding(1, 2, 1),
+      { r: 7, c: 3 },
+      { r: 7, c: 2 }
+    );
+    expect(waves[0].combo).toBe(1);
+    expect(waves[1].combo).toBe(2);
+    expect(waves[1].points).toBe(45);
+  });
+
+  it('adds nothing for a line made only of fresh drops, but still pays', () => {
+    const [grid, from, to] = lineOf(3);
+    const waves = playSwap(boardOf(grid), feeding(1, 1, 1), from, to);
+    expect(waves).toHaveLength(2);
+    expect(waves[1].combo).toBe(1);
+    expect(waves[1].points).toBe(30);
+  });
+
+  it('adds a link for each special already on the tray that goes off', () => {
+    const [grid, from, to] = lineOf(3);
+    grid[7][0]!.special = 'row';
+    grid[7][6]!.special = 'col';
+    const [first] = playSwap(boardOf(grid), feeding(), from, to);
+    expect(first.combo).toBe(3);
+  });
+
+  it('starts again with every swap, however quickly it comes', () => {
+    const run = new ColorRun(11);
+    run.spec = { ...run.spec, goal: { kind: 'score', need: 1_000_000 } };
+    for (let turn = 0; turn < 15; turn++) {
+      const tray = run.grid.flat();
+      const specials = new Set(
+        tray.filter(d => d!.special !== 'none').map(d => d!.id)
+      );
+      const [from, to] = findMoves(run.grid)[0];
+      const [first] = run.swap(from, to);
+      const fired = first.cleared.filter(c => specials.has(c.drop.id)).length;
+      expect(first.combo).toBe(1 + fired);
+    }
+  });
+
+  it('is not built by the boil over, which only pays', () => {
+    const d = dispenser();
+    const waves = boilOver(boardOf(d.tray()), d, 8);
+    expect(waves.every(w => w.combo === 0)).toBe(true);
   });
 });
 
@@ -203,7 +265,7 @@ describe('levels', () => {
   it('boils over spare moves without leaving lines or holes', () => {
     const d = dispenser();
     const board = boardOf(d.tray());
-    const waves = boilOver(board, d, 5, 0);
+    const waves = boilOver(board, d, 5);
     expect(waves[0].primed).toHaveLength(5);
     expect(board.grid.flat().every(Boolean)).toBe(true);
     expect(findMatches(board.grid)).toHaveLength(0);

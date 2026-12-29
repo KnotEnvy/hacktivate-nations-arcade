@@ -11,6 +11,7 @@ import {
 import { LINES_PER_LEVEL, MODES, type ModeId } from '../logic/modes';
 import type { Round } from '../logic/round';
 import type { BlockSave } from '../state/save';
+import type { Tall } from './layout';
 import { INK, LEFT, MOODS, MUTED, PEWTER, RIGHT } from './theme';
 import type { Tiles } from './tiles';
 
@@ -251,4 +252,102 @@ export function drawHud(
   scorePlaque(ctx, model, today);
   nextPlaque(ctx, tiles, model.round);
   streakPlaque(ctx, model);
+}
+
+function tallInfo(ctx: Ctx, model: HudModel, tall: Tall, today: number): void {
+  const { x, y, w, h } = tall.info;
+  const { round, mode, seconds, timeLeft } = model;
+  const mood = MOODS[(round.level - 1) % MOODS.length];
+  const { combo, afterglow } = round.scorer;
+  plaque(ctx, x, y, w, h, afterglow > 0 ? '#ffd1a1' : mood.lamp);
+  label(ctx, MODES[mode].name, x + 18, y + 40, mood.lamp, 32);
+  ctx.textAlign = 'right';
+  label(
+    ctx,
+    `Best ${bestLine(mode, model.save, today)}`,
+    x + w - 18,
+    y + 38,
+    MUTED,
+    26
+  );
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(58, 800);
+  ctx.fillStyle = model.scorePulse > 0.05 ? '#ffffff' : INK;
+  ctx.fillText(round.score.toLocaleString('en-US'), x + w / 2, y + 104);
+
+  // Sprint counts its rows down; the other modes show the level.
+  const goal = MODES[mode].lineGoal;
+  ctx.textAlign = 'left';
+  label(
+    ctx,
+    goal ? `${Math.max(0, goal - round.lines)} TO GO` : `LEVEL ${round.level}`,
+    x + 22,
+    y + 152,
+    INK,
+    32
+  );
+  ctx.textAlign = 'right';
+  ctx.font = monoFont(32, 700);
+  ctx.fillStyle = timeLeft !== null && timeLeft < 15 ? '#ff6b6f' : INK;
+  ctx.fillText(clock(timeLeft ?? seconds), x + w - 22, y + 152);
+  ctx.textAlign = 'center';
+
+  // The bottom line shows a running streak, or the lamps to the next level.
+  if (combo > 1 || afterglow > 0) {
+    const text = [
+      combo > 1 ? `COMBO x${combo}` : '',
+      afterglow > 0 ? 'AFTERGLOW' : '',
+    ]
+      .filter(Boolean)
+      .join('   ');
+    label(ctx, text, x + w / 2, y + 190, afterglow > 0 ? '#ffd1a1' : INK, 28);
+  } else {
+    const lit = round.lines % LINES_PER_LEVEL;
+    for (let i = 0; i < LINES_PER_LEVEL; i++) {
+      ctx.fillStyle = i < lit ? mood.lamp : 'rgba(255, 255, 255, 0.13)';
+      ctx.beginPath();
+      ctx.arc(x + 45 + i * 34, y + 180, i < lit ? 9 : 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.textAlign = 'left';
+}
+
+/** The upright cabinet: hold, the numbers and what is next, above the glass. */
+export function drawTallHud(
+  ctx: Ctx,
+  tiles: Tiles,
+  model: HudModel,
+  today: number,
+  tall: Tall
+): void {
+  const { round } = model;
+  const { hold, next } = tall;
+  ctx.textAlign = 'center';
+
+  plaque(ctx, hold.x, hold.y, hold.w, hold.h);
+  label(ctx, 'HOLD', hold.x + hold.w / 2, hold.y + 40, MUTED, 32);
+  if (round.held) {
+    ctx.globalAlpha = round.holdUsed ? 0.35 : 1;
+    tiles.piece(ctx, round.held, hold.x + hold.w / 2, hold.y + 122, 36);
+    ctx.globalAlpha = 1;
+  }
+
+  tallInfo(ctx, model, tall, today);
+
+  ctx.textAlign = 'center';
+  const cx = next.x + next.w / 2;
+  plaque(ctx, next.x, next.y, next.w, next.h);
+  label(ctx, 'NEXT', cx, next.y + 40, MUTED, 32);
+  const queue = round.queue(3);
+  tiles.piece(ctx, queue[0], cx, next.y + 96, 34);
+  ctx.globalAlpha = 0.85;
+  tiles.piece(ctx, queue[1], cx - 43, next.y + 164, 18);
+  tiles.piece(ctx, queue[2], cx + 43, next.y + 164, 18);
+  ctx.globalAlpha = 1;
+
+  // One lesson at a time, under the glass.
+  const hint = HINTS.find(h => !model.save.learned[h.key]);
+  if (hint) label(ctx, hint.touch, 400, tall.hintY, INK, 36);
+  ctx.textAlign = 'left';
 }

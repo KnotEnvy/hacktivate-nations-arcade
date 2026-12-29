@@ -104,6 +104,33 @@ describe('touch gestures', () => {
     expect(slow.filter(a => a === 'soft').length).toBeGreaterThan(1);
   });
 
+  it('takes an unhurried flick as long as the finger leaves moving', () => {
+    const points: [number, number][] = [[100, 100]];
+    for (let i = 1; i <= 6; i++) points.push([100, 100 + i * 22]);
+    expect(drag(points, 50)).toContain('drop'); // 0.30 s
+  });
+
+  it('never drops for a finger that stopped before lifting', () => {
+    const points: [number, number][] = [
+      [100, 100],
+      [100, 160],
+      [100, 200],
+      [100, 200],
+      [100, 200],
+      [100, 200],
+      [100, 200],
+    ];
+    expect(drag(points, 40)).not.toContain('drop'); // 0.24 s
+  });
+
+  it('measures a drag in the cells of the cabinet in use', () => {
+    const g = new Gestures();
+    g.reach = { dead: 24, column: 63, row: 63, flick: 90, hold: 90 };
+    g.down(100, 100, 0);
+    expect(g.move(225, 100, 0.1)).toEqual(['right']);
+    expect(g.move(227, 100, 0.2)).toEqual(['right']);
+  });
+
   it('holds on a swipe up, once', () => {
     expect(
       drag(

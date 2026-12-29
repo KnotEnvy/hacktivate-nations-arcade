@@ -36,7 +36,7 @@ const ENTRIES: Entry[] = [
   [
     'on-the-boil',
     'On the Boil',
-    'Keep a chain going to x5',
+    'Make a chain of 5 with one swap',
     '♨️',
     'skill',
     'max_combo',
@@ -46,7 +46,7 @@ const ENTRIES: Entry[] = [
   [
     'flashover',
     'Flashover',
-    'Keep a chain going to x10',
+    'Make a chain of 10 with one swap',
     '🔥',
     'skill',
     'max_combo',
@@ -132,6 +132,7 @@ export const definition: GameDefinition = {
     { action: 'Four in a line', keys: 'Line clearer' },
     { action: 'L, T or five', keys: 'Bomb' },
     { action: 'Six in a line', keys: 'Prism, which takes a whole colour' },
+    { action: 'Chain', keys: 'Matches you saw coming, plus specials set off' },
     { action: 'Gamepad', keys: 'D-pad moves, A picks up, Y hints' },
   ],
   touch: 'native',

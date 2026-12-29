@@ -124,20 +124,25 @@ function glassBody(
   etch(ctx, kind, strong);
 }
 
-function build(strong: boolean): TileSet {
+function build(strong: boolean, detail: number): TileSet {
   const body = {} as TileSet['body'];
   const halo = {} as TileSet['halo'];
   for (const kind of KINDS) {
-    body[kind] = layer(CELL, CELL, ctx => glassBody(ctx, kind, strong));
+    body[kind] = layer(CELL, CELL, ctx => glassBody(ctx, kind, strong), detail);
     const size = CELL + HALO * 2;
-    halo[kind] = layer(size, size, ctx => {
-      const c = size / 2;
-      const glow = ctx.createRadialGradient(c, c, CELL * 0.3, c, c, c);
-      glow.addColorStop(0, withAlpha(GLASS[kind].mid, 0.34));
-      glow.addColorStop(1, withAlpha(GLASS[kind].mid, 0));
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, size, size);
-    });
+    halo[kind] = layer(
+      size,
+      size,
+      ctx => {
+        const c = size / 2;
+        const glow = ctx.createRadialGradient(c, c, CELL * 0.3, c, c, c);
+        glow.addColorStop(0, withAlpha(GLASS[kind].mid, 0.34));
+        glow.addColorStop(1, withAlpha(GLASS[kind].mid, 0));
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, size, size);
+      },
+      detail
+    );
   }
   return { body, halo };
 }
@@ -145,11 +150,18 @@ function build(strong: boolean): TileSet {
 export class Tiles {
   private plain: TileSet | null = null;
   private contrast: TileSet | null = null;
+  private detail = 2;
+
+  setDetail(detail: number): void {
+    if (detail === this.detail) return;
+    this.detail = detail;
+    this.plain = this.contrast = null;
+  }
 
   private set(): TileSet {
     return getPlayerSettings().highContrast
-      ? (this.contrast ??= build(true))
-      : (this.plain ??= build(false));
+      ? (this.contrast ??= build(true, this.detail))
+      : (this.plain ??= build(false, this.detail));
   }
 
   draw(

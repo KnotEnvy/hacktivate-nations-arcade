@@ -5,7 +5,6 @@ import {
   roundRectPath,
   sansFont,
 } from '@/games/shared/hud/canvasUi';
-import { NO_COLOR } from '../logic/board';
 import type { Goal } from '../logic/levels';
 import { drawDrop } from './art';
 import { CREAM, FLAVOURS, HINT_BUTTON, INK, SIDE } from './layout';
@@ -126,9 +125,9 @@ export interface HudModel {
   have: number;
   moves: number;
   score: number;
-  combo: number;
-  /** 0..1 of the window left to keep the chain going. */
-  heat: number;
+  /** The chain of the swap on screen, and the run's longest. */
+  chain: number;
+  bestChain: number;
   best: number;
   time: number;
   hintReady: boolean;
@@ -220,24 +219,32 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   ctx.fillStyle = INK;
   ctx.fillText(m.score.toLocaleString('en-US'), x + 16, 497, w - 28);
 
-  ticket(ctx, x, 522, w, 62);
-  caption(ctx, 'HEAT', x + 16, 548);
-  ctx.textAlign = 'right';
-  ctx.font = displayFont(22, 800);
-  ctx.fillStyle = m.combo > 1 ? '#8a2f55' : 'rgba(59, 20, 49, 0.35)';
-  ctx.fillText(`x${Math.max(1, m.combo)}`, x + w - 16, 550);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(59, 20, 49, 0.14)';
-  roundRectPath(ctx, x + 16, 562, w - 32, 10, 5);
-  ctx.fill();
-  if (m.combo > 0 && m.heat > 0) {
-    ctx.fillStyle =
-      m.combo >= 7 ? '#c2186b' : m.combo >= 3 ? '#8a2f55' : '#b4769a';
-    roundRectPath(ctx, x + 16, 562, Math.max(10, (w - 32) * m.heat), 10, 5);
-    ctx.fill();
-  }
+  chainCard(ctx, m.chain, m.bestChain);
 }
 
-/** Used where a prism needs showing outside the tray. */
-export const drawPrismIcon = (ctx: Ctx, x: number, y: number, size = 1): void =>
-  drawDrop(ctx, NO_COLOR, 'prism', x, y, size);
+/** Ten pips: how far this swap got toward a chain of ten. */
+function chainCard(ctx: Ctx, chain: number, best: number): void {
+  const { x, w } = SIDE;
+  ticket(ctx, x, 522, w, 62);
+  caption(ctx, 'CHAIN', x + 16, 548);
+  ctx.textAlign = 'right';
+  ctx.font = displayFont(22, 800);
+  ctx.fillStyle = chain > 1 ? '#8a2f55' : 'rgba(59, 20, 49, 0.35)';
+  ctx.fillText(`x${Math.max(1, chain)}`, x + w - 16, 550);
+  ctx.textAlign = 'left';
+  const gap = (w - 32) / 10;
+  for (let i = 0; i < 10; i++) {
+    const cx = x + 16 + gap * (i + 0.5);
+    ctx.beginPath();
+    ctx.arc(cx, 567, i === 9 ? 7.5 : 6, 0, Math.PI * 2);
+    ctx.fillStyle =
+      i < chain ? (i >= 6 ? '#c2186b' : '#8a2f55') : 'rgba(59, 20, 49, 0.14)';
+    ctx.fill();
+    // The run's longest stays ringed.
+    if (i === Math.min(10, best) - 1 && best > 1) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#c2186b';
+      ctx.stroke();
+    }
+  }
+}

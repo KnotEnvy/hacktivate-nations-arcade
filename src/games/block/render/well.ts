@@ -104,10 +104,19 @@ export class WellView {
   private frame: HTMLCanvasElement | null = null;
   private readonly lights: (HTMLCanvasElement | null)[] = MOODS.map(() => null);
 
+  private detail = 2;
+
   constructor(private readonly tiles: Tiles) {}
 
+  setDetail(detail: number): void {
+    if (detail === this.detail) return;
+    this.detail = detail;
+    this.frame = null;
+    this.lights.fill(null);
+  }
+
   drawCase(ctx: Ctx, look: WellLook): void {
-    this.frame ??= layer(FRAME.w + 16, FRAME.h + 16, paintFrame);
+    this.frame ??= layer(FRAME.w + 16, FRAME.h + 16, paintFrame, this.detail);
     ctx.drawImage(
       this.frame,
       FRAME.x - 8,

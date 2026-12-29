@@ -50,8 +50,6 @@ import { Stage, type Cue } from './view/stage';
  */
 export type ColorState = 'playing' | 'won' | 'order' | 'ending' | 'over';
 
-/** Seconds of quiet before a chain cools. */
-const COOL_TIME = 2;
 const BANNER_TIME = 1.1;
 const ORDER_TIME = 2.6;
 /** A ticket cannot be dismissed by the press that was already on its way. */
@@ -114,9 +112,11 @@ export class ColorDropGame extends BaseGame {
   private boiled = false;
   private shownScore = 0;
   private shownHave = 0;
-  private shownCombo = 0;
+  private shownChain = 0;
+  /** Waves seen since the last swap, for the rising pop. */
+  private pops = 0;
+  private bestChain = 0;
   private shownCrust = noCrust();
-  private heat = 0;
   private shouted = 0;
   private idle = 0;
   private selected: Held | null = null;
@@ -155,10 +155,16 @@ export class ColorDropGame extends BaseGame {
     this.score = 0;
     this.pickups = 0;
     this.shownScore = 0;
-    this.shownCombo = 0;
-    this.heat = 0;
-    this.shouted = 0;
+    this.bestChain = 0;
+    this.newChain();
     this.openBoard();
+  }
+
+  /** A chain lives inside one swap; nothing carries to the next. */
+  private newChain(): void {
+    this.shownChain = 0;
+    this.pops = 0;
+    this.shouted = 0;
   }
 
   /** Forget everything that pointed at the last tray. */
@@ -218,8 +224,9 @@ export class ColorDropGame extends BaseGame {
   }
 
   private onWave(wave: Wave): void {
-    this.shownCombo = wave.combo;
-    this.heat = 1;
+    // The boil over carries no chain (combo 0): nobody planned it.
+    this.shownChain = Math.max(this.shownChain, wave.combo);
+    this.bestChain = Math.max(this.bestChain, wave.combo);
     this.shownScore += wave.points;
     const goal = this.run.spec.goal;
     if (goal.kind === 'score') this.shownHave += wave.points;
@@ -228,7 +235,7 @@ export class ColorDropGame extends BaseGame {
         c => c.drop.color === goal.color
       ).length;
     }
-    this.sfx('pop', 1 + Math.min(wave.combo - 1, 10) * 0.075);
+    this.sfx('pop', 1 + Math.min(this.pops++, 10) * 0.075);
 
     if (wave.cleared.length) {
       let x = 0;
@@ -284,15 +291,6 @@ export class ColorDropGame extends BaseGame {
         this.notice = 1.4;
         this.sfx('stir');
         return;
-      }
-      if (this.shownCombo > 0) {
-        this.heat -= dt / COOL_TIME;
-        if (this.heat <= 0) {
-          run.cool();
-          this.shownCombo = 0;
-          this.heat = 0;
-          this.shouted = 0;
-        }
       }
       this.idle += dt;
       if (
@@ -447,10 +445,10 @@ export class ColorDropGame extends BaseGame {
     }
     this.coach = false;
     this.bank();
+    this.newChain();
     this.sfx('swap');
     this.stage.swap(from, to, false);
     this.stage.play(waves);
-    this.heat = 1;
   }
 
   /** Keep the shell's score and coins level with the rules. */
@@ -517,7 +515,7 @@ export class ColorDropGame extends BaseGame {
       const waves = run.moves > 0 ? run.boil() : [];
       this.bank();
       if (waves.length) {
-        this.shouted = 0;
+        this.newChain();
         this.sfx('boil');
         this.stage.play(waves);
       }
@@ -531,11 +529,8 @@ export class ColorDropGame extends BaseGame {
     this.sync();
     if (this.phase < 0.45) return;
     run.nextLevel();
-    run.cool();
     run.stirIfStuck();
-    this.shownCombo = 0;
-    this.heat = 0;
-    this.shouted = 0;
+    this.newChain();
     this.stage.pour(run.grid);
     this.openBoard();
     this.gameState = 'order';
@@ -644,8 +639,8 @@ export class ColorDropGame extends BaseGame {
       have: this.shownHave,
       moves: this.run.moves,
       score: this.shownScore,
-      combo: this.shownCombo,
-      heat: this.heat,
+      chain: this.shownChain,
+      bestChain: this.bestChain,
       best: this.save.bestScore,
       time: this.time,
       hintReady: this.gameState === 'playing' && !this.stage.busy,

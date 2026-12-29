@@ -50,6 +50,7 @@ export interface Fall {
 }
 
 export interface Wave {
+  /** The swap's chain after this wave; 0 for the automatic boil over. */
   combo: number;
   cleared: Cleared[];
   effects: Effect[];
@@ -61,6 +62,45 @@ export interface Wave {
   points: number;
   /** Separate lines or shapes made in this wave. */
   matches: number;
+}
+
+/**
+ * A chain is what the player planned, inside one swap: a link for each wave
+ * holding a match they could see coming, and one for each special already on
+ * the tray that goes off. Matches made only by fresh drops still pay, but do
+ * not lengthen it. Speed counts for nothing.
+ */
+class Chain {
+  count = 0;
+  private readonly seen: Set<number>;
+  private readonly specials: Set<number>;
+
+  constructor(grid: Grid) {
+    const drops = grid.flat() as Drop[];
+    this.seen = new Set(drops.map(d => d.id));
+    this.specials = new Set(
+      drops.filter(d => d.special !== 'none').map(d => d.id)
+    );
+  }
+
+  /** True when every drop of one of these matches was there to be seen. */
+  foresaw(grid: Grid, matches: Match[]): boolean {
+    return matches.some(m =>
+      m.cells.every(p => this.seen.has(grid[p.r][p.c]!.id))
+    );
+  }
+
+  extend(cleared: Cleared[], foreseen: boolean): number {
+    this.count +=
+      Number(foreseen) +
+      cleared.filter(c => this.specials.has(c.drop.id)).length;
+    return this.count;
+  }
+
+  /** A special born of a match the player made is theirs to see too. */
+  learn(born: Wave['born']): void {
+    for (const b of born) this.seen.add(b.drop.id);
+  }
 }
 
 export interface Board {
@@ -278,7 +318,8 @@ function finishWave(
   board: Board,
   dispenser: Dispenser,
   clearing: Clearing,
-  combo: number,
+  /** Given what was taken, the chain to show and the multiplier's step. */
+  link: (cleared: Cleared[]) => { combo: number; step: number },
   born: { pos: Pos; color: number; special: Special }[],
   primed: Wave['primed'],
   matches = 1
@@ -286,6 +327,7 @@ function finishWave(
   clearing.chain();
   const { grid, crust } = board;
   const cleared = [...clearing.cells.values()];
+  const { combo, step } = link(cleared);
   for (const { pos } of cleared) grid[pos.r][pos.c] = null;
 
   const made = born.map(({ pos, color, special }) => {
@@ -307,7 +349,7 @@ function finishWave(
 
   const points = Math.floor(
     (cleared.length * DROP_POINTS + made.length * SPECIAL_POINTS) *
-      multiplier(combo)
+      multiplier(step)
   );
   return {
     combo,
@@ -334,7 +376,7 @@ function matchWave(
   board: Board,
   dispenser: Dispenser,
   matches: Match[],
-  combo: number,
+  link: Parameters<typeof finishWave>[3],
   prefer: Pos[]
 ): Wave {
   const clearing = new Clearing(board.grid);
@@ -349,29 +391,22 @@ function matchWave(
       });
     }
   }
-  return finishWave(
-    board,
-    dispenser,
-    clearing,
-    combo,
-    born,
-    [],
-    matches.length
-  );
+  return finishWave(board, dispenser, clearing, link, born, [], matches.length);
 }
 
+/** Settles whatever lines the falls have made, until the tray is still. */
 function cascade(
   board: Board,
   dispenser: Dispenser,
   waves: Wave[],
-  combo: number
+  link: (matches: Match[]) => Parameters<typeof finishWave>[3]
 ): void {
   // The guard only matters if luck fills the tray with lines for ever.
   for (let guard = 0; guard < 60; guard++) {
     const matches = findMatches(board.grid);
     if (!matches.length) return;
     const fell = waves[waves.length - 1]?.falls.map(f => f.to) ?? [];
-    waves.push(matchWave(board, dispenser, matches, ++combo, fell));
+    waves.push(matchWave(board, dispenser, matches, link(matches), fell));
   }
 }
 
@@ -383,38 +418,47 @@ export function playSwap(
   board: Board,
   dispenser: Dispenser,
   from: Pos,
-  to: Pos,
-  combo: number
+  to: Pos
 ): Wave[] {
   const { grid } = board;
   if (!swapWorks(grid, from, to)) return [];
+  const chain = new Chain(grid);
   swapCells(grid, from, to);
   const waves: Wave[] = [];
+  const link =
+    (foreseen: boolean) =>
+    (cleared: Cleared[]): { combo: number; step: number } => {
+      const combo = Math.max(1, chain.extend(cleared, foreseen));
+      return { combo, step: combo };
+    };
   const moved = grid[to.r][to.c]!;
   const other = grid[from.r][from.c]!;
   if (isCombo(moved, other)) {
     const clearing = new Clearing(grid);
     const primed: Wave['primed'] = [];
     combine(board, dispenser, clearing, to, from, primed);
-    waves.push(finishWave(board, dispenser, clearing, combo + 1, [], primed));
+    waves.push(finishWave(board, dispenser, clearing, link(true), [], primed));
   } else {
     waves.push(
-      matchWave(board, dispenser, findMatches(grid), combo + 1, [to, from])
+      matchWave(board, dispenser, findMatches(grid), link(true), [to, from])
     );
   }
-  cascade(board, dispenser, waves, combo + waves.length);
+  cascade(board, dispenser, waves, matches => {
+    chain.learn(waves[waves.length - 1].born);
+    return link(chain.foresaw(board.grid, matches));
+  });
   return waves;
 }
 
 /**
  * The end-of-level boil over: each unused move turns a drop into a line
- * clearer, and they all go off.
+ * clearer, and they all go off. It pays more the longer it runs, but nobody
+ * planned it, so it is no chain.
  */
 export function boilOver(
   board: Board,
   dispenser: Dispenser,
-  moves: number,
-  combo: number
+  moves: number
 ): Wave[] {
   const plain: Pos[] = [];
   board.grid.forEach((row, r) =>
@@ -438,7 +482,9 @@ export function boilOver(
     })
   );
   if (!clearing.cells.size) return [];
-  const waves = [finishWave(board, dispenser, clearing, combo + 1, [], primed)];
-  cascade(board, dispenser, waves, combo + 1);
+  let step = 0;
+  const pay = () => ({ combo: 0, step: ++step });
+  const waves = [finishWave(board, dispenser, clearing, pay, [], primed)];
+  cascade(board, dispenser, waves, () => pay);
   return waves;
 }
