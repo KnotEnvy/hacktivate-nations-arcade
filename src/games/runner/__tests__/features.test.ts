@@ -349,6 +349,21 @@ describe('score is more than distance now', () => {
   });
 });
 
+describe('the end sting', () => {
+  it('plays when a run is ended, not when the player just leaves', () => {
+    const run = (end: 'destroy' | 'finishRun'): number => {
+      const { h } = startedGame();
+      const play = h.services.audio.playSfx as jest.Mock;
+      play.mockClear();
+      h.game[end]?.();
+      expect(h.game.isGameOver?.()).toBe(true);
+      return play.mock.calls.length;
+    };
+    expect(run('destroy')).toBe(0);
+    expect(run('finishRun')).toBe(1);
+  });
+});
+
 describe('score popups', () => {
   it('expire, and never pile up without bound', () => {
     const popups = new ScorePopups();

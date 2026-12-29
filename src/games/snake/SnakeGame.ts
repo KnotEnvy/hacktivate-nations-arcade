@@ -317,7 +317,8 @@ export class SnakeGame extends BaseGame {
   }
 
   protected onGameEnd(): void {
-    this.play('over');
+    // Leaving the cabinet (destroy) is not a defeat: no sting.
+    if (this.endGameOutcome !== 'abandoned') this.play('over');
     try {
       if (this.score > this.highScore) {
         this.highScore = this.score;

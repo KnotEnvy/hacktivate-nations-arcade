@@ -1937,7 +1937,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   }
 
   protected onGameEnd(finalScore: GameScore): void {
-    this.sfx('runOver');
+    // Leaving the cabinet (destroy) is not a defeat: no sting.
+    if (this.endGameOutcome !== 'abandoned') this.sfx('runOver');
     // Nothing mid-flash or mid-sentence behind the summary.
     this.hurtFlashTimer = 0;
     this.comboFlash = new ComboFlash();

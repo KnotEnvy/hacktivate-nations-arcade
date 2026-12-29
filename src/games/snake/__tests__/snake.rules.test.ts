@@ -630,6 +630,24 @@ describe('WRAP running out', () => {
   });
 });
 
+describe('the end sting', () => {
+  it('plays when a run is ended, not when the player just leaves', () => {
+    const stings = (r: Rig): number =>
+      (r.h.services.audio.playSfx as jest.Mock).mock.calls.filter(
+        ([recipe]) => recipe === SFX.over
+      ).length;
+
+    const left = rig();
+    left.h.game.destroy?.();
+    expect(left.h.game.isGameOver?.()).toBe(true);
+    expect(stings(left)).toBe(0);
+
+    const ended = rig();
+    ended.h.game.finishRun?.();
+    expect(stings(ended)).toBe(1);
+  });
+});
+
 // ---------------------------------------------------------- growing ----
 
 describe('growth and the tail', () => {
