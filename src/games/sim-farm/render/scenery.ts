@@ -74,7 +74,7 @@ export const SMOKE = {
   bakery: [352, 108],
   kitchen: [310, 108],
 } as const;
-export const SAILS = { x: 596, y: 104 } as const;
+export const SAILS = { x: 560, y: 104 } as const;
 
 function sky(ctx: Ctx, p: Palette, season: number): void {
   const bands = 9;
@@ -273,8 +273,8 @@ function village(ctx: Ctx, p: Palette, spec: SceneSpec): void {
     brushLine(ctx, x, 104, x + 10, 86, 2.4, '#7a5a44');
   }
   if (spec.granary) {
-    paintPoly(ctx, [[622, 126], [650, 126], [650, 150], [622, 150]], '#c9a25a', 272);
-    paintPoly(ctx, [[618, 128], [636, 110], [654, 128]], '#7a4a36', 273);
+    paintPoly(ctx, [[344, 126], [372, 126], [372, 152], [344, 152]], '#c9a25a', 272);
+    paintPoly(ctx, [[340, 128], [358, 110], [376, 128]], '#7a4a36', 273);
   }
 }
 

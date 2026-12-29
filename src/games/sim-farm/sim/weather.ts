@@ -65,12 +65,15 @@ export function rollSky(farm: Farm, day: number, previous?: Weather): Sky {
   if (farm.mode === 'campaign' && day < 6) {
     w = (['sun', 'sun', 'cloud', 'sun', 'rain', 'cloud'] as const)[day];
   }
-  if (rulesOf(farm).noRain) {
-    if (w === 'rain') w = 'sun';
-    if (w === 'storm') w = 'heat';
-  }
-  let alt = pick(farm, odds);
-  for (let i = 0; i < 4 && alt === w; i++) alt = pick(farm, odds);
+  // Where it never rains, a wrong forecast must not promise rain either.
+  const local = (sky: Weather): Weather => {
+    if (!rulesOf(farm).noRain) return sky;
+    if (sky === 'rain') return 'sun';
+    return sky === 'storm' ? 'heat' : sky;
+  };
+  w = local(w);
+  let alt = local(pick(farm, odds));
+  for (let i = 0; i < 4 && alt === w; i++) alt = local(pick(farm, odds));
   return { w, u: nextRandom(farm), alt };
 }
 

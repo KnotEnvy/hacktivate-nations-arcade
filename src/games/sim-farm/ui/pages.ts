@@ -191,6 +191,7 @@ interface HelpRow {
   icon: () => ReturnType<typeof toolIcon>;
   title: string;
   body: string;
+  night?: boolean;
 }
 
 const HELP: readonly HelpRow[] = [
@@ -199,7 +200,7 @@ const HELP: readonly HelpRow[] = [
   { icon: () => weatherIcon('rain'), title: 'Watch the sky', body: 'Rain waters for free and fills the tank. Frost kills tender crops.' },
   { icon: () => toolIcon('market'), title: 'Sell wisely', body: 'Dumping one crop drops its price. Orders and the workshops pay far more.' },
   { icon: () => toolIcon('town'), title: 'Wake the valley', body: 'Nine projects across three years. Finish six to win.' },
-  { icon: () => toolIcon('moon'), title: 'Sleep', body: 'Crops grow overnight. Each season ends with a good place to stop.' },
+  { icon: () => toolIcon('moon'), title: 'Sleep', night: true, body: 'Crops grow overnight. Each season ends with a good place to stop.' },
 ];
 
 export function helpView(app: App): View {
@@ -211,6 +212,13 @@ export function helpView(app: App): View {
       HELP.forEach((row, i) => {
         const y = 90 + i * 74;
         card(ctx, 42, y, 716, 68, 'slip');
+        if (row.night) {
+          // A pale moon needs a patch of night behind it.
+          ctx.fillStyle = '#3b4a75';
+          ctx.beginPath();
+          ctx.arc(77, y + 34, 27, 0, Math.PI * 2);
+          ctx.fill();
+        }
         art(ctx, row.icon(), 52, y + 9, 50);
         text(ctx, row.title, 116, y + 22, { size: 20, weight: 800 });
         text(ctx, row.body, 116, y + 48, { size: 17, max: 630 });
@@ -296,7 +304,7 @@ export function reportView(app: App): View {
       statLine(ctx, 'Soil health', `${report.soil}/100`, 282);
       if (report.lost) statLine(ctx, 'Spoiled', String(report.lost), 322);
       const line = farm.mode === 'campaign'
-        ? `Projects: ${goalsDone(farm)} of ${GOAL_IDS.length} (6 wins)`
+        ? `Projects: ${goalsDone(farm)} of ${GOAL_IDS.length} (6 to win)`
         : `Money in the tin: $${Math.floor(farm.money)}`;
       text(ctx, line, 400, 362, { size: 19, weight: 800, align: 'center' });
       if (report.festival !== null) {
@@ -304,7 +312,7 @@ export function reportView(app: App): View {
         text(ctx, 'Harvest festival!', 400, 408, { size: 23, weight: 800, align: 'center' });
         const note = report.festival
           ? `${report.festival} project${report.festival > 1 ? 's' : ''} this year: the valley sends $${report.festival * 40}`
-          : 'A quiet one. Finish projects next year.';
+          : finished ? 'A quiet one this year.' : 'A quiet one. Finish projects next year.';
         text(ctx, note, 400, 440, { size: 17, align: 'center', max: 420 });
       } else {
         const next = SEASON_NAMES[(report.season + 1) % 4];

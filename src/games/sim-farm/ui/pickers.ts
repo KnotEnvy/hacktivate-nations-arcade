@@ -81,7 +81,7 @@ function seedCard(app: App, id: CropId, rect: Rect): Widget {
       });
       // What a good bed pays on an ordinary day this season.
       const worth = Math.round(crop.units * GOODS[id].price * GOODS[id].season[season]);
-      text(ctx, `pays $${worth}`, mid, y + 163, {
+      text(ctx, crop.regrow ? `$${worth} each pick` : `pays $${worth}`, mid, y + 163, {
         size: 19,
         align: 'center',
         weight: 800,

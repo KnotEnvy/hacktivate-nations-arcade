@@ -3,7 +3,15 @@
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { ownedRect, seasonOf } from '../sim/rules';
 import type { Farm } from '../sim/types';
-import { brushLine, dab, paintBlob, type Ctx, type Layer } from './brush';
+import {
+  brushLine,
+  dab,
+  makeLayer,
+  paintBlob,
+  stampBlob,
+  type Ctx,
+  type Layer,
+} from './brush';
 import { cow, dog, hen, hive, sheep, walker } from './creatures';
 import { FIELD_X, FIELD_Y, TILE_H, TILE_W } from './layout';
 import { SAILS, SMOKE } from './scenery';
@@ -29,14 +37,31 @@ const stamp = (
 const wave = (t: number, i: number, speed: number): number =>
   Math.sin(t * speed + i * 2.17);
 
+/** Nine places to scratch about; a bigger flock is counted on the Farm page. */
+const HEN_SPOTS: ReadonlyArray<readonly [number, number]> = [
+  [670, 284],
+  [716, 294],
+  [760, 282],
+  [692, 308],
+  [740, 310],
+  [778, 302],
+  [664, 312],
+  [734, 270],
+  [776, 260],
+];
+
 function hens(ctx: Ctx, farm: Farm, time: number): void {
-  const count = Math.min(farm.animals.chicken, 12);
+  const count = Math.min(farm.animals.chicken, HEN_SPOTS.length);
   for (let i = 0; i < count; i++) {
-    const homeX = 672 + ((i * 29) % 92);
-    const homeY = 262 + ((i * 13) % 30);
-    const drift = wave(time, i, 0.45);
+    const [x, y] = HEN_SPOTS[i];
     const peck = wave(time, i * 3, 2.1) > 0.55;
-    stamp(ctx, hen(i, peck), homeX + drift * 7, homeY + (i > 5 ? 8 : 0), Math.cos(time * 0.45 + i * 2.17) > 0);
+    stamp(
+      ctx,
+      hen(i, peck),
+      x + wave(time, i, 0.45) * 5 - 8,
+      y,
+      Math.cos(time * 0.45 + i * 2.17) > 0
+    );
   }
 }
 
@@ -93,7 +118,7 @@ function helpers(ctx: Ctx, farm: Farm, time: number, still: boolean): void {
     } else if (id === 'bram') {
       stamp(ctx, walker(id, step), right + 1, FIELD_Y + t * (bottom - FIELD_Y - 52), true);
     } else if (id === 'nell') {
-      stamp(ctx, walker(id, step), 640 + t * 50, 188, Math.cos(time * 0.23 + i * 1.9) < 0);
+      stamp(ctx, walker(id, step), 670 + t * 40, 188, Math.cos(time * 0.23 + i * 1.9) < 0);
     } else {
       stamp(ctx, walker(id, false), 122, 150 + t * 6);
     }
@@ -107,10 +132,10 @@ function scarecrow(ctx: Ctx, time: number): void {
   dab(ctx, x + 3, y + 2, 30, 8, 0, 'rgba(50,30,20,0.25)');
   brushLine(ctx, x, y, x + sway, y - 40, 4, '#7a5432');
   brushLine(ctx, x - 17 + sway, y - 33, x + 17 + sway, y - 36, 3.6, '#7a5432');
-  paintBlob(ctx, x + sway, y - 25, 9, 12, '#b4503c', 61);
-  paintBlob(ctx, x + sway, y - 43, 7.5, 7, '#e9cf8a', 62);
+  stampBlob(ctx, x + sway, y - 25, 9, 12, '#b4503c', 61);
+  stampBlob(ctx, x + sway, y - 43, 7.5, 7, '#e9cf8a', 62);
   brushLine(ctx, x - 12 + sway, y - 48, x + 12 + sway, y - 49, 4, '#8a6a32');
-  paintBlob(ctx, x + sway, y - 52, 6.5, 5, '#a8823c', 63);
+  stampBlob(ctx, x + sway, y - 52, 6.5, 5, '#a8823c', 63);
   dab(ctx, x - 2.5 + sway, y - 43, 2.4, 2.4, 0, '#3a2418');
   dab(ctx, x + 2.5 + sway, y - 43, 2.4, 2.4, 0, '#3a2418');
   for (const dx of [-17, 17]) dab(ctx, x + dx + sway, y - 34, 8, 5, 0.4, '#e3b64c');
@@ -149,19 +174,29 @@ function sprinklers(
   }
 }
 
+let puff: Layer | null = null;
+
+/** One soft puff, painted once and stamped at whatever size it has drifted to. */
+function smokePuff(): Layer {
+  if (puff) return puff;
+  puff = makeLayer(28, 24, 2);
+  paintBlob(puff.ctx, 14, 12, 12, 10, '#f4efe4', 70, { rim: null, dabs: 14 });
+  return puff;
+}
+
 function smoke(ctx: Ctx, x: number, y: number, time: number, seed: number): void {
+  const { canvas } = smokePuff();
   for (let i = 0; i < 4; i++) {
     const k = (time * 0.28 + i / 4 + seed * 0.13) % 1;
+    const w = 9 + k * 19;
+    const h = 8 + k * 14;
     ctx.globalAlpha = (1 - k) * 0.55;
-    paintBlob(
-      ctx,
-      x + k * 14 + Math.sin(k * 6 + i) * 3,
-      y - k * 34,
-      4 + k * 8,
-      3.5 + k * 6,
-      '#f4efe4',
-      70 + i,
-      { rim: null, dabs: 5 }
+    ctx.drawImage(
+      canvas,
+      x + k * 14 + Math.sin(k * 6 + i) * 3 - w / 2,
+      y - k * 34 - h / 2,
+      w,
+      h
     );
   }
   ctx.globalAlpha = 1;

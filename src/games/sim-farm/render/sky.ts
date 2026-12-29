@@ -3,7 +3,7 @@
 import { flashAlpha } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Weather } from '../sim/types';
-import { brushLine, dab, paintBlob, type Ctx } from './brush';
+import { brushLine, dab, stampBlob, type Ctx } from './brush';
 
 const hash = (n: number): number => {
   const x = Math.sin(n * 127.1) * 43758.5453;
@@ -183,7 +183,7 @@ export function drawNight(ctx: Ctx, progress: number): void {
   }
   const x = 120 + progress * 540;
   const y = 130 - dark * 40;
-  paintBlob(ctx, x, y, 17, 17, '#fbeeb4', 90, { wobble: 0.03, rim: null });
+  stampBlob(ctx, x, y, 17, 17, '#fbeeb4', 90, { wobble: 0.03, rim: null });
   dab(ctx, x + 6, y - 5, 26, 26, 0, 'rgba(20,24,62,0.85)');
   ctx.restore();
 }

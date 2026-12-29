@@ -14,7 +14,7 @@ import {
 } from '../sim/rules';
 import type { Farm, Tile } from '../sim/types';
 import type { Lens } from '../ui/app';
-import { brushLine, dab, paintBlob, type Ctx } from './brush';
+import { brushLine, dab, stampBlob, type Ctx } from './brush';
 import { toolIcon } from './icons';
 import { TILE_H, TILE_W, tileX, tileY } from './layout';
 import { INK, PALETTES, RED } from './palette';
@@ -75,11 +75,11 @@ function outlookMark(ctx: Ctx, tile: Tile, i: number, seed: CropId): void {
   const x = tileX(i) + TILE_W - 15;
   const y = tileY(i) + TILE_H - 15;
   if (value >= 0.97) {
-    paintBlob(ctx, x, y, 11, 11, '#e9f3c4', 7);
+    stampBlob(ctx, x, y, 11, 11, '#e9f3c4', 7);
     const icon = toolIcon('check');
     ctx.drawImage(icon.canvas, x - 9, y - 9, 18, 18);
   } else if (value < 0.72) {
-    paintBlob(ctx, x, y, 11, 11, '#f7d8cc', 9);
+    stampBlob(ctx, x, y, 11, 11, '#f7d8cc', 9);
     brushLine(ctx, x - 5, y - 5, x + 5, y + 5, 3.4, RED);
     brushLine(ctx, x + 5, y - 5, x - 5, y + 5, 3.4, RED);
   }
@@ -108,7 +108,7 @@ function waterLens(ctx: Ctx, tile: Tile, i: number): void {
   ctx.font = sansFont(19, 800);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  paintBlob(ctx, x + TILE_W / 2, y + TILE_H / 2, 16, 14, '#fff6dd', 11);
+  stampBlob(ctx, x + TILE_W / 2, y + TILE_H / 2, 16, 14, '#fff6dd', 11);
   ctx.fillStyle = drops ? '#1f5c86' : RED;
   ctx.fillText(drops ? String(drops) : 'dry', x + TILE_W / 2, y + TILE_H / 2 + 1);
 }
@@ -148,10 +148,14 @@ function soilLens(ctx: Ctx, tile: Tile, i: number): void {
     ctx.fillStyle = value < 30 ? RED : INK;
     ctx.fillText(nutrient.label, bx + 6.5, y + 50);
   });
-  if (tile.last) {
-    ctx.fillStyle = INK;
-    ctx.fillRect(x + 3, y + TILE_H - 4, TILE_W - 6, 0);
-  }
+}
+
+/** How far a standing crop bends: only rain and storms move the field. */
+function lean(farm: Farm, i: number, time: number): number {
+  const weather = farm.sky[0].w;
+  const gust = weather === 'storm' ? 0.07 : weather === 'rain' ? 0.025 : 0;
+  if (!gust || getPlayerSettings().reducedMotion) return 0;
+  return (Math.sin(time * 2.4 + i * 0.7) + 0.5) * gust;
 }
 
 function plant(ctx: Ctx, farm: Farm, i: number, look: FieldLook): void {
@@ -162,14 +166,19 @@ function plant(ctx: Ctx, farm: Farm, i: number, look: FieldLook): void {
   const layer = tile.dead
     ? deadSprite(i % 2)
     : cropSprite(tile.crop, growthStage(tile), i % 3);
-  const pop = look.pop[i];
   const still = getPlayerSettings().reducedMotion;
+  const pop = still ? 0 : look.pop[i];
   const wilting = !tile.dead && tile.dry > 0;
-  const sway = still ? 0 : Math.sin(look.time * 1.6 + i * 1.7) * 0.012;
-  const squash = pop > 0 && !still ? Math.sin(pop * 18) * pop * 0.35 : 0;
+  const sway = tile.dead ? 0 : lean(farm, i, look.time);
+  // A still plant is a plain copy, which is far cheaper than a skewed one.
+  if (pop <= 0 && !wilting && !sway) {
+    ctx.drawImage(layer.canvas, x, y, SPRITE_W, SPRITE_H);
+    return;
+  }
+  const squash = pop > 0 ? Math.sin(pop * 18) * pop * 0.35 : 0;
   ctx.save();
   ctx.translate(x + SPRITE_W / 2, y + SPRITE_H - 6);
-  ctx.transform(1, 0, sway, 1, 0, 0);
+  ctx.transform(1, 0, -sway, 1, 0, 0);
   ctx.scale(1 + squash * 0.6, (1 - squash) * (wilting ? 0.82 : 1));
   if (wilting) ctx.globalAlpha = 0.85;
   ctx.drawImage(
@@ -191,20 +200,20 @@ function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
     : Math.sin(time * 3 + i) * 2;
   if (tile.covered) {
     ctx.globalAlpha = 0.8;
-    paintBlob(ctx, x + TILE_W / 2, y + TILE_H / 2 + 6, 28, 21, '#f4efe4', 13 + i);
+    stampBlob(ctx, x + TILE_W / 2, y + TILE_H / 2 + 6, 28, 21, '#f4efe4', 13 + (i % 3));
     ctx.globalAlpha = 1;
     brushLine(ctx, x + 10, y + 36, x + 56, y + 34, 1.2, '#b8ad9a');
   }
   if (tile.dead) return;
   if (tile.pest) {
-    paintBlob(ctx, x + 51, y + 13 + bob, 13, 13, '#fff6dd', 15);
+    stampBlob(ctx, x + 51, y + 13 + bob, 13, 13, '#fff6dd', 15);
     const bug = toolIcon('bug');
     ctx.drawImage(bug.canvas, x + 40, y + 2 + bob, 22, 22);
   } else if (tile.crop && tile.water === 0 && !isRipe(tile) && !underGlass(farm, i)) {
     // Thirsty: an empty drop, outlined in red.
     const cx = x + 52;
     const cy = y + 14 + bob;
-    paintBlob(ctx, cx, cy, 11, 11, '#fff6dd', 17);
+    stampBlob(ctx, cx, cy, 11, 11, '#fff6dd', 17);
     ctx.strokeStyle = tile.dry > 0 ? RED : '#2f6f96';
     ctx.lineWidth = 2.4;
     ctx.beginPath();

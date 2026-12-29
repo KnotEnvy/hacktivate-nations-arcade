@@ -165,4 +165,15 @@ describe('the shape of a game', () => {
     for (let d = 0; d < CHALLENGES.dry.days; d++) night(lost);
     expect(lost.over?.won).toBe(false);
   });
+
+  it('never rains in Dry Gulch, not even in a wrong forecast', () => {
+    const farm = newFarm('challenge', 5, 'dry');
+    const seen = new Set<Weather>();
+    for (let d = 0; d < CHALLENGES.dry.days; d++) {
+      for (const { w, alt } of farm.sky) seen.add(w).add(alt);
+      act(farm, { c: 'sleep' });
+      act(farm, { c: 'closeReport' });
+    }
+    expect(seen.has('rain') || seen.has('storm')).toBe(false);
+  });
 });

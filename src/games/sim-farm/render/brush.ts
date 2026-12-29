@@ -225,6 +225,29 @@ export function paintBlob(
   });
 }
 
+const stamps = new Map<string, Layer>();
+
+/** paintBlob for things redrawn every frame: painted once, then stamped. */
+export function stampBlob(
+  ctx: Ctx,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  color: string,
+  seed: number,
+  options: Partial<WashOptions> & { wobble?: number } = {}
+): void {
+  const key = `${rx}|${ry}|${color}|${seed}|${JSON.stringify(options)}`;
+  let layer = stamps.get(key);
+  if (!layer) {
+    layer = makeLayer(rx * 2 + 8, ry * 2 + 8, 2);
+    paintBlob(layer.ctx, rx + 4, ry + 4, rx, ry, color, seed, options);
+    stamps.set(key, layer);
+  }
+  blit(ctx, layer, cx - rx - 4, cy - ry - 4);
+}
+
 export function paintPoly(
   ctx: Ctx,
   points: Array<[number, number]>,

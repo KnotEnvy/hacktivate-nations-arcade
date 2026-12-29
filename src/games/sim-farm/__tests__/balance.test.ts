@@ -62,3 +62,36 @@ describe('challenge farms', () => {
     expect(wins(id, 'casual')).toBeLessThanOrEqual(2);
   });
 });
+
+// SIM_FARM_REPORT=1 prints the table behind the assertions above.
+const report = process.env.SIM_FARM_REPORT ? it : it.skip;
+
+report('prints every strategy', () => {
+  const seeds = Array.from({ length: 12 }, (_, i) => i + 1);
+  const row = (name: string, options: BotOptions, count: number) => {
+    const runs = seeds
+      .slice(0, count)
+      .map(seed => summary(playFarm(newFarm('campaign', seed), { ...options, seed }, CAMPAIGN_DAYS)));
+    const mean = (key: keyof (typeof runs)[number]) =>
+      Math.round(runs.reduce((sum, run) => sum + run[key], 0) / runs.length);
+    return `${name}: income ${mean('income')} score ${mean('score')} goals ${mean('goals')} soil ${mean('soil')} goalsBySeed ${runs.map(r => r.goals).join(',')}`;
+  };
+  const lines = (['idle', 'careless', 'casual', 'sensible', 'expert'] as const).map(
+    strategy => row(strategy, { strategy }, 12)
+  );
+  for (const id of ['radish', 'wheat', 'potato', 'strawberry', 'pumpkin'] as const) {
+    lines.push(row(`only ${id}`, { strategy: 'single', only: [id] }, 5));
+  }
+  for (const id of CHALLENGE_IDS) {
+    const wins = (['casual', 'sensible', 'expert'] as const).map(
+      strategy =>
+        seeds.slice(0, 5).filter(
+          seed =>
+            playFarm(newFarm('challenge', seed, id), { strategy, seed }, CHALLENGES[id].days + 1)
+              .farm.over?.won
+        ).length
+    );
+    lines.push(`${id}: wins of 5 (casual, sensible, expert) ${wins.join(' ')}`);
+  }
+  process.stdout.write(`${lines.join('\n')}\n`);
+});
