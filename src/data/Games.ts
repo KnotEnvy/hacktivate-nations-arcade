@@ -239,13 +239,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'puzzle-quest',
     title: 'Puzzle Quest',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    thumbnail: '/games/puzzle-quest/puzzle-quest-thumb.webp',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 180,
     tier: 3,
     category: 'Puzzle',
     tagline: 'Match tiles, win battles',
-    description: 'Coming soon!',
+    description:
+      'Beasts have escaped the margins of the Gilded Psalter. Match the stained glass, charge your spells and bind them back.',
   },
   {
     id: 'ice-hockey',
