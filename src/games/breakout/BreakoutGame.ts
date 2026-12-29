@@ -16,6 +16,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { UI } from '@/games/shared/hud/canvasUi';
 import type { GameManifest, GameScore } from '@/lib/types';
 import {
@@ -60,6 +61,8 @@ import {
   SQUASH_TIME,
   START_LIVES,
   STREAK_COLORS,
+  TAP_HOLD,
+  TAP_SLOP,
   VIEW_H,
   WIDEN_TIME,
 } from './constants';
@@ -101,6 +104,7 @@ import {
   HudRenderer,
   type HudState,
 } from './systems/HudRenderer';
+import { isSmallScreen, isTouchScreen } from './systems/device';
 
 export type BreakoutState = 'ready' | 'playing' | 'lost' | 'clear' | 'gameover';
 
@@ -171,6 +175,12 @@ export class BreakoutGame extends BaseGame {
   private levelsCompletedThisGame = 0;
   private powerupsCollectedThisGame = 0;
 
+  /** False until whatever started the run has been let go. */
+  private armed = false;
+  /** Whether input counts on this frame (see `armed`). */
+  private live = false;
+  private touchScreen = false;
+  private compact = false;
   private tracker = new PressTracker();
   private controller = new PaddleController();
   private particles = new ParticleSystem();
@@ -196,13 +206,24 @@ export class BreakoutGame extends BaseGame {
     } catch {
       this.highScore = 0;
     }
+    this.touchScreen = isTouchScreen();
+    this.compact = isSmallScreen();
+    // Popups are read at half size on a phone.
+    this.particles.textScale = this.compact ? 1.8 : 1;
+    // The end is sounded from onGameEnd, in this court's own voice.
+    this.endGameSound = null;
     this.arena.build();
-    this.hud.build();
+    this.hud.build(this.compact);
     this.resetRun();
   }
 
   protected onRestart(): void {
     this.resetRun();
+  }
+
+  protected onResume(): void {
+    // The key that resumed must be let go before it can serve.
+    this.armed = false;
   }
 
   /** Everything back to the first serve of a fresh run. */
@@ -217,6 +238,7 @@ export class BreakoutGame extends BaseGame {
     this.shake.stop();
     this.sfx.reset();
     this.tracker.reset();
+    this.armed = false;
     this.paddle = makePaddle();
     this.controller.reset(this.paddle);
     this.slowmo = 0;
@@ -262,6 +284,10 @@ export class BreakoutGame extends BaseGame {
 
   protected onUpdate(dt: number): void {
     this.tracker.update(this.services.input, KEYS, dt);
+    // A key or finger still down from the Start button is not an input, and
+    // neither is letting it go.
+    this.live = this.armed;
+    this.armed ||= !this.anythingHeld();
     const sim = this.slowmo > 0 ? dt * SLOWMO_SCALE : dt;
 
     if (this.gameState !== 'gameover') {
@@ -293,12 +319,25 @@ export class BreakoutGame extends BaseGame {
     this.updateEffects(dt, sim);
   }
 
+  private anythingHeld(): boolean {
+    const input = this.services.input;
+    return (
+      KEYS.some(code => input.isKeyPressed(code)) ||
+      input.isMousePressed(0) ||
+      input.getTouches().length > 0
+    );
+  }
+
   private launchPressed(): boolean {
+    if (!this.live) return false;
     const t = this.tracker;
     return (
       t.anyJustPressed(LAUNCH_KEYS) ||
       (t.pointerJustPressed() && !t.isTouch()) ||
-      (t.isTouch() && t.tapped())
+      // A tap serves; a finger that dragged the paddle does not.
+      (t.isTouch() &&
+        t.tapped(TAP_HOLD, TAP_SLOP) &&
+        !this.controller.dragged)
     );
   }
 
@@ -307,14 +346,16 @@ export class BreakoutGame extends BaseGame {
     const target = this.powers.widen > 0 ? PADDLE_WIDE_W : PADDLE_W;
     p.targetW = target;
     p.w += (target - p.w) * Math.min(1, dt * 10);
-    this.controller.update(
-      p,
-      this.services.input,
-      this.tracker,
-      dt,
-      ARENA.left,
-      ARENA.right
-    );
+    if (this.live) {
+      this.controller.update(
+        p,
+        this.services.input,
+        this.tracker,
+        dt,
+        ARENA.left,
+        ARENA.right
+      );
+    }
     for (const b of this.balls) {
       if (!b.stuck) continue;
       b.x = p.cx + (b.stuckOffset * p.w) / 2;
@@ -371,7 +412,7 @@ export class BreakoutGame extends BaseGame {
       b.trail = [];
       this.particles.ring(b.x, b.y, 4, 26, COURT.mint, 0.25);
     }
-    if (any) this.sfx.play('whoosh', this.gameTime, 0.1);
+    if (any) this.sfx.play('serve', this.gameTime, 0.1);
   }
 
   private updatePlaying(dt: number, sim: number): void {
@@ -411,7 +452,7 @@ export class BreakoutGame extends BaseGame {
       return;
     }
     if (this.balls.length < before) {
-      this.sfx.play('collision', this.gameTime, 0.1, 0.5);
+      this.sfx.play('drain', this.gameTime, 0.1, 0.7);
     }
 
     this.updateCapsules(sim);
@@ -429,7 +470,7 @@ export class BreakoutGame extends BaseGame {
     const dx = side === 'left' ? 1 : side === 'right' ? -1 : 0;
     const dy = side === 'top' ? 1 : 0;
     this.particles.sparks(x, y, COURT.mintBright, 3, dx, dy);
-    this.sfx.play('bounce', this.gameTime, 0.06, 0.45);
+    this.sfx.play('bounce', this.gameTime, 0.06, 0.55);
   }
 
   private rallyCeiling(): number {
@@ -445,7 +486,7 @@ export class BreakoutGame extends BaseGame {
     this.streak.reset();
     p.squash = SQUASH_TIME;
     ball.flash = BALL_FLASH_TIME;
-    this.shake.shake(1 + (2.5 * speed) / MAX_BALL_SPEED, 0.08);
+    this.quake(1 + (2.5 * speed) / MAX_BALL_SPEED, 0.08);
     this.particles.sparks(ball.x, p.y, COURT.mint, 4, 0, -1);
     this.sfx.play('bounce', this.gameTime, 0.04);
 
@@ -493,7 +534,7 @@ export class BreakoutGame extends BaseGame {
     if (b.armored && this.streak.mult < 3) {
       // Steel shrugs off anything below a x3 streak.
       this.particles.sparks(ball.x, ball.y, '#e3e8f3', 7);
-      this.sfx.play('collision', this.gameTime, 0.05);
+      this.sfx.play('steel', this.gameTime, 0.05);
       return;
     }
     b.hp -= 1;
@@ -507,7 +548,7 @@ export class BreakoutGame extends BaseGame {
         UI.inkMuted,
         11
       );
-      this.sfx.play('hit', this.gameTime, 0.04);
+      this.sfx.play('crack', this.gameTime, 0.04);
       return;
     }
     this.breakBrick(b);
@@ -534,8 +575,8 @@ export class BreakoutGame extends BaseGame {
       mult > 1 ? STREAK_COLORS[mult - 1] : '#ffffff',
       mult > 1 ? 14 : 12
     );
-    this.sfx.play('success', this.gameTime, 0.05);
-    this.shake.shake(3, 0.12);
+    this.sfx.play('brick', this.gameTime, 0.05);
+    this.quake(3, 0.12);
     this.maybeDrop(b);
     this.services?.analytics?.trackFeatureUsage?.('breakout_brick_break', {
       level: this.level,
@@ -549,8 +590,8 @@ export class BreakoutGame extends BaseGame {
     this.particles.ring(cx, cy, 8, 120, COURT.pink, 0.45);
     this.particles.ring(cx, cy, 4, 70, '#ffffff', 0.3);
     this.particles.sparks(cx, cy, COURT.pink, 16);
-    this.sfx.play('explosion', this.gameTime, 0.05);
-    this.shake.shake(6, 0.22);
+    this.sfx.play('blast', this.gameTime, 0.05);
+    this.quake(6, 0.22);
     for (const b of this.bricks) {
       if (!b.alive) continue;
       const dx = Math.abs(b.x + b.w / 2 - cx);
@@ -647,11 +688,11 @@ export class BreakoutGame extends BaseGame {
     this.powers = noPowers();
     this.capsules = [];
     this.hurt = 1;
-    this.shake.shake(8, 0.35);
+    this.quake(8, 0.35);
     const x = last ? last.x : this.paddle.cx;
     this.particles.sparks(x, VIEW_H - 6, UI.bad, 14, 0, -1);
     this.particles.ring(x, VIEW_H - 6, 6, 70, UI.bad, 0.4);
-    this.sfx.play('explosion', this.gameTime, 0);
+    this.sfx.play('lost', this.gameTime, 0);
     this.stateTime = 0;
     if (this.lives > 0) {
       this.gameState = 'lost';
@@ -738,13 +779,21 @@ export class BreakoutGame extends BaseGame {
       t: 0,
       dur: CLEAR_BEAT,
     };
-    this.particles.confetti(
-      [...BRICK_RAMP, COURT.mint, '#ffffff'],
-      ARENA.left + 20,
-      ARENA.right - 20,
-      140
-    );
-    this.sfx.play('win', this.gameTime, 0);
+    if (!getPlayerSettings().reducedMotion) {
+      this.particles.confetti(
+        [...BRICK_RAMP, COURT.mint, '#ffffff'],
+        ARENA.left + 20,
+        ARENA.right - 20,
+        140
+      );
+    }
+    this.sfx.play('clear', this.gameTime, 0);
+  }
+
+  /** Screen shake at the player's chosen strength. */
+  private quake(intensity: number, duration: number): void {
+    const scale = getPlayerSettings().screenShake;
+    if (scale > 0) this.shake.shake(intensity * scale, duration);
   }
 
   /** Timers, animations and washes: all of it advances here, never in render. */
@@ -805,6 +854,8 @@ export class BreakoutGame extends BaseGame {
 
   private hudState(): HudState {
     return {
+      compact: this.compact,
+      blink: getPlayerSettings().flashes,
       score: this.score,
       best: Math.max(this.highScore, this.score),
       coins: this.getScore().coinsEarned,
@@ -862,18 +913,27 @@ export class BreakoutGame extends BaseGame {
   }
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
+    const { flashes } = getPlayerSettings();
+    const words = { compact: this.compact, touch: this.touchScreen };
     this.hud.overlays(ctx, {
-      hurt: this.hurt,
-      flash: this.flash,
+      hurt: this.hurt * (flashes ? 1 : 0.35),
+      flash: this.flash * (flashes ? 1 : 0.25),
       slowmo: this.slowmo / SLOWMO_TIME,
       dim: this.dim,
     });
-    if (this.banner) this.hud.banner(ctx, this.banner);
+    if (this.banner) this.hud.banner(ctx, this.banner, this.compact);
     if (this.cardAlpha > 0) {
-      this.hud.serveCard(ctx, this.cardAlpha, this.level);
+      this.hud.serveCard(ctx, this.cardAlpha, this.level, words);
     } else if (this.balls.some(b => b.stuck)) {
       const verb = this.gameState === 'ready' ? 'SERVE' : 'RELEASE';
-      this.hud.servePrompt(ctx, this.paddle.cx, this.paddle.y + 36, 1, verb);
+      this.hud.servePrompt(
+        ctx,
+        this.paddle.cx,
+        this.paddle.y + 36,
+        1,
+        verb,
+        words
+      );
     }
     this.hud.band(ctx, this.hudState());
     this.particles.renderOverlay(ctx);
@@ -891,6 +951,10 @@ export class BreakoutGame extends BaseGame {
   // ============================================================= end ====
 
   protected onGameEnd(finalScore: GameScore): void {
+    // Leaving the cabinet (destroy) is not a defeat: no sting.
+    if (this.endGameOutcome !== 'abandoned') {
+      this.sfx.play('over', this.gameTime, 0);
+    }
     try {
       const prev =
         parseInt(localStorage.getItem(HIGH_SCORE_KEY) || '0', 10) || 0;
