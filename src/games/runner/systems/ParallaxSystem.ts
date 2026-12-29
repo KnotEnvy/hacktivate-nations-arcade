@@ -24,6 +24,8 @@
 // If an offscreen canvas is unavailable (jsdom, exotic embeds) every band falls
 // back to drawing straight to the passed context.
 
+import { idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   EnvironmentSystem,
   EnvironmentTheme,
@@ -173,7 +175,12 @@ export class ParallaxSystem {
       this.renderBand(ctx, band, palette);
     }
 
-    this.renderMotes(ctx, palette);
+    if (!this.still) this.renderMotes(ctx, palette);
+  }
+
+  /** Reduce motion: a backdrop that holds still, with nothing drifting. */
+  private get still(): boolean {
+    return getPlayerSettings().reducedMotion;
   }
 
   /**
@@ -181,6 +188,8 @@ export class ParallaxSystem {
    * it passes in front of the runner.
    */
   renderForeground(ctx: CanvasRenderingContext2D, theme: EnvironmentTheme): void {
+    // Held still it would sit on the runner's feet for the whole run.
+    if (this.still) return;
     const palette = EnvironmentSystem.paletteFor(theme);
     if (this.stripTheme !== theme) {
       this.strips.clear();
@@ -215,7 +224,7 @@ export class ParallaxSystem {
 
   private drawStars(ctx: CanvasRenderingContext2D, p: ThemePalette): void {
     // Stars drift a hair slower than the clouds, so the sky has depth too.
-    const drift = (this.distance * 0.02) % this.canvasWidth;
+    const drift = this.still ? 0 : (this.distance * 0.02) % this.canvasWidth;
     const horizon = this.groundY - 120;
     for (let i = 0; i < 90; i++) {
       const x = (hash(i) * this.canvasWidth * 2 - drift) % (this.canvasWidth * 2);
@@ -223,7 +232,8 @@ export class ParallaxSystem {
       if (sx > this.canvasWidth) continue;
       const y = hash(i + 500) * horizon;
       // Twinkle: a slow per-star phase, never all at once.
-      const twinkle = 0.45 + 0.55 * Math.abs(Math.sin(this.time * 1.4 + i));
+      const twinkle =
+        0.45 + 0.55 * Math.abs(Math.sin(idleTime(this.time) * 1.4 + i));
       const size = hash(i + 900) > 0.88 ? 2 : 1;
       // Fade stars out toward the bright horizon.
       const depth = 1 - y / horizon;
@@ -238,7 +248,7 @@ export class ParallaxSystem {
 
   private drawCelestial(ctx: CanvasRenderingContext2D, p: ThemePalette): void {
     // Parked high and right, drifting only a little — it reads as very distant.
-    const drift = (this.distance * 0.01) % (this.canvasWidth * 4);
+    const drift = this.still ? 0 : (this.distance * 0.01) % (this.canvasWidth * 4);
     const x = this.canvasWidth * 0.76 - drift * 0.06;
     const wrapped = ((x % (this.canvasWidth * 1.6)) + this.canvasWidth * 1.6) %
       (this.canvasWidth * 1.6);
@@ -302,7 +312,7 @@ export class ParallaxSystem {
         ctx.fillStyle = '#FFFFFF';
         for (let i = 0; i < 6; i++) {
           const y = this.groundY - 40 - i * 9;
-          const wob = Math.sin(this.time * 1.6 + i * 1.3) * 12;
+          const wob = Math.sin(idleTime(this.time) * 1.6 + i * 1.3) * 12;
           ctx.fillRect(wob, y, this.canvasWidth, 2);
         }
         ctx.globalAlpha = 1;
@@ -314,7 +324,7 @@ export class ParallaxSystem {
         ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < 5; i++) {
           const baseX = (i / 5) * this.canvasWidth + 60;
-          const sway = Math.sin(this.time * 0.35 + i) * 18;
+          const sway = Math.sin(idleTime(this.time) * 0.35 + i) * 18;
           const grad = ctx.createLinearGradient(0, 0, 0, this.groundY);
           grad.addColorStop(0, 'rgba(198, 236, 150, 0.16)');
           grad.addColorStop(0.7, 'rgba(198, 236, 150, 0.05)');
@@ -376,7 +386,8 @@ export class ParallaxSystem {
     p: ThemePalette
   ): void {
     const width = this.stripWidth;
-    const offset = ((this.distance * band.speed) % width + width) % width;
+    const scrolled = this.still ? 0 : this.distance * band.speed;
+    const offset = ((scrolled % width) + width) % width;
     const strip = this.getStrip(band, p);
 
     if (strip) {
