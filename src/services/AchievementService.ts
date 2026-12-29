@@ -20,6 +20,7 @@ export class AchievementService {
   private achievements: Achievement[] = [];
   private unlockedAchievements: Set<string> = new Set();
   private listeners: Array<(achievements: Achievement[]) => void> = [];
+  private runMetrics = new Map<string, Record<string, number>>();
 
   init(): void {
     this.setupAchievements();
@@ -31,6 +32,8 @@ export class AchievementService {
   }
 
   private loadProgress(): void {
+    this.unlockedAchievements = new Set();
+    this.runMetrics.clear();
     const saved = localStorage.getItem('hacktivate-achievements');
     if (saved) {
       try {
@@ -108,7 +111,20 @@ export class AchievementService {
 
   // Enhanced stat tracking methods
   trackGameSpecificStat(gameId: string, statType: string, value: number): Achievement[] {
+    // Kept so the run report carries stats a game only tracks mid-run.
+    if (Number.isFinite(value) && value >= 0) {
+      const metrics = this.runMetrics.get(gameId) ?? {};
+      metrics[statType] = Math.max(metrics[statType] ?? 0, value);
+      this.runMetrics.set(gameId, metrics);
+    }
     return this.checkAchievement(statType, value, gameId);
+  }
+
+  /** The stats tracked since the last call for this game. */
+  takeRunMetrics(gameId: string): Record<string, number> {
+    const metrics = this.runMetrics.get(gameId) ?? {};
+    this.runMetrics.delete(gameId);
+    return metrics;
   }
 
   trackCrossGameStat(statType: string, value: number): Achievement[] {

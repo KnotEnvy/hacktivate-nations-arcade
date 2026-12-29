@@ -30,6 +30,35 @@ export interface ChallengeTemplate {
   requirement: ChallengeRequirement;
 }
 
+/** How many challenges a day offers, and so how many it can pay. */
+export const DAILY_CHALLENGE_COUNT = 3;
+
+export const CHALLENGE_METRICS: ReadonlyArray<ChallengeMetric> = [
+  'coins_collected',
+  'distance',
+  'speed',
+  'powerups_used',
+  'combo',
+  'score',
+  'games_played',
+  'time_played',
+  'coins_earned',
+  'enemies_destroyed',
+  'van_pickups',
+  'sections_cleared',
+];
+
+/** The daily coin multiplier applies once a full set is complete. */
+export const isDailyMultiplierActive = (
+  challenges: ReadonlyArray<{ type: string; progress: number; target: number }>
+): boolean => {
+  const daily = challenges.filter(challenge => challenge.type === 'daily');
+  return (
+    daily.length >= DAILY_CHALLENGE_COUNT &&
+    daily.every(challenge => challenge.progress >= challenge.target)
+  );
+};
+
 export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
   {
     templateId: 'runner_speed_demon',
@@ -37,7 +66,7 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
     description: 'Reach 2x speed in Endless Runner',
     type: 'daily',
     gameId: 'runner',
-    target: 1,
+    target: 2,
     reward: 200,
     requirement: { metric: 'speed', aggregation: 'max' },
   },
@@ -207,20 +236,19 @@ export const getChallengeTemplate = (challengeId: string): ChallengeTemplate | n
   DAILY_TEMPLATE_LOOKUP.get(getChallengeTemplateId(challengeId)) ?? null;
 
 export const getDailyChallengeExpiresAt = (challengeId: string): string | null => {
-  if (!challengeId.startsWith('daily-')) {
+  const match = /^daily-(\d{4})-(\d{2})-(\d{2})-/.exec(challengeId);
+  if (!match) {
     return null;
   }
 
-  const [, year, month, day] = challengeId.split('-');
-  if (!year || !month || !day) {
+  const [, year, month, day] = match.map(Number);
+  const start = new Date(Date.UTC(year, month - 1, day));
+  // Date.UTC rolls impossible dates over (month 99 lands years ahead).
+  if (start.getUTCMonth() !== month - 1 || start.getUTCDate() !== day) {
     return null;
   }
 
-  const expiresAt = new Date(
-    Date.UTC(Number(year), Number(month) - 1, Number(day) + 1)
-  );
-
-  return Number.isNaN(expiresAt.getTime()) ? null : expiresAt.toISOString();
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString();
 };
 
 export const applyChallengeProgress = (

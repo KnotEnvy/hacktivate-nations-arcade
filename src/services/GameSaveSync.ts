@@ -29,7 +29,8 @@ import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
 
 const META_PREFIX = 'hacktivate-game-save-sync-v1';
 const GUEST_OWNER = 'guest';
-// Mirrors the upsert_game_save RPC's payload guard.
+// The same ceiling GameSave writes under, in UTF-8 bytes. The database allows
+// more, because jsonb text is longer than compact JSON.
 const MAX_PAYLOAD_BYTES = 65536;
 
 export interface SyncedGameSave {
@@ -101,7 +102,11 @@ const writeStorage = (key: string, value: string): void => {
 
 /** A pushable payload must be a modest-sized JSON object. */
 const parsePayload = (raw: string): Json | null => {
-  if (raw.length > MAX_PAYLOAD_BYTES) return null;
+  // Blob measures UTF-8 bytes; string length counts UTF-16 units.
+  if (new Blob([raw]).size > MAX_PAYLOAD_BYTES) {
+    console.warn('Game save is too large to sync to the account.');
+    return null;
+  }
   try {
     const parsed = JSON.parse(raw) as Json;
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;

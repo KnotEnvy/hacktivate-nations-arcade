@@ -311,4 +311,43 @@ describe('SupabaseSyncOutbox', () => {
     secondAccount.setOwner('user-1');
     expect(secondAccount.getPendingCount()).toBe(1);
   });
+
+  test('reports what replayed operations earned or lost', async () => {
+    const outbox = new SupabaseSyncOutbox('user-1');
+    const service = makeServiceMock();
+    service.recordTrustedGameSession
+      .mockResolvedValueOnce({ balance: 120, level: 2, experience: 2500 })
+      .mockRejectedValueOnce(new TrustedProgressionRequestError('Too large.', 413));
+    service.unlockTierTrusted.mockResolvedValueOnce({
+      balance: 90,
+      unlockedTiers: [0, 1],
+      unlockedGames: ['runner'],
+      achievementIds: ['spender'],
+    });
+    const callbacks = {
+      onSessionRecorded: jest.fn(),
+      onSessionRejected: jest.fn(),
+      onAchievementsGranted: jest.fn(),
+    };
+
+    outbox.enqueue(makeRichTrustedSessionRecord());
+    outbox.enqueue(makeRichTrustedSessionRecord({ clientMutationId: 'session-2' }));
+    outbox.enqueue({ kind: 'trusted-tier-unlock', payload: { tier: 1 } });
+    await outbox.flush(service, 'token', callbacks);
+
+    expect(callbacks.onSessionRecorded).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 2 })
+    );
+    expect(callbacks.onSessionRejected).toHaveBeenCalledWith('Too large.');
+    expect(callbacks.onAchievementsGranted).toHaveBeenCalledWith(['spender']);
+    expect(outbox.getPendingCount()).toBe(0);
+  });
+
+  test('drops legacy player-state writes that would block the queue', () => {
+    localStorage.setItem(
+      'hacktivate-supabase-sync-outbox-v1',
+      JSON.stringify([{ ownerId: 'user-1', id: 'old', kind: 'player-state-sync', payload: {} }])
+    );
+    expect(new SupabaseSyncOutbox('user-1').getPendingCount()).toBe(0);
+  });
 });

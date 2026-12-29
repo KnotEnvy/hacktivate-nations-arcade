@@ -1,22 +1,20 @@
 import { NextResponse } from 'next/server';
 import { AVAILABLE_GAMES } from '@/data/Games';
+import { ACHIEVEMENTS } from '@/data/Achievements';
 import { createSupabaseServerClient } from '@/lib/supabase';
 import type { Json } from '@/lib/supabase.types';
+import { DAILY_CHALLENGE_COUNT, getChallengeTemplate } from '@/lib/challenges';
 import {
   hasImplementedGamesInTier,
   isGameImplemented,
   sanitizeUnlockedGameIds,
 } from '@/lib/gameCatalog';
 import {
-  buildTrustedChallengeProgressUpdate,
-  buildTrustedSessionProgressionState,
-  calculateTrustedGameReward,
+  getUnlockTotals,
+  isPlainObject,
   TrustedProgressionValidationError,
-  validateAchievementIds,
-  validateTrustedChallengeSync,
-  validateTrustedGameSession,
-  getTrustedProgressionSettings,
-  getTrustedSessionAchievementIds,
+  type TrustedGameSessionInput,
+  type ValidatedChallengeSync,
 } from '@/lib/trustedProgression';
 import {
   DEFAULT_UNLOCKED_GAME_IDS,
@@ -25,60 +23,44 @@ import {
   getTierUnlockCost,
   isDefaultUnlockedGame,
 } from '@/lib/unlocks';
-import { UserService } from '@/services/UserServices';
+import { parseProgressionRequest } from './request';
+import { challengePayout, planSessionCommit } from './sessionPlan';
 
 export const dynamic = 'force-dynamic';
 
-type ProgressionAction =
-  | {
-      action: 'bootstrap';
-    }
-  | {
-      action: 'record-session';
-      gameId: string;
-      score: number;
-      pickups: number;
-      timePlayedMs: number;
-      metrics?: Record<string, number>;
-      clientMutationId?: string;
-    }
-  | {
-      action: 'claim-achievements';
-      achievementIds: string[];
-    }
-  | {
-      action: 'sync-challenges';
-      challenges: Array<{
-        challengeId: string;
-        progress: number;
-        completed: boolean;
-      }>;
-    }
-  | {
-      action: 'claim-challenge';
-      challengeId: string;
-      progress: number;
-    }
-  | {
-      action: 'unlock-tier';
-      tier: number;
-    }
-  | {
-      action: 'unlock-game';
-      gameId: string;
-    };
+const MAX_BODY_BYTES = 32 * 1024;
+const COMMIT_ATTEMPTS = 4;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type Client = ReturnType<typeof createSupabaseServerClient>;
+type User = {
+  id: string;
+  email?: string;
+  user_metadata?: { preferred_username?: string; username?: string; avatar?: string };
+};
+type DbError = { message: string; code?: string };
 
 const jsonError = (message: string, status: number) =>
   NextResponse.json({ error: message }, { status });
 
-const getDisplayName = (user: {
-  id: string;
-  email?: string;
-  user_metadata?: { preferred_username?: string; username?: string };
-}) =>
-  user.user_metadata?.preferred_username ||
-  user.user_metadata?.username ||
-  `Player-${user.id.slice(0, 6)}`;
+/** A database step failed. The detail is logged, never sent to the browser. */
+const fail = (step: string, error: DbError): never => {
+  throw new Error(`${step}: ${error.code ?? ''} ${error.message}`);
+};
+
+/** The function is not there yet: 005 has not been applied. */
+const isMissingFunction = (error: DbError | null) =>
+  error?.code === 'PGRST202' || error?.code === '42883';
+
+const firstRow = <TRow>(data: TRow | TRow[] | null): TRow | null =>
+  Array.isArray(data) ? (data[0] ?? null) : data;
+
+const getDisplayName = (user: User) =>
+  String(
+    user.user_metadata?.preferred_username ||
+      user.user_metadata?.username ||
+      `Player-${user.id.slice(0, 6)}`
+  ).slice(0, 32);
 
 const parseBearerToken = (request: Request): string | null => {
   const header = request.headers.get('authorization');
@@ -94,130 +76,72 @@ const parseBearerToken = (request: Request): string | null => {
   return token;
 };
 
-const ensureWalletRow = async (
-  client: ReturnType<typeof createSupabaseServerClient>,
-  userId: string
-) => {
-  const { data: existing } = await client
-    .from('wallets')
-    .select('*')
-    .eq('user_id', userId)
-    .maybeSingle();
+// The ensure*Row helpers only ever create a missing row. They must never write
+// over one: a failed or raced read would otherwise reset a wallet to zero.
+const readOrCreate = async <TResult extends { data: unknown; error: DbError | null }>(
+  label: string,
+  read: () => PromiseLike<TResult>,
+  create: () => PromiseLike<{ error: DbError | null }>
+): Promise<NonNullable<TResult['data']>> => {
+  const first = await read();
+  if (first.error) fail(`read ${label}`, first.error);
+  if (first.data) return first.data as NonNullable<TResult['data']>;
 
-  if (existing) {
-    return existing;
-  }
+  const created = await create();
+  if (created.error) fail(`create ${label}`, created.error);
 
-  const { data, error } = await client
-    .from('wallets')
-    .upsert(
-      {
-        user_id: userId,
-        balance: 0,
-        lifetime_earned: 0,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' }
-    )
-    .select()
-    .single();
-
-  if (error) {
-    throw new Error(`Failed to ensure wallet row: ${error.message}`);
-  }
-
-  return data;
+  const second = await read();
+  if (second.error) fail(`read ${label}`, second.error);
+  if (!second.data) throw new Error(`${label} row is missing after create`);
+  return second.data as NonNullable<TResult['data']>;
 };
 
-const ensurePlayerStateRow = async (
-  client: ReturnType<typeof createSupabaseServerClient>,
-  userId: string
-) => {
-  const { data: existing } = await client
-    .from('player_state')
-    .select('*')
-    .eq('user_id', userId)
-    .maybeSingle();
+const ensureWalletRow = (client: Client, userId: string) =>
+  readOrCreate(
+    'wallet',
+    () => client.from('wallets').select('*').eq('user_id', userId).maybeSingle(),
+    () =>
+      client.from('wallets').upsert(
+        { user_id: userId, balance: 0, lifetime_earned: 0 },
+        { onConflict: 'user_id', ignoreDuplicates: true }
+      )
+  );
 
-  if (existing) {
-    return existing;
-  }
+const ensurePlayerStateRow = (client: Client, userId: string) =>
+  readOrCreate(
+    'player state',
+    () => client.from('player_state').select('*').eq('user_id', userId).maybeSingle(),
+    () =>
+      client.from('player_state').upsert(
+        {
+          user_id: userId,
+          level: 1,
+          experience: 0,
+          total_play_time: 0,
+          games_played: 0,
+          unlocked_tiers: [0],
+          unlocked_games: Array.from(DEFAULT_UNLOCKED_GAME_IDS),
+          stats: {},
+          settings: {},
+        },
+        { onConflict: 'user_id', ignoreDuplicates: true }
+      )
+  );
 
-  const { data, error } = await client
-    .from('player_state')
-    .upsert(
-      {
-        user_id: userId,
-        level: 1,
-        experience: 0,
-        total_play_time: 0,
-        games_played: 0,
-        unlocked_tiers: [0],
-        unlocked_games: Array.from(DEFAULT_UNLOCKED_GAME_IDS),
-        stats: {},
-        settings: {},
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' }
-    )
-    .select()
-    .single();
-
-  if (error) {
-    throw new Error(`Failed to ensure player state row: ${error.message}`);
-  }
-
-  return data;
-};
-
-const ensureProfileRow = async (
-  client: ReturnType<typeof createSupabaseServerClient>,
-  user: {
-    id: string;
-    email?: string;
-    user_metadata?: { preferred_username?: string; username?: string; avatar?: string };
-  }
-) => {
-  const { data: existing } = await client
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .maybeSingle();
-
-  if (existing) {
-    return existing;
-  }
-
-  const { data, error } = await client
-    .from('profiles')
-    .upsert(
-      {
-        id: user.id,
-        username: getDisplayName(user),
-        avatar: user.user_metadata?.avatar ?? null,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'id' }
-    )
-    .select()
-    .single();
-
-  if (error) {
-    throw new Error(`Failed to ensure profile row: ${error.message}`);
-  }
-
-  return data;
-};
-
-const ensureUserRows = async (
-  client: ReturnType<typeof createSupabaseServerClient>,
-  user: {
-    id: string;
-    email?: string;
-    user_metadata?: { preferred_username?: string; username?: string; avatar?: string };
-  }
-) => {
-  await ensureProfileRow(client, user);
+const ensureUserRows = async (client: Client, user: User) => {
+  await readOrCreate(
+    'profile',
+    () => client.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+    () =>
+      client.from('profiles').upsert(
+        {
+          id: user.id,
+          username: getDisplayName(user),
+          avatar: user.user_metadata?.avatar?.slice(0, 512) ?? null,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      )
+  );
   const [playerState, wallet] = await Promise.all([
     ensurePlayerStateRow(client, user.id),
     ensureWalletRow(client, user.id),
@@ -226,25 +150,366 @@ const ensureUserRows = async (
   return { playerState, wallet };
 };
 
-const isDailyChallengeMultiplierActive = (
-  challenges: Array<{ type: string; progress: number; target: number; completed_at: string | null }>
-) => {
-  const activeDailyChallenges = challenges.filter(challenge => challenge.type === 'daily');
-  return (
-    activeDailyChallenges.length > 0 &&
-    activeDailyChallenges.every(
-      challenge =>
-        Boolean(challenge.completed_at) || challenge.progress >= challenge.target
-    )
-  );
+type Rows = Awaited<ReturnType<typeof ensureUserRows>>;
+
+/** The commit function answers with JSON. */
+const readCommitResult = (data: unknown) => {
+  if (!isPlainObject(data) || typeof data.status !== 'string') {
+    throw new Error('Session commit returned no result.');
+  }
+  return data as {
+    status: 'committed' | 'duplicate' | 'conflict' | 'rate_limited';
+    balance: number;
+    level: number;
+    experience: number;
+    achievementIds?: string[];
+    challengeRewards?: Array<{ challengeId: string; reward: number }>;
+    bonusCoins?: number;
+  };
 };
 
-const getRpcRow = <TRow>(data: TRow | TRow[] | null): TRow | null => {
-  if (Array.isArray(data)) {
-    return data[0] ?? null;
+const loadSnapshot = async (client: Client, userId: string, rows: Rows) => {
+  const [challenges, achievements] = await Promise.all([
+    client
+      .from('challenge_assignments')
+      .select('*')
+      .eq('user_id', userId)
+      .gte('expires_at', new Date().toISOString()),
+    client.from('achievements').select('achievement_id').eq('user_id', userId),
+  ]);
+  if (challenges.error) fail('load challenges', challenges.error);
+  if (achievements.error) fail('load achievements', achievements.error);
+
+  const { playerState, wallet } = rows;
+  return {
+    level: playerState.level,
+    experience: playerState.experience,
+    gamesPlayed: playerState.games_played,
+    totalPlayTime: playerState.total_play_time,
+    stats: playerState.stats,
+    settings: playerState.settings,
+    unlockedGames: playerState.unlocked_games ?? [],
+    balance: wallet.balance,
+    lifetimeEarned: wallet.lifetime_earned,
+    achievementIds: (achievements.data ?? []).map(row => row.achievement_id),
+    challenges: challenges.data ?? [],
+  };
+};
+
+/**
+ * Before 005: save the run the way the previous release did (no XP, no
+ * achievement or challenge coins), so deploying first loses nothing extra.
+ */
+const commitWithoutMigration = async (
+  client: Client,
+  userId: string,
+  session: TrustedGameSessionInput & { clientMutationId: string },
+  settings: unknown,
+  plan: ReturnType<typeof planSessionCommit>
+) => {
+  const changed = plan.challengeUpdates.filter(update => update.changed);
+  const { data, error } = await client.rpc('commit_trusted_game_session', {
+    _user_id: userId,
+    _game_id: session.gameId,
+    _score: session.score,
+    _reward_awarded: plan.reward,
+    _achievement_ids: plan.unpaidAchievementIds(),
+    _next_games_played: plan.state.gamesPlayed,
+    _next_total_play_time: plan.state.totalPlayTime,
+    _next_stats: plan.state.stats as unknown as Json,
+    _next_settings: {
+      ...(isPlainObject(settings) ? settings : {}),
+      ...plan.settings,
+      processedSessionMutationIds: plan.state.settings.processedSessionMutationIds,
+    } as unknown as Json,
+    _challenge_progress_payload: changed.map(update => ({
+      challengeId: update.challengeId,
+      title: update.title,
+      description: update.description,
+      type: update.type,
+      gameId: update.gameId,
+      target: update.target,
+      progress: update.progress,
+      reward: update.reward,
+      expiresAt: update.expiresAt,
+    })) as unknown as Json,
+    _client_mutation_id: session.clientMutationId,
+  });
+  if (error) fail('commit session', error);
+  const result = firstRow(data);
+  if (!result) throw new Error('Session commit returned no result.');
+
+  return NextResponse.json({
+    balance: result.balance,
+    rewardAwarded: result.reward_awarded,
+    duplicate: result.duplicate,
+    achievementIds: result.achievement_ids ?? [],
+    diagnostics: {
+      challengeUpdatesApplied: result.duplicate ? 0 : changed.length,
+      mutationId: session.clientMutationId,
+    },
+  });
+};
+
+const recordSession = async (
+  client: Client,
+  user: User,
+  session: TrustedGameSessionInput & { clientMutationId: string },
+  rows: Rows
+) => {
+  let current = rows;
+  for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) current = await ensureUserRows(client, user);
+    const snapshot = await loadSnapshot(client, user.id, current);
+    const plan = planSessionCommit(session, snapshot, new Date());
+
+    const { data, error } = await client.rpc('commit_arcade_session', {
+      _user_id: user.id,
+      _mutation_id: session.clientMutationId,
+      _expected_games_played: snapshot.gamesPlayed,
+      _game_id: session.gameId,
+      _score: session.score,
+      _reward: plan.reward,
+      _bonus_coins: plan.bonusCoins,
+      _play_seconds: plan.state.totalPlayTime - snapshot.totalPlayTime,
+      _level: plan.level,
+      _experience: plan.experience,
+      _stats: plan.state.stats as unknown as Json,
+      _settings: plan.settings as unknown as Json,
+      _achievements: plan.achievements,
+      _challenges: plan.challengeUpdates.map(update => ({
+        challengeId: update.challengeId,
+        progress: update.progress,
+        payout: challengePayout(update.challengeId, snapshot.level),
+      })),
+    });
+    if (isMissingFunction(error)) {
+      return commitWithoutMigration(client, user.id, session, snapshot.settings, plan);
+    }
+    if (error) fail('commit session', error);
+
+    const result = readCommitResult(data);
+    // Another run landed since the snapshot: recompute from the new state.
+    if (result.status === 'conflict') continue;
+    if (result.status === 'rate_limited') {
+      return jsonError('Runs are arriving too fast. This one will be saved shortly.', 429);
+    }
+
+    const duplicate = result.status === 'duplicate';
+    const changed = plan.challengeUpdates.filter(update => update.changed);
+    return NextResponse.json({
+      balance: result.balance,
+      rewardAwarded: duplicate ? 0 : plan.reward,
+      duplicate,
+      achievementIds: result.achievementIds ?? [],
+      level: result.level,
+      experience: result.experience,
+      bonusCoins: result.bonusCoins ?? 0,
+      challenges: duplicate
+        ? []
+        : plan.challengeUpdates.map(({ challengeId, progress, completed }) => ({
+            challengeId,
+            progress,
+            completed,
+          })),
+      challengeRewards: (result.challengeRewards ?? []).map(paid => ({
+        ...paid,
+        title: getChallengeTemplate(paid.challengeId)?.title ?? 'Daily challenge',
+      })),
+      diagnostics: {
+        challengeUpdatesApplied: duplicate ? 0 : changed.length,
+        mutationId: session.clientMutationId,
+      },
+    });
   }
 
-  return data;
+  return jsonError('Your account is busy. This run will be retried.', 503);
+};
+
+/**
+ * Store today's assignments. Insert-only: an existing row holds progress and
+ * payment state that a sync must never touch.
+ */
+const assignChallenges = async (
+  client: Client,
+  userId: string,
+  challenges: ValidatedChallengeSync[]
+) => {
+  const now = Date.now();
+  const startOfToday = Math.floor(now / DAY_MS) * DAY_MS;
+  // A day's assignments expire at its end. Tomorrow's are allowed for a browser
+  // clock that runs ahead; anything later would be a challenge factory.
+  if (challenges.some(c => Date.parse(c.expiresAt) > startOfToday + 2 * DAY_MS)) {
+    return jsonError('Challenge date is in the future.', 400);
+  }
+  const current = challenges.filter(c => Date.parse(c.expiresAt) > now);
+  if (current.length === 0) {
+    return NextResponse.json({ synced: 0 });
+  }
+
+  const { data: existing, error } = await client
+    .from('challenge_assignments')
+    .select('challenge_id, expires_at')
+    .eq('user_id', userId)
+    .gte('expires_at', new Date(now).toISOString());
+  if (error) fail('load challenges', error);
+
+  const known = new Set((existing ?? []).map(row => row.challenge_id));
+  const perDay = new Map<number, number>();
+  (existing ?? []).forEach(row => {
+    const day = Date.parse(row.expires_at);
+    perDay.set(day, (perDay.get(day) ?? 0) + 1);
+  });
+
+  const added = current.filter(challenge => {
+    if (known.has(challenge.challengeId)) return false;
+    const day = Date.parse(challenge.expiresAt);
+    const count = perDay.get(day) ?? 0;
+    if (count >= DAILY_CHALLENGE_COUNT) return false;
+    known.add(challenge.challengeId);
+    perDay.set(day, count + 1);
+    return true;
+  });
+
+  if (added.length > 0) {
+    const { error: insertError } = await client.from('challenge_assignments').upsert(
+      added.map(challenge => ({
+        user_id: userId,
+        challenge_id: challenge.challengeId,
+        title: challenge.title,
+        description: challenge.description,
+        type: challenge.type,
+        game_id: challenge.gameId,
+        target: challenge.target,
+        // Progress comes from recorded runs only.
+        progress: 0,
+        reward: challenge.reward,
+        completed_at: null,
+        expires_at: challenge.expiresAt,
+      })),
+      { onConflict: 'user_id,challenge_id', ignoreDuplicates: true }
+    );
+    if (insertError) fail('assign challenges', insertError);
+  }
+
+  return NextResponse.json({ synced: added.length });
+};
+
+const claimChallenge = async (
+  client: Client,
+  userId: string,
+  challenge: ValidatedChallengeSync,
+  level: number
+) => {
+  const notMet = () => jsonError('Challenge progress has not met the target yet.', 409);
+  const { data: row, error } = await client
+    .from('challenge_assignments')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('challenge_id', challenge.challengeId)
+    .maybeSingle();
+  if (error) fail('load challenge', error);
+  if (!row || row.progress < challenge.target) return notMet();
+
+  const { data, error: claimError } = await client.rpc('claim_trusted_challenge', {
+    _user_id: userId,
+    _challenge_id: challenge.challengeId,
+    _reward: challengePayout(challenge.challengeId, level),
+  });
+  if (claimError) fail('claim challenge', claimError);
+  const result = firstRow(data);
+  if (!result) throw new Error('Challenge claim returned no result.');
+
+  return NextResponse.json({
+    alreadyClaimed: result.already_claimed,
+    balance: result.balance,
+    rewardAwarded: result.reward_awarded,
+  });
+};
+
+/**
+ * Pay the achievements an unlock reaches. The purchase has already happened, so
+ * a failure here only delays them to the next recorded run.
+ */
+const grantUnlockAchievements = async (
+  client: Client,
+  userId: string,
+  unlockedGames: string[]
+) => {
+  const totals = getUnlockTotals(unlockedGames);
+  const earned = ACHIEVEMENTS.filter(({ requirement: { type, value } }) =>
+    type === 'games_unlocked' || type === 'all_games_unlocked'
+      ? (totals[type] ?? 0) >= value
+      : false
+  );
+  if (earned.length === 0) return null;
+
+  const { data, error } = await client.rpc('grant_arcade_achievements', {
+    _user_id: userId,
+    _achievements: earned.map(({ id, reward }) => ({ id, reward })),
+  });
+  if (error) {
+    if (!isMissingFunction(error)) {
+      console.error('[progression] grant unlock achievements:', error.message);
+    }
+    return null;
+  }
+  return data as { achievementIds: string[]; balance: number };
+};
+
+const purchase = async (
+  client: Client,
+  userId: string,
+  cost: number,
+  unlockedTiers: number[],
+  unlockedGames: string[]
+) => {
+  const { data, error } = await client.rpc('apply_trusted_unlock_purchase', {
+    _user_id: userId,
+    _cost: cost,
+    _unlocked_tiers: unlockedTiers,
+    _unlocked_games: unlockedGames,
+  });
+  if (error) {
+    if (error.message.includes('Insufficient balance')) {
+      return jsonError('Not enough coins for this unlock.', 409);
+    }
+    if (error.message.includes('changed concurrently')) {
+      return jsonError('Your unlocks just changed. Please try again.', 503);
+    }
+    // 42702 is the pre-005 function, which can never succeed: answer with a
+    // permanent refusal so a queued purchase does not block later saves.
+    if (error.code === '42702') {
+      return jsonError('Unlocks are temporarily unavailable.', 409);
+    }
+    fail('unlock purchase', error);
+  }
+  const result = firstRow(data);
+  if (!result) throw new Error('Purchase returned no result.');
+
+  const granted = await grantUnlockAchievements(client, userId, result.unlocked_games);
+  return NextResponse.json({
+    balance: granted?.balance ?? result.balance,
+    unlockedGames: result.unlocked_games,
+    unlockedTiers: result.unlocked_tiers,
+    achievementIds: granted?.achievementIds ?? [],
+  });
+};
+
+const readJson = async (request: Request): Promise<unknown> => {
+  const tooLarge = () => new RangeError('Request body is too large.');
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
+    throw tooLarge();
+  }
+  const text = await request.text();
+  if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) {
+    throw tooLarge();
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new TrustedProgressionValidationError('Request body must be valid JSON.');
+  }
 };
 
 export async function POST(request: Request) {
@@ -255,272 +520,37 @@ export async function POST(request: Request) {
     }
 
     const authClient = createSupabaseServerClient({ accessToken });
-    const { data: authData, error: authError } = await authClient.auth.getUser();
+    // Pass the token: without it getUser reads the client's (empty) session.
+    const { data: authData, error: authError } = await authClient.auth.getUser(accessToken);
     if (authError || !authData.user) {
       return jsonError('Authentication failed.', 401);
     }
 
-    const privilegedClient = createSupabaseServerClient({ useServiceRole: true });
-    const user = authData.user;
-    const payload = (await request.json()) as ProgressionAction;
-    const { playerState, wallet } = await ensureUserRows(privilegedClient, user);
+    // Everything about the request is checked before anything is written.
+    const action = parseProgressionRequest(await readJson(request));
+    if (action.action === 'claim-achievements') {
+      return jsonError(
+        'Achievement eligibility must be established by a recorded game session.',
+        409
+      );
+    }
 
-    switch (payload.action) {
+    const client = createSupabaseServerClient({ useServiceRole: true });
+    const user: User = authData.user;
+    const rows = await ensureUserRows(client, user);
+    const { playerState, wallet } = rows;
+
+    switch (action.action) {
       case 'bootstrap':
         return NextResponse.json({ playerState, wallet });
-      case 'record-session': {
-        const session = validateTrustedGameSession(payload);
-        const mutationId = session.clientMutationId ?? null;
-        if (!mutationId || mutationId.length > 128) {
-          return jsonError('A valid client mutation id is required.', 400);
-        }
-
-        const { data: challengeRows, error: challengeError } = await privilegedClient
-          .from('challenge_assignments')
-          .select('*')
-          .eq('user_id', user.id)
-          .gte('expires_at', new Date().toISOString());
-
-        if (challengeError) {
-          throw new Error(`Failed to load active challenges: ${challengeError.message}`);
-        }
-
-        const reward = calculateTrustedGameReward({
-          level: playerState.level,
-          score: session.score,
-          pickups: session.pickups,
-          dailyChallengeMultiplierActive: isDailyChallengeMultiplierActive(
-            challengeRows ?? []
-          ),
-        });
-
-        const nextSettings = getTrustedProgressionSettings(playerState.settings);
-
-        const nextProgressionState = buildTrustedSessionProgressionState({
-          currentStats: playerState.stats,
-          currentSettings: nextSettings,
-          currentGamesPlayed: playerState.games_played,
-          currentTotalPlayTime: playerState.total_play_time,
-          session,
-          rewardAwarded: reward,
-        });
-        const nextPlayerStateSettings = {
-          ...(typeof playerState.settings === 'object' && playerState.settings !== null
-            ? (playerState.settings as Record<string, unknown>)
-            : {}),
-          processedSessionMutationIds:
-            nextProgressionState.settings.processedSessionMutationIds,
-          playedGameIds: nextProgressionState.settings.playedGameIds,
-            bestScoresByGame: nextProgressionState.settings.bestScoresByGame,
-        };
-
-        const { data: existingAchievementRows, error: existingAchievementError } =
-          await privilegedClient
-            .from('achievements')
-            .select('achievement_id')
-            .eq('user_id', user.id);
-
-        if (existingAchievementError) {
-          throw new Error(
-            `Failed to load existing achievements: ${existingAchievementError.message}`
-          );
-        }
-
-        const achievementIds = getTrustedSessionAchievementIds({
-          session,
-          totalPlayTime: nextProgressionState.totalPlayTime,
-          stats: nextProgressionState.stats,
-          settings: nextProgressionState.settings,
-          existingAchievementIds: (existingAchievementRows ?? []).map(
-            row => row.achievement_id
-          ),
-        });
-
-        const challengeUpdates = (challengeRows ?? [])
-          .map(row =>
-            buildTrustedChallengeProgressUpdate({
-              challengeId: row.challenge_id,
-              currentProgress: row.progress,
-              session,
-              rewardAwarded: reward,
-            })
-          )
-          .filter(
-            (
-              update
-            ): update is NonNullable<typeof update> =>
-              Boolean(update)
-          )
-          .filter(update => {
-            const existingRow = (challengeRows ?? []).find(
-                row => row.challenge_id === update.challengeId
-              );
-            return (
-              existingRow &&
-              (existingRow.progress !== update.progress ||
-                Boolean(existingRow.completed_at) !== update.completed)
-            );
-          });
-
-        const challengeUpdatePayload = challengeUpdates.map(update => ({
-          challengeId: update.challengeId,
-          title: update.title,
-          description: update.description,
-          type: update.type,
-          gameId: update.gameId,
-          target: update.target,
-          progress: update.progress,
-          reward: update.reward,
-          expiresAt: update.expiresAt,
-        }));
-        const { data: rpcData, error: rpcError } = await privilegedClient.rpc(
-          'commit_trusted_game_session',
-          {
-          _user_id: user.id,
-          _game_id: session.gameId,
-          _score: session.score,
-          _reward_awarded: reward,
-          _achievement_ids: achievementIds,
-          _next_games_played: nextProgressionState.gamesPlayed,
-          _next_total_play_time: nextProgressionState.totalPlayTime,
-          _next_stats: nextProgressionState.stats as unknown as Json,
-          _next_settings: nextPlayerStateSettings as Json,
-          _challenge_progress_payload: challengeUpdatePayload as unknown as Json,
-          _client_mutation_id: mutationId,
-          }
-        );
-
-        if (rpcError) {
-          throw new Error(
-            `Failed to commit trusted game session atomically: ${rpcError.message}`
-          );
-        }
-
-        const rpcResult = getRpcRow(
-          rpcData
-        );
-
-        if (!rpcResult) {
-          throw new Error('Trusted session commit did not return a result row.');
-        }
-
-        return NextResponse.json({
-          balance: rpcResult.balance,
-          rewardAwarded: rpcResult.reward_awarded,
-          duplicate: rpcResult.duplicate,
-          achievementIds: rpcResult.achievement_ids ?? [],
-          diagnostics: {
-            challengeUpdatesApplied: rpcResult.duplicate
-              ? 0
-              : challengeUpdatePayload.length,
-            mutationId,
-          },
-        });
-      }
-      case 'claim-achievements': {
-        validateAchievementIds(payload.achievementIds);
-        return jsonError(
-          'Achievement eligibility must be established by a recorded game session.',
-          409
-        );
-      }
-      case 'sync-challenges': {
-        const validatedChallenges = validateTrustedChallengeSync(payload.challenges);
-        if (validatedChallenges.length === 0) {
-          return NextResponse.json({ synced: 0 });
-        }
-
-        const challengeIds = validatedChallenges.map(challenge => challenge.challengeId);
-        const { data: existingRows, error: existingError } = await privilegedClient
-          .from('challenge_assignments')
-          .select('challenge_id, progress, completed_at')
-          .eq('user_id', user.id)
-          .in('challenge_id', challengeIds);
-
-        if (existingError) {
-          throw new Error(`Failed to load challenges: ${existingError.message}`);
-        }
-
-        const existingById = new Map(
-          (existingRows ?? []).map(row => [row.challenge_id, row])
-        );
-
-        const { error: syncError } = await privilegedClient
-          .from('challenge_assignments')
-          .upsert(
-            validatedChallenges.map(challenge => {
-              const existing = existingById.get(challenge.challengeId);
-              return {
-                user_id: user.id,
-                challenge_id: challenge.challengeId,
-                title: challenge.title,
-                description: challenge.description,
-                type: challenge.type,
-                game_id: challenge.gameId,
-                target: challenge.target,
-                // Assignment sync is metadata-only. Progress is derived from sessions.
-                progress: existing?.progress ?? 0,
-                reward: challenge.reward,
-                completed_at: existing?.completed_at ?? null,
-                expires_at: challenge.expiresAt,
-                updated_at: new Date().toISOString(),
-              };
-            }),
-            { onConflict: 'user_id,challenge_id' }
-          );
-
-        if (syncError) {
-          throw new Error(`Failed to sync challenges: ${syncError.message}`);
-        }
-
-        return NextResponse.json({ synced: validatedChallenges.length });
-      }
-      case 'claim-challenge': {
-        const [validatedChallenge] = validateTrustedChallengeSync([
-          {
-            challengeId: payload.challengeId,
-            progress: payload.progress,
-            completed: true,
-          },
-        ]);
-
-        const { data: existingRow, error: existingError } = await privilegedClient
-          .from('challenge_assignments')
-          .select('*')
-          .eq('user_id', user.id)
-          .eq('challenge_id', validatedChallenge.challengeId)
-          .maybeSingle();
-
-        if (existingError) {
-          throw new Error(`Failed to load challenge: ${existingError.message}`);
-        }
-
-        const nextProgress = existingRow?.progress ?? 0;
-        if (nextProgress < validatedChallenge.target) {
-          return jsonError('Challenge progress has not met the target yet.', 409);
-        }
-
-        const rewardAwarded = Math.floor(
-              validatedChallenge.reward *
-                UserService.getPerkModifiersForLevel(playerState.level)
-                  .challengeRewardMultiplier
-            );
-        const { data: claimData, error: claimError } = await privilegedClient.rpc(
-          'claim_trusted_challenge',
-          { _user_id: user.id, _challenge_id: validatedChallenge.challengeId, _reward: rewardAwarded }
-        );
-        if (claimError) throw new Error(`Failed to claim challenge atomically: ${claimError.message}`);
-        const claimResult = getRpcRow(claimData);
-        if (!claimResult) throw new Error('Challenge claim did not return a result row.');
-
-        return NextResponse.json({
-          alreadyClaimed: claimResult.already_claimed,
-          balance: claimResult.balance,
-          rewardAwarded: claimResult.reward_awarded,
-        });
-      }
+      case 'record-session':
+        return await recordSession(client, user, action.session, rows);
+      case 'sync-challenges':
+        return await assignChallenges(client, user.id, action.challenges);
+      case 'claim-challenge':
+        return await claimChallenge(client, user.id, action.challenge, playerState.level);
       case 'unlock-tier': {
-        const tier = Math.max(0, Math.floor(payload.tier));
+        const { tier } = action;
         if (!hasImplementedGamesInTier(tier)) {
           return jsonError('Tier has no registered games to unlock.', 400);
         }
@@ -528,13 +558,10 @@ export async function POST(request: Request) {
         const unlockedTiers = Array.from(
           new Set([0, ...(playerState.unlocked_tiers ?? [])])
         ).sort((left, right) => left - right);
+        const unlockedGames = sanitizeUnlockedGameIds(playerState.unlocked_games ?? []);
 
         if (unlockedTiers.includes(tier)) {
-          return NextResponse.json({
-            balance: wallet.balance,
-            unlockedGames: sanitizeUnlockedGameIds(playerState.unlocked_games ?? []),
-            unlockedTiers,
-          });
+          return NextResponse.json({ balance: wallet.balance, unlockedGames, unlockedTiers });
         }
 
         const cost = getTierUnlockCost(tier);
@@ -542,26 +569,16 @@ export async function POST(request: Request) {
           return jsonError('Not enough coins to unlock this tier.', 409);
         }
 
-        const nextUnlockedTiers = [...unlockedTiers, tier].sort(
-          (left, right) => left - right
+        return await purchase(
+          client,
+          user.id,
+          cost,
+          [...unlockedTiers, tier].sort((left, right) => left - right),
+          unlockedGames
         );
-        const unlockedGames = sanitizeUnlockedGameIds(playerState.unlocked_games ?? []);
-        const { data: purchaseData, error: purchaseError } = await privilegedClient.rpc(
-          'apply_trusted_unlock_purchase',
-          { _user_id: user.id, _cost: cost, _unlocked_tiers: nextUnlockedTiers, _unlocked_games: unlockedGames }
-        );
-        if (purchaseError) throw new Error(`Failed to unlock tier atomically: ${purchaseError.message}`);
-        const purchase = getRpcRow(purchaseData);
-        if (!purchase) throw new Error('Tier purchase did not return a result row.');
-
-        return NextResponse.json({
-          balance: purchase.balance,
-          unlockedGames: purchase.unlocked_games,
-          unlockedTiers: purchase.unlocked_tiers,
-        });
       }
       case 'unlock-game': {
-        const game = AVAILABLE_GAMES.find(entry => entry.id === payload.gameId);
+        const game = AVAILABLE_GAMES.find(entry => entry.id === action.gameId);
         if (!game || !isGameImplemented(game.id)) {
           return jsonError('Game is not registered for unlock purchases.', 400);
         }
@@ -571,60 +588,43 @@ export async function POST(request: Request) {
 
         const unlockedTiers = Array.from(
           new Set([0, ...(playerState.unlocked_tiers ?? [])])
-        );
+        ).sort((left, right) => left - right);
         if (!unlockedTiers.includes(game.tier)) {
           return jsonError('Unlock the tier before purchasing this game.', 409);
         }
 
-        const currentUnlockedGames = sanitizeUnlockedGameIds(
-          playerState.unlocked_games ?? []
-        );
-        if (currentUnlockedGames.includes(game.id)) {
-          return NextResponse.json({
-            balance: wallet.balance,
-            unlockedGames: currentUnlockedGames,
-            unlockedTiers: unlockedTiers.sort((left, right) => left - right),
-          });
+        const unlockedGames = sanitizeUnlockedGameIds(playerState.unlocked_games ?? []);
+        if (unlockedGames.includes(game.id)) {
+          return NextResponse.json({ balance: wallet.balance, unlockedGames, unlockedTiers });
         }
 
         const cost = getNextGameUnlockCost(
           game.tier,
-          getPaidUnlockedCountInTier(game.tier, currentUnlockedGames)
+          getPaidUnlockedCountInTier(game.tier, unlockedGames)
         );
         if (wallet.balance < cost) {
           return jsonError('Not enough coins to unlock this game.', 409);
         }
 
-        const nextUnlockedGames = sanitizeUnlockedGameIds([
-          ...currentUnlockedGames,
-          game.id,
-        ]);
-        const nextUnlockedTiers = unlockedTiers.sort((left, right) => left - right);
-        const { data: purchaseData, error: purchaseError } = await privilegedClient.rpc(
-          'apply_trusted_unlock_purchase',
-          { _user_id: user.id, _cost: cost, _unlocked_tiers: nextUnlockedTiers, _unlocked_games: nextUnlockedGames }
+        return await purchase(
+          client,
+          user.id,
+          cost,
+          unlockedTiers,
+          sanitizeUnlockedGameIds([...unlockedGames, game.id])
         );
-        if (purchaseError) throw new Error(`Failed to unlock game atomically: ${purchaseError.message}`);
-        const purchase = getRpcRow(purchaseData);
-        if (!purchase) throw new Error('Game purchase did not return a result row.');
-
-        return NextResponse.json({
-          balance: purchase.balance,
-          unlockedGames: purchase.unlocked_games,
-          unlockedTiers: purchase.unlocked_tiers,
-        });
       }
-      default:
-        return jsonError('Unsupported progression action.', 400);
     }
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'Trusted progression request failed.';
     // Payload rejections are permanent: answer 400 so the client outbox discards
     // the operation instead of retrying a poisoned entry forever.
     if (error instanceof TrustedProgressionValidationError) {
-      return jsonError(message, 400);
+      return jsonError(error.message, 400);
     }
-    return jsonError(message, 500);
+    if (error instanceof RangeError && error.message.startsWith('Request body')) {
+      return jsonError(error.message, 413);
+    }
+    console.error('[progression]', error instanceof Error ? error.message : error);
+    return jsonError('Progression is temporarily unavailable. Please try again.', 500);
   }
 }
