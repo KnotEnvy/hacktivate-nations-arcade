@@ -4,7 +4,12 @@
 // This keeps those reads logical while the real backing store is `scale` times
 // larger, so vector art and text are crisp on dense or enlarged displays
 // without any game knowing. Canvas ignores the transform for shadows, and
-// setTransform replaces it, so both are corrected here.
+// setTransform/reset replace it, so those are corrected here, as are copies of
+// the screen onto itself.
+//
+// Two things stay in backing pixels: get/put/createImageData, and another
+// context reading this canvas. Copy the screen elsewhere with an explicit size:
+// layer.drawImage(screen, 0, 0, 800, 600).
 
 export interface Surface {
   readonly scale: number;
@@ -65,7 +70,23 @@ export function attachSurface(
   ) => void;
   const getNative = proto.getTransform;
 
+  const drawNative = proto.drawImage as unknown as (
+    this: CanvasRenderingContext2D,
+    ...args: unknown[]
+  ) => void;
+  const resetNative = proto.reset;
+
   const base = () => setNative.call(ctx, { a: scale, d: scale });
+  /** The pixels as they are now, so a resolution change does not blank them. */
+  const snapshot = (): HTMLCanvasElement | null => {
+    const copy = canvas.ownerDocument.createElement('canvas');
+    copy.width = nativeWidth.get!.call(canvas) as number;
+    copy.height = nativeHeight.get!.call(canvas) as number;
+    const target = copy.getContext('2d');
+    if (!target) return null;
+    target.drawImage(canvas, 0, 0);
+    return copy;
+  };
   const apply = () => {
     nativeWidth.set!.call(canvas, Math.round(logicalWidth * scale));
     nativeHeight.set!.call(canvas, Math.round(logicalHeight * scale));
@@ -103,6 +124,21 @@ export function attachSurface(
     setNative.call(ctx, new DOMMatrix([scale, 0, 0, scale, 0, 0]).multiply(m));
   });
   define('resetTransform', base);
+  if (resetNative) {
+    define('reset', () => {
+      resetNative.call(ctx);
+      base();
+    });
+  }
+  define('drawImage', (...args: unknown[]) => {
+    if (args[0] === canvas) {
+      if (args.length === 3) args.push(logicalWidth, logicalHeight);
+      if (args.length === 9) {
+        for (let i = 1; i <= 4; i++) args[i] = (args[i] as number) * scale;
+      }
+    }
+    drawNative.apply(ctx, args);
+  });
   define('getTransform', () =>
     new DOMMatrix([1 / scale, 0, 0, 1 / scale, 0, 0]).multiply(
       getNative.call(ctx)
@@ -127,8 +163,21 @@ export function attachSurface(
     },
     setScale(next: number) {
       if (next === scale) return;
+      const kept = snapshot();
       scale = next;
       apply();
+      if (!kept) return;
+      ctx.save();
+      setNative.call(ctx, { a: 1, d: 1 });
+      drawNative.call(
+        ctx,
+        kept,
+        0,
+        0,
+        Math.round(logicalWidth * scale),
+        Math.round(logicalHeight * scale)
+      );
+      ctx.restore();
     },
     detach() {
       const own = canvas as unknown as Record<string, unknown>;
@@ -139,10 +188,15 @@ export function attachSurface(
         'setTransform',
         'resetTransform',
         'getTransform',
+        'reset',
+        'drawImage',
         ...shadowKeys,
       ]) {
         delete c[k];
       }
+      // Leave the element as a plain canvas of the logical size.
+      nativeWidth.set!.call(canvas, logicalWidth);
+      nativeHeight.set!.call(canvas, logicalHeight);
     },
   };
 }

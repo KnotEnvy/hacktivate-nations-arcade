@@ -66,8 +66,10 @@ export function useGameModule(
 
     const gameLoop = (currentTime: number) => {
       gamepad.poll();
-      onFrameRef.current?.((currentTime - lastTimeRef.current) / 1000);
-      const deltaTime = Math.min((currentTime - lastTimeRef.current) / 1000, 0.05);
+      // The first frame's timestamp can predate the moment the loop started.
+      const elapsed = Math.max(0, (currentTime - lastTimeRef.current) / 1000);
+      onFrameRef.current?.(elapsed);
+      const deltaTime = Math.min(elapsed, 0.05);
       lastTimeRef.current = currentTime;
 
       game.update(deltaTime);

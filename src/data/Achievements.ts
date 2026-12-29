@@ -29,6 +29,7 @@ export const ACHIEVEMENTS: Achievement[] = [
         title: 'Speed Demon',
         description: 'Reach 2x speed',
         icon: '⚡',
+        gameId: 'runner',
         category: 'skill',
         requirement: { type: 'max_speed', value: 2 },
         reward: 200,
@@ -153,10 +154,11 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speed_freak',
         title: 'Speed Freak',
-        description: 'Reach 3.5x speed',
+        description: 'Reach 3x speed',
         icon: '💨',
+        gameId: 'runner',
         category: 'skill',
-        requirement: { type: 'max_speed', value: 3.5 },
+        requirement: { type: 'max_speed', value: 3 },
         reward: 300,
         unlocked: false
       },

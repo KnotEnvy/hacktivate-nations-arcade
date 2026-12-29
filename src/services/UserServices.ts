@@ -178,6 +178,10 @@ export class UserService {
   }
 
   private loadUserData(): void {
+    // Start clean: another account's values must not survive a re-init.
+    this.profile = UserService.createDefaultProfile();
+    this.stats = UserService.createDefaultStats();
+
     // Load profile
     const savedProfile = typeof window !== 'undefined'
       ? localStorage.getItem('hacktivate-user-profile')
@@ -278,36 +282,51 @@ export class UserService {
     return WARRIOR_XP_TABLE[clampedLevel] ?? WARRIOR_XP_TABLE[MAX_LEVEL];
   }
 
-  addExperience(amount: number): { leveledUp: boolean; newLevel: number } {
-    const maxExperience = UserService.experienceForLevel(MAX_LEVEL);
+  /** XP one finished run is worth. The server and the browser both use this. */
+  public static experienceForRun(score: number, coins: number, level: number): number {
+    const base = Math.floor(Math.max(0, score) / 10) + Math.max(0, coins);
+    return Math.floor(base * UserService.getPerkModifiersForLevel(level).xpMultiplier);
+  }
 
-    if (this.profile.level >= MAX_LEVEL) {
-      this.profile.experience = Math.min(this.profile.experience + amount, maxExperience);
-      this.saveUserData();
-      this.notifyListeners();
-      return { leveledUp: false, newLevel: MAX_LEVEL };
+  /** Add XP to a level and XP total. Neither ever goes down. */
+  public static applyExperience(
+    level: number,
+    experience: number,
+    amount: number
+  ): { level: number; experience: number } {
+    let nextLevel = Math.min(Math.max(1, level), MAX_LEVEL);
+    const nextExperience = Math.min(
+      Math.max(experience, UserService.experienceForLevel(nextLevel)) + Math.max(0, amount),
+      UserService.experienceForLevel(MAX_LEVEL)
+    );
+
+    while (
+      nextLevel < MAX_LEVEL &&
+      nextExperience >= UserService.experienceForLevel(nextLevel + 1)
+    ) {
+      nextLevel += 1;
     }
 
-    this.profile.experience = Math.min(this.profile.experience + amount, maxExperience);
-    let newLevel = this.profile.level;
-    let leveledUp = false;
+    return { level: nextLevel, experience: nextExperience };
+  }
 
-    while (this.profile.level < MAX_LEVEL) {
-      const nextLevelExp = UserService.experienceForLevel(this.profile.level + 1);
-      if (this.profile.experience < nextLevelExp) {
-        break;
-      }
+  addExperience(amount: number): { leveledUp: boolean; newLevel: number } {
+    const previousLevel = this.profile.level;
+    const next = UserService.applyExperience(
+      previousLevel,
+      this.profile.experience,
+      amount
+    );
+    this.profile = { ...this.profile, ...next };
 
-      leveledUp = true;
-      this.profile.level += 1;
-      newLevel = this.profile.level;
-      this.notifyLevelUp(this.profile.level);
+    for (let level = previousLevel + 1; level <= next.level; level += 1) {
+      this.notifyLevelUp(level);
     }
 
     this.saveUserData();
     this.notifyListeners();
 
-    return { leveledUp, newLevel };
+    return { leveledUp: next.level > previousLevel, newLevel: next.level };
   }
 
   public static getUnlockedPerksForLevel(level: number): PlayerPerk[] {

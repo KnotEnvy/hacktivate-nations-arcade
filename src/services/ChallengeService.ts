@@ -4,6 +4,7 @@ import {
   type ChallengeRequirement,
   applyChallengeProgress,
   createDailyChallengeId,
+  DAILY_CHALLENGE_COUNT,
   getChallengeTemplate,
 } from '@/lib/challenges';
 
@@ -46,6 +47,7 @@ export class ChallengeService {
   }
 
   private loadChallenges(): void {
+    this.challenges = [];
     const saved = localStorage.getItem('hacktivate-challenges');
     if (saved) {
       try {
@@ -88,12 +90,12 @@ export class ChallengeService {
     // Clear old daily challenges
     this.challenges = this.challenges.filter(c => c.type !== 'daily');
 
-    // Randomly select 3 challenges
+    // Randomly select the day's challenges
     const selectedChallenges: Challenge[] = [];
     const usedTemplates = new Set();
     
     while (
-      selectedChallenges.length < 3 &&
+      selectedChallenges.length < DAILY_CHALLENGE_COUNT &&
       usedTemplates.size < DAILY_CHALLENGE_TEMPLATES.length
     ) {
       const template =
