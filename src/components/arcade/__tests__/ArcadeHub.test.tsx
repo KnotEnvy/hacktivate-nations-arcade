@@ -14,11 +14,12 @@ import { ArcadeHub } from '../ArcadeHub';
 
 const score: GameScore = { score: 700, pickups: 2, timePlayedMs: 30_000, coinsEarned: 9 };
 let over = false;
+let current = score;
 const game = {
   manifest: { id: 'runner', title: 'Runner' },
   init: jest.fn(),
   destroy: jest.fn(),
-  getScore: () => score,
+  getScore: () => current,
   isGameOver: () => over,
   finishRun: jest.fn(() => {
     over = true;
@@ -106,6 +107,7 @@ describe('ArcadeHub', () => {
     localStorage.clear();
     localStorage.setItem('hacktivate-onboarding-shown', 'true');
     over = false;
+    current = score;
     game.init.mockClear();
     game.destroy.mockClear();
     game.finishRun.mockClear();
@@ -173,6 +175,28 @@ describe('ArcadeHub', () => {
       new SupabaseSyncOutbox('u2').getItems().filter(item => item.kind === 'trusted-session-record')
     ).toEqual([]);
     expect(service.recordTrustedGameSession).not.toHaveBeenCalled();
+  });
+
+  test('Back from a menu records nothing; Back mid-run records the run once', async () => {
+    const leave = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /back to hub/i }));
+      await screen.findByText('play runner');
+    };
+    const runs = () =>
+      new SupabaseSyncOutbox('u1').getItems().filter(item => item.kind === 'trusted-session-record');
+    await open();
+
+    current = { ...score, score: 0, timePlayedMs: 0 };
+    await play();
+    await leave();
+    expect(game.finishRun).not.toHaveBeenCalled();
+    expect(runs()).toEqual([]);
+
+    current = score;
+    await play();
+    await leave();
+    expect(game.finishRun).toHaveBeenCalledTimes(1);
+    expect(runs()).toHaveLength(1);
   });
 
   test('a changed price is asked about, in the hub', async () => {

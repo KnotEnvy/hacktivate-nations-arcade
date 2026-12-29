@@ -42,6 +42,10 @@ export class ResultScreen implements Screen {
   private done = false;
   private readonly buttons: Button[];
 
+  get won(): boolean {
+    return this.summary.score[0] > this.summary.score[1];
+  }
+
   constructor(
     private readonly app: App,
     private readonly summary: Summary,

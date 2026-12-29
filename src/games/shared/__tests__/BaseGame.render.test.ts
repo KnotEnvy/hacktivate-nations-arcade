@@ -93,6 +93,7 @@ describe('BaseGame.endGame sound and outcome', () => {
   it('ends on game_over as a death by default', () => {
     const game = new PlainGame();
     const h = initGame(game);
+    game.update(1);
     game.finish();
     expect(h.services.audio.playSound).toHaveBeenCalledWith('game_over');
     expect(h.services.analytics.trackGameEnd).toHaveBeenCalledWith(
@@ -106,6 +107,7 @@ describe('BaseGame.endGame sound and outcome', () => {
   it('lets a game end on its own sound and outcome', () => {
     const game = new WinnableGame();
     const h = initGame(game);
+    game.update(1);
     game.win();
     expect(h.services.audio.playSound).toHaveBeenCalledWith('win');
     expect(h.services.audio.playSound).not.toHaveBeenCalledWith('game_over');

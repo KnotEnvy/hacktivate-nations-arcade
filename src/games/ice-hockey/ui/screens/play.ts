@@ -77,9 +77,20 @@ export class PlayScreen implements Screen {
   private replayed = false;
   private replayAge = 0;
   private command: Command = idleCommand();
+  /** Presses made while a hit froze the play, for the next step to see. */
+  private frozen = {
+    shootPressed: false,
+    passPressed: false,
+    pokePressed: false,
+  };
   private paidGoals: number;
   private summary: Summary | null = null;
   private overFor = 0;
+
+  get won(): boolean | null {
+    if (!this.summary || this.match.phase !== 'over') return null;
+    return this.summary.score[0] > this.summary.score[1];
+  }
   private lastSecond = -1;
 
   constructor(
@@ -323,8 +334,13 @@ export class PlayScreen implements Screen {
     }
 
     const step = this.hitStop.filter(dt);
+    const { frozen } = this;
+    frozen.shootPressed ||= intent.command.shootPressed;
+    frozen.passPressed ||= intent.command.passPressed;
+    frozen.pokePressed ||= intent.command.pokePressed;
     if (step > 0) {
-      stepMatch(m, step, intent.command);
+      stepMatch(m, step, { ...intent.command, ...frozen });
+      frozen.shootPressed = frozen.passPressed = frozen.pokePressed = false;
       if (m.phase === 'play' || (m.phase === 'goal' && m.phaseTime < 0.4)) {
         this.replay.record(m, step);
       }
@@ -428,7 +444,9 @@ export class PlayScreen implements Screen {
       const hint = this.call?.big
         ? null
         : hintFor(m, this.app.profile, this.app.touch);
-      if (hint) drawHint(ctx, hint, compact, m.penalties.length > 0);
+      if (hint && !this.app.over) {
+        drawHint(ctx, hint, compact, m.penalties.length > 0);
+      }
     }
     if (this.call) {
       const c = this.call;

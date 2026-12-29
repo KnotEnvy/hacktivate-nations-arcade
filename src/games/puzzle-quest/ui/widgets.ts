@@ -8,6 +8,8 @@ export interface Widget {
   h: number;
   /** A disabled button can still be focused and read, but does nothing. */
   enabled: boolean;
+  /** A labelled button, as against a map node or a card. */
+  button?: boolean;
   press: () => void;
   draw: (c: CanvasRenderingContext2D, focused: boolean) => void;
 }

@@ -302,7 +302,9 @@ export function drawResult(ctx: Ctx, view: ResultView): void {
       ctx.fillRect(x, y, 5, 9);
     }
   }
-  button(ctx, byId(view.buttons, 'continue'), 'CONTINUE', view.focus === 'continue', 26);
+  // Gone once the run has ended: it no longer works.
+  const next = view.buttons.find(b => b.id === 'continue');
+  if (next) button(ctx, next, 'CONTINUE', view.focus === 'continue', 26);
 }
 
 export function drawTrickResult(ctx: Ctx, focus: string, buttons: Button[], name: string, stars: number, time: number): void {

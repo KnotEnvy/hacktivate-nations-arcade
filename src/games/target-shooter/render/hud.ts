@@ -39,6 +39,8 @@ export interface HudView {
   time: number;
   touch: boolean;
   showStrikes: boolean;
+  /** The run has ended: no key hints. */
+  over: boolean;
 }
 
 export const RELOAD_BUTTON = { x: 72, y: 542, r: 46 };
@@ -173,7 +175,7 @@ export function drawAmmo(ctx: Ctx, view: HudView): void {
     color: low ? '#ff8a90' : CREAM,
     outline: true,
   });
-  if (!touch) {
+  if (!touch && !view.over) {
     text(ctx, 'R / right-click', left, 589, {
       size: 17,
       color: CREAM_DIM,
@@ -205,7 +207,7 @@ export function drawBreath(ctx: Ctx, view: HudView): void {
   // Notches, so the level reads without its colour.
   ctx.fillStyle = INK;
   for (let i = 1; i < 5; i++) ctx.fillRect(right - w + (w / 5) * i, 534, 2, 12);
-  if (!view.touch) {
+  if (!view.touch && !view.over) {
     text(ctx, 'hold Shift', right, 562, {
       size: 17,
       color: CREAM_DIM,

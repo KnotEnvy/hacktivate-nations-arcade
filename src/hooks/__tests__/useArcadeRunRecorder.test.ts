@@ -277,6 +277,8 @@ describe('useArcadeRunRecorder', () => {
     const { save } = (inside.session ?? inside.campaign)!;
     save.unpaid = 500;
     save.owed = [['visit', 0, 500, 0, 0]];
+    // Only a run that was played is kept, or clears anything.
+    (game as unknown as { playTime: number }).playTime = 1;
 
     const savedAt: string[] = [];
     const write = Storage.prototype.setItem;

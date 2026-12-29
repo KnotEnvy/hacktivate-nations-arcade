@@ -13,7 +13,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { UI } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import {
   BOARD_X,
   BOARD_Y,
@@ -148,6 +148,8 @@ export class SnakeGame extends BaseGame {
 
   // State machine.
   private gameState: SnakeState = 'ready';
+  /** Only a replay starts itself: a cabinet just opened waits to be asked. */
+  private countIn = false;
   private stateTime = 0;
 
   // The snake.
@@ -226,8 +228,21 @@ export class SnakeGame extends BaseGame {
     this.reset();
   }
 
+  protected onPause(): void {
+    // A turn pressed just before the pause does not run after it.
+    this.turns.clear();
+  }
+
   protected onRestart(): void {
+    this.countIn = true;
     this.reset();
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'ready') return 'menu';
+    return this.gameState === 'dying' || this.gameState === 'ended'
+      ? 'decided'
+      : 'play';
   }
 
   protected onUpdate(dt: number): void {
@@ -294,7 +309,11 @@ export class SnakeGame extends BaseGame {
         ctx,
         Math.min(1, appear),
         cardFade,
-        this.gameState === 'ready' ? this.stateTime / READY_AUTO_START : 1,
+        this.gameState !== 'ready'
+          ? 1
+          : this.countIn
+            ? this.stateTime / READY_AUTO_START
+            : 0,
         hud
       );
     }
@@ -431,7 +450,8 @@ export class SnakeGame extends BaseGame {
     if (!this.armed) this.armed = !this.anythingHeld();
     const dirs = this.armed ? this.readDirections() : [];
     const tapped = this.armed && this.tracker.pointerJustPressed();
-    if (dirs.length > 0 || tapped || this.stateTime >= READY_AUTO_START) {
+    const counted = this.countIn && this.stateTime >= READY_AUTO_START;
+    if (dirs.length > 0 || tapped || counted) {
       this.turns.pushAll(dirs);
       this.readyFadeAge = 0;
       this.startMoving();

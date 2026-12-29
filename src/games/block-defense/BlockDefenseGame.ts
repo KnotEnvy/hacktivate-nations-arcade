@@ -6,7 +6,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
 import { copyOwed } from '@/games/shared/save/purse';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SiegeAudio, type SfxName } from './audio/sfx';
 import { BLUEPRINTS, type BlueprintId } from './content/blueprints';
 import { ENEMIES } from './content/enemies';
@@ -799,6 +799,11 @@ export class BlockDefenseGame extends BaseGame {
 
   // ---- Time ----------------------------------------------------------------
 
+  protected runPhase(): RunPhase {
+    if (this.ending) return 'decided';
+    return this.screen === 'battle' && !this.helpOpen ? 'play' : 'menu';
+  }
+
   protected onUpdate(dt: number): void {
     this.time += dt;
     this.audio.update(dt);
@@ -898,7 +903,13 @@ export class BlockDefenseGame extends BaseGame {
     };
   }
 
+  /** The board and the verdict, with no buttons, coaching or key hints. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    const over = !this.isRunning;
     const battle = this.screen === 'battle' ? this.battle : null;
     const layout = this.arrangement;
     let toy: Enemy | null = null;
@@ -918,9 +929,9 @@ export class BlockDefenseGame extends BaseGame {
     }
     const active = this.keyboard ? this.focus : this.hover;
     for (const w of this.widgets) {
-      w.draw(ctx, w.id === active && !!w.press);
+      if (!over || !w.press) w.draw(ctx, w.id === active && !!w.press);
     }
-    if (this.keyboard && this.focus) {
+    if (!over && this.keyboard && this.focus) {
       const w = this.widgets.find(other => other.id === this.focus);
       if (w) frame(ctx, w.x - 3, w.y - 3, w.w + 6, w.h + 6, 9, '#ffffff', 3);
     }
@@ -930,10 +941,12 @@ export class BlockDefenseGame extends BaseGame {
       ctx.scale(layout.scale, layout.scale);
       this.art.drawHurt(ctx, this.keepHurt);
       ctx.restore();
-      this.drawCoach(ctx, battle);
-      this.drawMessage(ctx, battle);
+      if (!over) {
+        this.drawCoach(ctx, battle);
+        this.drawMessage(ctx, battle);
+      }
     }
-    this.drawInfo(ctx, toy);
+    if (!over) this.drawInfo(ctx, toy);
     if (this.ending) this.drawEnding(ctx, this.ending);
   }
 

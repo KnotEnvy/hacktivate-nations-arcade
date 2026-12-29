@@ -1,6 +1,6 @@
 // ===== src/games/runner/RunnerGame.ts (ENHANCED) =====
 import { BaseGame } from '@/games/shared/BaseGame';
-import { GameManifest, GameScore } from '@/lib/types';
+import { GameManifest, GameScore, type RunPhase } from '@/lib/types';
 import { Rectangle } from '@/games/shared/utils/Vector2';
 import { Player } from './entities/Player';
 import { Obstacle, ObstacleType } from './entities/Obstacle';
@@ -311,6 +311,14 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Spawn initial content
     this.spawnObstacle();
     this.spawnCoin();
+  }
+
+  // The title and the tutorial are not a run; death decides it.
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'menu' || this.gameState === 'tutorial') return 'menu';
+    if (this.gameState !== 'death-animation' && this.gameState !== 'stats-recap') return 'play';
+    // Falling in the tutorial settles nothing: it was never a run.
+    return this.hasPlayed() ? 'decided' : 'menu';
   }
 
   protected onUpdate(dt: number): void {
@@ -1989,11 +1997,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.specialEventMeter = 0;
     this.activeEvent = 'none';
     this.eventTimer = 0;
-    this.gameState = 'menu';
+    // "Play again" means run: the menu is for a cabinet just opened.
+    this.gameState = 'playing';
     this.menuSelection = 'play';
-    this.inputCooldown = 0;
+    this.inputCooldown = this.inputCooldownDuration;
     this.menuArmed = false;
-    this.swallowJump = false;
+    // A jump still held from the last run is not this run's first.
+    this.swallowJump = true;
     this.recapTimer = 0;
     this.recapArmed = false;
     this.tutorialDoneTimer = 0;
@@ -2008,7 +2018,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.bossHitCooldown = 0;
     this.currentTrack = null;
     this.maxSpeedReached = 1;
-    this.stageBannerTimer = 0;
+    this.stageBannerTimer = STAGE_BANNER_DURATION;
     this.resetTutorialProgress();
     this.director.reset();
     this.jumps = 0;

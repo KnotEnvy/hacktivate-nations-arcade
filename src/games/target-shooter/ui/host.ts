@@ -62,4 +62,6 @@ export interface Host {
   abandon(request: ShowRequest): void;
   /** End the arcade run and keep what was earned. */
   closeUp(): void;
+  /** The run has ended: draw nothing that asks for a press. */
+  readonly over: boolean;
 }

@@ -3,7 +3,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { HitStop } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { CavernSound } from './audio/sfx';
 import { TIMER, VIEW_H, VIEW_W, ZOOM } from './core/config';
 import { InputMapper, type Controls } from './core/input';
@@ -21,7 +21,7 @@ import { captionLow, drawCaption, drawHud, freshHud, updateHud, type HudState } 
 import { drawTriumph, Scene } from './rendering/scene';
 import {
     BACK_RECT, CHAMBER_CARD_SECONDS, choiceRects, dialogueSkip, drawChamberCard, drawChoice, drawDialogue, drawFall, drawLevelSelect,
-    drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, fallRects, levelRects, nameRects, NUMERALS,
+    drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, type VictoryView, fallRects, levelRects, nameRects, NUMERALS,
     pauseRects, titleRects,
 } from './rendering/screens';
 import { inside, type Choice, type Rect } from './rendering/ui';
@@ -248,6 +248,7 @@ export class PlatformGame extends BaseGame {
 
     private takeOwl(session: LevelSession): void {
         this.score = this.run.score;
+        this.endGameOutcome = 'completed';
         this.progress.unlockedLevels = LEVEL_COUNT;
         this.progress.levelBestScores[4] = Math.max(this.progress.levelBestScores[4] ?? 0, this.run.score);
         this.saveAll();
@@ -332,6 +333,12 @@ export class PlatformGame extends BaseGame {
     }
 
     // ===== Update =====
+
+    protected runPhase(): RunPhase {
+        if (this.screen === 'playing') return 'play';
+        const over = ['triumph', 'name', 'victory'].includes(this.screen);
+        return over ? 'decided' : 'menu';
+    }
 
     protected onUpdate(dt: number): void {
         const step = Math.min(dt, 0.05);
@@ -619,6 +626,7 @@ export class PlatformGame extends BaseGame {
             this.checkpoint = null;
             this.startLevel(this.session?.index ?? 0, 0);
         } else {
+            this.endingWords = 'quit';
             this.conclude(false);
         }
     }
@@ -721,6 +729,31 @@ export class PlatformGame extends BaseGame {
         this.backdrop.drawBackdrop(ctx, this.clock, getPlayerSettings().reducedMotion);
     }
 
+    /** The last scene, without the buttons and prompts that no longer work. */
+    protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+        this.onRender(ctx);
+        const session = this.session;
+        if (this.screen === 'victory') drawVictory(ctx, this.victory(''), this.clock);
+        else if (this.screen === 'fall') {
+            drawFall(ctx, { ...this.fall, score: this.run.score, items: [], rects: [], selected: 0 }, this.age);
+        } else if (session) drawHud(ctx, session, { ...this.hud, hint: null }, session.world.totalGems, false);
+    }
+
+    private victory(prompt: string): VictoryView {
+        const run = this.run;
+        return {
+            stats: [
+                ['Score', run.score.toLocaleString('en-US')],
+                ['Time to spare', `${Math.floor(run.time)}s`],
+                ['Falls', String(run.deaths)],
+                ['Gems', String(run.gems)],
+                ['Secrets', String(run.secrets)],
+            ],
+            board: this.board,
+            prompt,
+        };
+    }
+
     protected onRenderUI(ctx: CanvasRenderingContext2D): void {
         const session = this.session;
         const touch = this.input.touch;
@@ -762,21 +795,9 @@ export class PlatformGame extends BaseGame {
             case 'name':
                 drawNameEntry(ctx, this.entry.letters, this.entry.cursor, this.run.score);
                 break;
-            case 'victory': {
-                const run = this.run;
-                drawVictory(ctx, {
-                    stats: [
-                        ['Score', run.score.toLocaleString('en-US')],
-                        ['Time to spare', `${Math.floor(run.time)}s`],
-                        ['Falls', String(run.deaths)],
-                        ['Gems', String(run.gems)],
-                        ['Secrets', String(run.secrets)],
-                    ],
-                    board: this.board,
-                    prompt: press,
-                }, this.clock);
+            case 'victory':
+                drawVictory(ctx, this.victory(press), this.clock);
                 break;
-            }
         }
         this.effects.drawFlash(ctx);
     }

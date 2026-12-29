@@ -82,6 +82,7 @@ const achievements: Achievement[] = ENTRIES.map(
 
 export const definition: GameDefinition = {
   id: 'puzzle',
+  ownTitle: true,
   controls: [
     {
       action: 'Slide',

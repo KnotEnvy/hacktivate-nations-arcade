@@ -61,5 +61,7 @@ export interface App {
   award(points: number): void;
   /** Hand the run to the shell's results. */
   finishRun(): void;
+  /** The run has ended: draw no hint that asks for a press. */
+  readonly over: boolean;
   seed(): number;
 }

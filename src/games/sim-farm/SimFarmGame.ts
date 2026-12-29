@@ -606,7 +606,7 @@ export class SimFarmGame extends BaseGame {
   // ---- Frame ------------------------------------------------------------
 
   private refreshScore(): void {
-    this.score = runScoreFor(this.session.save.unpaid, this.gameTime);
+    this.score = runScoreFor(this.session.save.unpaid, this.playTime);
     this.extendedGameData = {
       ...this.session.metrics(),
       earnings: copyOwed(this.session.save.owed),

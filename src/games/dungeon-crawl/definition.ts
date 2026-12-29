@@ -2,6 +2,11 @@ import type { GameDefinition } from '@/games/shared/definition';
 
 export const definition: GameDefinition = {
   id: 'dungeon-crawl',
+  ownTitle: true,
+  runPhase: game => {
+    const g = game as { state: string; inTownWorld(): boolean };
+    return g.state === 'recap' ? 'decided' : g.inTownWorld() ? 'menu' : 'play';
+  },
   controls: [
     { action: 'Move', keys: 'WASD / arrows · left stick', touch: 'Stick' },
     { action: 'Attack, confirm', keys: 'Space or J · pad A', touch: 'Hit, or tap a choice' },
