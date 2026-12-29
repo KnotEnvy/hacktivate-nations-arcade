@@ -213,31 +213,17 @@ export function drawHangar(
 
 /** The last frame, held under the shell's results. */
 export function drawEnd(ctx: Ctx, w: World): void {
+  const shotDown = w.phase === 'over';
   backing(ctx, 0.66);
-  rules(ctx, 400, 196, 250);
-  caps(ctx, reelName(w.stage), 400, 236, 18, FADED, 6, 700);
-  caps(ctx, 'SHOT DOWN', 400, 290, 46);
-  caps(
-    ctx,
-    w.phase === 'over' && w.totals.stagesCleared === 0
+  rules(ctx, 400, 156, 250);
+  caps(ctx, reelName(w.stage), 400, 196, 20, FADED, 6, 700);
+  caps(ctx, shotDown ? 'SHOT DOWN' : 'RUN ENDED', 400, 250, 46);
+  const reached =
+    w.totals.stagesCleared === 0
       ? `STAGE 1, WAVE ${w.wave + 1}`
-      : `REACHED STAGE ${w.stage}`,
-    400,
-    334,
-    21,
-    IVORY,
-    3,
-    700
-  );
-  caps(
-    ctx,
-    `${w.totals.kills} CRAFT DESTROYED \u00b7 BEST CHAIN x${w.maxCombo}`,
-    400,
-    366,
-    17,
-    FADED,
-    2,
-    600
-  );
-  rules(ctx, 400, 386, 250);
+      : `REACHED STAGE ${w.stage}`;
+  caps(ctx, reached, 400, 300, 26, IVORY, 3, 700);
+  caps(ctx, `${w.totals.kills} CRAFT DESTROYED`, 400, 340, 22, FADED, 2, 600);
+  caps(ctx, `BEST CHAIN x${w.maxCombo}`, 400, 372, 22, FADED, 2, 600);
+  rules(ctx, 400, 392, 250);
 }
