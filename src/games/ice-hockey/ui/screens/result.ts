@@ -7,6 +7,7 @@ import {
   sansFont,
   sign,
   text,
+  wrap,
   type Ctx,
 } from '../../render/kit';
 import type { Scene } from '../../render/scene';
@@ -74,6 +75,39 @@ export class ResultScreen implements Screen {
   }
 }
 
+/** How many names fit on the card before the rest become "others". */
+const NAMED_SCORERS = 4;
+
+/** Our scorers, busiest first, wrapped so the type is never squeezed. */
+function drawScorers(ctx: Ctx, s: Summary): void {
+  const goals = new Map<string, number>();
+  for (const g of s.goals) {
+    if (g.side !== 0) continue;
+    const name = g.scorerName.split(' ').slice(-1)[0];
+    goals.set(name, (goals.get(name) ?? 0) + 1);
+  }
+  const named = [...goals]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, NAMED_SCORERS)
+    // A no-break space keeps a name and its tally on one line.
+    .map(([name, n]) => (n > 1 ? `${name}\u00a0x${n}` : name));
+  const more = goals.size > NAMED_SCORERS ? ' and others' : '';
+
+  ctx.font = sansFont(17, 700);
+  const lines = wrap(
+    ctx,
+    named.length ? `Scorers: ${named.join(', ')}${more}` : 'No scorers tonight',
+    370
+  );
+  const top = lines.length > 1 ? 148 : 156;
+  lines.forEach((line, i) =>
+    text(ctx, line, 400, top + i * 21, {
+      font: sansFont(17, 700),
+      color: INK.creamDim,
+    })
+  );
+}
+
 export function drawSummary(ctx: Ctx, s: Summary): void {
   ctx.fillStyle = 'rgba(5, 10, 22, 0.68)';
   ctx.fillRect(0, 0, 800, 600);
@@ -97,24 +131,7 @@ export function drawSummary(ctx: Ctx, s: Summary): void {
     ctx.fillStyle = INK.you;
     ctx.fillRect(won ? 150 : 594, 186, 56, 4);
   }
-  const scorers = s.goals
-    .filter(g => g.side === 0)
-    .map(g => g.scorerName.split(' ').slice(-1)[0]);
-  const tally = [...new Set(scorers)].map(name => {
-    const n = scorers.filter(x => x === name).length;
-    return n > 1 ? `${name} x${n}` : name;
-  });
-  text(
-    ctx,
-    tally.length ? `Scorers: ${tally.join(', ')}` : 'No scorers tonight',
-    400,
-    156,
-    {
-      font: sansFont(19, 700),
-      color: INK.creamDim,
-      max: 360,
-    }
-  );
+  drawScorers(ctx, s);
 
   const rows: Array<[string, number, number]> = [
     ['Shots', s.stats[0].shots, s.stats[1].shots],
