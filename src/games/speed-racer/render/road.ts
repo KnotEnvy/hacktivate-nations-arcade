@@ -1,5 +1,6 @@
 // The ground and tarmac, painted near to far so hills hide what is behind them.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { STAGES } from '../content/stages';
 import { DRAW, type Camera } from './camera';
 import { mix, quad, WIDTH, HEIGHT, type Ctx } from './canvas';
@@ -62,7 +63,8 @@ function strip(g: Ctx, e: Edge, from: number, to: number, fill: string): void {
 }
 
 /** `sunX` is where the low sun sits, so water under it catches the light. */
-export function drawRoad(g: Ctx, camera: Camera, base: number, time: number, sunX: number | null): void {
+export function drawRoad(g: Ctx, camera: Camera, base: number, clock: number, sunX: number | null): void {
+  const time = idleTime(clock);
   // Everything below `floor` is already painted. Edges land on whole pixels so
   // neighbouring strips meet without hairline seams.
   let floor = HEIGHT;
