@@ -100,7 +100,6 @@ export class MapScreen implements Screen {
       ctx,
       {
         booth: 0,
-        night: host.night,
         time: host.time,
         still: host.still,
         excite: 0,

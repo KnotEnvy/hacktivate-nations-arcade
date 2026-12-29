@@ -28,6 +28,14 @@ export const GUST_PIER: readonly DrillDef[] = [
         banner: '',
         streams: [
           {
+            type: 'rail',
+            y: 318,
+            depth: 3,
+            speed: -46,
+            gap: 150,
+            kinds: ['duck'],
+          },
+          {
             type: 'launch',
             every: 1.3,
             depth: 1,
@@ -53,6 +61,14 @@ export const GUST_PIER: readonly DrillDef[] = [
       {
         banner: '',
         streams: [
+          {
+            type: 'rail',
+            y: 222,
+            depth: 3,
+            speed: -58,
+            gap: 170,
+            kinds: ['duck'],
+          },
           {
             type: 'launch',
             every: 1.9,

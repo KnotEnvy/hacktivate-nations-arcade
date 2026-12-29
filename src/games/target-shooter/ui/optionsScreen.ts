@@ -126,7 +126,6 @@ export class OptionsScreen implements Screen {
     const { host } = this;
     drawMenuBack(ctx, {
       booth: 0,
-      night: host.night,
       time: host.time,
       still: host.still,
       excite: 0,

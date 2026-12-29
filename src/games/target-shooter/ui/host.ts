@@ -1,5 +1,6 @@
 // What a screen may ask of the game around it.
 
+import type { Tune } from '../audio/band';
 import type { GalleryAudio } from '../audio/sfx';
 import type { DrillDef } from '../content/streams';
 import type { Show } from '../core/show';
@@ -26,6 +27,8 @@ export interface Screen {
     | 'options';
   update(dt: number, frame: Frame): void;
   render(ctx: Ctx): void;
+  /** What the band plays here; the fair waltz if it says nothing. */
+  tune?(): Tune;
 }
 
 export interface Host {
@@ -36,8 +39,6 @@ export interface Host {
   readonly time: number;
   /** How the player last aimed or pressed. */
   readonly kind: InputKind;
-  /** 0 early dusk .. 1 night: it gets later the longer you stay. */
-  readonly night: number;
   /** Comfort settings, read once a frame. */
   readonly still: boolean;
   readonly contrast: boolean;

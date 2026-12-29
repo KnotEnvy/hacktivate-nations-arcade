@@ -5,19 +5,19 @@
 import type { Depth, InputKind, TargetKind } from '../core/types';
 
 export const RADIUS: Record<TargetKind, number> = {
-  plate: 31,
-  duck: 27,
-  bottle: 22,
-  clay: 24,
-  bell: 27,
-  star: 24,
-  disc: 33,
-  gear: 30,
-  valve: 30,
-  hub: 40,
-  rope: 17,
-  vane: 28,
-  deflector: 30,
+  plate: 36,
+  duck: 31,
+  bottle: 25,
+  clay: 28,
+  bell: 31,
+  star: 27,
+  disc: 38,
+  gear: 34,
+  valve: 34,
+  hub: 45,
+  rope: 20,
+  vane: 32,
+  deflector: 33,
 };
 
 export const POINTS: Record<TargetKind, number> = {
@@ -88,15 +88,11 @@ export const DIFFICULTIES: readonly Difficulty[] = [
 export const difficultyById = (id: string): Difficulty =>
   DIFFICULTIES.find(d => d.id === id) ?? DIFFICULTIES[1];
 
-/** Time allowed, and score asked for gold and silver, relative to a mouse. */
-export const INPUT_ALLOWANCE: Record<
-  InputKind,
-  { time: number; score: number; label: string }
-> = {
-  mouse: { time: 1, score: 1, label: 'mouse' },
-  // A finger has the aim assist to lean on, so it is asked the same score.
-  touch: { time: 1.1, score: 1, label: 'touch' },
-  keys: { time: 1.3, score: 0.92, label: 'keys' },
+/** Extra time for slower ways of aiming; medal scores are set per way too. */
+export const INPUT_ALLOWANCE: Record<InputKind, { time: number }> = {
+  mouse: { time: 1 },
+  touch: { time: 1.1 },
+  keys: { time: 1.3 },
 };
 
 export const STRIKES = 3;

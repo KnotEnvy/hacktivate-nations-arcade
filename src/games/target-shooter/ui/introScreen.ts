@@ -74,7 +74,6 @@ export class IntroScreen implements Screen {
     const { host, request } = this;
     drawMenuBack(ctx, {
       booth: request.mode === 'drill' ? request.def.booth : 0,
-      night: host.night,
       time: host.time,
       still: host.still,
       excite: 0,

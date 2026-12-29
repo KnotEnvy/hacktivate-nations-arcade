@@ -151,10 +151,10 @@ function paintFrame(ctx: Ctx, booth: number): void {
   ctx.fillRect(0, 448, 800, 5);
   bar(ctx, 0, 443, 800, 9, BRASS_STOPS, 2);
   ctx.fillStyle = 'rgba(16, 6, 18, 0.72)';
-  rrect(ctx, 290, 455, 220, 27, 6);
+  rrect(ctx, 276, 453, 248, 31, 6);
   ctx.fill();
-  text(ctx, look.sign, 400, 469, { size: 17, display: true, color: BRASS_HI });
-  for (const x of [270, 530]) {
+  text(ctx, look.sign, 400, 469, { size: 21, display: true, color: BRASS_HI });
+  for (const x of [256, 544]) {
     ctx.fillStyle = BRASS;
     starPath(ctx, x, 469, 9);
     ctx.fill();

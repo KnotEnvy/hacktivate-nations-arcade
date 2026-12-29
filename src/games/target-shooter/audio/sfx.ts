@@ -366,6 +366,27 @@ const RECIPES = {
   tick: {
     layers: [{ wave: 'square', freq: 1250, decay: 0.035, gain: 0.1 }],
   },
+  clatter: {
+    layers: [0, 1, 2, 3].map(i => ({
+      wave: 'noise' as const,
+      delay: i * 0.06 + (i % 2) * 0.02,
+      decay: 0.07,
+      gain: 0.24 - i * 0.04,
+      filter: { type: 'bandpass' as const, freq: 2100 - i * 420, q: 3 },
+    })),
+  },
+  steam: {
+    layers: [
+      {
+        wave: 'noise',
+        attack: 0.04,
+        hold: 0.2,
+        decay: 0.7,
+        gain: 0.16,
+        filter: { type: 'highpass', freq: 2200 },
+      },
+    ],
+  },
   menu: {
     layers: [{ wave: 'triangle', freq: 760, decay: 0.06, gain: 0.2 }],
   },

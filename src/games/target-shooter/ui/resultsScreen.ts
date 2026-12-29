@@ -126,7 +126,6 @@ export class ResultsScreen implements Screen {
     const { summary, def } = result;
     drawMenuBack(ctx, {
       booth: def?.booth ?? 0,
-      night: host.night,
       time: host.time,
       still: host.still,
       excite: summary.won && this.age < 3 ? 1 : 0,

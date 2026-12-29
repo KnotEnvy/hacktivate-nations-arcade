@@ -101,6 +101,63 @@ function wear(ctx: Ctx, r: number, seed: number): void {
   }
 }
 
+/** Rust blooming in from the rim, and paint flaked back to the tin. */
+function rust(ctx: Ctx, r: number, seed: number): void {
+  const rng = createRng(seed * 7 + 3);
+  for (let i = 0; i < 4; i++) {
+    const a = rng() * Math.PI * 2;
+    const x = Math.cos(a) * r * (0.7 + rng() * 0.2);
+    const y = Math.sin(a) * r * (0.7 + rng() * 0.2);
+    const size = 4 + rng() * 7;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, size);
+    g.addColorStop(0, 'rgba(146, 72, 30, 0.75)');
+    g.addColorStop(1, 'rgba(146, 72, 30, 0)');
+    disc(ctx, x, y, size, g);
+    for (let k = 0; k < 4; k++) {
+      disc(ctx, x + (rng() - 0.5) * size, y + (rng() - 0.5) * size, 0.9, INK);
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    const a = rng() * Math.PI * 2;
+    const d = r * (0.45 + rng() * 0.3);
+    const x = Math.cos(a) * d;
+    const y = Math.sin(a) * d;
+    for (const [fill, grow, shift] of [
+      ['#4a4d55', 1.2, 0.8],
+      ['#b9bcc4', 1, 0],
+    ] as const) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const t = (k / 6) * Math.PI * 2;
+        const q = (2 + ((k * 7 + i * 3 + seed) % 5)) * grow;
+        const px = x + shift + Math.cos(t) * q;
+        const py = y + shift + Math.sin(t) * q * 0.7;
+        if (k) ctx.lineTo(px, py);
+        else ctx.moveTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+/** Hand-painted trim, different on each colour of target. */
+function trim(ctx: Ctx, r: number, style: number): void {
+  ctx.fillStyle = CREAM;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (style === 0) disc(ctx, x, y, 2, CREAM);
+    else if (style === 1) oval(ctx, x, y, 4, 1.5, CREAM, a);
+    else if (style === 2 && i % 2 === 0) {
+      starPath(ctx, x, y, 4);
+      ctx.fill();
+    } else if (style === 3) oval(ctx, x, y, 1.4, 4, CREAM, a);
+  }
+}
+
 const rivet = (ctx: Ctx, x: number, y: number) => {
   disc(ctx, x, y, 2.6, '#5c5e66');
   disc(ctx, x - 0.7, y - 0.7, 1.2, '#f2f2ee');
@@ -129,11 +186,19 @@ function paintPlate(ctx: Ctx, color: string, decoy: boolean, seed: number) {
   disc(ctx, 0, 0, 25, CREAM);
   disc(ctx, 0, 0, 16, decoy ? DECOY_RED : color);
   if (!decoy) {
+    trim(ctx, 30, seed % 4);
+    for (let i = 0; i < 8; i++) {
+      ctx.save();
+      ctx.rotate((i / 8) * Math.PI * 2);
+      oval(ctx, 0, -20, 2.4, 4.6, color);
+      ctx.restore();
+    }
     disc(ctx, 0, 0, 8, CREAM);
     disc(ctx, 0, 0, 3.6, INK);
   }
   gloss(ctx, 40);
   wear(ctx, 36, seed);
+  rust(ctx, 36, seed);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.3;
     rivet(ctx, Math.cos(a) * 31, Math.sin(a) * 31);
@@ -174,8 +239,26 @@ function paintDuck(ctx: Ctx, color: string, decoy: boolean, seed: number) {
   ctx.clip();
   oval(ctx, -2, 30, 46, 14, 'rgba(20, 6, 24, 0.35)');
   oval(ctx, -8, -30, 40, 12, 'rgba(255, 244, 214, 0.28)');
+  // Feathers picked out in short strokes.
+  ctx.strokeStyle = 'rgba(246, 231, 200, 0.55)';
+  ctx.lineWidth = 1.4;
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.arc(14 + i * 7 - row * 4, -2 + row * 9, 3.6, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+    }
+  }
   wear(ctx, 30, seed);
+  rust(ctx, 32, seed);
   ctx.restore();
+  // A ribbon round the neck.
+  ctx.strokeStyle = DECOY_RED;
+  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.moveTo(8, -15);
+  ctx.quadraticCurveTo(18, -9, 30, -12);
+  ctx.stroke();
   // Painted wing.
   ctx.strokeStyle = CREAM;
   ctx.lineWidth = 2.5;
@@ -246,6 +329,18 @@ function paintBottle(ctx: Ctx, variant: number, decoy: boolean) {
     ctx.fillStyle = CREAM;
     starPath(ctx, 0, 19, 6);
     ctx.fill();
+    ctx.strokeStyle = '#7a3b2a';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-19, 11, 38, 16);
+    for (const x of [-15, 15]) disc(ctx, x, 19, 2, '#7a3b2a');
+    // Bubbles trapped in cheap glass.
+    for (const [x, y, q] of [
+      [10, -14, 2.2],
+      [-8, -6, 1.4],
+      [13, 40, 1.8],
+    ]) {
+      ring(ctx, x, y, q, 'rgba(255, 255, 255, 0.6)', 0.9);
+    }
   }
   bottlePath(ctx);
   ctx.strokeStyle = 'rgba(235, 250, 255, 0.8)';
@@ -308,6 +403,16 @@ function paintBell(ctx: Ctx, decoy: boolean) {
   ctx.quadraticCurveTo(0, -10, 23, -16);
   ctx.stroke();
   oval(ctx, -12, -8, 4, 18, 'rgba(255, 248, 220, 0.6)', 0.15);
+  if (!decoy) {
+    ctx.fillStyle = 'rgba(90, 58, 18, 0.85)';
+    for (const x of [-16, 0, 16]) {
+      starPath(ctx, x, 6, 5);
+      ctx.fill();
+    }
+    // Verdigris in the low places.
+    oval(ctx, 22, 22, 9, 4, 'rgba(70, 150, 120, 0.55)', -0.5);
+    oval(ctx, -28, 27, 6, 3, 'rgba(70, 150, 120, 0.5)');
+  }
   if (decoy) cross(ctx, 16);
 }
 
@@ -334,8 +439,25 @@ function paintBoard(ctx: Ctx, color: string, decoy: boolean, seed: number) {
   for (let r = 33; r > 4; r -= 5) ring(ctx, 1.5, 1, r, WOOD, 1);
   ring(ctx, 0, 0, 27, decoy ? DECOY_RED : CREAM, 7);
   ring(ctx, 0, 0, 13, decoy ? DECOY_RED : color, 7);
-  if (!decoy) disc(ctx, 0, 0, 4.5, CREAM);
+  if (!decoy) {
+    // Painted spokes like a fairground wheel.
+    for (let i = 0; i < 8; i++) {
+      ctx.save();
+      ctx.rotate((i / 8) * Math.PI * 2);
+      ctx.fillStyle = i % 2 ? color : CREAM;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-3, -22);
+      ctx.lineTo(3, -22);
+      ctx.fill();
+      ctx.restore();
+    }
+    trim(ctx, 33, (seed + 1) % 4);
+    disc(ctx, 0, 0, 5.5, CREAM);
+    disc(ctx, 0, 0, 2.4, INK);
+  }
   gloss(ctx, 40);
+  rust(ctx, 36, seed);
   const rng = createRng(seed);
   // Old pellet scars.
   for (let i = 0; i < 6; i++) {
