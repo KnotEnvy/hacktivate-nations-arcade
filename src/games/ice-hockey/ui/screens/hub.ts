@@ -166,7 +166,7 @@ export class HubScreen extends MenuScreen {
     text(ctx, title, 616, 100, { font: displayFont(22, 800), max: 320 });
     if (fixture.stage === 'final') {
       text(ctx, `Series ${mine}-${a + b - mine}, first to two`, 616, 126, {
-        font: sansFont(16, 700),
+        font: sansFont(18, 700),
         color: INK.creamDim,
       });
     }
@@ -177,7 +177,7 @@ export class HubScreen extends MenuScreen {
       color: '#8fd8ff',
     });
     text(ctx, them.blurb, 616, 318, {
-      font: sansFont(15, 700),
+      font: sansFont(18, 700),
       color: INK.creamDim,
       max: 328,
     });
@@ -187,7 +187,7 @@ export class HubScreen extends MenuScreen {
       max: 320,
     });
     text(ctx, `${DIFFICULTIES[season.difficulty].name} league`, 616, 382, {
-      font: sansFont(15, 700),
+      font: sansFont(18, 700),
       color: INK.creamDim,
     });
   }
@@ -203,7 +203,7 @@ export class HubScreen extends MenuScreen {
     ];
     for (const [label, x] of columns) {
       text(ctx, label, x, 100, {
-        font: sansFont(15, 800),
+        font: sansFont(18, 800),
         color: INK.creamDim,
       });
     }
@@ -243,7 +243,7 @@ export class HubScreen extends MenuScreen {
     ctx.stroke();
     ctx.setLineDash([]);
     text(ctx, 'Top four make the playoffs', 219, 546, {
-      font: sansFont(14, 700),
+      font: sansFont(17, 700),
       color: INK.creamDim,
     });
   }

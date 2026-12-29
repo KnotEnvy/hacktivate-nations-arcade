@@ -121,7 +121,7 @@ function face(ctx: Ctx, b: Button, focused: boolean): void {
   const size = b.size ?? 22;
   const cy = b.y + b.h / 2;
   if (b.label) {
-    text(ctx, b.label, b.x + b.w / 2, b.sub ? cy - 9 : cy + 1, {
+    text(ctx, b.label, b.x + b.w / 2, b.sub ? cy - 11 : cy + 1, {
       font: displayFont(size, 700),
       color,
       max: b.w - 20,
@@ -129,7 +129,7 @@ function face(ctx: Ctx, b: Button, focused: boolean): void {
   }
   if (b.sub) {
     text(ctx, b.sub, b.x + b.w / 2, cy + size / 2 + 4, {
-      font: sansFont(14, 700),
+      font: sansFont(17, 700),
       color: b.primary ? '#3b4a6b' : INK.creamDim,
       max: b.w - 20,
     });

@@ -27,7 +27,9 @@ import {
 } from '../../render/hud';
 import { Scene } from '../../render/scene';
 import { goalPoints } from '../../season/payout';
+import { PULLED_AFTER } from '../../sim/goalie';
 import { createMatch, isDecided, stepMatch } from '../../sim/match';
+import { other } from '../../sim/rink';
 import { restoreSnapshot, takeSnapshot } from '../../sim/snapshot';
 import {
   idleCommand,
@@ -258,6 +260,16 @@ export class PlayScreen implements Screen {
       true,
       2.6
     );
+    if (m.score[goal.side] === PULLED_AFTER) {
+      this.queued = {
+        title: 'NEW KEEPER',
+        sub: `${m.teams[other(goal.side)].team.short} send in a sharp backup`,
+        accent: INK.cream,
+        big: false,
+        age: 0,
+        life: 2.2,
+      };
+    }
     if (goal.side === 0) {
       this.paidGoals++;
       const points = goalPoints(this.setup.multiplier, this.paidGoals);

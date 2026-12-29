@@ -20,6 +20,7 @@ import {
   standings,
 } from '../season/season';
 import { gainPuck, pass } from '../sim/actions';
+import { goalieSkill, PULLED_AFTER } from '../sim/goalie';
 import { autoSwitch, manualSwitch } from '../sim/control';
 import {
   createMatch,
@@ -81,6 +82,15 @@ describe('the ice', () => {
     scoreGoal(m, 0);
     expect(m.goals[0].powerPlay).toBe(true);
     expect(strength(m, 1)).toBe(3);
+  });
+
+  it('sends in a sharper keeper once five have gone in', () => {
+    const m = match();
+    const before = goalieSkill(m, 1);
+    m.score[0] = PULLED_AFTER;
+    expect(goalieSkill(m, 1).delay).toBeLessThan(before.delay);
+    expect(goalieSkill(m, 1).speed).toBeGreaterThan(before.speed);
+    expect(goalieSkill(m, 0).delay).toBeGreaterThan(goalieSkill(m, 1).delay);
   });
 
   it('calls overtime decided the moment someone scores', () => {

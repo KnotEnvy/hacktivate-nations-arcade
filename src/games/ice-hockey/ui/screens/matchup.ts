@@ -93,7 +93,7 @@ export class LeagueScreen extends MenuScreen {
     const d = DIFFICULTIES[this.app.profile.settings.difficulty];
     text(ctx, d.blurb, 400, 394, { font: sansFont(20, 700), halo: 4 });
     text(ctx, `Pays ${Math.round(d.payout * 100)}% points`, 400, 422, {
-      font: sansFont(16, 700),
+      font: sansFont(19, 700),
       color: INK.creamDim,
       halo: 4,
     });

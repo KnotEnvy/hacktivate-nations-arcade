@@ -7,6 +7,7 @@ import {
   clamp,
   CY,
   GOAL_HALF,
+  other,
   ownGoalX,
   PUCK_R,
   segmentDistance,
@@ -17,6 +18,8 @@ import type { Goalie, Match } from './types';
 export const GOALIE_R = 7.5;
 const BODY_HALF = 9.5;
 const STRETCH = 13;
+/** Goals a goalie lets in before the backup takes over, fresh and sharp. */
+export const PULLED_AFTER = 5;
 
 export interface GoalieSkill {
   delay: number;
@@ -32,14 +35,15 @@ export function goalieSkill(m: Match, side: Side): GoalieSkill {
   const computer = side === 1 || !m.config.human;
   const d = m.config.difficulty;
   const coached = team.boost.goalie;
+  const backup = m.score[other(side)] >= PULLED_AFTER;
+  const delay =
+    (computer ? d.goalieDelay : 0.16) + (3.5 - g.ref) * 0.03 - coached * 0.014;
+  const speed =
+    (computer ? d.goalieSpeed : 1) * (1 + (g.pos - 3.5) * 0.09) +
+    coached * 0.04;
   return {
-    delay:
-      (computer ? d.goalieDelay : 0.16) +
-      (3.5 - g.ref) * 0.03 -
-      coached * 0.014,
-    speed:
-      (computer ? d.goalieSpeed : 1) * (1 + (g.pos - 3.5) * 0.09) +
-      coached * 0.04,
+    delay: backup ? Math.min(delay, 0.12) : delay,
+    speed: backup ? Math.max(speed, 1.08) : speed,
     control: clamp(0.12 + g.reb * 0.11 + coached * 0.04, 0, 0.8),
   };
 }

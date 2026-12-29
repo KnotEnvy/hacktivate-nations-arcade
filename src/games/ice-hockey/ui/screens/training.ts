@@ -75,7 +75,7 @@ export class TrainingScreen extends MenuScreen {
         max: 340,
       });
       text(ctx, track.note, 44, y + 49, {
-        font: sansFont(16, 700),
+        font: sansFont(18, 700),
         color: INK.creamDim,
         align: 'left',
         max: 400,

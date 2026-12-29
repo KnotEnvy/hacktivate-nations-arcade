@@ -110,7 +110,7 @@ export function drawSummary(ctx: Ctx, s: Summary): void {
     400,
     156,
     {
-      font: sansFont(16, 700),
+      font: sansFont(19, 700),
       color: INK.creamDim,
       max: 360,
     }
@@ -127,7 +127,7 @@ export function drawSummary(ctx: Ctx, s: Summary): void {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
     if (i % 2 === 0) ctx.fillRect(220, y - 11, 360, 22);
     text(ctx, String(a), 250, y, { font: displayFont(17, 700) });
-    text(ctx, label, 400, y, { font: sansFont(16, 700), color: INK.creamDim });
+    text(ctx, label, 400, y, { font: sansFont(18, 700), color: INK.creamDim });
     text(ctx, String(b), 550, y, { font: displayFont(17, 700) });
   });
 

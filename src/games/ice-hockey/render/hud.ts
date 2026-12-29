@@ -46,7 +46,7 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
     const at = (d: number) => (side === 0 ? x + d : x + w - d);
     drawCrest(ctx, team, at(32), mid, compact ? 20 : 24);
     text(ctx, team.short, at(92), compact ? mid : mid - 9, {
-      font: displayFont(22, 700),
+      font: displayFont(compact ? 26 : 22, 700),
     });
     if (!compact) {
       text(ctx, `SHOTS ${m.stats[side].shots}`, at(92), mid + 17, {
@@ -67,7 +67,7 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
     color: m.clock < 10 && m.phase === 'play' ? INK.bad : INK.cream,
   });
   text(ctx, periodName(m.period), 400, compact ? mid + 15 : mid + 18, {
-    font: displayFont(compact ? 13 : 15, 700),
+    font: displayFont(compact ? 18 : 16, 700),
     color: INK.creamDim,
   });
 
@@ -82,7 +82,7 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
       px + 75,
       h + 19.5,
       {
-        font: monoFont(15, 700),
+        font: monoFont(18, 700),
       }
     );
   }

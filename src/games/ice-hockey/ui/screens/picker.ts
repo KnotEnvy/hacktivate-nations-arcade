@@ -121,7 +121,7 @@ export class PickerScreen extends MenuScreen {
     ].forEach(([label, v], i) => {
       const x = 446 + i * 84;
       text(ctx, String(label), x, 550, {
-        font: sansFont(13, 800),
+        font: sansFont(17, 800),
         color: INK.creamDim,
         align: 'left',
       });
@@ -152,7 +152,7 @@ function card(
   const [first, ...rest] = team.name.split(' ');
   const last = rest.pop()!;
   text(ctx, [first, ...rest].join(' '), x + 93, y + 112, {
-    font: sansFont(16, 800),
+    font: sansFont(18, 800),
     color: INK.creamDim,
     max: 170,
   });

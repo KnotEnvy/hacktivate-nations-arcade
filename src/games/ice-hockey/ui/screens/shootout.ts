@@ -287,7 +287,7 @@ export class ShootoutScreen implements Screen {
           : `ROUND ${Math.min(ROUNDS, this.goals[this.turn].length + 1)}`,
       400,
       58,
-      { font: sansFont(14, 800), color: INK.creamDim }
+      { font: sansFont(17, 800), color: INK.creamDim }
     );
   }
 

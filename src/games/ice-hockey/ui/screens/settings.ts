@@ -103,7 +103,7 @@ export class SettingsScreen extends MenuScreen {
         halo: 4,
       });
       text(ctx, row.note, 26, y + 42, {
-        font: sansFont(16, 700),
+        font: sansFont(19, 700),
         color: INK.creamDim,
         align: 'left',
         max: 370,
