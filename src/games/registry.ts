@@ -76,6 +76,13 @@ gameLoader.registerGame('dungeon-crawl', async () => {
   const { DungeonCrawlGame } = await import('./dungeon-crawl/DungeonCrawlGame');
   return new DungeonCrawlGame();
 });
+gameLoader.registerGame('rhythm-challenge', async () => {
+  const { RhythmGame } = await import('./rhythm-challenge/RhythmGame');
+  return new RhythmGame();
+gameLoader.registerGame('sim-farm', async () => {
+  const { SimFarmGame } = await import('./sim-farm/SimFarmGame');
+  return new SimFarmGame();
+});
 
 gameLoader.registerGame('battle-arena', async () => {
   const { BattleArenaGame } = await import('./battle-arena/BattleArenaGame');

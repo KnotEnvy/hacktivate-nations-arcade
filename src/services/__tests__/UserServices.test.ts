@@ -346,4 +346,16 @@ describe('UserService', () => {
       expect(levelUps).toEqual([2, 3, 4]);
     });
   });
+
+  test('keeps nothing from the previous account on re-init', () => {
+    userService.init();
+    userService.updateProfile({ level: 9, experience: UserService.experienceForLevel(9) });
+    userService.updateStats({ coinsEarned: 500 });
+    localStorage.clear();
+
+    userService.init();
+
+    expect(userService.getProfile()).toMatchObject({ level: 1, experience: 0 });
+    expect(userService.getStats().coinsEarned).toBe(0);
+  });
 });

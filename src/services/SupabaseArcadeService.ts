@@ -95,6 +95,12 @@ export interface TrustedWalletMutationResult {
   rewardAwarded?: number;
   achievementIds?: string[];
   duplicate?: boolean;
+  /** The fields below are absent until the database has migration 005. */
+  level?: number;
+  experience?: number;
+  bonusCoins?: number;
+  challenges?: Array<{ challengeId: string; progress: number; completed: boolean }>;
+  challengeRewards?: Array<{ challengeId: string; title: string; reward: number }>;
   diagnostics?: {
     challengeUpdatesApplied?: number;
     mutationId?: string | null;
@@ -128,8 +134,9 @@ export class SupabaseArcadeService {
       .upsert(
         {
           id: input.id,
-          username: input.username ?? 'Player',
-          avatar: input.avatar ?? null,
+          // The database rejects longer values.
+          username: (input.username ?? 'Player').slice(0, 64),
+          avatar: input.avatar?.slice(0, 512) ?? null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'id' }
@@ -497,6 +504,7 @@ export class SupabaseArcadeService {
       balance: number;
       unlockedGames: string[];
       unlockedTiers: number[];
+      achievementIds?: string[];
     }>(
       {
         action: 'unlock-tier',
@@ -511,6 +519,7 @@ export class SupabaseArcadeService {
       balance: number;
       unlockedGames: string[];
       unlockedTiers: number[];
+      achievementIds?: string[];
     }>(
       {
         action: 'unlock-game',

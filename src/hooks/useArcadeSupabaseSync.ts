@@ -6,7 +6,10 @@ import type { Session } from '@supabase/supabase-js';
 import { getChallengeTemplate } from '@/lib/challenges';
 import { DEFAULT_UNLOCKED_GAME_IDS } from '@/lib/unlocks';
 import { GameSaveSync, type GuestSaveOffer } from '@/services/GameSaveSync';
-import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
+import type {
+  SupabaseArcadeService,
+  TrustedWalletMutationResult,
+} from '@/services/SupabaseArcadeService';
 import {
   SupabaseSyncOutbox,
   type SyncOutboxDiagnostics,
@@ -30,7 +33,15 @@ interface UnlockState {
   games: string[];
 }
 
+/** What a replayed outbox operation tells the hub. */
+export interface SyncEvents {
+  onSessionRecorded?: (result: TrustedWalletMutationResult) => void;
+  onSessionRejected?: (reason: string) => void;
+  onAchievementsGranted?: (achievementIds: string[]) => void;
+}
+
 interface UseArcadeSupabaseSyncOptions {
+  syncEventsRef?: MutableRefObject<SyncEvents>;
   session: Session | null;
   achievementService: AchievementService;
   challengeService: ChallengeService;
@@ -72,6 +83,7 @@ export function useArcadeSupabaseSync({
   unlocksRef,
   saveUnlockState,
   resetLocalState,
+  syncEventsRef,
 }: UseArcadeSupabaseSyncOptions): UseArcadeSupabaseSyncResult {
   const [syncOutbox] = useState(() => new SupabaseSyncOutbox());
   const [supabaseService, setSupabaseService] = useState<SupabaseArcadeService | null>(null);
@@ -90,6 +102,8 @@ export function useArcadeSupabaseSync({
   const flushOutboxInProgressRef = useRef(false);
   const isHydratingRef = useRef(false);
   const hasHydratedRef = useRef(false);
+  // Set when this browser's cache belonged to someone else.
+  const foreignCacheOwnerRef = useRef<string | null>(null);
   const [guestSaveOffers, setGuestSaveOffers] = useState<GuestSaveOffer[]>([]);
   const lastSaveReconcileOwnerRef = useRef<string | null>(null);
 
@@ -265,6 +279,9 @@ export function useArcadeSupabaseSync({
     try {
       await syncOutbox.flush(supabaseService, session.access_token, {
         onBalanceReconciled: reconcileTrustedBalance,
+        onSessionRecorded: result => syncEventsRef?.current.onSessionRecorded?.(result),
+        onSessionRejected: reason => syncEventsRef?.current.onSessionRejected?.(reason),
+        onAchievementsGranted: ids => syncEventsRef?.current.onAchievementsGranted?.(ids),
         onUnlockStateReconciled: (tiers, games) => {
           saveUnlockStateRef.current(tiers, games, { sync: false });
         },
@@ -279,6 +296,7 @@ export function useArcadeSupabaseSync({
     reconcileTrustedBalance,
     session?.access_token,
     supabaseService,
+    syncEventsRef,
     syncOutbox,
   ]);
 
@@ -436,6 +454,7 @@ export function useArcadeSupabaseSync({
     const nextOwner = session.user.id;
     const storedOwner = localStorage.getItem(LOCAL_OWNER_KEY);
     if (!storedOwner || storedOwner !== nextOwner) {
+      foreignCacheOwnerRef.current = nextOwner;
       resetLocalState();
     }
     localStorage.setItem(LOCAL_OWNER_KEY, nextOwner);
@@ -523,10 +542,16 @@ export function useArcadeSupabaseSync({
             gamesPlayed: hydratedPlayerState.games_played,
           };
 
+          // Never lower a level this browser already shows for this account:
+          // one that predates server-side XP can be ahead of the database.
+          const cached =
+            foreignCacheOwnerRef.current === userId
+              ? { level: 1, experience: 0 }
+              : userService.getProfile();
           nextProfile = {
             ...nextProfile,
-            level: hydratedPlayerState.level,
-            experience: hydratedPlayerState.experience,
+            level: Math.max(hydratedPlayerState.level, cached.level),
+            experience: Math.max(hydratedPlayerState.experience, cached.experience),
             totalPlayTime: hydratedPlayerState.total_play_time,
             gamesPlayed: hydratedPlayerState.games_played,
             lastActiveAt: hydratedPlayerState.last_active_at
@@ -571,9 +596,14 @@ export function useArcadeSupabaseSync({
             requirement: getChallengeTemplate(row.challenge_id)?.requirement,
           }));
           challengeService.setChallenges(mapped);
+          // The account's lifetime count includes today's; an account from
+          // before the server counted it only has today's rows.
           nextStats = {
             ...nextStats,
-            challengesCompleted: mapped.filter(challenge => challenge.completed).length,
+            challengesCompleted: Math.max(
+              nextStats.challengesCompleted,
+              mapped.filter(challenge => challenge.completed).length
+            ),
           };
         } else {
           if (typeof window !== 'undefined') {
@@ -582,14 +612,18 @@ export function useArcadeSupabaseSync({
           challengeService.init();
           const localChallenges = challengeService.getChallenges();
           if (localChallenges.length > 0) {
-            await supabaseService.syncChallengesTrusted(
-              localChallenges.map(challenge => ({
-                challengeId: challenge.id,
-                progress: challenge.progress,
-                completed: challenge.completed,
-              })),
-              { accessToken }
-            );
+            // A refusal here (a wrong device clock) must not stop the
+            // rest of the account from loading.
+            await supabaseService
+              .syncChallengesTrusted(
+                localChallenges.map(challenge => ({
+                  challengeId: challenge.id,
+                  progress: challenge.progress,
+                  completed: challenge.completed,
+                })),
+                { accessToken }
+              )
+              .catch(error => console.warn('Supabase challenge sync failed:', error));
           }
         }
 

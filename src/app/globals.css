@@ -62,6 +62,8 @@
 }
 
 :root {
+  /* Native sliders, checkboxes, selects and scrollbars follow the theme. */
+  color-scheme: dark;
   --background: var(--color-canvas);
   --foreground: var(--color-ink);
 
@@ -117,6 +119,158 @@ h4 {
   outline: 2px solid var(--color-brand-bright);
   outline-offset: 2px;
   border-radius: var(--radius-control);
+}
+
+/* --------------------------------------------------------------------------
+   Run shell
+   The canvas is always 4:3. On handhelds and in full screen the shell takes
+   the whole screen, so nothing needed to play is ever a scroll away.
+   -------------------------------------------------------------------------- */
+/* On a desktop the cabinet hugs its screen, sized to fit the window. */
+.run-shell {
+  max-width: min(64rem, max(40rem, calc((100dvh - 15rem) * 4 / 3)));
+}
+
+.run-canvas {
+  width: 100%;
+}
+
+/* Keys reach the game wherever focus is, so a ring here only frames it. */
+.run-canvas:focus-visible {
+  outline: none;
+}
+
+html:has(.run-shell.is-immersive) {
+  overflow: hidden;
+}
+
+.run-shell.is-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.run-shell.is-immersive .run-bar {
+  padding-block: 0.375rem;
+}
+
+.run-shell.is-immersive .run-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+
+.run-shell.is-immersive .run-canvas {
+  width: min(100cqw, calc(100cqh * 4 / 3));
+}
+
+.run-shell.is-immersive .run-footer,
+.run-shell.is-immersive .run-theme {
+  display: none;
+}
+
+/* Landscape touch: the pad sits in the gutters beside the screen. */
+@media (orientation: landscape) and (pointer: coarse) {
+  .run-shell.is-immersive.has-pad .run-canvas {
+    width: min(calc(100cqw - 19rem), calc(100cqh * 4 / 3));
+  }
+
+  .run-shell.is-immersive .run-pad-slot {
+    position: absolute;
+    inset-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    bottom: env(safe-area-inset-bottom);
+    pointer-events: none;
+  }
+
+  .run-shell.is-immersive .run-pad {
+    border: 0;
+    padding: 0.75rem;
+  }
+
+  .run-shell.is-immersive .run-pad-slot [inert] {
+    display: none;
+  }
+
+  .run-shell.is-immersive .run-pad > * {
+    pointer-events: auto;
+  }
+
+  .run-shell.is-immersive .run-stick {
+    width: 7rem;
+    height: 7rem;
+  }
+
+  .run-shell.is-immersive .run-buttons {
+    max-width: 8.5rem;
+    gap: 0.5rem;
+  }
+}
+
+/* The last frame gets a moment on its own before the summary arrives. */
+@keyframes run-results-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.run-results {
+  animation: run-results-in 0.25s var(--ease-out-soft) 0.6s both;
+}
+
+/* --------------------------------------------------------------------------
+   Title cards: cabinet art drawn from a single category hue.
+   -------------------------------------------------------------------------- */
+.card-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.75rem;
+  text-align: center;
+  background:
+    radial-gradient(
+      110% 90% at 50% 0%,
+      hsl(var(--art-hue) 75% 52% / 0.42),
+      transparent 72%
+    ),
+    linear-gradient(to right, hsl(var(--art-hue) 60% 75% / 0.08) 1px, transparent 1px)
+      0 0 / 1.375rem 1.375rem,
+    linear-gradient(to bottom, hsl(var(--art-hue) 60% 75% / 0.08) 1px, transparent 1px)
+      0 0 / 1.375rem 1.375rem,
+    var(--color-surface-2);
+}
+
+.card-art-title {
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: hsl(var(--art-hue) 80% 82%);
 }
 
 /* --------------------------------------------------------------------------
@@ -186,27 +340,6 @@ h4 {
    Motion
    Short, single-direction, ease-out. Nothing bounces.
    -------------------------------------------------------------------------- */
-@keyframes shimmer {
-  0% {
-    background-position: -200px 0;
-  }
-
-  100% {
-    background-position: calc(200px + 100%) 0;
-  }
-}
-
-.thumbnail-loading {
-  background: linear-gradient(
-    90deg,
-    var(--color-surface-2) 0px,
-    var(--color-surface-3) 100px,
-    var(--color-surface-2) 200px
-  );
-  background-size: 200px 100%;
-  animation: shimmer 1.4s infinite;
-}
-
 @keyframes rise-in {
   from {
     opacity: 0;
@@ -305,4 +438,22 @@ h4 {
   .arcade-button:active {
     transform: none !important;
   }
+
+  .run-results {
+    animation-delay: 0ms !important;
+  }
+}
+
+/* The same, for players who asked in the arcade and not in their system. */
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+:root[data-reduce-motion] .run-results {
+  animation-delay: 0ms !important;
 }

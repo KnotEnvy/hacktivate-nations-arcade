@@ -4,6 +4,7 @@ import type {
   SupabaseArcadeService,
   TrustedChallengeSyncInput,
   TrustedSessionMetrics,
+  TrustedWalletMutationResult,
 } from '@/services/SupabaseArcadeService';
 import { TrustedProgressionRequestError } from '@/services/SupabaseArcadeService';
 
@@ -78,6 +79,12 @@ export interface SyncOutboxDiagnostics {
 
 interface FlushCallbacks {
   onBalanceReconciled?: (balance: number) => void;
+  /** A queued run reached the server: rewards may have been paid. */
+  onSessionRecorded?: (result: TrustedWalletMutationResult) => void;
+  /** A queued run was refused and dropped. */
+  onSessionRejected?: (reason: string) => void;
+  /** A queued unlock earned achievements. */
+  onAchievementsGranted?: (achievementIds: string[]) => void;
   onUnlockStateReconciled?: (unlockedTiers: number[], unlockedGames: string[]) => void;
 }
 
@@ -127,6 +134,9 @@ export class SupabaseSyncOutbox {
       this.queue = parsed
         .filter(isRecord)
         .filter(entry => typeof entry.ownerId === 'string')
+        // Browsers may no longer write player_state, so these old entries can
+        // never succeed and would block everything queued behind them.
+        .filter(entry => entry.kind !== 'player-state-sync')
         .map(entry => entry as StoredOutboxOperation);
     } catch (error) {
       console.warn('Failed to load Supabase sync outbox:', error);
@@ -389,6 +399,7 @@ export class SupabaseSyncOutbox {
               accessToken,
             });
             callbacks?.onBalanceReconciled?.(result.balance);
+            callbacks?.onSessionRecorded?.(result);
             break;
           }
           case 'trusted-achievement-claim': {
@@ -417,6 +428,7 @@ export class SupabaseSyncOutbox {
               result.unlockedTiers,
               result.unlockedGames
             );
+            callbacks?.onAchievementsGranted?.(result.achievementIds ?? []);
             break;
           }
           case 'trusted-game-unlock': {
@@ -428,6 +440,7 @@ export class SupabaseSyncOutbox {
               result.unlockedTiers,
               result.unlockedGames
             );
+            callbacks?.onAchievementsGranted?.(result.achievementIds ?? []);
             break;
           }
         }
@@ -437,10 +450,13 @@ export class SupabaseSyncOutbox {
       } catch (error) {
         if (
           error instanceof TrustedProgressionRequestError &&
-          [400, 404, 409, 422].includes(error.status)
+          [400, 404, 409, 413, 422].includes(error.status)
         ) {
           console.warn('Discarding permanently rejected Supabase sync operation:', error);
           this.remove(entry.id);
+          if (entry.kind === 'trusted-session-record') {
+            callbacks?.onSessionRejected?.(error.message);
+          }
           continue;
         }
         this.markFailure(entry.id, error);

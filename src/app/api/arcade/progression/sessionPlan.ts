@@ -1,0 +1,144 @@
+// What one run does to an account, computed from a snapshot of it. Pure: the
+// database function applies the result only if the snapshot is still current.
+
+import {
+  getChallengeTemplate,
+  getDailyChallengeExpiresAt,
+  isDailyMultiplierActive,
+} from '@/lib/challenges';
+import {
+  advancePlayDays,
+  buildTrustedChallengeProgressUpdate,
+  buildTrustedSessionProgressionState,
+  calculateTrustedGameReward,
+  getAchievementDefinition,
+  getTrustedProgressionSettings,
+  getTrustedSessionAchievementIds,
+  getUnlockTotals,
+  isPlainObject,
+  type AccountTotals,
+  type TrustedChallengeProgressUpdate,
+  type TrustedGameSessionInput,
+} from '@/lib/trustedProgression';
+import { UserService } from '@/services/UserServices';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface AccountSnapshot {
+  level: number;
+  experience: number;
+  gamesPlayed: number;
+  totalPlayTime: number;
+  stats: unknown;
+  settings: unknown;
+  unlockedGames: string[];
+  balance: number;
+  lifetimeEarned: number;
+  achievementIds: string[];
+  challenges: Array<{
+    challenge_id: string;
+    type: string;
+    progress: number;
+    target: number;
+    completed_at: string | null;
+  }>;
+}
+
+/** Today's assignments: the only ones a run may move. */
+const activeChallenges = (rows: AccountSnapshot['challenges'], now: Date) =>
+  rows.filter(row => {
+    const expires = Date.parse(getDailyChallengeExpiresAt(row.challenge_id) ?? '');
+    return expires > now.getTime() && expires <= now.getTime() + DAY_MS;
+  });
+
+export const challengePayout = (challengeId: string, level: number): number =>
+  Math.floor(
+    (getChallengeTemplate(challengeId)?.reward ?? 0) *
+      UserService.getPerkModifiersForLevel(level).challengeRewardMultiplier
+  );
+
+export const planSessionCommit = (
+  session: TrustedGameSessionInput,
+  account: AccountSnapshot,
+  now: Date
+) => {
+  const today = activeChallenges(account.challenges, now);
+  const reward = calculateTrustedGameReward({
+    level: account.level,
+    score: session.score,
+    pickups: session.pickups,
+    dailyChallengeMultiplierActive: isDailyMultiplierActive(today),
+  });
+
+  const next = UserService.applyExperience(
+    account.level,
+    account.experience,
+    UserService.experienceForRun(session.score, reward, account.level)
+  );
+  const bonusCoins = UserService.getNewMilestones(account.level, next.level).reduce(
+    (total, milestone) => total + milestone.bonusCoins,
+    0
+  );
+
+  const state = buildTrustedSessionProgressionState({
+    currentStats: account.stats,
+    currentSettings: getTrustedProgressionSettings(account.settings),
+    currentGamesPlayed: account.gamesPlayed,
+    currentTotalPlayTime: account.totalPlayTime,
+    session,
+    rewardAwarded: reward,
+  });
+  const playDays = advancePlayDays(
+    isPlainObject(account.settings) ? account.settings.playDays : undefined,
+    now
+  );
+
+  const achievementsFor = (totals: AccountTotals) =>
+    getTrustedSessionAchievementIds({
+      session,
+      totalPlayTime: state.totalPlayTime,
+      stats: state.stats,
+      settings: state.settings,
+      existingAchievementIds: account.achievementIds,
+      totals,
+    });
+
+  const challengeUpdates = today
+    .map(row => {
+      const update = buildTrustedChallengeProgressUpdate({
+        challengeId: row.challenge_id,
+        currentProgress: row.progress,
+        session,
+        rewardAwarded: reward,
+      });
+      return update && { ...update, changed: update.progress !== row.progress };
+    })
+    .filter((update): update is TrustedChallengeProgressUpdate & { changed: boolean } =>
+      Boolean(update)
+    );
+
+  return {
+    reward,
+    bonusCoins,
+    level: next.level,
+    experience: next.experience,
+    state,
+    settings: {
+      playedGameIds: state.settings.playedGameIds,
+      bestScoresByGame: state.settings.bestScoresByGame,
+      playDays,
+    },
+    achievements: achievementsFor({
+      ...getUnlockTotals(account.unlockedGames),
+      consecutive_days: playDays.streak,
+      total_coins: account.balance + reward + bonusCoins,
+      total_coins_earned: Math.max(
+        state.stats.coinsEarned,
+        account.lifetimeEarned + reward + bonusCoins
+      ),
+    }).map(id => ({ id, reward: getAchievementDefinition(id)?.reward ?? 0 })),
+    /** What the pre-005 commit function accepts: it records but never pays. */
+    unpaidAchievementIds: () => achievementsFor({}),
+    challengeUpdates,
+  };
+};
