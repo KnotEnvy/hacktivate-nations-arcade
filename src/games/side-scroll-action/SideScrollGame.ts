@@ -471,7 +471,7 @@ export class SideScrollGame extends BaseGame {
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const over = !this.isRunning;
     if (this.view === 'play' && this.world) {
-      this.scene.draw(ctx, this.world, this.fx, this.touch);
+      this.scene.draw(ctx, this.world, this.fx, this.touch, !over);
       drawHud(ctx, this.world, {
         score: this.shownScore,
         bossGhost: this.bossGhost,
