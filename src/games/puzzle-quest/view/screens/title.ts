@@ -2,7 +2,6 @@
 
 import { CHAPTERS } from '../../content/chapters';
 import { CLASSES, CLASS_IDS, DIFFICULTIES, DIFFICULTY_IDS } from '../../content/classes';
-import { SPELLS } from '../../content/spells';
 import type { GemType, Special } from '../../logic/board';
 import { makeLayer, stamp, type Layer } from '../../render/cache';
 import { gemSprite, specialSprite } from '../../render/gems';
@@ -81,99 +80,93 @@ function beast(c: Ctx, id: string, x: number, y: number, w: number, h: number, f
 export function titleScreen(model: Model, actions: Actions): Screen {
   const run = model.run;
   const widgets: Widget[] = [];
-  let y = run ? 370 : 392;
+  let y = run ? 362 : 384;
   const add = (id: string, label: string, press: () => void, detail?: string) => {
-    const h = detail ? 56 : 48;
-    widgets.push(button(id, 270, y, 260, h, label, press, { detail, size: 18 }));
-    y += h + 10;
+    const h = detail ? 62 : 54;
+    widgets.push(button(id, 252, y, 296, h, label, press, { detail, size: 22 }));
+    y += h + 9;
   };
   if (run) {
-    const where = run.endless !== null ? `Endless Margin, ${run.endless} bound` : `Chapter ${CHAPTERS[run.chapter - 1].numeral}, ${DIFFICULTIES[run.difficulty].name}`;
+    const where = run.endless !== null ? `Endless, ${run.endless} bound` : `Chapter ${CHAPTERS[run.chapter - 1].numeral}`;
     add('continue', 'Continue', () => actions.go('campaign'), `${CLASSES[run.classId].name}. ${where}`);
-    add('new', model.confirmNew ? 'Abandon this quest?' : 'New quest', actions.newCampaign, model.confirmNew ? 'Press again to begin anew' : undefined);
+    add('new', model.confirmNew ? 'Abandon this quest?' : 'New quest', actions.newCampaign, model.confirmNew ? 'Press again' : undefined);
   } else {
     add('new', 'Begin the quest', actions.newCampaign);
   }
   add('howto', 'How to play', () => actions.go('howto'));
 
-  const wins = Object.values(model.meta.wins).reduce((a, b) => a + b, 0);
   return {
     widgets,
     initial: run ? 'continue' : 'new',
     draw(c, _focus, time) {
       surround(c);
       roseWindow(c, 400, 250);
-      beast(c, 'snail', 24, 330, 210, 244, true, time);
-      beast(c, 'ape', 566, 318, 210, 250, false, time);
-      leaf(c, 250, 354, 300, 232, 41);
+      beast(c, 'snail', 20, 330, 212, 244, true, time);
+      beast(c, 'ape', 568, 318, 212, 250, false, time);
+      leaf(c, 236, 346, 328, 244, 41);
       heading(c, 'PUZZLE QUEST', 400, 92, 62, 'gold', 700);
-      banner(c, 258, 134, 284, 32);
-      heading(c, 'THE GILDED PSALTER', 400, 151, 17, 'red', 266);
-      banner(c, 182, 192, 436, 50);
-      text(c, 'The beasts have crawled out of the margins.', 400, 213, { size: 15, weight: 700, align: 'center' });
-      text(c, 'Match the glass to bind them back into the book.', 400, 233, { size: 15, weight: 700, align: 'center' });
-      if (wins > 0 || model.meta.bestScore > 0) {
-        const parts = [`Books closed: ${wins}`, `Best score ${model.meta.bestScore.toLocaleString('en-US')}`];
-        if (model.meta.bestEndless > 0) parts.push(`Endless ${model.meta.bestEndless}`);
-        text(c, parts.join(',  '), 400, 578, { size: 13, weight: 700, color: INK_SOFT, align: 'center', maxWidth: 270 });
-      }
+      banner(c, 250, 132, 300, 36);
+      heading(c, 'THE GILDED PSALTER', 400, 151, 21, 'red', 286);
+      banner(c, 172, 194, 456, 62);
+      text(c, 'Beasts have escaped the margins.', 400, 219, { size: 21, weight: 700, align: 'center' });
+      text(c, 'Match the glass to bind them.', 400, 245, { size: 21, weight: 700, align: 'center' });
     },
   };
 }
 
-const LEGEND: Array<[GemType, string, string]> = [
-  ['ember', 'Ember, Tide, Leaf, Dusk', 'fill your inkpots for spells'],
-  ['skull', 'Skulls', 'wound your foe'],
-  ['florin', 'Florins', 'pay the merchants'],
-  ['blot', 'Ink blots', 'clear them with a match beside'],
+const LEGEND: Array<[GemType, string]> = [
+  ['ember', 'Colours feed spells'],
+  ['skull', 'Skulls hurt'],
+  ['florin', 'Florins pay'],
+  ['blot', 'Ink: match beside'],
 ];
 
 const RULES: Array<[Special, string, string]> = [
-  ['row', 'Four in a line', 'Move again. Leaves a pane that clears its row or column.'],
-  ['burst', 'An L or T of five', 'Move again. Leaves a pane that bursts its neighbours.'],
-  ['rose', 'Five in a line', 'Move again. Leaves a rose that clears one colour.'],
+  ['row', 'Four in a line', 'Clears a line later.'],
+  ['burst', 'An L or a T', 'Bursts later.'],
+  ['rose', 'Five in a line', 'Clears a colour.'],
 ];
 
-export function howtoScreen(actions: Actions): Screen {
+export function howtoScreen(actions: Actions, touch: boolean): Screen {
   const back = () => actions.go('title');
   return {
-    widgets: [button('back', 320, 522, 160, 42, 'Back', back)],
+    widgets: [button('back', 310, 514, 180, 50, 'Back', back)],
     initial: 'back',
     back,
     draw(c) {
       surround(c);
-      leaf(c, 30, 24, 740, 556, 47);
-      title(c, 'HOW TO PLAY', 400, 62, 28);
-      centred(c, 'Take turns on one window: swap two neighbours to line up three or more.', 400, 104, 690, 15, INK);
-      LEGEND.forEach(([type, name, what], i) => {
-        const y = 134 + i * 58;
+      leaf(c, 30, 20, 740, 562, 47);
+      title(c, 'HOW TO PLAY', 400, 60, 32);
+      centred(c, 'Swap neighbours to line up three.', 400, 104, 690, 22, INK);
+      LEGEND.forEach(([type, name], i) => {
+        const y = 132 + i * 58;
         if (i === 0) {
-          (['ember', 'tide', 'leaf', 'dusk'] as const).forEach((color, k) => c.drawImage(gemSprite(color).canvas, 56 + (k % 2) * 25, y - 2 + Math.floor(k / 2) * 25, 26, 26));
+          (['ember', 'tide', 'leaf', 'dusk'] as const).forEach((color, k) => c.drawImage(gemSprite(color).canvas, 66 + (k % 2) * 24, y - 2 + Math.floor(k / 2) * 24, 26, 26));
         } else {
-          c.drawImage(gemSprite(type).canvas, 58, y, 46, 46);
+          c.drawImage(gemSprite(type).canvas, 68, y, 48, 48);
         }
-        text(c, name, 112, y + 20, { size: 14, weight: 800 });
-        text(c, what, 112, y + 38, { size: 13, weight: 500, color: INK_SOFT });
+        text(c, name, 126, y + 32, { size: 21, weight: 800 });
       });
       RULES.forEach(([special, name, what], i) => {
-        const y = 134 + i * 70;
-        c.drawImage(gemSprite('tide').canvas, 396, y, 46, 46);
-        c.drawImage(specialSprite(special).canvas, 396, y, 46, 46);
-        text(c, name, 454, y + 16, { size: 14, weight: 800 });
-        paragraph(c, what, 454, y + 34, 290, { size: 13, weight: 500, color: INK_SOFT }, 16);
+        const y = 132 + i * 74;
+        c.drawImage(gemSprite('tide').canvas, 412, y, 50, 50);
+        c.drawImage(specialSprite(special).canvas, 412, y, 50, 50);
+        text(c, name, 474, y + 20, { size: 21, weight: 800 });
+        text(c, what, 474, y + 46, { size: 20, weight: 500, color: INK_SOFT });
       });
+      text(c, 'All three also move again.', 412, 368, { size: 20, weight: 700, color: VERMILION });
       c.fillStyle = 'rgba(120,80,30,0.35)';
-      c.fillRect(70, 376, 660, 2);
+      c.fillRect(70, 384, 660, 2);
       const notes: Array<[string, string]> = [
-        ['Spells', 'One each turn. A quick spell keeps your swap; one marked with an hourglass ends it.'],
-        ['Intent', 'The beast shows what it hunts and what it is brewing. Harm it enough to break a chant.'],
-        ['Candles', 'Fall in battle and a candle goes out. Lose them all and the book closes.'],
-        ['Controls', 'Drag, or tap two gems. Keys: arrows and Space, 1 to 4 cast, X puts a spell back.'],
+        ['Spells', 'One a turn. An hourglass ends your turn.'],
+        ['Chants', 'Hit hard enough to break them.'],
+        ['Candles', 'Each fall costs one. Lose all: the end.'],
+        ['Controls', touch ? 'Tap two gems, or drag. Tap spell cards.' : 'Click or drag. Arrows, Space, 1 to 4.'],
       ];
       notes.forEach(([name, what], i) => {
-        const y = 402 + i * 30;
-        text(c, name, 70, y, { size: 14, weight: 800, color: VERMILION });
-        text(c, what, 150, y, { size: 13, weight: 600, maxWidth: 590 });
+        const y = 414 + i * 28;
+        text(c, name, 70, y, { size: 20, weight: 800, color: VERMILION });
+        text(c, what, 178, y, { size: 20, weight: 600, maxWidth: 560 });
       });
     },
   };
@@ -186,19 +179,17 @@ export function setupScreen(model: Model, actions: Actions): Screen {
     const x = 34 + i * 250;
     const chosen = model.classId === id;
     widgets.push(
-      card(`class:${id}`, x, 70, 232, 364, () => actions.pickClass(id), c => {
-        miniature(c, id, x + 40, 80, 152, 156, chosen ? 'attack' : 'calm');
-        heading(c, klass.name, x + 116, 253, 19, chosen ? 'red' : 'ink', 210);
-        text(c, `${klass.hp} health`, x + 104, 282, { size: 13, mono: true, align: 'right' });
-        klass.colors.forEach((color, k) => c.drawImage(gemSprite(color).canvas, x + 118 + k * 28, 266, 24, 24));
-        let y = paragraph(c, klass.plan, x + 116, 309, 208, { size: 14, weight: 800, align: 'center' }, 17);
-        y = paragraph(c, klass.passive, x + 116, y + 3, 208, { size: 13, weight: 500, color: INK_SOFT, align: 'center' }, 16);
-        const names = klass.starting.map(spell => SPELLS[spell].name).join(', ');
-        paragraph(c, names, x + 116, Math.max(y + 6, 386), 210, { size: 13, weight: 600, align: 'center' }, 15);
+      card(`class:${id}`, x, 68, 232, 366, () => actions.pickClass(id), c => {
+        miniature(c, id, x + 40, 78, 152, 156, chosen ? 'attack' : 'calm');
+        heading(c, klass.name, x + 116, 254, 24, chosen ? 'red' : 'ink', 212);
+        text(c, `${klass.hp} HP`, x + 112, 291, { size: 21, mono: true, align: 'right' });
+        klass.colors.forEach((color, k) => c.drawImage(gemSprite(color).canvas, x + 126 + k * 32, 271, 28, 28));
+        const y = paragraph(c, klass.plan, x + 116, 326, 214, { size: 21, weight: 800, align: 'center' }, 24);
+        paragraph(c, klass.passive, x + 116, y + 10, 214, { size: 20, weight: 500, color: INK_SOFT, align: 'center' }, 23);
         if (chosen) {
           c.strokeStyle = VERMILION;
           c.lineWidth = 3.5;
-          c.strokeRect(x + 4, 74, 224, 356);
+          c.strokeRect(x + 4, 72, 224, 358);
           icon(c, 'crown', x + 22, 92, 24, '#b07a14');
         }
       })
@@ -209,21 +200,21 @@ export function setupScreen(model: Model, actions: Actions): Screen {
     const x = 34 + i * 250;
     const chosen = model.difficulty === id;
     widgets.push(
-      card(`difficulty:${id}`, x, 448, 232, 62, () => actions.pickDifficulty(id), c => {
-        text(c, def.name, x + 116, 474, { size: 17, weight: 800, align: 'center', color: chosen ? VERMILION : INK });
-        text(c, def.text, x + 116, 496, { size: 13, weight: 500, align: 'center', color: INK_SOFT, maxWidth: 214 });
+      card(`difficulty:${id}`, x, 444, 232, 70, () => actions.pickDifficulty(id), c => {
+        text(c, def.name, x + 116, 474, { size: 22, weight: 800, align: 'center', color: chosen ? VERMILION : INK });
+        text(c, def.text, x + 116, 501, { size: 20, weight: 500, align: 'center', color: INK_SOFT });
         if (chosen) {
           c.strokeStyle = VERMILION;
           c.lineWidth = 3.5;
-          c.strokeRect(x + 4, 452, 224, 54);
-          icon(c, 'crown', x + 20, 468, 18, '#b07a14');
+          c.strokeRect(x + 4, 448, 224, 62);
+          icon(c, 'crown', x + 24, 466, 20, '#b07a14');
         }
       })
     );
   });
   const back = () => actions.go('title');
-  widgets.push(button('back', 34, 532, 130, 48, 'Back', back));
-  widgets.push(button('begin', 270, 528, 260, 56, 'Open the book', actions.begin, { size: 20 }));
+  widgets.push(button('back', 34, 528, 140, 54, 'Back', back));
+  widgets.push(button('begin', 258, 524, 284, 62, 'Open the book', actions.begin, { size: 23 }));
   return {
     widgets,
     initial: 'begin',
@@ -232,8 +223,7 @@ export function setupScreen(model: Model, actions: Actions): Screen {
       surround(c);
       c.fillStyle = 'rgba(10,6,20,0.85)';
       c.fillRect(0, 8, 800, 52);
-      heading(c, 'CHOOSE YOUR CALLING', 400, 34, 28, 'gold', 600);
-      c.fillStyle = INK;
+      heading(c, 'CHOOSE YOUR CALLING', 400, 34, 30, 'gold', 620);
     },
   };
 }

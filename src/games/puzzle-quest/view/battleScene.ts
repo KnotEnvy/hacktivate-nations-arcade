@@ -22,7 +22,7 @@ import { ALARM, GEM_COLORS, GOLD_LIGHT, INK, VERMILION } from '../render/theme';
 import type { Widget } from '../ui/widgets';
 import { BOARD_PX, BOARD_X, BOARD_Y, BoardView, CELL, cellAt, cellX, cellY } from './boardView';
 import { Fx } from './fx';
-import { LEFT, RIGHT, enemyPanel, heroPanel, manaSpot, ribbon, spellCard, type Shown } from './panels';
+import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, relicSpot, ribbon, spellCard, type Shown } from './panels';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -42,6 +42,7 @@ export interface BattleContext {
   elite: boolean;
   /** A first-time player: walk them through it by doing. */
   teach: boolean;
+  touch: boolean;
 }
 
 const HEAVY_EVENTS: Partial<Record<BattleEvent['k'], number>> = {
@@ -125,6 +126,8 @@ export class BattleScene {
   private teachStep: number;
   private time = 0;
   private relicTip: number | null = null;
+  /** Touch screens get touch wording and no key numbers. */
+  private touch: boolean;
 
   constructor(
     private readonly state: BattleState,
@@ -137,26 +140,27 @@ export class BattleScene {
     this.florins = context.florins + state.stats.florins;
     this.candlesShown = context.candles;
     this.teachStep = context.teach ? 0 : 9;
+    this.touch = context.touch;
     // A battle resumed mid-way needs no introduction.
     if (state.round > 1 || state.turn === 'enemy') this.speech = 0;
     this.spellWidgets = state.loadout.map((spellId, i) => ({
       id: `spell:${i}`,
-      x: BOARD_X - 12 + i * 111,
-      y: 490,
-      w: 107,
-      h: 108,
+      x: cardX(i),
+      y: CARD.y,
+      w: CARD.w,
+      h: CARD.h,
       enabled: true,
       press: () => this.pressSpell(i),
       draw: (c: Ctx, focused: boolean) =>
         spellCard(
           c,
-          BOARD_X - 12 + i * 111,
-          490,
-          107,
-          108,
+          cardX(i),
+          CARD.y,
+          CARD.w,
+          CARD.h,
           {
             spellId,
-            key: i + 1,
+            key: this.touch ? null : i + 1,
             cost: costOf(state, 'player', spellId),
             mana: this.shown.player.mana,
             usable: canAfford(state, 'player', spellId) && state.player.status.gag === 0 && !(state.turn === 'player' && state.spellCast),
@@ -201,7 +205,7 @@ export class BattleScene {
     if (!events) {
       this.board.swap(a, b, true);
       this.host.sfx('deny');
-      this.announce('No line there', 'A swap must make three in a row.', 0.9, true);
+      this.announce('No line there', 'Make three in a row.', 0.9, true);
       return;
     }
     this.rush = 1;
@@ -236,8 +240,8 @@ export class BattleScene {
     }
     if (!canCast(this.state, 'player', id)) {
       this.host.sfx('deny');
-      const why = this.state.player.status.gag > 0 ? 'You are gagged.' : this.state.spellCast ? 'One spell each turn.' : 'Match its colours to fill the inkpot.';
-      this.announce(`${spell.name} is not ready`, why, 1.1, true);
+      const why = this.state.player.status.gag > 0 ? 'You are gagged' : this.state.spellCast ? 'One spell each turn' : 'Not enough mana yet';
+      this.announce(why, '', 1.1, true);
       return;
     }
     if (spell.target === 'none') {
@@ -267,6 +271,7 @@ export class BattleScene {
   }
 
   private readInput(input: PressTracker): void {
+    this.touch ||= input.isTouch();
     const p = input.pointerPosition();
     const over = cellAt(p.x, p.y);
     if (!input.isTouch()) {
@@ -337,10 +342,11 @@ export class BattleScene {
   }
 
   private relicAt(x: number, y: number): number | null {
-    const col = Math.floor((x - (LEFT.x + 8)) / 39);
-    const row = Math.floor((y - 368) / 36);
-    const i = row * 4 + col;
-    return col >= 0 && col < 4 && row >= 0 && i < this.state.relics.length ? i : null;
+    const count = Math.min(this.state.relics.length, RELICS_SHOWN);
+    for (let i = 0; i < count; i++) {
+      if (Math.hypot(x - relicSpot(i).x, y - relicSpot(i).y) <= 18) return i;
+    }
+    return null;
   }
 
   update(dt: number, input: PressTracker): void {
@@ -469,13 +475,13 @@ export class BattleScene {
           const y = cellY(index);
           fx.shatter(x, y, GEM_COLORS[gem.type].main);
           if (gem.type === 'skull') {
-            const to = ev.side === 'player' ? { x: RIGHT.x + 80, y: 275 } : { x: LEFT.x + 84, y: 217 };
+            const to = ev.side === 'player' ? { x: RIGHT.x + 86, y: 226 } : { x: LEFT.x + 86, y: 216 };
             fx.stream(x, y, to.x, to.y, '#fff1c4');
           } else if (gem.type !== 'blot' && gem.type !== 'florin') {
-            const to = ev.side === 'player' ? manaSpot(gem.type as Color) : { x: RIGHT.x + 80, y: 420 };
+            const to = ev.side === 'player' ? manaSpot(gem.type as Color) : { x: RIGHT.x + 86, y: 340 };
             fx.stream(x, y, to.x, to.y, GEM_COLORS[gem.type].lit);
           } else if (gem.type === 'florin' && ev.side === 'player') {
-            fx.stream(x, y, LEFT.x + 22, 566, '#f0b429');
+            fx.stream(x, y, LEFT.x + 20, 460, '#f0b429');
           }
         }
         return 1;
@@ -488,15 +494,15 @@ export class BattleScene {
       case 'reshuffle':
         this.board.reshuffle(ev.cells);
         host.sfx('page');
-        this.announce('No moves left', 'The glass is set anew.', 1.2);
+        this.announce('No moves: new glass', '', 1.2);
         break;
       case 'damage': {
         const s = this.shown[ev.side];
         s.hp = ev.hp;
         s.ward = ev.ward;
-        const at = ev.side === 'enemy' ? { x: RIGHT.x + 84, y: 190 } : { x: LEFT.x + 84, y: 150 };
+        const at = ev.side === 'enemy' ? { x: RIGHT.x + 86, y: 140 } : { x: LEFT.x + 86, y: 130 };
         const through = ev.amount - ev.absorbed;
-        if (ev.absorbed) fx.float(at.x, at.y - 26, `ward -${ev.absorbed}`, '#a8c8ff', 16);
+        if (ev.absorbed) fx.float(at.x, at.y - 30, `ward -${ev.absorbed}`, '#a8c8ff', 20);
         if (through > 0) {
           fx.float(at.x, at.y, `-${through}`, ev.source === 'venom' ? '#9be36a' : ev.source === 'scorch' ? '#ffb057' : ALARM, through >= 9 ? 30 : 23);
           fx.splat(at.x, at.y, ev.source === 'venom' ? '#3f8f3a' : '#7a1408', 6 + Math.min(10, through));
@@ -517,12 +523,12 @@ export class BattleScene {
       }
       case 'heal':
         this.shown[ev.side].hp = ev.hp;
-        fx.float(ev.side === 'enemy' ? RIGHT.x + 84 : LEFT.x + 84, 176, `+${ev.amount}`, '#8ff0a8');
+        fx.float(ev.side === 'enemy' ? RIGHT.x + 86 : LEFT.x + 86, 150, `+${ev.amount}`, '#8ff0a8', 22);
         host.sfx('heal');
         return 0;
       case 'ward':
         this.shown[ev.side].ward = ev.ward;
-        fx.float(ev.side === 'enemy' ? RIGHT.x + 84 : LEFT.x + 84, 210, `ward +${ev.amount}`, '#a8c8ff', 16);
+        fx.float(ev.side === 'enemy' ? RIGHT.x + 86 : LEFT.x + 86, 180, `ward +${ev.amount}`, '#a8c8ff', 20);
         host.sfx('ward');
         return 0;
       case 'mana':
@@ -544,7 +550,7 @@ export class BattleScene {
       }
       case 'charge':
         host.sfx('charge');
-        this.announce(`${enemy.name} begins ${SPELLS[ev.spellId].name}!`, `Deal ${ev.need} harm before it moves again to break it.`, 2.2, true);
+        this.announce(`${SPELLS[ev.spellId].name} is coming!`, `Deal ${ev.need} harm to stop it.`, 2.2, true);
         this.enemyPose.attack = 0.8;
         break;
       case 'chargeHit':
@@ -588,7 +594,7 @@ export class BattleScene {
           host.sfx('victory');
           fx.gild(RIGHT.x + 84, 160, 50);
           fx.splat(RIGHT.x + 84, 170, '#131f47', 18);
-          this.announce(`${enemy.name} is bound back into the page`, '', 2.5);
+          this.announce(`${enemy.name} is bound!`, '', 2.5);
         } else {
           host.sfx('defeat');
           this.announce('Your candle gutters out', '', 2.5, true);
@@ -601,20 +607,21 @@ export class BattleScene {
   private ribbonText(): { title: string; detail: string; warn: boolean } {
     if (this.notice) return this.notice;
     const enemy = ENEMY_BY_ID[this.state.enemyId];
+    const touch = this.touch;
     if (this.aiming) {
       const spell = SPELLS[this.aiming];
       const what = spell.target === 'row' ? 'a row' : spell.target === 'column' ? 'a column' : 'a gem';
-      return { title: `${spell.name}: choose ${what}`, detail: 'Press X or its card again to put it back.', warn: false };
+      return { title: `${spell.name}: pick ${what}`, detail: touch ? 'Tap its card to cancel.' : 'Press X to cancel.', warn: false };
     }
-    if (this.turnShown === 'enemy') return { title: `${enemy.name} considers…`, detail: '', warn: true };
-    if (this.teachStep === 0) return { title: 'Swap two gems to line up three', detail: 'Tap one then its neighbour, or drag. The glowing pair works.', warn: false };
-    if (this.teachStep === 1) return { title: 'Skulls wound. Colours fill your inkpots.', detail: 'Line up four or more to move again.', warn: false };
+    if (this.turnShown === 'enemy') return { title: `${enemy.name} thinks…`, detail: '', warn: true };
+    if (this.teachStep === 0) return { title: 'Swap gems to line up three', detail: touch ? 'Tap two, or drag.' : 'Click two, or drag.', warn: false };
+    if (this.teachStep === 1) return { title: 'Skulls hurt. Colours feed spells.', detail: 'Four in a line: move again.', warn: false };
     if (this.teachStep === 2 && this.state.loadout.some(id => canCast(this.state, 'player', id))) {
-      return { title: 'A spell is ready below', detail: 'Press its number or tap its card. You still get your swap.', warn: false };
+      return { title: 'A spell is ready!', detail: touch ? 'Tap its card below.' : 'Press its number.', warn: false };
     }
     if (this.state.charge) {
       const c = this.state.charge;
-      return { title: 'Your turn: strike now!', detail: `${c.need - c.broken} more harm breaks ${SPELLS[c.spellId].name}.`, warn: true };
+      return { title: 'Your turn: strike now!', detail: `${c.need - c.broken} more harm stops it.`, warn: true };
     }
     return { title: 'Your turn', detail: '', warn: false };
   }
@@ -781,10 +788,10 @@ export class BattleScene {
     this.fx.draw(c);
     if (this.relicTip !== null) {
       const relic = RELIC_BY_ID[s.relics[this.relicTip]];
-      const y = 368 + Math.floor(this.relicTip / 4) * 36;
-      plaque(c, 60, y - 84, 220, 78, false);
-      text(c, relic.name, 70, y - 62, { size: 14, weight: 800 });
-      paragraph(c, relic.text, 70, y - 43, 200, { size: 13, weight: 500 }, 16);
+      const y = relicSpot(this.relicTip).y;
+      plaque(c, 40, y - 124, 290, 100, false);
+      text(c, relic.name, 52, y - 96, { size: 20, weight: 800, maxWidth: 266 });
+      paragraph(c, relic.text, 52, y - 70, 266, { size: 20, weight: 500 }, 23);
     }
   }
 }

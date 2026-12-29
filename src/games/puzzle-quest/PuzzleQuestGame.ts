@@ -97,6 +97,12 @@ export class PuzzleQuestGame extends BaseGame {
   private turnFade = 0;
   private clock = 0;
   private metrics = emptyMetrics();
+  private readonly coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches === true;
+
+  /** Whether to word things for a finger. */
+  private get touch(): boolean {
+    return this.coarse || this.input.isTouch();
+  }
 
   private readonly actions: Actions = {
     go: to => this.go(to),
@@ -317,7 +323,7 @@ export class PuzzleQuestGame extends BaseGame {
 
     let screen: Screen;
     let key: string = this.menu;
-    if (this.menu === 'howto') screen = howtoScreen(this.actions);
+    if (this.menu === 'howto') screen = howtoScreen(this.actions, this.touch);
     else if (this.menu === 'setup') screen = setupScreen(this.setupModel(), this.actions);
     else if (this.menu === 'spellbook' && run) screen = spellbookScreen(run, this.actions);
     else if (this.menu === 'campaign' && run) {
@@ -339,7 +345,7 @@ export class PuzzleQuestGame extends BaseGame {
   }
 
   private setupModel() {
-    return { run: this.data.run, meta: this.data.meta, classId: this.draft.classId, difficulty: this.draft.difficulty, confirmNew: this.confirmNew };
+    return { run: this.data.run, meta: this.data.meta, classId: this.draft.classId, difficulty: this.draft.difficulty, confirmNew: this.confirmNew, touch: this.touch };
   }
 
   private campaignScreen(run: Run): Screen {
@@ -363,7 +369,7 @@ export class PuzzleQuestGame extends BaseGame {
       case 'over':
         return overScreen(run, this.setupModel(), actions);
       default:
-        return run.endless === null ? mapScreen(run, actions) : endlessScreen(run, this.setupModel(), actions);
+        return run.endless === null ? mapScreen(run, actions, this.touch) : endlessScreen(run, this.setupModel(), actions);
     }
   }
 
@@ -372,7 +378,7 @@ export class PuzzleQuestGame extends BaseGame {
     const node = run.at === null || run.endless !== null ? undefined : nodeById(run, run.at);
     this.battle = new BattleScene(
       state,
-      { florins: run.florins, candles: run.endless === null ? run.candles : null, elite: node?.kind === 'elite', teach: !this.data.meta.taught },
+      { florins: run.florins, candles: run.endless === null ? run.candles : null, elite: node?.kind === 'elite', teach: !this.data.meta.taught, touch: this.touch },
       {
         sfx: (name, rate, volume) => this.sound(name, rate, volume),
         persist: () => this.persist(),

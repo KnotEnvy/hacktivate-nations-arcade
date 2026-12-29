@@ -20,6 +20,7 @@ export interface Model {
   difficulty: Difficulty;
   /** "New campaign" was pressed once while one is in progress. */
   confirmNew: boolean;
+  touch: boolean;
 }
 
 export interface Actions {
@@ -172,11 +173,11 @@ export function button(
     press,
     draw(c, focused) {
       plaque(c, x, y, w, h, focused, enabled);
-      const size = look.size ?? 16;
+      const size = look.size ?? 21;
       const color = enabled ? INK : '#4d4230';
       if (look.detail) {
-        text(c, label, x + w / 2, y + h / 2 - 3, { size, weight: 800, align: 'center', color, maxWidth: w - 14 });
-        text(c, look.detail, x + w / 2, y + h / 2 + 15, { size: 13, weight: 500, align: 'center', color: enabled ? INK_SOFT : color, maxWidth: w - 14 });
+        text(c, label, x + w / 2, y + h / 2 - 4, { size, weight: 800, align: 'center', color, maxWidth: w - 14 });
+        text(c, look.detail, x + w / 2, y + h / 2 + 20, { size: 20, weight: 500, align: 'center', color: enabled ? INK_SOFT : color, maxWidth: w - 14 });
       } else {
         text(c, label, x + w / 2, y + h / 2 + size * 0.36, { size, weight: 800, align: 'center', color, maxWidth: w - 14 });
       }
@@ -218,6 +219,6 @@ export function title(c: Ctx, value: string, cx: number, y: number, size = 28, m
   heading(c, value, cx, y, size, 'red', maxWidth);
 }
 
-export function centred(c: Ctx, value: string, cx: number, y: number, width: number, size = 15, color: string = INK_SOFT): number {
-  return paragraph(c, value, cx, y, width, { size, weight: 600, align: 'center', color }, size * 1.35);
+export function centred(c: Ctx, value: string, cx: number, y: number, width: number, size = 20, color: string = INK_SOFT): number {
+  return paragraph(c, value, cx, y, width, { size, weight: 600, align: 'center', color }, size * 1.25);
 }

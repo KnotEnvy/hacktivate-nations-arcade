@@ -16,7 +16,7 @@ const PLAYER: SpellDef[] = [
     cost: { dusk: 8 },
     quick: true,
     target: 'none',
-    text: 'Paint 5 gems into skulls.',
+    text: 'Make 5 skulls.',
   },
   {
     id: 'scorching-rubric',
@@ -24,7 +24,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 8, dusk: 4 },
     quick: true,
     target: 'none',
-    text: 'Scorch 5: burns 5, 4, 3…',
+    text: 'Burn: 5, 4, 3…',
   },
   {
     id: 'fevered-hand',
@@ -32,7 +32,7 @@ const PLAYER: SpellDef[] = [
     cost: { dusk: 9 },
     quick: true,
     target: 'none',
-    text: 'Your skull matches +3 for 3 turns.',
+    text: '+3 skull damage, 3 turns.',
   },
   {
     id: 'strikethrough',
@@ -40,7 +40,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 9 },
     quick: true,
     target: 'row',
-    text: 'Shatter a row. +3 damage.',
+    text: 'Break a row. +3 damage.',
   },
   {
     id: 'final-flourish',
@@ -48,7 +48,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 14, dusk: 11 },
     quick: false,
     target: 'none',
-    text: 'Deal 16. 24 if it is below half.',
+    text: '16 damage; 24 if under half.',
   },
   {
     id: 'oak-gall',
@@ -56,7 +56,7 @@ const PLAYER: SpellDef[] = [
     cost: { dusk: 13 },
     quick: true,
     target: 'none',
-    text: 'Sour 5 of each enemy colour.',
+    text: 'Enemy loses 5 of each mana.',
   },
   {
     id: 'cinder-script',
@@ -64,7 +64,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 7 },
     quick: true,
     target: 'none',
-    text: 'Every Tide gem becomes Ember.',
+    text: 'All Tide becomes Ember.',
   },
   // Glazier
   {
@@ -73,7 +73,7 @@ const PLAYER: SpellDef[] = [
     cost: { tide: 9 },
     quick: true,
     target: 'none',
-    text: 'Raise 6 ward.',
+    text: 'Gain 6 ward.',
   },
   {
     id: 'glass-cutter',
@@ -81,7 +81,7 @@ const PLAYER: SpellDef[] = [
     cost: { tide: 8 },
     quick: true,
     target: 'column',
-    text: 'Shatter a column. +6 damage.',
+    text: 'Break a column. +6 damage.',
   },
   {
     id: 'kiln-kiss',
@@ -89,7 +89,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 9 },
     quick: true,
     target: 'cell',
-    text: 'Fire a gem into a bursting pane.',
+    text: 'Fire one gem into a burst pane.',
   },
   {
     id: 'stain',
@@ -97,7 +97,7 @@ const PLAYER: SpellDef[] = [
     cost: { tide: 11, ember: 9 },
     quick: true,
     target: 'cell',
-    text: 'The gems beside one turn its colour.',
+    text: 'Dye the gems beside one.',
   },
   {
     id: 'rose-shatter',
@@ -105,7 +105,7 @@ const PLAYER: SpellDef[] = [
     cost: { tide: 13, ember: 11 },
     quick: false,
     target: 'color',
-    text: 'Shatter a kind. 1 damage per gem.',
+    text: 'Break one kind; 1 damage each.',
   },
   {
     id: 'mend-lead',
@@ -113,7 +113,7 @@ const PLAYER: SpellDef[] = [
     cost: { tide: 11 },
     quick: true,
     target: 'none',
-    text: 'Restore 12 health.',
+    text: 'Heal 12.',
   },
   {
     id: 'falling-pane',
@@ -121,7 +121,7 @@ const PLAYER: SpellDef[] = [
     cost: { ember: 8 },
     quick: true,
     target: 'none',
-    text: 'Damage = 9 + half your ward.',
+    text: '9 damage plus half your ward.',
   },
   {
     id: 'lancet-light',
@@ -129,7 +129,7 @@ const PLAYER: SpellDef[] = [
     cost: { tide: 9, ember: 8 },
     quick: true,
     target: 'none',
-    text: '4 gems become line-breaking panes.',
+    text: '4 gems become line breakers.',
   },
   // Apiarist
   {
@@ -138,7 +138,7 @@ const PLAYER: SpellDef[] = [
     cost: { leaf: 7 },
     quick: true,
     target: 'none',
-    text: 'Venom 3. It slips past ward.',
+    text: 'Venom 3. Pierces ward.',
   },
   {
     id: 'honey-salve',
@@ -146,7 +146,7 @@ const PLAYER: SpellDef[] = [
     cost: { leaf: 11 },
     quick: true,
     target: 'none',
-    text: 'Restore 12. Washes off burns.',
+    text: 'Heal 12 and end burns.',
   },
   {
     id: 'swarm',
@@ -154,7 +154,7 @@ const PLAYER: SpellDef[] = [
     cost: { leaf: 7, dusk: 4 },
     quick: true,
     target: 'none',
-    text: '4 stings of 2, through ward.',
+    text: '8 damage that pierces ward.',
   },
   {
     id: 'smoke-hive',
@@ -170,7 +170,7 @@ const PLAYER: SpellDef[] = [
     cost: { leaf: 11 },
     quick: true,
     target: 'none',
-    text: '4 gems blossom into Leaf.',
+    text: '4 gems become Leaf.',
   },
   {
     id: 'drowsy-nectar',
@@ -178,7 +178,7 @@ const PLAYER: SpellDef[] = [
     cost: { dusk: 15 },
     quick: true,
     target: 'none',
-    text: 'The enemy sleeps through a turn.',
+    text: 'Enemy skips a turn.',
   },
   {
     id: 'wax-seal',
@@ -186,7 +186,7 @@ const PLAYER: SpellDef[] = [
     cost: { dusk: 11 },
     quick: true,
     target: 'none',
-    text: 'Up to 5 skulls become Leaf.',
+    text: '5 skulls become Leaf.',
   },
   {
     id: 'queens-wrath',
@@ -194,38 +194,38 @@ const PLAYER: SpellDef[] = [
     cost: { leaf: 10, dusk: 9 },
     quick: false,
     target: 'none',
-    text: 'Deal 6 + 3 for each Venom.',
+    text: '6 damage, +3 per Venom.',
   },
 ];
 
 const ENEMY: SpellDef[] = [
   { id: 'shell', name: 'Into the Shell', cost: { leaf: 6 }, quick: false, target: 'none', text: 'Ward 8.' },
-  { id: 'hunting-call', name: 'Hunting Call', cost: { ember: 6 }, quick: true, target: 'none', text: '3 gems become skulls.' },
-  { id: 'paw-swipe', name: 'Paw Swipe', cost: { dusk: 5 }, quick: true, target: 'none', text: 'Steals 5 of your fullest colour.' },
-  { id: 'discord', name: 'Discordant Drone', cost: { tide: 6 }, quick: true, target: 'none', text: 'Muddles 9 gems.' },
-  { id: 'anoint', name: 'Anoint', cost: { tide: 7 }, quick: false, target: 'none', text: 'Ward 6 and heals 3.' },
+  { id: 'hunting-call', name: 'Hunting Call', cost: { ember: 6 }, quick: true, target: 'none', text: 'Makes 3 skulls.' },
+  { id: 'paw-swipe', name: 'Paw Swipe', cost: { dusk: 5 }, quick: true, target: 'none', text: 'Steals 5 mana.' },
+  { id: 'discord', name: 'Discordant Drone', cost: { tide: 6 }, quick: true, target: 'none', text: 'Jumbles 9 gems.' },
+  { id: 'anoint', name: 'Anoint', cost: { tide: 7 }, quick: false, target: 'none', text: 'Ward 6, heal 3.' },
   { id: 'slow-crusade', name: 'Slow Crusade', cost: { leaf: 10 }, quick: true, target: 'none', text: '13 damage.', charge: 8 },
   { id: 'burning-dung', name: 'Burning Dung', cost: { ember: 7 }, quick: false, target: 'none', text: 'Scorch 3.' },
-  { id: 'twin-fang', name: 'Twin Fang', cost: { leaf: 6 }, quick: false, target: 'none', text: '4 damage and Venom 2.' },
-  { id: 'crowing-hex', name: 'Crowing Hex', cost: { dusk: 7 }, quick: false, target: 'none', text: 'Gags your spells 2 turns. 4 damage.' },
+  { id: 'twin-fang', name: 'Twin Fang', cost: { leaf: 6 }, quick: false, target: 'none', text: '4 damage, Venom 2.' },
+  { id: 'crowing-hex', name: 'Crowing Hex', cost: { dusk: 7 }, quick: false, target: 'none', text: '4 damage, gags you.' },
   { id: 'talon-dive', name: 'Talon Dive', cost: { ember: 8 }, quick: true, target: 'none', text: '16 damage.', charge: 9 },
-  { id: 'stone-gaze', name: 'Stone Gaze', cost: { leaf: 7 }, quick: true, target: 'none', text: 'Turns 5 gems to stone-black ink.' },
-  { id: 'regents-glare', name: 'Regent’s Glare', cost: { dusk: 10 }, quick: true, target: 'none', text: '15 damage and gag.', charge: 12 },
-  { id: 'great-foot', name: 'Great Foot', cost: { leaf: 7 }, quick: false, target: 'none', text: 'Stamps a column flat and reaps it.' },
-  { id: 'undertow', name: 'Undertow Song', cost: { tide: 8 }, quick: false, target: 'none', text: 'Drains 4 of each colour; heals.' },
-  { id: 'ink-cloud', name: 'Ink Cloud', cost: { tide: 6 }, quick: true, target: 'none', text: 'Spills ink on 6 gems.' },
+  { id: 'stone-gaze', name: 'Stone Gaze', cost: { leaf: 7 }, quick: true, target: 'none', text: 'Inks 5 gems.' },
+  { id: 'regents-glare', name: 'Regent’s Glare', cost: { dusk: 10 }, quick: true, target: 'none', text: '15 damage, gags.', charge: 12 },
+  { id: 'great-foot', name: 'Great Foot', cost: { leaf: 7 }, quick: false, target: 'none', text: 'Stamps a column.' },
+  { id: 'undertow', name: 'Undertow Song', cost: { tide: 8 }, quick: false, target: 'none', text: 'Drains and heals.' },
+  { id: 'ink-cloud', name: 'Ink Cloud', cost: { tide: 6 }, quick: true, target: 'none', text: 'Inks 6 gems.' },
   { id: 'brine-blessing', name: 'Brine Blessing', cost: { tide: 9 }, quick: true, target: 'none', text: 'Heals 22.', charge: 10 },
   { id: 'tail-lash', name: 'Tail Lash', cost: { ember: 7 }, quick: false, target: 'none', text: '9 damage.' },
-  { id: 'swallow-page', name: 'Swallow the Page', cost: { tide: 11 }, quick: true, target: 'none', text: 'Eats two rows. 12 damage.', charge: 14 },
-  { id: 'belly-bellow', name: 'Belly Bellow', cost: { ember: 7 }, quick: true, target: 'none', text: '4 gems become skulls.' },
+  { id: 'swallow-page', name: 'Devour Page', cost: { tide: 11 }, quick: true, target: 'none', text: 'Eats 2 rows. 12 damage.', charge: 14 },
+  { id: 'belly-bellow', name: 'Belly Bellow', cost: { ember: 7 }, quick: true, target: 'none', text: 'Makes 4 skulls.' },
   { id: 'stone-skin', name: 'Stone Skin', cost: { leaf: 8 }, quick: false, target: 'none', text: 'Ward 14.' },
-  { id: 'gutterspout', name: 'Gutterspout', cost: { tide: 6 }, quick: false, target: 'none', text: 'Damage = half its ward, +4.' },
-  { id: 'unwrite', name: 'Unwrite', cost: { dusk: 8 }, quick: false, target: 'none', text: 'Drains a colour and spills ink.' },
-  { id: 'cinder-canticle', name: 'Cinder Canticle', cost: { ember: 10 }, quick: true, target: 'none', text: 'Scorch 6.', charge: 11 },
+  { id: 'gutterspout', name: 'Gutterspout', cost: { tide: 6 }, quick: false, target: 'none', text: 'Half its ward, +4 damage.' },
+  { id: 'unwrite', name: 'Unwrite', cost: { dusk: 8 }, quick: false, target: 'none', text: 'Drains and inks.' },
+  { id: 'cinder-canticle', name: 'Ash Canticle', cost: { ember: 10 }, quick: true, target: 'none', text: 'Scorch 6.', charge: 11 },
   { id: 'ember-lick', name: 'Ember Lick', cost: { dusk: 6 }, quick: false, target: 'none', text: '8 damage.' },
-  { id: 'erasure', name: 'Erasure', cost: { dusk: 12 }, quick: true, target: 'none', text: 'Wipes your mana. 17 damage.', charge: 18 },
-  { id: 'blotfall', name: 'Blotfall', cost: { tide: 7 }, quick: true, target: 'none', text: 'Spills ink on 7 gems.' },
-  { id: 'rend', name: 'Rend', cost: { ember: 8 }, quick: false, target: 'none', text: '9 damage and Venom 3.' },
+  { id: 'erasure', name: 'Erasure', cost: { dusk: 12 }, quick: true, target: 'none', text: 'Takes mana. 17 damage.', charge: 18 },
+  { id: 'blotfall', name: 'Blotfall', cost: { tide: 7 }, quick: true, target: 'none', text: 'Inks 7 gems.' },
+  { id: 'rend', name: 'Rend', cost: { ember: 8 }, quick: false, target: 'none', text: '9 damage, Venom 3.' },
 ];
 
 export const SPELLS: Record<string, SpellDef> = Object.fromEntries(

@@ -224,7 +224,7 @@ export const ENEMIES: EnemyDef[] = [
     style: CUNNING,
     spells: ['cinder-canticle', 'ember-lick'],
     taunt: 'Sing with me. It only burns.',
-    tip: 'Break the Canticle before the burning begins.',
+    tip: 'Break the Ash Canticle before it burns.',
   },
   {
     id: 'blot',

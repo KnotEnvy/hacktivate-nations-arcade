@@ -32,88 +32,80 @@ const nodeSpot = (node: MapNode): { x: number; y: number } => ({
   y: node.kind === 'boss' ? 92 : 436 - node.layer * 68,
 });
 
+const RELICS_SHOWN = 12;
+
 /** The right-hand page shared by the map and the Endless Margin. */
 function travellerPage(run: Run, actions: Actions): { widgets: Widget[]; draw: (c: Ctx, time: number) => void; tip: (c: Ctx, focus: string) => void } {
   const x = 613;
-  const relicSpot = (i: number) => ({ x: x + 27 + (i % 5) * 33, y: 388 + Math.floor(i / 5) * 33 });
-  const widgets: Widget[] = run.relics.slice(0, 15).map((id, i) => {
+  const relicSpot = (i: number) => ({ x: x + 31 + (i % 4) * 40, y: 296 + Math.floor(i / 4) * 42 });
+  const widgets: Widget[] = run.relics.slice(0, RELICS_SHOWN).map((id, i) => {
     const at = relicSpot(i);
     return {
       id: `relic:${i}`,
-      x: at.x - 15,
-      y: at.y - 15,
-      w: 30,
-      h: 30,
+      x: at.x - 18,
+      y: at.y - 18,
+      w: 36,
+      h: 36,
       enabled: false,
       press: () => undefined,
       draw: (c: Ctx, focused: boolean) => {
-        relicMedal(c, id, at.x, at.y, focused ? 16 : 14);
+        relicMedal(c, id, at.x, at.y, focused ? 19 : 17);
       },
     };
   });
-  widgets.push(button('spellbook', x + 9, 494, 164, 42, 'Spellbook', () => actions.go('spellbook')));
-  widgets.push(button('close', x + 9, 544, 164, 40, 'Close the book', actions.closeBook, { size: 14 }));
+  widgets.push(button('spellbook', x + 9, 464, 164, 54, 'Spellbook', () => actions.go('spellbook')));
+  widgets.push(button('close', x + 9, 528, 164, 54, 'Close book', actions.closeBook));
   return {
     widgets,
     draw(c, time) {
       const klass = CLASSES[run.classId];
       page(c, x, 5, 182, 590, 31);
-      heading(c, klass.name, x + 91, 27, 17, 'red', 160);
-      miniature(c, run.classId, x + 15, 42, 152, 156);
+      heading(c, klass.name, x + 91, 28, 23, 'red', 166);
+      miniature(c, run.classId, x + 15, 46, 152, 150);
       healthBar(c, x + 17, 208, 148, { hp: run.hp, ghost: run.hp, maxHp: run.maxHp, ward: 0, mana: { ember: 0, tide: 0, leaf: 0, dusk: 0 }, status: { scorch: 0, venom: 0, gag: 0, daze: 0, fury: 0 } }, time);
-      icon(c, 'coin', x + 24, 246, 17, '#c98a14');
-      text(c, String(run.florins), x + 37, 252, { size: 16, mono: true });
-      icon(c, 'candle', x + 106, 245, 20, VERMILION);
-      text(c, `${run.candles} left`, x + 118, 252, { size: 13, mono: true });
-      run.loadout.forEach((id, i) => {
-        const y = 272 + i * 21;
-        text(c, SPELLS[id].name, x + 14, y + 4, { size: 13, weight: 700, maxWidth: 122 });
-        let at = x + 154;
-        for (const color of [...COLORS].reverse()) {
-          if (!SPELLS[id].cost[color]) continue;
-          c.drawImage(gemSprite(color).canvas, at, y - 9, 17, 17);
-          at -= 17;
-        }
-      });
-      text(c, run.relics.length ? 'Relics' : 'No relics yet', x + 91, 368, { size: 13, weight: 700, color: INK_SOFT, align: 'center' });
+      icon(c, 'coin', x + 28, 252, 22, '#c98a14');
+      text(c, String(run.florins), x + 44, 259, { size: 21, mono: true });
+      icon(c, 'candle', x + 118, 250, 26, VERMILION);
+      text(c, `x${run.candles}`, x + 133, 259, { size: 21, mono: true });
     },
     tip(c, focus) {
       if (!focus.startsWith('relic:')) return;
       const i = Number(focus.slice(6));
       const relic = RELIC_BY_ID[run.relics[i]];
       if (!relic) return;
-      plaque(c, 388, relicSpot(i).y - 40, 218, 80, false);
-      text(c, relic.name, 399, relicSpot(i).y - 18, { size: 14, weight: 800 });
-      paragraph(c, relic.text, 399, relicSpot(i).y + 1, 198, { size: 13, weight: 500 }, 16);
+      plaque(c, 320, relicSpot(i).y - 50, 286, 102, false);
+      text(c, relic.name, 332, relicSpot(i).y - 22, { size: 20, weight: 800, maxWidth: 264 });
+      paragraph(c, relic.text, 332, relicSpot(i).y + 6, 264, { size: 20, weight: 500 }, 23);
     },
   };
 }
 
-function preview(c: Ctx, run: Run, node: MapNode): void {
+function preview(c: Ctx, run: Run, node: MapNode, again: boolean): void {
   const kind = KIND[node.kind];
   const enemy = node.enemyId ? ENEMY_BY_ID[node.enemyId] : null;
-  plaque(c, 36, 482, 544, 96, false);
+  plaque(c, 36, 472, 544, 112, false);
   if (enemy) {
-    miniature(c, enemy.id, 46, 487, 80, 86);
-    text(c, node.kind === 'elite' ? `Gilded ${enemy.name}` : enemy.name, 138, 506, { size: 17, weight: 800 });
+    miniature(c, enemy.id, 44, 480, 82, 96);
     const hp = Math.round(enemy.hp * DIFFICULTIES[run.difficulty].enemyHp * nodeScale(node));
-    text(c, `${kind.label}, ${hp} health`, 138, 524, { size: 13, weight: 700, color: VERMILION });
-    paragraph(c, enemy.tip, 138, 545, 428, { size: 13, weight: 500, color: INK_SOFT }, 16);
+    text(c, node.kind === 'elite' ? `Gilded ${enemy.name}` : enemy.name, 136, 500, { size: 21, weight: 800, maxWidth: again ? 270 : 434 });
+    text(c, `${kind.label}, ${hp} HP`, 136, 525, { size: 20, weight: 700, color: VERMILION });
+    paragraph(c, enemy.tip, 136, 551, 436, { size: 20, weight: 500, color: INK }, 23);
   } else {
     c.fillStyle = kind.fill;
     c.beginPath();
-    c.arc(86, 530, 30, 0, Math.PI * 2);
+    c.arc(86, 528, 34, 0, Math.PI * 2);
     c.fill();
     c.strokeStyle = INK;
     c.lineWidth = 2;
     c.stroke();
-    icon(c, kind.icon, 86, 530, 32, '#fff1c4');
-    text(c, kind.label, 138, 522, { size: 17, weight: 800 });
-    paragraph(c, kind.what, 138, 544, 428, { size: 13, weight: 500, color: INK_SOFT }, 16);
+    icon(c, kind.icon, 86, 528, 36, '#fff1c4');
+    text(c, kind.label, 136, 508, { size: 22, weight: 800, maxWidth: again ? 270 : 434 });
+    paragraph(c, kind.what, 136, 538, 436, { size: 20, weight: 500, color: INK }, 24);
   }
+  if (again) text(c, 'Tap again to go', 570, 500, { size: 20, weight: 800, color: VERMILION, align: 'right' });
 }
 
-export function mapScreen(run: Run, actions: Actions): Screen {
+export function mapScreen(run: Run, actions: Actions, touch: boolean): Screen {
   const side = travellerPage(run, actions);
   const chapter = chapterDef(run.chapter);
   const open = openNodes(run);
@@ -180,9 +172,9 @@ export function mapScreen(run: Run, actions: Actions): Screen {
       c.globalAlpha = 0.4;
       c.fillRect(24, 24, 564, 552);
       c.globalAlpha = 1;
-      heading(c, `Chapter ${chapter.numeral}`, 132, 44, 17, 'ink', 200);
-      heading(c, chapter.title, 132, 70, 20, 'red', 210);
-      paragraph(c, chapter.blurb, 476, 46, 190, { size: 13, weight: 600, color: INK_SOFT, align: 'center' }, 16);
+      heading(c, `Chapter ${chapter.numeral}`, 132, 46, 22, 'ink', 210);
+      heading(c, chapter.title, 132, 78, 25, 'red', 220);
+      paragraph(c, chapter.blurb, 476, 44, 214, { size: 20, weight: 600, color: INK_SOFT, align: 'center' }, 23);
       vine(c, 40, 118, 40, 462, run.chapter * 13);
       vine(c, 572, 118, 572, 462, run.chapter * 17);
 
@@ -208,7 +200,7 @@ export function mapScreen(run: Run, actions: Actions): Screen {
 
       const id = focus.startsWith('node:') ? Number(focus.slice(5)) : (open[0] ?? run.at ?? 0);
       const node = run.map[id];
-      if (node) preview(c, run, node);
+      if (node) preview(c, run, node, touch && open.includes(node.id) && focus === `node:${node.id}`);
     },
     overlay(c, focus) {
       side.tip(c, focus);
@@ -221,17 +213,17 @@ export function endlessScreen(run: Run, model: Model, actions: Actions): Screen 
   const depth = run.endless ?? 0;
   const bossNext = depth % 5 === 4;
   return {
-    widgets: [button('turn', 176, 448, 260, 58, 'Turn the page', actions.turnPage, { size: 20 }), ...side.widgets],
+    widgets: [button('turn', 176, 456, 260, 60, 'Turn the page', actions.turnPage, { size: 23 }), ...side.widgets],
     initial: 'turn',
     draw(c, _focus, time) {
       surround(c);
       leaf(c, 5, 5, 602, 590, 71);
-      title(c, 'THE ENDLESS MARGIN', 306, 66, 30, 540);
-      centred(c, 'Past the last page the beasts keep coming, each stronger than the one before. One fall ends it.', 306, 108, 420, 15);
+      title(c, 'THE ENDLESS MARGIN', 306, 62, 32, 540);
+      centred(c, 'Each beast is stronger than the last. One fall ends it.', 306, 104, 440, 21);
       miniature(c, bossNext ? CHAPTERS[1 + (depth % 3)].boss : 'grotesque', 221, 162, 170, 196, 'calm', { scaleY: 1 + Math.sin(time * 2) * 0.01 });
-      heading(c, `${depth} bound`, 306, 388, 26, 'ink', 300);
-      centred(c, bossNext ? 'A master waits on the next leaf.' : `A master in ${4 - (depth % 5)} more.`, 306, 424, 400, 15, VERMILION);
-      centred(c, `Your deepest: ${Math.max(model.meta.bestEndless, depth)}`, 306, 536, 400, 14);
+      heading(c, `${depth} bound`, 306, 388, 30, 'ink', 300);
+      centred(c, bossNext ? 'A master is next.' : `A master in ${4 - (depth % 5)} more.`, 306, 428, 400, 21, VERMILION);
+      centred(c, `Your deepest: ${Math.max(model.meta.bestEndless, depth)}`, 306, 548, 400, 20);
       side.draw(c, time);
     },
     overlay(c, focus) {
@@ -244,45 +236,45 @@ export function spellbookScreen(run: Run, actions: Actions): Screen {
   const back = () => actions.go('campaign');
   const widgets: Widget[] = run.spells.map((id, i) => {
     const spell = SPELLS[id];
-    const x = 40 + (i % 4) * 182;
-    const y = 140 + Math.floor(i / 4) * 178;
+    const x = 38 + (i % 4) * 182;
+    const y = 132 + Math.floor(i / 4) * 190;
     const slot = run.loadout.indexOf(id);
-    return card(`spell:${id}`, x, y, 174, 164, () => actions.toggleSpell(id), c => {
+    return card(`spell:${id}`, x, y, 178, 184, () => actions.toggleSpell(id), c => {
       let at = x + 10;
       for (const color of COLORS) {
         const cost = spell.cost[color];
         if (!cost) continue;
-        c.drawImage(gemSprite(color).canvas, at, y + 8, 20, 20);
-        text(c, String(cost), at + 22, y + 23, { size: 14, mono: true });
-        at += 46;
+        c.drawImage(gemSprite(color).canvas, at, y + 8, 24, 24);
+        text(c, String(cost), at + 26, y + 28, { size: 20, mono: true });
+        at += 62;
       }
-      if (!spell.quick) icon(c, 'hourglass', x + 158, y + 18, 15, VERMILION);
-      text(c, spell.name, x + 87, y + 50, { size: 14, weight: 800, align: 'center', maxWidth: 160 });
-      paragraph(c, spell.text, x + 87, y + 72, 154, { size: 13, weight: 500, color: INK_SOFT, align: 'center' }, 16);
+      if (!spell.quick) icon(c, 'hourglass', x + 160, y + 20, 18, VERMILION);
+      const after = paragraph(c, spell.name, x + 89, y + 56, 168, { size: 20, weight: 800, align: 'center' }, 21);
+      paragraph(c, spell.text, x + 89, after + 3, 170, { size: 20, weight: 500, color: INK_SOFT, align: 'center' }, 21);
       if (slot >= 0) {
         c.strokeStyle = VERMILION;
         c.lineWidth = 3;
-        c.strokeRect(x + 4, y + 4, 166, 156);
+        c.strokeRect(x + 4, y + 4, 170, 176);
         c.fillStyle = VERMILION;
-        c.fillRect(x + 30, y + 136, 114, 22);
-        text(c, `Readied, key ${slot + 1}`, x + 87, y + 152, { size: 13, weight: 800, color: '#fff6e0', align: 'center' });
+        c.fillRect(x + 24, y + 153, 130, 27);
+        text(c, `Readied ${slot + 1}`, x + 89, y + 174, { size: 20, weight: 800, color: '#fff6e0', align: 'center' });
       }
     });
   });
-  widgets.push(button('done', 300, 516, 200, 48, 'Done', back, { size: 18 }));
+  widgets.push(button('done', 300, 518, 200, 56, 'Done', back));
   return {
     widgets,
     initial: 'done',
     back,
     draw(c) {
       surround(c);
-      leaf(c, 20, 20, 760, 560, 61);
-      title(c, 'SPELLBOOK', 400, 68, 30);
-      centred(c, `Ready up to ${LOADOUT_SIZE} spells: ${run.loadout.length} readied. An hourglass marks a spell that ends your turn.`, 400, 108, 660, 14);
+      leaf(c, 20, 16, 760, 572, 61);
+      title(c, 'SPELLBOOK', 400, 58, 32);
+      centred(c, `Ready ${LOADOUT_SIZE} spells. An hourglass ends your turn.`, 400, 108, 700, 21);
       c.fillStyle = GOLD;
-      c.fillRect(200, 121, 400, 2);
+      c.fillRect(200, 120, 400, 2);
       c.fillStyle = GOLD_LIGHT;
-      c.fillRect(200, 123, 400, 1);
+      c.fillRect(200, 122, 400, 1);
     },
   };
 }

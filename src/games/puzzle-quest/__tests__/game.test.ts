@@ -1,12 +1,8 @@
-import { TextEncoder } from 'util';
 import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
 import { definition } from '../definition';
 import { doSwap } from '../logic/battle';
 import { legalMoves } from '../logic/board';
 import { PuzzleQuestGame } from '../PuzzleQuestGame';
-
-// jsdom has no TextEncoder, which the save kit uses to measure a save.
-Object.assign(globalThis, { TextEncoder });
 
 const held = new Set<string>();
 let pointer: { x: number; y: number } | null = null;
