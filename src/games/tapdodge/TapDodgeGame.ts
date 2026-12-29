@@ -82,7 +82,7 @@ export const HOP_BUFFER = 3;
  * Coins and gems count only this long after the last hop, jump or duck, so a
  * parked ship earns next to nothing.
  */
-export const IDLE_PAYS_FOR = 5;
+export const IDLE_PAYS_FOR = 10;
 
 /** Economy: points per world second (times fever), and per event. */
 export const SURVIVAL_POINTS = 20;
