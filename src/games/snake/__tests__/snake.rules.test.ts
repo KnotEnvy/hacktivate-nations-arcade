@@ -53,6 +53,7 @@ import type { Coin } from '../entities/Coin';
 import type { Food } from '../entities/Food';
 import type { PowerUp, SnakePowerUpType } from '../entities/PowerUp';
 import type { ComboSystem } from '../systems/ComboSystem';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 /** The private surface these tests reach through. */
 interface SnakeInternals {
@@ -780,7 +781,7 @@ describe('run lifecycle', () => {
       'max_combo',
       'snake_length',
     ]);
-    expect(localStorage.getItem('snake_best')).toBe('50');
+    expect(new OwnedBests('snake').read('snake_best')).toBe('50');
   });
 
   it('restart returns to READY with three lives and a fresh board', () => {

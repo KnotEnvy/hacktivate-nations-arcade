@@ -137,9 +137,18 @@ export class Backdrop {
   /** No flashing wanted: the RUSH rails glow steadily instead of pulsing. */
   steady = false;
 
-  /** Paint text across the lanes at the far end of the road. */
-  paint(text: string, color: string, sub = '', chevrons = false): void {
-    this.paints.push({ text, sub, color, y: GANTRY_H - 70, chevrons });
+  /**
+   * Paint text across the lanes at the far end of the road; `lead` holds it
+   * back that many px of road.
+   */
+  paint(
+    text: string,
+    color: string,
+    sub = '',
+    chevrons = false,
+    lead = 0
+  ): void {
+    this.paints.push({ text, sub, color, y: GANTRY_H - 70 - lead, chevrons });
   }
 
   update(dt: number, dy: number): void {
@@ -253,16 +262,24 @@ export class Backdrop {
     ctx.textBaseline = 'middle';
     const cx = ROAD_X + ROAD_W / 2;
     for (const p of this.paints) {
-      ctx.globalAlpha = 0.34;
+      // Bright on a dark edge, so the name reads against every zone's road.
+      ctx.globalAlpha = 0.92;
       ctx.fillStyle = p.color;
-      ctx.strokeStyle = p.color;
+      ctx.strokeStyle = 'rgba(2, 4, 10, 0.9)';
+      ctx.lineWidth = 7;
+      ctx.lineJoin = 'round';
       ctx.font = displayFont(44, 800);
+      ctx.strokeText(p.text, cx, p.y);
       ctx.fillText(p.text, cx, p.y);
       if (p.sub) {
-        ctx.font = displayFont(this.bigType ? 26 : 16, 700);
+        ctx.font = displayFont(this.bigType ? 26 : 18, 700);
+        ctx.strokeText(p.sub, cx, p.y - 40);
+        ctx.fillStyle = '#ffffff';
         ctx.fillText(p.sub, cx, p.y - 40);
       }
       if (p.chevrons) {
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = p.color;
         for (let l = 0; l < LANES; l++) {
           chevronPair(
             ctx,

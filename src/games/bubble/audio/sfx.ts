@@ -102,6 +102,7 @@ export const SFX = {
     ],
   },
   warn: {
+    warning: true,
     layers: [
       { wave: 'sawtooth', freq: 120, to: 96, decay: 0.3, gain: 0.14 },
       { wave: 'square', freq: 900, decay: 0.06, gain: 0.06, delay: 0.16 },

@@ -6,10 +6,10 @@
 //
 // Poses, each readable at a glance:
 //   hop    banks up to ±0.25 rad toward the new lane
-//   jump   rises toward the camera (grows, shadow drops away), squashes on
-//          landing — clears LOW beams
-//   duck   flattens onto the road with a tight dark shadow and skid marks —
-//          passes under HIGH beams
+//   jump   leaves the road: lifts and grows while its shadow stays behind,
+//          rings at take-off and landing — clears LOW beams
+//   duck   pressed flat and wide onto a dark shadow, throwing long skid
+//          marks — passes under HIGH beams
 //
 // Lateral motion runs on real time so a hop always feels the same; the dodge
 // runs on world time so slow-motion stretches it along with the beam.
@@ -31,6 +31,8 @@ const HOP_K = 22;
 const HOP_MIN_V = 700;
 const BANK_MAX = 0.25;
 const LAND_SQUASH = 0.14;
+/** How far up the screen a jump lifts the drawing (the hitbox stays). */
+const JUMP_RISE = 18;
 const TRAIL_POINTS = 7;
 const TRAIL_EVERY = 0.02;
 
@@ -179,11 +181,11 @@ export class Player {
       this.dodge === 'jump'
         ? Math.sin(Math.PI * (1 - this.dodgeT / DODGE_TIME))
         : 0;
-    let sx = 1 + 0.24 * lift;
+    let sx = 1 + 0.45 * lift;
     let sy = sx;
     if (this.dodge === 'duck') {
-      sx = 1.16;
-      sy = 0.72;
+      sx = 1.38;
+      sy = 0.55;
     } else if (this.squash > 0) {
       const k = this.squash / LAND_SQUASH;
       sx = 1 + 0.12 * k;
@@ -200,12 +202,12 @@ export class Player {
 
     this.renderTrail(ctx, alpha);
 
-    // Shadow: far and faint in a jump, tight and dark in a duck.
+    // Shadow: left on the road by a jump, wide and dark under a duck.
     ctx.save();
     const ducking = this.dodge === 'duck';
-    const shOff = ducking ? 3 : 9 + 16 * lift;
-    const shScale = ducking ? 1.2 : 1 - 0.35 * lift;
-    ctx.globalAlpha = (ducking ? 0.6 : 0.34 - 0.14 * lift) * alpha;
+    const shOff = ducking ? 3 : 9 + 12 * lift;
+    const shScale = ducking ? 1.55 : 1 - 0.4 * lift;
+    ctx.globalAlpha = (ducking ? 0.7 : 0.34 + 0.16 * lift) * alpha;
     ctx.fillStyle = '#000000';
     ctx.beginPath();
     ctx.ellipse(
@@ -220,9 +222,12 @@ export class Player {
     ctx.fill();
     ctx.restore();
 
+    this.renderRings(ctx);
+
+    const rise = JUMP_RISE * lift;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(this.x, this.y);
+    ctx.translate(this.x, this.y - rise);
     ctx.rotate(this.bank);
     ctx.scale(sx, sy);
 
@@ -257,12 +262,14 @@ export class Player {
     if (ducking) {
       // Skid marks either side: this ship is down on the road.
       ctx.strokeStyle = SHIP.cockpit;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(-SHIP_W / 2 - 5, 2);
-      ctx.lineTo(-SHIP_W / 2 - 5, 16);
-      ctx.moveTo(SHIP_W / 2 + 5, 2);
-      ctx.lineTo(SHIP_W / 2 + 5, 16);
+      for (const side of [-1, 1]) {
+        ctx.moveTo(side * (SHIP_W / 2 + 4), -4);
+        ctx.lineTo(side * (SHIP_W / 2 + 4), 44);
+        ctx.moveTo(side * (SHIP_W / 2 + 10), 8);
+        ctx.lineTo(side * (SHIP_W / 2 + 10), 30);
+      }
       ctx.stroke();
     }
     ctx.restore();
@@ -274,11 +281,39 @@ export class Player {
       ctx.strokeStyle = 'rgba(111, 232, 255, 0.85)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+      ctx.arc(this.x, this.y - rise, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  /** Rings left on the road where the ship took off and came down. */
+  private renderRings(ctx: CanvasRenderingContext2D): void {
+    let k: number | null = null;
+    if (this.dodge === 'jump') {
+      const p = 1 - this.dodgeT / DODGE_TIME;
+      if (p < 0.4) k = p / 0.4;
+    } else if (this.squash > 0) {
+      k = 1 - this.squash / LAND_SQUASH;
+    }
+    if (k === null) return;
+    ctx.save();
+    ctx.strokeStyle = SHIP.flame;
+    ctx.globalAlpha = 0.85 * (1 - k);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(
+      this.x,
+      this.y + 9,
+      18 + 30 * k,
+      8 + 14 * k,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.stroke();
+    ctx.restore();
   }
 
   private renderFlames(ctx: CanvasRenderingContext2D, look: ShipLook): void {

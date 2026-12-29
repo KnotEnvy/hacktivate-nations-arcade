@@ -140,6 +140,12 @@ if (typeof window !== 'undefined' && window.localStorage) {
 }
 
 const MAX_SFX_VOICES = 32;
+/** Over and above those, so a warning is heard in the busiest scene. */
+const WARNING_VOICES = 4;
+/** How far other effects dip while a warning sounds. */
+const WARNING_DUCK = 0.5;
+/** Built-in sounds that warn the player. A recipe says so itself. */
+const WARNINGS: readonly SoundName[] = ['error'];
 /** While audio is still locked the clock stands still, so only a few may queue. */
 const MAX_LOCKED_VOICES = 4;
 const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
@@ -157,6 +163,10 @@ export class AudioManager {
   private static savedFactory: { new(): AudioContext } | null = null;
   private context: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  /** Ordinary effects, so a warning can dip them. */
+  private sfxBus: GainNode | null = null;
+  /** Where the built-in effect being built right now is heard. */
+  private effectOut: GainNode | null = null;
   private masterVolume = 0.4;
   private sfxVolume = 1.0;
   private musicVolume = 0.4;
@@ -229,6 +239,9 @@ export class AudioManager {
     this.masterGain = this.context.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
     this.connectOutput(this.context, this.masterGain);
+    this.sfxBus = this.context.createGain();
+    this.sfxBus.connect(this.masterGain);
+    this.effectOut = this.sfxBus;
 
     // Never await this: without a user gesture it stays pending.
     this.unlock();
@@ -280,11 +293,22 @@ export class AudioManager {
     gain.setTargetAtTime(1, now + seconds, 0.3);
   }
 
+  private duckEffects(seconds: number): void {
+    this.duckMusic(seconds);
+    const gain = this.sfxBus?.gain;
+    if (!this.context || !gain?.setTargetAtTime) return;
+    const now = this.context.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(WARNING_DUCK, now, 0.01);
+    gain.setTargetAtTime(1, now + seconds, 0.1);
+  }
+
   // Helper to get effective volume
   private getEffectiveVolume(optionsVolume?: number): number {
     if (this.muted) return 0;
     // Per-call volume scales the player's settings; it never replaces them.
-    return (optionsVolume ?? 1) * this.masterVolume * this.sfxVolume;
+    // The master level is not here: the master bus applies it, once.
+    return (optionsVolume ?? 1) * this.sfxVolume;
   }
 
   // Create a noise buffer for impact sounds
@@ -302,21 +326,24 @@ export class AudioManager {
 
   /** Play one of a game's own sound recipes. */
   playSfx(recipe: SfxRecipe, options: SfxOptions = {}): void {
-    if (!this.context || !this.masterGain || this.muted) return;
+    if (!this.context || !this.masterGain || !this.sfxBus || this.muted) return;
     const now = this.context.currentTime;
     this.sfxEnds = this.sfxEnds.filter(end => end > now);
     const voices =
-      this.context.state === 'suspended' ? MAX_LOCKED_VOICES : MAX_SFX_VOICES;
+      this.context.state === 'suspended'
+        ? MAX_LOCKED_VOICES
+        : MAX_SFX_VOICES + (recipe.warning ? WARNING_VOICES : 0);
     if (this.sfxEnds.length >= voices) return;
     try {
       const end = playRecipe(
         this.context,
-        this.masterGain,
+        recipe.warning ? this.masterGain : this.sfxBus,
         recipe,
         (options.volume ?? 1) * this.sfxVolume,
         options
       );
       this.sfxEnds.push(end);
+      if (recipe.warning) this.duckEffects(end - now);
       // A long, loud effect is a stinger: let it through the music.
       if (end - now > 0.6 && (options.volume ?? 1) >= 0.6) {
         this.duckMusic(Math.min(end - now, 1.5));
@@ -356,6 +383,9 @@ export class AudioManager {
     const now = ctx.currentTime;
     const stinger = STINGERS[name];
     if (stinger) this.duckMusic(stinger);
+    const warning = WARNINGS.includes(name);
+    this.effectOut = warning ? this.masterGain : this.sfxBus;
+    if (warning) this.duckEffects(0.3);
 
     switch (name) {
       case 'coin':
@@ -497,7 +527,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.18);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(startTime);
       osc.stop(startTime + 0.2);
     });
@@ -510,7 +540,7 @@ export class AudioManager {
     sparkleGain.gain.setValueAtTime(volume * 0.15, now);
     sparkleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     sparkle.connect(sparkleGain);
-    sparkleGain.connect(this.masterGain!);
+    sparkleGain.connect(this.effectOut!);
     sparkle.start(now);
     sparkle.stop(now + 0.3);
   }
@@ -531,7 +561,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.2);
 
@@ -544,7 +574,7 @@ export class AudioManager {
     gain2.gain.setValueAtTime(volume * 0.15, now);
     gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc2.connect(gain2);
-    gain2.connect(this.masterGain!);
+    gain2.connect(this.effectOut!);
     osc2.start(now);
     osc2.stop(now + 0.15);
   }
@@ -566,7 +596,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.55);
 
@@ -580,7 +610,7 @@ export class AudioManager {
       shimmerGain.gain.setValueAtTime(volume * 0.1, now);
       shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
       shimmer.connect(shimmerGain);
-      shimmerGain.connect(this.masterGain!);
+      shimmerGain.connect(this.effectOut!);
       shimmer.start(now);
       shimmer.stop(now + 0.5);
     });
@@ -597,7 +627,7 @@ export class AudioManager {
       sparkGain.gain.linearRampToValueAtTime(volume * 0.15, t + 0.01);
       sparkGain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
       spark.connect(sparkGain);
-      sparkGain.connect(this.masterGain!);
+      sparkGain.connect(this.effectOut!);
       spark.start(t);
       spark.stop(t + 0.15);
     });
@@ -617,7 +647,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.06);
   }
@@ -642,7 +672,7 @@ export class AudioManager {
 
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Low impact thump
@@ -654,7 +684,7 @@ export class AudioManager {
     thumpGain.gain.setValueAtTime(volume * 0.6, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     thump.connect(thumpGain);
-    thumpGain.connect(this.masterGain!);
+    thumpGain.connect(this.effectOut!);
     thump.start(now);
     thump.stop(now + 0.18);
   }
@@ -677,7 +707,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.08);
 
@@ -689,7 +719,7 @@ export class AudioManager {
     thumpGain.gain.setValueAtTime(volume * 0.2, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     thump.connect(thumpGain);
-    thumpGain.connect(this.masterGain!);
+    thumpGain.connect(this.effectOut!);
     thump.start(now);
     thump.stop(now + 0.14);
   }
@@ -712,7 +742,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.14);
 
@@ -724,7 +754,7 @@ export class AudioManager {
     thumpGain.gain.setValueAtTime(volume * 0.45, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     thump.connect(thumpGain);
-    thumpGain.connect(this.masterGain!);
+    thumpGain.connect(this.effectOut!);
     thump.start(now);
     thump.stop(now + 0.2);
   }
@@ -739,7 +769,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.25, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.14);
   }
@@ -754,7 +784,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.25, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.14);
   }
@@ -777,7 +807,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.14);
   }
@@ -793,7 +823,7 @@ export class AudioManager {
     pingGain.gain.setValueAtTime(volume * 0.3, now);
     pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     ping.connect(pingGain);
-    pingGain.connect(this.masterGain!);
+    pingGain.connect(this.effectOut!);
     ping.start(now);
     ping.stop(now + 0.14);
 
@@ -808,7 +838,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.1);
   }
@@ -828,7 +858,7 @@ export class AudioManager {
     rumbleGain.gain.setValueAtTime(volume * 0.35, now);
     rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     rumble.connect(rumbleGain);
-    rumbleGain.connect(this.masterGain!);
+    rumbleGain.connect(this.effectOut!);
     rumble.start(now);
     rumble.stop(now + 0.4);
 
@@ -840,7 +870,7 @@ export class AudioManager {
     clangGain.gain.linearRampToValueAtTime(volume * 0.25, now + 0.06);
     clangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     clang.connect(clangGain);
-    clangGain.connect(this.masterGain!);
+    clangGain.connect(this.effectOut!);
     clang.start(now + 0.05);
     clang.stop(now + 0.22);
   }
@@ -856,7 +886,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.35, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.2);
 
@@ -868,7 +898,7 @@ export class AudioManager {
     breathGain.gain.setValueAtTime(volume * 0.18, now + 0.02);
     breathGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     breath.connect(breathGain);
-    breathGain.connect(this.masterGain!);
+    breathGain.connect(this.effectOut!);
     breath.start(now + 0.02);
     breath.stop(now + 0.18);
   }
@@ -884,7 +914,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.45, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.45);
 
@@ -900,7 +930,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now + 0.05);
     noise.stop(now + 0.32);
   }
@@ -924,7 +954,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.4);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(startTime);
       osc.stop(startTime + 0.45);
     });
@@ -938,7 +968,7 @@ export class AudioManager {
     bassGain.gain.linearRampToValueAtTime(volume * 0.25, now + 0.55);
     bassGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
     bass.connect(bassGain);
-    bassGain.connect(this.masterGain!);
+    bassGain.connect(this.effectOut!);
     bass.start(now + 0.5);
     bass.stop(now + 1.3);
   }
@@ -962,7 +992,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(now);
       osc.stop(now + 0.4);
     });
@@ -975,7 +1005,7 @@ export class AudioManager {
     pingGain.gain.setValueAtTime(volume * 0.2, now);
     pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     ping.connect(pingGain);
-    pingGain.connect(this.masterGain!);
+    pingGain.connect(this.effectOut!);
     ping.start(now);
     ping.stop(now + 0.25);
   }
@@ -998,7 +1028,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.25);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(startTime);
       osc.stop(startTime + 0.3);
     });
@@ -1011,7 +1041,7 @@ export class AudioManager {
     shimmerGain.gain.setValueAtTime(volume * 0.15, now + 0.2);
     shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
     shimmer.connect(shimmerGain);
-    shimmerGain.connect(this.masterGain!);
+    shimmerGain.connect(this.effectOut!);
     shimmer.start(now + 0.2);
     shimmer.stop(now + 0.55);
   }
@@ -1033,7 +1063,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(t);
       osc.stop(t + 0.08);
     });
@@ -1059,7 +1089,7 @@ export class AudioManager {
 
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Deep bass boom
@@ -1071,7 +1101,7 @@ export class AudioManager {
     boomGain.gain.setValueAtTime(volume * 0.8, now);
     boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     boom.connect(boomGain);
-    boomGain.connect(this.masterGain!);
+    boomGain.connect(this.effectOut!);
     boom.start(now);
     boom.stop(now + 0.4);
 
@@ -1084,7 +1114,7 @@ export class AudioManager {
     crackleGain.gain.setValueAtTime(volume * 0.25, now);
     crackleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     crackle.connect(crackleGain);
-    crackleGain.connect(this.masterGain!);
+    crackleGain.connect(this.effectOut!);
     crackle.start(now);
     crackle.stop(now + 0.25);
   }
@@ -1104,7 +1134,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.12);
 
@@ -1116,7 +1146,7 @@ export class AudioManager {
     clickGain.gain.setValueAtTime(volume * 0.3, now);
     clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.015);
     click.connect(clickGain);
-    clickGain.connect(this.masterGain!);
+    clickGain.connect(this.effectOut!);
     click.start(now);
     click.stop(now + 0.02);
   }
@@ -1135,7 +1165,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.1);
 
@@ -1148,7 +1178,7 @@ export class AudioManager {
     overGain.gain.setValueAtTime(volume * 0.15, now);
     overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     over.connect(overGain);
-    overGain.connect(this.masterGain!);
+    overGain.connect(this.effectOut!);
     over.start(now);
     over.stop(now + 0.06);
   }
@@ -1168,7 +1198,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.25);
 
@@ -1182,7 +1212,7 @@ export class AudioManager {
       sparkGain.gain.setValueAtTime(volume * 0.2, t);
       sparkGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
       spark.connect(sparkGain);
-      sparkGain.connect(this.masterGain!);
+      sparkGain.connect(this.effectOut!);
       spark.start(t);
       spark.stop(t + 0.12);
     });
@@ -1208,7 +1238,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Bubble tone
@@ -1220,7 +1250,7 @@ export class AudioManager {
     bubbleGain.gain.setValueAtTime(volume * 0.3, now);
     bubbleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     bubble.connect(bubbleGain);
-    bubbleGain.connect(this.masterGain!);
+    bubbleGain.connect(this.effectOut!);
     bubble.start(now);
     bubble.stop(now + 0.2);
   }
@@ -1240,7 +1270,7 @@ export class AudioManager {
       gain.gain.linearRampToValueAtTime(volume * 0.25, now + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(now);
       osc.stop(now + 0.4);
     });
@@ -1257,7 +1287,7 @@ export class AudioManager {
       gain.gain.linearRampToValueAtTime(volume * 0.3, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(t);
       osc.stop(t + 0.55);
     });
@@ -1271,7 +1301,7 @@ export class AudioManager {
     finaleGain.gain.linearRampToValueAtTime(volume * 0.35, now + 0.52);
     finaleGain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
     finale.connect(finaleGain);
-    finaleGain.connect(this.masterGain!);
+    finaleGain.connect(this.effectOut!);
     finale.start(now + 0.5);
     finale.stop(now + 1.05);
   }
@@ -1290,7 +1320,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.12);
 
@@ -1303,7 +1333,7 @@ export class AudioManager {
     highGain.gain.setValueAtTime(volume * 0.15, now);
     highGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     high.connect(highGain);
-    highGain.connect(this.masterGain!);
+    highGain.connect(this.effectOut!);
     high.start(now);
     high.stop(now + 0.08);
   }
@@ -1321,7 +1351,7 @@ export class AudioManager {
     crackGain.gain.setValueAtTime(volume * 0.5, now);
     crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
     crack.connect(crackGain);
-    crackGain.connect(this.masterGain!);
+    crackGain.connect(this.effectOut!);
     crack.start(now);
     crack.stop(now + 0.04);
 
@@ -1334,7 +1364,7 @@ export class AudioManager {
     bodyGain.gain.setValueAtTime(volume * 0.6, now);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     body.connect(bodyGain);
-    bodyGain.connect(this.masterGain!);
+    bodyGain.connect(this.effectOut!);
     body.start(now);
     body.stop(now + 0.18);
 
@@ -1352,7 +1382,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Secondary resonance (pin ringing)
@@ -1363,7 +1393,7 @@ export class AudioManager {
     ringGain.gain.setValueAtTime(volume * 0.15, now + 0.02);
     ringGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     ring.connect(ringGain);
-    ringGain.connect(this.masterGain!);
+    ringGain.connect(this.effectOut!);
     ring.start(now + 0.02);
     ring.stop(now + 0.25);
   }
@@ -1388,7 +1418,7 @@ export class AudioManager {
       knockGain.gain.setValueAtTime(volume * (0.3 - i * 0.04), t);
       knockGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
       knock.connect(knockGain);
-      knockGain.connect(this.masterGain!);
+      knockGain.connect(this.effectOut!);
       knock.start(t);
       knock.stop(t + 0.12);
 
@@ -1402,7 +1432,7 @@ export class AudioManager {
         clatterGain.gain.setValueAtTime(volume * 0.15, t);
         clatterGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
         clatter.connect(clatterGain);
-        clatterGain.connect(this.masterGain!);
+        clatterGain.connect(this.effectOut!);
         clatter.start(t);
         clatter.stop(t + 0.06);
       }
@@ -1417,7 +1447,7 @@ export class AudioManager {
     rumbleGain.gain.setValueAtTime(volume * 0.25, now);
     rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
     rumble.connect(rumbleGain);
-    rumbleGain.connect(this.masterGain!);
+    rumbleGain.connect(this.effectOut!);
     rumble.start(now);
     rumble.stop(now + 0.5);
   }
@@ -1435,7 +1465,7 @@ export class AudioManager {
     thudGain.gain.setValueAtTime(volume * 0.6, now);
     thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     thud.connect(thudGain);
-    thudGain.connect(this.masterGain!);
+    thudGain.connect(this.effectOut!);
     thud.start(now);
     thud.stop(now + 0.35);
 
@@ -1452,7 +1482,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Sad descending tone (minor feel)
@@ -1465,7 +1495,7 @@ export class AudioManager {
     sadGain.gain.linearRampToValueAtTime(volume * 0.2, now + 0.12);
     sadGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     sad.connect(sadGain);
-    sadGain.connect(this.masterGain!);
+    sadGain.connect(this.effectOut!);
     sad.start(now + 0.1);
     sad.stop(now + 0.4);
   }
@@ -1483,7 +1513,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.18);
   }

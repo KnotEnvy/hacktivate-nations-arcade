@@ -71,6 +71,7 @@ export interface FieldLayout {
   timeReadout: Rect;
   keys: Record<Difficulty, Rect>;
   flagSwitch: Rect;
+  hintKey: Rect;
   best: Rect;
   hintY: number;
 }
@@ -79,7 +80,8 @@ export type HudTarget =
   | { kind: 'cell'; row: number; col: number }
   | { kind: 'face' }
   | { kind: 'key'; id: Difficulty }
-  | { kind: 'flagSwitch' };
+  | { kind: 'flagSwitch' }
+  | { kind: 'hint' };
 
 const KEY_W: Record<Difficulty, number> = { easy: 96, medium: 128, hard: 114 };
 const COMPACT_KEY_W: Record<Difficulty, number> = {
@@ -89,8 +91,10 @@ const COMPACT_KEY_W: Record<Difficulty, number> = {
 };
 const KEY_GAP = 6;
 const SWITCH_W = 146;
+const HINT_W = 70;
 const BEST_W = 124;
 const GROUP_GAP = 22;
+const HINT_GAP = 8;
 const ROW_H = 26;
 
 export function computeLayout(
@@ -156,13 +160,16 @@ export function computeLayout(
     r: compact ? 21 : 15,
   };
 
-  // Desk strip: keys, a gap, the switch, a gap, the best time; centred.
+  // Desk strip: keys, a gap, the switch and HINT, a gap, the best time.
   const keyW = compact ? COMPACT_KEY_W : KEY_W;
-  const switchW = compact ? 190 : SWITCH_W;
-  const bestW = compact ? 160 : BEST_W;
+  const switchW = compact ? 168 : SWITCH_W;
+  const hintW = compact ? 92 : HINT_W;
+  const bestW = compact ? 132 : BEST_W;
+  const groupGap = compact ? 12 : GROUP_GAP;
   const rowH = compact ? 58 : ROW_H;
   const keysW = keyW.easy + keyW.medium + keyW.hard + KEY_GAP * 2;
-  const rowW = keysW + GROUP_GAP + switchW + GROUP_GAP + bestW;
+  const rowW =
+    keysW + groupGap + switchW + HINT_GAP + hintW + groupGap + bestW;
   const rowY = footer.y + (compact ? 5 : 7);
   let x = Math.round((width - rowW) / 2);
   const keys = {} as Record<Difficulty, Rect>;
@@ -170,9 +177,11 @@ export function computeLayout(
     keys[id] = { x, y: rowY, w: keyW[id], h: rowH };
     x += keyW[id] + KEY_GAP;
   }
-  x += GROUP_GAP - KEY_GAP;
+  x += groupGap - KEY_GAP;
   const flagSwitch: Rect = { x, y: rowY, w: switchW, h: rowH };
-  x += switchW + GROUP_GAP;
+  x += switchW + HINT_GAP;
+  const hintKey: Rect = { x, y: rowY, w: hintW, h: rowH };
+  x += hintW + groupGap;
   const best: Rect = { x, y: rowY, w: bestW, h: rowH };
 
   return {
@@ -190,6 +199,7 @@ export function computeLayout(
     timeReadout,
     keys,
     flagSwitch,
+    hintKey,
     best,
     hintY: footer.y + 47,
   };
@@ -248,5 +258,6 @@ export function hitTest(
     if (contains(layout.keys[id], x, y)) return { kind: 'key', id };
   }
   if (contains(layout.flagSwitch, x, y)) return { kind: 'flagSwitch' };
+  if (contains(layout.hintKey, x, y)) return { kind: 'hint' };
   return null;
 }

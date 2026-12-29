@@ -84,6 +84,8 @@ export const MAX_BALLS = 6;
 
 // ------------------------------------------------------------- beats ----
 export const SERVE_TIMEOUT = 3;
+/** Tiles pay coins only if the paddle has moved this recently (seconds). */
+export const IDLE_PAYS_FOR = 4;
 export const CARD_TIME = 2;
 export const LOST_BEAT = 1.2;
 export const GAMEOVER_BEAT = 1.6;

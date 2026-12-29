@@ -14,9 +14,17 @@
 
 ## Tap Dodge, Memory and Snake
 
-- Tap Dodge dropped its background effects, obstacle glows, after-images and lane warnings for readability. High and low beams share a color on purpose. It hops on release so a swipe doesn't also hop.
+- Tap Dodge dropped its background effects, obstacle glows, after-images and lane warnings for readability. High and low beams share a color on purpose; tell them apart by shape. It hops on release so a swipe doesn't also hop.
 - Memory has no shuffle power-up because it punishes memorizing.
 - Snake's golden apple is undecided: amber means currency, and it would raise payouts.
+
+## Standing still
+
+- Tap Dodge and Breakout pay for pickups only if the player has moved recently (`IDLE_PAYS_FOR`). Measure an active player before shortening it: at 5s Tap Dodge took 11% from players who were only waiting out rows.
+
+## Minesweeper
+
+- Boards are dealt so they can be finished by reasoning (`systems/Solver.ts`), on all three sizes. The squares the first press opens score only on a clear.
 
 ## Dungeon Crawl
 

@@ -25,6 +25,7 @@ import { PowerUp, PowerUpType } from '../entities/PowerUp';
 import type { ComboSystem } from '../systems/ComboSystem';
 import { NEAR_MISS_POINTS } from '../systems/ComboSystem';
 import type { FeverSystem } from '../systems/FeverSystem';
+import type { Lesson } from '../systems/Lesson';
 import type { PatternSpawner } from '../systems/PatternSpawner';
 import type { Progression } from '../systems/Progression';
 import { RUSH_LENGTH, RUSH_WARNING } from '../systems/Progression';
@@ -32,6 +33,7 @@ import { SHIP_Y, laneCenter } from '../systems/layout';
 import { gradeRun } from '../systems/RecapRenderer';
 import { SFX } from '../systems/sfx';
 import { initGame, Harness } from '@/games/shared/gameTestHarness';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 interface Internals {
   gameState: string;
@@ -52,6 +54,8 @@ interface Internals {
   gems: Gem[];
   progression: Progression;
   spawner: PatternSpawner;
+  lesson: Lesson;
+  lastActed: number;
   combo: ComboSystem;
   fever: FeverSystem;
   takeHit(): void;
@@ -99,6 +103,9 @@ function rig() {
     seconds(READY_MIN_INPUT);
     press('Space');
     expect(g.gameState).toBe('play');
+    // The opening lesson has its own tests (opening.test.ts).
+    g.obstacles.length = 0;
+    g.lesson.reset();
   };
   return { h, g, keys, frame, seconds, press, touch, lift, play };
 }
@@ -640,7 +647,7 @@ describe('the end of a run', () => {
         'max_fever',
       ])
     );
-    expect(localStorage.getItem('tapdodge_best')).toBe(String(r.g.score));
+    expect(new OwnedBests('tapdodge').read('tapdodge_best')).toBe(String(r.g.score));
   });
 
   it('draws a still, dimmed final frame once ended', () => {
@@ -717,6 +724,7 @@ describe('the economy', () => {
     expect(r.g.score - before).toBeLessThanOrEqual(2 * SURVIVAL_POINTS + 1);
 
     before = r.g.score;
+    r.g.lastActed = r.g.runTime; // a ship that has just moved
     r.g.coins.push(new Coin(laneCenter(2), SHIP_Y));
     r.frame();
     expect(r.g.pickups).toBe(1);

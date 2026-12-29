@@ -130,6 +130,10 @@ export interface HudState {
   stageProgress: number;
   /** Metres run since the last hit, for the clean-run readout. */
   cleanDistance: number;
+  /** HOW TO PLAY: nothing is scored and no life can be lost. */
+  practice: boolean;
+  /** The run's first crate is coming; `now` when it is time to press. */
+  lesson: { now: boolean } | null;
   /** A first-encounter card for a stage feature, or null. */
   hint: { title: string; body: string; alpha: number } | null;
   stageName: string;
@@ -186,7 +190,42 @@ export class HudRenderer {
     this.renderStageChip(ctx, s);
     if (s.stageBanner > 0) this.renderStageBanner(ctx, s);
     if (s.hint) this.renderFeatureHint(ctx, s);
+    if (s.lesson) this.renderLesson(ctx, s.lesson.now);
 
+    ctx.restore();
+  }
+
+  /** The first jump, said once, big, between the runner and the crate. */
+  private renderLesson(ctx: CanvasRenderingContext2D, now: boolean): void {
+    const big = this.compact;
+    const title = now ? 'JUMP!' : this.touch ? 'TAP TO JUMP' : 'PRESS SPACE TO JUMP';
+    const body = 'Hold to jump higher';
+    const titleFont = displayFont(big ? 36 : 22);
+    const bodyFont = sansFont(big ? 24 : 14, 600);
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = titleFont;
+    let w = ctx.measureText(title).width;
+    ctx.font = bodyFont;
+    w = Math.max(w, ctx.measureText(body).width) + (big ? 56 : 40);
+    const h = big ? 100 : 66;
+    const cx = this.width / 2;
+    const y = big ? 300 : 250;
+
+    this.panel(ctx, cx - w / 2, y, w, h, 12, 0.88);
+    if (now) {
+      ctx.strokeStyle = UI.warn;
+      ctx.lineWidth = 3;
+      this.roundRectPath(ctx, cx - w / 2, y, w, h, 12);
+      ctx.stroke();
+    }
+    ctx.fillStyle = now ? UI.warn : UI.ink;
+    ctx.font = titleFont;
+    ctx.fillText(title, cx, y + (big ? 46 : 31));
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = bodyFont;
+    ctx.fillText(body, cx, y + (big ? 82 : 53));
     ctx.restore();
   }
 
@@ -262,6 +301,16 @@ export class HudRenderer {
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.inkFaint;
     ctx.font = sansFont(9, 700);
+    if (s.practice) {
+      this.tracked(ctx, 'HOW TO PLAY', x + 12, y + 19, 1.4);
+      ctx.fillStyle = UI.ink;
+      ctx.font = displayFont(22);
+      ctx.fillText('PRACTICE', x + 12, y + 52);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(11, 600);
+      ctx.fillText('Nothing counts yet.', x + 12, y + 76);
+      return;
+    }
     this.tracked(ctx, 'SCORE', x + 12, y + 19, 1.4);
 
     ctx.fillStyle = UI.ink;
@@ -445,10 +494,18 @@ export class HudRenderer {
 
     if (s.activeEvent === 'none') {
       const t = Math.max(0, Math.min(1, s.eventMeter / s.eventThreshold));
+      // One label at a time: a live near-miss chain is the more urgent news
+      // (grazing is the other way to charge), then an event about to fire.
       ctx.textAlign = 'left';
-      ctx.fillStyle = UI.inkFaint;
       ctx.font = sansFont(9, 700);
-      this.tracked(ctx, 'EVENT CHARGE', x, y, 1.3);
+      const [label, colour] =
+        s.grazeStreak > 1
+          ? [`NEAR MISS x${s.grazeStreak}`, '#7dd3fc']
+          : t > 0.75
+            ? ['EVENT READY SOON', UI.coin]
+            : ['EVENT CHARGE', UI.inkFaint];
+      ctx.fillStyle = colour;
+      this.tracked(ctx, label, x, y, 1.3);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
       ctx.fillRect(x, y + 6, barW, 5);
@@ -457,21 +514,6 @@ export class HudRenderer {
       fill.addColorStop(1, UI.coin);
       ctx.fillStyle = fill;
       ctx.fillRect(x, y + 6, barW * t, 5);
-
-      // A live near-miss chain shares this panel, because grazing is the
-      // other way to charge it. When one is running it is the more urgent
-      // number, so it takes the slot.
-      ctx.textAlign = 'right';
-      if (s.grazeStreak > 1) {
-        ctx.fillStyle = '#7dd3fc';
-        ctx.font = monoFont(10, 700);
-        ctx.fillText(`NEAR MISS x${s.grazeStreak}`, x + barW, y);
-      } else if (t > 0.75) {
-        // Nearly full: the player's cue to keep the chain going.
-        ctx.fillStyle = UI.coin;
-        ctx.font = monoFont(10, 700);
-        ctx.fillText('READY SOON', x + barW, y);
-      }
       return;
     }
 
@@ -528,8 +570,9 @@ export class HudRenderer {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
+    this.bannerPlate(ctx, s.stageName, displayFont(30), y - 46, 76);
 
-    ctx.fillStyle = UI.inkFaint;
+    ctx.fillStyle = UI.ink;
     ctx.font = sansFont(11, 700);
     this.trackedCenter(ctx, `STAGE ${s.stageNumber}`, cx, y - 26, 3);
 
@@ -543,6 +586,19 @@ export class HudRenderer {
     ctx.globalAlpha = alpha * 0.6;
     ctx.fillRect(cx - ruleW / 2, y + 18, ruleW, 2);
     ctx.restore();
+  }
+
+  /** A dark plate as wide as the stage name, behind the banner. */
+  private bannerPlate(
+    ctx: CanvasRenderingContext2D,
+    name: string,
+    font: string,
+    y: number,
+    h: number
+  ): void {
+    ctx.font = font;
+    const w = Math.max(220, ctx.measureText(name.toUpperCase()).width + 56);
+    this.panel(ctx, this.width / 2 - w / 2, y, w, h, 12, 0.8);
   }
 
   // ------------------------------------------------------------- the boss --
@@ -1035,17 +1091,24 @@ export class HudRenderer {
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.ink;
     ctx.font = displayFont(36);
-    ctx.fillText(String(s.score).padStart(5, '0'), 24, 58);
-    ctx.save();
-    ctx.translate(36, 94);
-    ctx.scale(1.7, 1.7);
-    this.renderLives(ctx, 0, 0, s);
-    ctx.restore();
-    ctx.textAlign = 'right';
-    ctx.fillStyle = UI.coin;
-    ctx.font = monoFont(28, 700);
-    ctx.fillText(String(s.coins), 248, 102);
-    this.coinGlyph(ctx, 232 - ctx.measureText(String(s.coins)).width, 93, 11);
+    if (s.practice) {
+      ctx.fillText('PRACTICE', 24, 58);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(22, 600);
+      ctx.fillText('Nothing counts yet.', 24, 100);
+    } else {
+      ctx.fillText(String(s.score).padStart(5, '0'), 24, 58);
+      ctx.save();
+      ctx.translate(36, 94);
+      ctx.scale(1.7, 1.7);
+      this.renderLives(ctx, 0, 0, s);
+      ctx.restore();
+      ctx.textAlign = 'right';
+      ctx.fillStyle = UI.coin;
+      ctx.font = monoFont(28, 700);
+      ctx.fillText(String(s.coins), 248, 102);
+      this.coinGlyph(ctx, 232 - ctx.measureText(String(s.coins)).width, 93, 11);
+    }
 
     // Distance and speed.
     this.panel(ctx, right - 210, 12, 210, 80);
@@ -1115,6 +1178,7 @@ export class HudRenderer {
       ctx.save();
       ctx.globalAlpha = s.stageBanner;
       ctx.textAlign = 'center';
+      this.bannerPlate(ctx, s.stageName, displayFont(44), 192, 100);
       ctx.fillStyle = UI.ink;
       ctx.font = sansFont(24, 700);
       ctx.fillText(`STAGE ${s.stageNumber}`, cx, 222);
@@ -1123,6 +1187,8 @@ export class HudRenderer {
       ctx.fillText(s.stageName.toUpperCase(), cx, 272);
       ctx.restore();
     }
+
+    if (s.lesson) this.renderLesson(ctx, s.lesson.now);
 
     if (s.hint) {
       const cx = this.width / 2;

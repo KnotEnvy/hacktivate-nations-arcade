@@ -63,6 +63,22 @@ const STOMP_SCORE = 25;
 
 /** How long the "stage begins" banner stays up, in seconds. */
 const STAGE_BANNER_DURATION = 2.6;
+/**
+ * The first crate of a run: where its left edge starts, counted back from the
+ * right edge of the canvas, and its height. Lower than the others, so a quick
+ * tap made on seeing "JUMP!" clears it.
+ */
+const LESSON_INSET = 200;
+const LESSON_HEIGHT = 26;
+/** Coins over that crate: offset from its middle, height above the ground. */
+const LESSON_COINS: readonly (readonly [number, number])[] = [
+  [-46, 70],
+  [0, 108],
+  [46, 70],
+];
+/** How far ahead the crate is shown as something to jump, and as "now". */
+const LESSON_PROMPT_AHEAD = 480;
+const LESSON_NOW_AHEAD = 80;
 
 /**
  * How far past each edge of the canvas the world is drawn.
@@ -170,6 +186,12 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private recapArmed = false;
   private tutorialDoneTimer = 0;
   private showerTimer = 0;
+
+  /** The run's first crate while it is still ahead: hitting it costs nothing. */
+  private lessonCrate: Obstacle | null = null;
+  /** Cleared once on this visit, so the prompt is not repeated. */
+  private lessonLearned = false;
+  private firstCoinTaken = false;
 
   // Tutorial system
   private tutorialProgress: TutorialProgress = {
@@ -305,12 +327,66 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.powerupsUsed = 0;
     this.powerupTypesUsed.clear();
 
-    // Schedule first spawns
-    this.director.rescheduleAll(this.directorState());
+    this.spawnOpening();
+  }
 
-    // Spawn initial content
-    this.spawnObstacle();
-    this.spawnCoin();
+  /**
+   * Every run opens the same way: one low crate with its coins along the jump
+   * that clears it. The director takes over after it.
+   */
+  private spawnOpening(): void {
+    const x = this.canvas.width - LESSON_INSET;
+    const crate = new Obstacle(
+      x,
+      this.groundY - LESSON_HEIGHT,
+      'cactus',
+      this.environmentSystem.getCurrentTheme(),
+      undefined,
+      LESSON_HEIGHT
+    );
+    this.lessonCrate = crate;
+    this.obstacles.push(crate);
+    for (const [offset, height] of LESSON_COINS) {
+      const coin = new Coin(x, 0);
+      coin.position.x += crate.size.x / 2 + offset - coin.size / 2;
+      coin.position.y = this.groundY - height - coin.size / 2;
+      this.coins.push(coin);
+    }
+    this.firstCoinTaken = false;
+    this.director.rescheduleAll(this.directorState());
+  }
+
+  /** A fresh run: the title and the tutorial leave nothing behind. */
+  private startRun(): void {
+    this.score = 0;
+    this.pickups = 0;
+    this.onRestart();
+  }
+
+  /** The lesson is over once the crate is behind the runner. */
+  private checkLesson(): void {
+    const crate = this.lessonCrate;
+    if (!crate || this.gameState !== 'playing') return;
+    if (crate.position.x + crate.size.x >= this.player.position.x) return;
+    this.lessonCrate = null;
+    if (!this.lessonLearned) {
+      this.popups.add(
+        this.player.position.x + 16,
+        this.player.position.y - 30,
+        'NICE JUMP',
+        'bonus'
+      );
+    }
+    this.lessonLearned = true;
+  }
+
+  /** The first-jump prompt, while there is still a first jump to make. */
+  private lessonPrompt(): { now: boolean } | null {
+    const crate = this.lessonCrate;
+    if (!crate || this.lessonLearned || this.gameState !== 'playing') return null;
+    const ahead = crate.position.x - (this.player.position.x + this.player.size.x);
+    if (ahead > LESSON_PROMPT_AHEAD || ahead < -crate.size.x) return null;
+    return { now: ahead <= LESSON_NOW_AHEAD };
   }
 
   // The title and the tutorial are not a run; death decides it.
@@ -484,6 +560,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     
     // Handle collisions
     this.checkCollisions();
+    this.checkLesson();
 
     // Check tutorial progress
     if (this.gameState === 'tutorial') {
@@ -491,8 +568,10 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
 
     // Update score. Distance is the spine; everything the player actively
-    // does adds on top, so a skilful run outscores a long one.
-    this.score = Math.floor(this.distance / 10) + this.bonusScore;
+    // does adds on top, so a skilful run outscores a long one. Practice
+    // scores nothing.
+    this.score =
+      this.gameState === 'tutorial' ? 0 : Math.floor(this.distance / 10) + this.bonusScore;
     // Scroll parallax layers by the distance moved this frame
     this.parallaxSystem.update(distanceIncrement, dt);
   }
@@ -930,6 +1009,10 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       } else {
         this.gameState = 'tutorial';
         this.resetTutorialProgress();
+        // Practice lays its own course.
+        this.obstacles = [];
+        this.coins = [];
+        this.lessonCrate = null;
       }
       this.sfx('start');
       this.inputCooldown = this.inputCooldownDuration;
@@ -1030,16 +1113,23 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         break;
       case 3: // "Good luck", then the run begins. Game time, so pause holds it.
         this.tutorialDoneTimer -= dt;
-        if (this.tutorialDoneTimer <= 0) {
-          this.gameState = 'playing';
-          this.stageBannerTimer = STAGE_BANNER_DURATION;
-        }
+        if (this.tutorialDoneTimer <= 0) this.startRun();
         break;
     }
   }
 
-  private takeDamage(): void {
-    this.lives--;
+  /** A hit costs a life, except while learning: there it is only a stumble. */
+  private takeDamage(forgiven = this.gameState === 'tutorial'): void {
+    if (forgiven) {
+      this.popups.add(
+        this.player.position.x + 16,
+        this.player.position.y - 30,
+        'NO HARM',
+        'warn'
+      );
+    } else {
+      this.lives--;
+    }
     this.sfx('hurt');
     this.screenShake.shake(12, 0.35);
 
@@ -1075,6 +1165,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // FRAME here, so it teleported the runner 200px left in a single step
     // before Player.update zeroed it again.
     this.player.hurt();
+    // A free stumble keeps its ground: nothing would carry the runner back.
+    if (forgiven) this.player.velocity.x = 0;
     this.isInvulnerable = true;
     this.invulnerabilityTimer = this.invulnerabilityDuration;
 
@@ -1175,12 +1267,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       }
 
       // Render player aura (behind player)
+      // Around the sprite, which is drawn larger than the colliding body.
       this.playerAura.render(
         ctx,
-        this.player.position.x,
-        this.player.position.y,
-        this.player.size.x,
-        this.player.size.y
+        this.player.position.x - 8,
+        this.player.position.y - 16,
+        this.player.size.x + 16,
+        this.player.size.y + 16
       );
 
       this.player.render(ctx);
@@ -1326,6 +1419,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       grazeWindowLeft: this.grazes.getStreakTimeLeft(),
       stageProgress: this.themeProgress / this.BOSS_SPAWN_THRESHOLD,
       cleanDistance: this.cleanDistance,
+      practice: this.gameState === 'tutorial',
+      lesson: this.lessonPrompt(),
       hint:
         this.hintKind && this.hintTimer > 0
           ? {
@@ -1567,10 +1662,14 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Check obstacle collisions
     if (canTakeDamage) {
       for (const obstacle of this.obstacles) {
-        if (playerBounds.intersects(obstacle.getBounds())) {
-          this.takeDamage();
-          return;
+        if (!playerBounds.intersects(obstacle.getBounds())) continue;
+        const lesson = obstacle === this.lessonCrate;
+        if (lesson) {
+          this.lessonCrate = null;
+          this.obstacles = this.obstacles.filter(o => o !== obstacle);
         }
+        this.takeDamage(lesson || this.gameState === 'tutorial');
+        return;
       }
 
       // Check flying enemy collisions
@@ -1679,6 +1778,11 @@ export class RunnerGame extends BaseGame implements SpawnApi {
         const multiplier = this.comboSystem.addCoin();
         const paid = this.coinsFrom(() => (this.pickups += multiplier));
         if (paid > 0) this.popups.add(coin.position.x + coin.size / 2, coin.position.y, `+${paid}`, 'coin');
+        // Payment starts a few seconds in; the first grab still says so.
+        else if (!this.firstCoinTaken && this.gameState === 'playing') {
+          this.popups.add(coin.position.x + coin.size / 2, coin.position.y, 'COIN', 'coin');
+        }
+        this.firstCoinTaken = true;
 
         this.particles.createCoinPickup(
           coin.position.x + coin.size/2,
@@ -2021,6 +2125,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.stageBannerTimer = STAGE_BANNER_DURATION;
     this.resetTutorialProgress();
     this.director.reset();
+    this.spawnOpening();
     this.jumps = 0;
     this.enemiesStomped = 0;
     this.powerupsUsed = 0;

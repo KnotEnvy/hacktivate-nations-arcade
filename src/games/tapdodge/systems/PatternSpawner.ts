@@ -186,6 +186,33 @@ export class PatternSpawner {
     return out;
   }
 
+  /**
+   * The lesson's row: one crate in `lane`, and nothing behind it until
+   * `resume`.
+   */
+  open(lane: number): RowSpec {
+    const safe = ALL_LANES.filter(l => l !== lane);
+    this.prevSafe = safe;
+    this.travelled = 0;
+    this.needed = Infinity;
+    return {
+      id: this.nextId++,
+      pattern: 'single',
+      hazards: [{ kind: 'crate', lane }],
+      pickups: [],
+      blocked: [lane],
+      safe,
+      height: HAZARD_SIZE.crate.h,
+      gapAfter: 0,
+    };
+  }
+
+  /** Rows start arriving again, the first one straight away. */
+  resume(): void {
+    this.travelled = 0;
+    this.needed = 0;
+  }
+
   /** Build the next row now. `forced` picks its pattern (scenes, tests). */
   next(ctx: SpawnContext, forced?: PatternKind): RowSpec {
     const kind = forced ?? this.upcoming;

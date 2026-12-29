@@ -20,7 +20,7 @@ export const POWER_DEFS: Record<PowerType, PowerDef> = {
   slow: { color: '#a996ff', label: 'SLOW', weight: 14 },
   catch: { color: COURT.lime, label: 'CATCH', weight: 18 },
   blast: { color: COURT.pink, label: 'BLAST', weight: 16 },
-  life: { color: '#f4f6ff', label: 'SERVE', weight: 10 },
+  life: { color: '#f4f6ff', label: 'SPARE', weight: 10 },
 };
 
 export const POWER_TYPES = Object.keys(POWER_DEFS) as PowerType[];

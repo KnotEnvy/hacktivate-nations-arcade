@@ -18,10 +18,11 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
-  BOTTOM_BAND,
+  bottomBand,
   Card,
   cardAt,
   computeLayout,
@@ -154,6 +155,7 @@ export class MemoryMatchGame extends BaseGame {
   private results: TableResult[] = [];
   private finale: { reason: 'cleared' | 'time' } | null = null;
   private bests: Bests = { leastMoves: null, bestTime: null };
+  private readonly bestStore = new OwnedBests('memory');
 
   private cursor = { row: 0, col: 0 };
   private cursorOn = false;
@@ -191,8 +193,20 @@ export class MemoryMatchGame extends BaseGame {
     this.hud.resize(width, height);
     if (!this.layout) return;
     const def = TABLES[this.tableIndex];
-    this.layout = computeLayout(def.rows, def.cols, width, height);
+    this.layout = this.layoutFor(def, width, height);
     for (const c of this.cards) placeCard(c, this.layout);
+  }
+
+  private band(): number {
+    return bottomBand(this.hud.compact);
+  }
+
+  private layoutFor(
+    def: { rows: number; cols: number },
+    width = this.canvas.width,
+    height = this.canvas.height
+  ): GridLayout {
+    return computeLayout(def.rows, def.cols, width, height, this.band());
   }
 
   /** Everything back to the mode card: timers, systems, entities. */
@@ -205,12 +219,7 @@ export class MemoryMatchGame extends BaseGame {
     this.modeBestText = this.modeBests();
     this.tableIndex = 0;
     const first = TABLES[0];
-    this.layout = computeLayout(
-      first.rows,
-      first.cols,
-      this.canvas.width,
-      this.canvas.height
-    );
+    this.layout = this.layoutFor(first);
     this.cards = [];
     this.picks = [];
     this.compare = null;
@@ -226,7 +235,7 @@ export class MemoryMatchGame extends BaseGame {
     this.matchesMade = 0;
     this.results = [];
     this.finale = null;
-    this.bests = loadBests(first.rows, first.cols, this.mode);
+    this.bests = loadBests(this.bestStore, first.rows, first.cols, this.mode);
     this.cursor = { row: 0, col: 0 };
     this.cursorOn = false;
     this.hovered = null;
@@ -327,7 +336,7 @@ export class MemoryMatchGame extends BaseGame {
     if (t.anyJustPressed(RIGHT) || t.anyJustPressed(DOWN)) this.mode = 'timed';
     if (this.mode !== was) {
       const first = TABLES[0];
-      this.bests = loadBests(first.rows, first.cols, this.mode);
+      this.bests = loadBests(this.bestStore, first.rows, first.cols, this.mode);
     }
     // The shell's Start button answers Enter on key-down, so the key can
     // still be held on this card's first frame. Only a press or tap made
@@ -356,12 +365,7 @@ export class MemoryMatchGame extends BaseGame {
   private startTable(index: number): void {
     const def = TABLES[index];
     this.tableIndex = index;
-    this.layout = computeLayout(
-      def.rows,
-      def.cols,
-      this.canvas.width,
-      this.canvas.height
-    );
+    this.layout = this.layoutFor(def);
 
     const icons = shuffle(ICONS.map((_, i) => i)).slice(0, def.pairs);
     const deck = shuffle([...icons, ...icons]);
@@ -383,7 +387,7 @@ export class MemoryMatchGame extends BaseGame {
     this.tableSeconds = 0;
     this.timeLeft = def.clock;
     this.lastTick = -1;
-    this.bests = loadBests(def.rows, def.cols, this.mode);
+    this.bests = loadBests(this.bestStore, def.rows, def.cols, this.mode);
     this.cursor = {
       row: Math.min(this.cursor.row, def.rows - 1),
       col: Math.min(this.cursor.col, def.cols - 1),
@@ -659,7 +663,8 @@ export class MemoryMatchGame extends BaseGame {
     const hidden = this.cards.filter(c => !c.matched && !c.faceUp);
     if (hidden.length === 0) return false;
     this.peekUsed = true;
-    this.score = Math.max(0, this.score - PEEK_COST);
+    const paid = Math.min(PEEK_COST, this.score);
+    this.score -= paid;
     for (const c of hidden) {
       c.peeked = true;
       c.seen = true;
@@ -672,7 +677,9 @@ export class MemoryMatchGame extends BaseGame {
       released: false,
     };
     this.sound('peek');
-    this.hintLine = 'Peek. Take it all in.';
+    this.hintLine = paid
+      ? `Peek, for ${paid}. Take it all in.`
+      : 'A free peek. Take it all in.';
     return true;
   }
 
@@ -725,6 +732,7 @@ export class MemoryMatchGame extends BaseGame {
     const tb = timeBonus(def.clock, this.tableSeconds);
     this.score += pb + tb;
     const saved = saveBests(
+      this.bestStore,
       def.rows,
       def.cols,
       this.mode,
@@ -748,6 +756,15 @@ export class MemoryMatchGame extends BaseGame {
     } else {
       this.hintLine = 'Table cleared. On to the next.';
       this.setPhase('clear');
+      this.liftSlipsOver(this.placard());
+    }
+  }
+
+  /** The last pair's score must not end up under the results card. */
+  private liftSlipsOver(card: Placard | null): void {
+    // A slip is about 14 units tall from its anchor, more on a phone.
+    if (card) {
+      this.fx.liftSlips(this.hud.placardTop(card) - 18 * this.fx.slipScale);
     }
   }
 
@@ -775,6 +792,7 @@ export class MemoryMatchGame extends BaseGame {
     }
     this.buildStats();
     this.setPhase('finale');
+    this.liftSlipsOver(this.finalePlacard(1));
   }
 
   // ===================================================== hover & animation ==
@@ -834,14 +852,15 @@ export class MemoryMatchGame extends BaseGame {
       ctx,
       this.canvas.width,
       this.canvas.height,
-      this.phase === 'mode' ? null : this.layout
+      this.phase === 'mode' ? null : this.layout,
+      this.band()
     );
     this.cardRenderer.render(ctx, this.tableView());
     this.fx.render(ctx, {
       x: 0,
       y: TOP_BAND,
       w: this.canvas.width,
-      h: this.canvas.height - TOP_BAND - BOTTOM_BAND,
+      h: this.canvas.height - TOP_BAND - this.band(),
     });
   }
 
@@ -864,7 +883,13 @@ export class MemoryMatchGame extends BaseGame {
 
   /** The finished run: the table as it was left, dimmed, with its banner. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
-    this.table.draw(ctx, this.canvas.width, this.canvas.height, this.layout);
+    this.table.draw(
+      ctx,
+      this.canvas.width,
+      this.canvas.height,
+      this.layout,
+      this.band()
+    );
     this.cardRenderer.render(ctx, { ...this.tableView(), cursor: null });
     this.hud.renderRails(ctx, this.hudState());
     ctx.fillStyle = 'rgba(8, 3, 7, 0.55)';
@@ -928,8 +953,8 @@ export class MemoryMatchGame extends BaseGame {
 
   private modeBests(): { classic: string; timed: string } {
     const first = TABLES[0];
-    const c = loadBests(first.rows, first.cols, 'classic');
-    const t = loadBests(first.rows, first.cols, 'timed');
+    const c = loadBests(this.bestStore, first.rows, first.cols, 'classic');
+    const t = loadBests(this.bestStore, first.rows, first.cols, 'timed');
     const grid = `${first.rows}x${first.cols}`;
     return {
       classic:

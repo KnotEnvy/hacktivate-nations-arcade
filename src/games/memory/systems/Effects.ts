@@ -127,6 +127,11 @@ export class Effects {
     if (this.slips.length > MAX_SLIPS) this.slips.shift();
   }
 
+  /** Keep slips still in the air above `limit`, clear of a card laid there. */
+  liftSlips(limit: number): void {
+    for (const s of this.slips) s.y = Math.min(s.y, limit);
+  }
+
   update(dt: number): void {
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter(r => r.t < r.life);

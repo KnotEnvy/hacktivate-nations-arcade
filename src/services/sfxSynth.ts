@@ -20,6 +20,8 @@ export interface SfxLayer {
 export interface SfxRecipe {
   layers: SfxLayer[];
   gain?: number;
+  /** A danger the player must hear: it dips other effects and is not crowded out. */
+  warning?: boolean;
 }
 
 export interface SfxOptions {
