@@ -102,6 +102,7 @@ export const definition: GameDefinition = {
   touch: 'native',
   gamepad: { 4: 'KeyC', 5: 'KeyC', 8: 'KeyM' },
   save: true,
+  upright: true,
   achievements,
   scoring: {
     // A long climb scores in the millions; these are far above it.

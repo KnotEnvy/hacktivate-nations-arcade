@@ -101,7 +101,7 @@ export const AVAILABLE_GAMES: GameManifest[] = [
     category: 'Puzzle',
     tagline: 'Chain drops into combos',
     description:
-      'Swap candy drops to fill each order before your moves run out. Match four or more to make special drops.',
+      'Swap glossy drops to fill each order before your moves run out. Match four or more to make special drops.',
   },
   {
     id: 'tower-builder',
