@@ -228,13 +228,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'target-shooter',
     title: 'Target Shooter',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard'],
+    thumbnail: '/games/target-shooter/target-shooter-thumb.jpg',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 160,
     tier: 3,
     category: 'Shooter',
     tagline: 'Aim drills against the clock',
-    description: 'Coming soon!',
+    description:
+      'Step up to Lantern Row at dusk. Tin, clay, glass and bells: five booths, four rifles and one breath to steady your aim.',
   },
   {
     id: 'puzzle-quest',

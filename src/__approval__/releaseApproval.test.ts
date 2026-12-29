@@ -32,6 +32,7 @@ import { gameLoader } from '@/games/registry';
 import { assertSupabaseEnv } from '@/lib/supabase';
 
 const EXPECTED_PLAYABLE_GAME_IDS = [
+  'target-shooter',
   'side-scroll-action',
   'battle-arena',
   'puzzle-rpg',
