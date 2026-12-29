@@ -96,6 +96,7 @@ export function createWorld(options: WorldOptions): World {
     },
     bossDamageTaken: 0,
     lastHit: 'body',
+    banked: 0,
     status: 'playing',
     statusT: 0,
     events: [],
@@ -241,6 +242,7 @@ function director(stage: StageDef, world: World): void {
   stage.checkpoints.forEach((cp, i) => {
     if (i > world.checkpoint && p.x >= cp.x && !world.boss && !world.lock) {
       world.checkpoint = i;
+      world.banked = world.score;
       emit(world, 'checkpoint', cp.x, cp.y);
     }
   });
@@ -271,6 +273,7 @@ function closeArena(stage: StageDef, world: World): void {
   const arena = stage.arenas.find(a => a.x0 === world.lock!.x0)!;
   world.done.push(`arena:${arena.key}`);
   world.lock = null;
+  world.banked = world.score;
   if (world.mode === 'rush' || FINAL_BOSSES.includes(arena.boss)) {
     world.status = 'cleared';
     world.statusT = 0;
@@ -301,6 +304,8 @@ function respawn(stage: StageDef, world: World): void {
   world.boss = null;
   world.lock = null;
   world.combo = 0;
+  // Foes ahead come back, so their points are taken back too.
+  world.score = world.banked;
   world.timers = {};
   world.crumbles = [];
   world.done = world.done.filter(key => {

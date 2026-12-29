@@ -5,8 +5,8 @@ import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { STAGES } from '../content';
 import type { Prompt } from '../content/stageTypes';
-import type { StageId, World } from '../sim/types';
-import { Backdrop } from './backgrounds';
+import type { World } from '../sim/types';
+import { backdropFor } from './backgrounds';
 import { drawBoss } from './bossArt';
 import { light } from './cache';
 import { drawFoes } from './foes';
@@ -37,12 +37,14 @@ function prompts(ctx: Ctx, world: World, touch: boolean): void {
   for (const q of stage.prompts) {
     const d = q.x - world.player.x;
     if (d > 300 || d < -200) continue;
-    const key = KEYS[q.action][touch ? 1 : 0];
+    let key = KEYS[q.action][touch ? 1 : 0];
+    let text = q.text;
+    // On touch the cap is the button's own name, so do not say it twice.
+    if (touch && text.toUpperCase().startsWith(key)) [key, text] = [text.toUpperCase(), ''];
     ctx.font = monoFont(14, 800);
     const kw = ctx.measureText(key).width + 20;
     ctx.font = sansFont(14, 700);
-    const tw = ctx.measureText(q.text).width;
-    const w = kw + tw + 28;
+    const w = text ? kw + ctx.measureText(text).width + 28 : kw + 16;
     const x = q.x - w / 2;
     ctx.globalAlpha = Math.min(1, (300 - Math.abs(d)) / 80);
     plate(ctx, x, q.y - 18, w, 36);
@@ -55,32 +57,42 @@ function prompts(ctx: Ctx, world: World, touch: boolean): void {
     ctx.textAlign = 'left';
     ctx.font = sansFont(14, 700);
     ctx.fillStyle = BONE;
-    ctx.fillText(q.text, x + kw + 18, q.y + 5);
+    ctx.fillText(text, x + kw + 18, q.y + 5);
     ctx.globalAlpha = 1;
   }
 }
 
+/** While aim is locked: feet planted, and a sight along the chosen line. */
+function aimGuide(ctx: Ctx, p: World['player']): void {
+  const len = Math.hypot(p.aimX, p.aimY) || 1;
+  const dx = p.aimX / len;
+  const dy = p.aimY / len;
+  const x = p.x + dx * 30;
+  const y = p.y - p.h * 0.66 + dy * 30;
+  ctx.strokeStyle = BONE;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + dx * 70, y + dy * 70);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(x + dx * 82, y + dy * 82, 7, 0, Math.PI * 2);
+  ctx.stroke();
+  // Pegs at the boots say the runner will not walk.
+  ctx.fillStyle = BONE;
+  ctx.fillRect(p.x - 14, p.y - 3, 8, 3);
+  ctx.fillRect(p.x + 6, p.y - 3, 8, 3);
+}
+
 export class SceneRenderer {
-  private backdrops = new Map<StageId, Backdrop>();
-
-  private backdrop(stage: StageId): Backdrop {
-    let b = this.backdrops.get(stage);
-    if (!b) {
-      b = new Backdrop(stage);
-      this.backdrops.set(stage, b);
-    }
-    return b;
-  }
-
-  dispose(): void {
-    this.backdrops.clear();
-  }
 
   draw(ctx: Ctx, world: World, fx: Effects, touch: boolean): void {
     const settings = getPlayerSettings();
     const stage = STAGES[world.stage];
     const palette = PALETTES[world.stage];
-    this.backdrop(world.stage).draw(
+    backdropFor(world.stage).draw(
       ctx,
       settings.reducedMotion ? 0 : world.cam.x,
       world.cam.y,
@@ -93,6 +105,8 @@ export class SceneRenderer {
     ctx.translate(-Math.round(world.cam.x * 2) / 2, -Math.round(world.cam.y * 2) / 2);
 
     drawTerrain(ctx, stage, world, palette, settings.reducedMotion);
+    // Signs belong to the backdrop: nothing that moves may hide behind one.
+    if (world.mode === 'campaign') prompts(ctx, world, touch);
     drawBoss(ctx, world);
     drawZones(ctx, world);
     drawPickups(ctx, world);
@@ -126,9 +140,10 @@ export class SceneRenderer {
       ctx.globalAlpha = 1;
     }
 
+    if (p.locked && !p.dead) aimGuide(ctx, p);
+
     drawBullets(ctx, world);
     fx.draw(ctx);
-    if (world.mode === 'campaign') prompts(ctx, world, touch);
     ctx.restore();
     fx.drawFlash(ctx, VIEW_W, VIEW_H);
   }

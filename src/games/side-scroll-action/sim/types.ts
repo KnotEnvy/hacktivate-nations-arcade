@@ -372,6 +372,8 @@ export type HitCause = 'shot' | 'blast' | 'body' | 'hazard' | 'fall' | 'rising' 
 
 export interface World {
   lastHit: HitCause;
+  /** Score safe from a respawn: what was held at the last checkpoint. */
+  banked: number;
   stage: StageId;
   difficulty: DifficultyId;
   mode: ModeId;

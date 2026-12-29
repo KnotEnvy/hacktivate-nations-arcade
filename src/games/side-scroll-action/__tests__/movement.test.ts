@@ -102,3 +102,16 @@ describe('movement', () => {
     expect(hurtBy(true)).toBe(0);
   });
 });
+
+describe('dying', () => {
+  it('returns to the checkpoint without keeping points that can be earned again', () => {
+    const world = createWorld({ stage: 'yard', difficulty: 'rookie', mode: 'campaign', loadout: testLoadout('juno') });
+    world.banked = 200;
+    world.score = 900;
+    world.player.hp = 0;
+    world.player.dead = true;
+    hold(world, act(), Math.round(1.3 / STEP));
+    expect(world.player.dead).toBe(false);
+    expect(world.score).toBe(200);
+  });
+});

@@ -46,6 +46,7 @@ export const SFX = {
     layers: [crack(2600, 0.035, 0.32), { wave: 'square', freq: 390, to: 110, decay: 0.06, gain: 0.16, filter: { type: 'lowpass', freq: 2200 } }],
   },
   scatter: {
+    gain: 0.9,
     layers: [steam(2400, 320, 0.26, 0.55), thump(150, 42, 0.2, 0.7), crack(1800, 0.05, 0.4), steam(5200, 3000, 0.22, 0.14, 0.12)],
   },
   arc: {
@@ -56,6 +57,7 @@ export const SFX = {
     ],
   },
   lance: {
+    gain: 0.68,
     layers: [
       { wave: 'sawtooth', freq: 620, to: 62, decay: 0.34, gain: 0.3, filter: { type: 'lowpass', freq: 3400, to: 300 } },
       thump(96, 34, 0.4, 0.8),
@@ -125,8 +127,9 @@ export const SFX = {
       steam(2500, 2200, 0.5, 0.14, 0.05, 0.2),
     ],
   },
-  bossPhase: { layers: [steam(600, 5000, 0.6, 0.45, 0, 0.3), ...anvil(98, 1.1, 0.5, 0.3), thump(70, 30, 0.6, 0.8, 0.3)] },
+  bossPhase: { gain: 0.66, layers: [steam(600, 5000, 0.6, 0.45, 0, 0.3), ...anvil(98, 1.1, 0.5, 0.3), thump(70, 30, 0.6, 0.8, 0.3)] },
   bossDown: {
+    gain: 0.74,
     layers: [
       { wave: 'noise', decay: 1.1, gain: 0.6, filter: { type: 'lowpass', freq: 2600, to: 70 } },
       thump(80, 26, 1, 0.9),

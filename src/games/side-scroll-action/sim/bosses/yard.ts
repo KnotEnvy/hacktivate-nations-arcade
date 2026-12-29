@@ -44,15 +44,16 @@ export const crane: BossSpec = {
         b.x = approach(b.x, clamp(world.player.x, b.x0 + 60, b.x1 - 60), (b.phase > 1 ? 340 : 260) * dt);
         if (b.t > 0.9) {
           setState(b, 'mark');
-          addZone(world, 'slam', b.x - 48, F - 56, 96, 56, 0.62 * patience(world), 0.16);
+          addZone(world, 'slam', b.x - 48, F - 56, 96, 56, 0.76 * patience(world), 0.16);
         }
         break;
       case 'mark':
-        if (b.t > 0.5 * patience(world)) b.y = approach(b.y, F - 22, 1900 * dt);
+        if (b.t > 0.64 * patience(world)) b.y = approach(b.y, F - 22, 1900 * dt);
         magnet.solid = b.y > F - 120;
-        if (b.t > 0.66 * patience(world) && b.y >= F - 23) setState(b, 'stuck');
+        if (b.t > 0.8 * patience(world) && b.y >= F - 23) setState(b, 'stuck');
         break;
       case 'stuck':
+        // Bogged in the deck and harmless: the moment to run in and hit it.
         b.y = F - 22;
         if (b.t > 1.5) setState(b, 'rise');
         break;

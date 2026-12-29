@@ -21,7 +21,7 @@ import { stepWorld } from './sim/world';
 import { FreshKeys } from './ui/keys';
 import { Menu, type Screen } from './ui/menu';
 import type { UiModel } from './ui/model';
-import { releaseStageViews } from './ui/portraits';
+import { releaseBackdrops } from './render/backgrounds';
 import { briefScreen } from './ui/screens/brief';
 import { resultsScreen } from './ui/screens/results';
 import { stagesScreen } from './ui/screens/stages';
@@ -146,8 +146,7 @@ export class SideScrollGame extends BaseGame {
   protected onDestroy(): void {
     this.keys.detach();
     this.fx.reset();
-    this.scene.dispose();
-    releaseStageViews();
+    releaseBackdrops();
     clearSprites();
     this.world = null;
   }

@@ -3,7 +3,7 @@
 import { VIEW_H, VIEW_W } from '../core/constants';
 import { createRng } from '@/games/shared/fx/juice';
 import type { StageId } from '../sim/types';
-import { light, makeSprite, stamp, type Sprite } from './cache';
+import { CACHE_SCALE, light, makeSprite, stamp, type Sprite } from './cache';
 import { PALETTES, type StagePalette } from './palette';
 
 const TILE = 1600;
@@ -442,7 +442,7 @@ export class Backdrop {
   private mid: Sprite | null;
   private near: Sprite | null;
 
-  constructor(private readonly stage: StageId) {
+  constructor(private readonly stage: StageId, scale: number) {
     const p = PALETTES[stage];
     this.sky = makeSprite(
       VIEW_W,
@@ -496,17 +496,19 @@ export class Backdrop {
         }
         ctx.globalAlpha = 1;
       },
-      1.5
+      scale
     );
     const [far, mid, near] = PAINTERS[stage];
-    this.far = makeSprite(TILE, VIEW_H, ctx => far(ctx, createRng(31), p), 1.5);
-    this.mid = makeSprite(TILE, VIEW_H, ctx => mid(ctx, createRng(77), p), 1.5);
-    this.near = makeSprite(TILE, VIEW_H, ctx => near(ctx, createRng(13), p), 1.5);
+    this.far = makeSprite(TILE, VIEW_H, ctx => far(ctx, createRng(31), p), scale);
+    this.mid = makeSprite(TILE, VIEW_H, ctx => mid(ctx, createRng(77), p), scale);
+    this.near = makeSprite(TILE, VIEW_H, ctx => near(ctx, createRng(13), p), scale);
   }
 
   private tile(ctx: Ctx, sprite: Sprite | null, offset: number, y: number): void {
-    const x = -((offset % TILE) + TILE) % TILE;
-    for (let at = x; at < VIEW_W; at += TILE) stamp(ctx, sprite, at, y);
+    // Whole backing pixels: a resampled full-screen blit costs several times more.
+    const snap = (v: number) => Math.round(v * CACHE_SCALE) / CACHE_SCALE;
+    const x = snap(-((offset % TILE) + TILE) % TILE);
+    for (let at = x; at < VIEW_W; at += TILE) stamp(ctx, sprite, at, snap(y));
   }
 
   /** `drift` scrolls scenery on its own: the train is always moving. */
@@ -525,4 +527,29 @@ export class Backdrop {
     ctx.globalAlpha = 1;
     this.tile(ctx, this.near, camX * 0.62 + (moving ? drift * 620 : 0), climb * 190);
   }
+}
+
+/** Menu cards show a stage this small, so their art is cached to match. */
+const CARD_SCALE = 0.5;
+const full = new Map<StageId, Backdrop>();
+const cards = new Map<StageId, Backdrop>();
+
+/**
+ * A stage's skyline. Full-size art is tens of megabytes, so only the stage on
+ * screen keeps it.
+ */
+export function backdropFor(stage: StageId, card = false): Backdrop {
+  const cache = card ? cards : full;
+  let backdrop = cache.get(stage);
+  if (!backdrop) {
+    if (!card) full.clear();
+    backdrop = new Backdrop(stage, card ? CARD_SCALE : CACHE_SCALE);
+    cache.set(stage, backdrop);
+  }
+  return backdrop;
+}
+
+export function releaseBackdrops(): void {
+  full.clear();
+  cards.clear();
 }

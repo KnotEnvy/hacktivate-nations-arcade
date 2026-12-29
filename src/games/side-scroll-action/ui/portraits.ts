@@ -2,22 +2,15 @@
 
 import { VIEW_H, VIEW_W } from '../core/constants';
 import { RUNNERS } from '../meta/runners';
-import { Backdrop } from '../render/backgrounds';
+import { backdropFor } from '../render/backgrounds';
 import { ACCENT, drawRunner } from '../render/runner';
 import { createPlayer } from '../sim/player';
 import type { RunnerId, StageId, WeaponId } from '../sim/types';
 
 type Ctx = CanvasRenderingContext2D;
 
-const backdrops = new Map<StageId, Backdrop>();
-
 /** A stage's skyline scaled into a box. */
 export function stageView(ctx: Ctx, stage: StageId, x: number, y: number, w: number, h: number, drift: number): void {
-  let backdrop = backdrops.get(stage);
-  if (!backdrop) {
-    backdrop = new Backdrop(stage);
-    backdrops.set(stage, backdrop);
-  }
   const scale = Math.max(w / VIEW_W, h / VIEW_H);
   ctx.save();
   ctx.beginPath();
@@ -25,12 +18,8 @@ export function stageView(ctx: Ctx, stage: StageId, x: number, y: number, w: num
   ctx.clip();
   ctx.translate(x + (w - VIEW_W * scale) / 2, y + (h - VIEW_H * scale) / 2);
   ctx.scale(scale, scale);
-  backdrop.draw(ctx, drift * 30, 0, drift, 0);
+  backdropFor(stage, scale < 0.5).draw(ctx, drift * 30, 0, drift, 0);
   ctx.restore();
-}
-
-export function releaseStageViews(): void {
-  backdrops.clear();
 }
 
 export interface PortraitOptions {
