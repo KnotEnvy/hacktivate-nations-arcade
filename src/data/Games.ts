@@ -276,13 +276,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'side-scroll-action',
     title: 'Side-Scroll Action',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard'],
+    thumbnail: '/games/side-scroll-action/side-scroll-action-thumb.svg',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 250,
     tier: 4,
     category: 'Action',
     tagline: 'Run-and-gun, left to right',
-    description: 'Coming soon!',
+    description:
+      'Rustline: run and gun down the last iron road. Four stages, eight bosses, two runners and a workshop full of trouble.',
   },
   {
     id: 'sim-farm',
