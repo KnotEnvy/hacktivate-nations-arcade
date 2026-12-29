@@ -17,7 +17,9 @@ export function useGameModule(
   achievementService: AchievementService,
   analyticsOwnerId?: string | null,
   /** Called with the real frame time in seconds, before the game updates. */
-  onFrame?: (seconds: number) => void
+  onFrame?: (seconds: number) => void,
+  /** Called after each frame is drawn. */
+  onDrawn?: () => void
 ) {
   const { input } = useInput(canvas);
   const [isInitialized, setIsInitialized] = useState(false);
@@ -26,8 +28,10 @@ export function useGameModule(
   const animationFrameRef = useRef<number>(0);
   const lastTimeRef = useRef<number>(0);
   const onFrameRef = useRef(onFrame);
+  const onDrawnRef = useRef(onDrawn);
   useEffect(() => {
     onFrameRef.current = onFrame;
+    onDrawnRef.current = onDrawn;
   });
 
   useEffect(() => {
@@ -58,10 +62,12 @@ export function useGameModule(
   useEffect(() => {
     if (!isInitialized || !game) return;
 
+    const definition = getGameDefinition(game.manifest.id);
     const gamepad = new GamepadKeys({
       ...DEFAULT_GAMEPAD,
-      ...getGameDefinition(game.manifest.id)?.gamepad,
+      ...definition?.gamepad,
     });
+    input.setLatching(!definition?.ownEvents);
     input.setActive(isRunning);
 
     const gameLoop = (currentTime: number) => {
@@ -78,6 +84,8 @@ export function useGameModule(
       if (ctx) {
         game.render(ctx);
       }
+      input.endFrame();
+      onDrawnRef.current?.();
 
       if (isRunning) {
         animationFrameRef.current = requestAnimationFrame(gameLoop);

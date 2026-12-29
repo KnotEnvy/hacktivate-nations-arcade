@@ -150,6 +150,8 @@ export interface Host {
   stat(type: string, value: number): void;
   /** Bank the session with the arcade. */
   bank(outcome: 'completed' | 'died'): void;
+  /** The run has ended: no button works any more, so none is drawn. */
+  readonly over: boolean;
   seed(): number;
 }
 
@@ -232,6 +234,7 @@ export abstract class Screen {
   }
 
   protected drawButtons(ctx: Ctx): void {
+    if (this.host.over) return;
     for (const b of this.buttons()) {
       const hot = this.isHot(b);
       if (b.bare) {

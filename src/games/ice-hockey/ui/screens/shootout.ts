@@ -56,6 +56,10 @@ export class ShootoutScreen implements Screen {
   private points = 0;
   private readonly buttons: Button[];
 
+  get won(): boolean | null {
+    return this.winner === null ? null : this.winner === 0;
+  }
+
   constructor(
     private readonly app: App,
     private readonly setup: ShootoutSetup

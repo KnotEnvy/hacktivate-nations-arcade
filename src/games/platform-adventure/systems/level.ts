@@ -1,6 +1,6 @@
 // One chamber being played. Advances the rules and reports what happened, so
 // the game can add sound and light. No drawing, no audio, no browser.
-import { SCORING, TIMER } from '../core/config';
+import { SCORING, SPIKE_GRAZE, TIMER } from '../core/config';
 import { TILE_SIZE } from '../data/TileTypes';
 import { Collectible } from '../entities/Collectible';
 import { Guard, type GuardEvent } from '../entities/Guard';
@@ -14,7 +14,7 @@ import {
 import { LevelWorld, type Gate, type Plate } from '../world/LevelWorld';
 import { resolveCombat, type CombatEvent } from './combat';
 import type { LifetimeStats } from './persistence';
-import type { Run, SeekerChoice } from './run';
+import type { Run, RunMark, SeekerChoice } from './run';
 import { anchorsFor, StoryDirector, type Anchor } from './story';
 
 export type SessionEvent =
@@ -23,6 +23,8 @@ export type SessionEvent =
     | { type: 'combat'; event: CombatEvent }
     | { type: 'trap'; event: TrapEvent; trap: Trap }
     | { type: 'trapHit'; trap: Trap }
+    | { type: 'graze'; trap: Trap }
+    | { type: 'checkpoint'; checkpoint: Checkpoint }
     | { type: 'collect'; item: Collectible; points: number }
     | { type: 'plate'; plate: Plate }
     | { type: 'gate'; gate: Gate }
@@ -31,6 +33,20 @@ export type SessionEvent =
     | { type: 'banner'; text: string }
     | { type: 'bark'; speaker: Speaker; text: string }
     | { type: 'exit' | 'locked' | 'owl' | 'died' | 'timeUp' };
+
+/** Solved ground: where Kael gets up again, and what stays done behind him. */
+export interface Checkpoint {
+    x: number;
+    y: number;
+    maxHealth: number;
+    plates: string[];
+    collected: string[];
+    secrets: boolean[];
+    fallen: number[];
+    run: RunMark;
+}
+
+const itemKey = (item: Collectible): string => `${item.type}:${item.x},${item.y}`;
 
 const BARK_EVERY = 8;
 const BOSS_FORGET = 3;
@@ -94,6 +110,40 @@ export class LevelSession {
         this.story.play(t => t.type === 'level_start');
     }
 
+    /** The chamber as it stood at a checkpoint. Call before `begin`. */
+    restore(mark: Checkpoint, deathCost: number): void {
+        const { player, world, run } = this;
+        run.rewind(mark.run, deathCost);
+        world.restore(new Set(mark.plates), mark.secrets);
+        const collected = new Set(mark.collected);
+        for (const item of world.collectibles) if (collected.has(itemKey(item))) item.collected = true;
+        for (const i of mark.fallen) {
+            const guard = this.guards[i];
+            guard.health = 0;
+            guard.state = 'dead';
+        }
+        this.doorLocked = this.guards.some(g => g.type === 'captain' && g.isAlive);
+        this.seekerMoved = run.seekerChoice === 'carried';
+        player.spawn(mark.x, mark.y);
+        player.maxHealth = player.health = Math.max(player.maxHealth, mark.maxHealth);
+        // A moment to find his feet
+        player.invulnTimer = 1.3;
+    }
+
+    private checkpoint(x: number, floor: number): Checkpoint {
+        const { player, world, run } = this;
+        return {
+            x: x - player.width / 2,
+            y: floor - player.height,
+            maxHealth: player.maxHealth,
+            plates: world.plates.filter(p => p.pressed).map(p => `${p.tileX},${p.tileY}`),
+            collected: world.collectibles.filter(c => c.collected).map(itemKey),
+            secrets: world.secrets.map(s => s.found),
+            fallen: this.guards.flatMap((g, i) => (g.isAlive ? [] : [i])),
+            run: run.mark(),
+        };
+    }
+
     choose(choice: SeekerChoice): void {
         if (!this.choiceOpen) return;
         this.choiceOpen = false;
@@ -114,14 +164,14 @@ export class LevelSession {
 
     update(dt: number, intent: PlayerIntent): SessionEvent[] {
         const out: SessionEvent[] = [];
-        if (this.finished || this.story.open || this.choiceOpen) return out;
+        if (this.finished || this.story.blocking || this.choiceOpen) return out;
 
         const { player, world, run } = this;
         const step = dt * this.timeScale;
         this.slowLeft = Math.max(0, this.slowLeft - dt);
         if (player.isAlive) run.tick(dt);
         this.runPending(dt, out);
-        if (this.story.open) return out;
+        if (this.story.blocking) return out;
 
         if (this.pendingRaise) {
             this.pendingRaise = false;
@@ -140,12 +190,15 @@ export class LevelSession {
         this.updateCombat(out);
 
         if (player.isAlive) {
-            this.collect(out);
-            this.press(out);
+            const blade = this.collect(out);
+            const plate = this.press(out);
             this.updateBoss(dt, out);
             this.updateStoryTriggers();
-            if (!this.story.open) this.updateSeeker(dt, out);
+            if (!this.story.blocking) this.updateSeeker(dt, out);
             this.checkDoor(out);
+            // Taken once the whole frame is settled, gates and all
+            const spot = blade ?? plate;
+            if (spot && !this.finished) out.push({ type: 'checkpoint', checkpoint: this.checkpoint(spot.x, spot.floor) });
         }
 
         if (player.state === 'dead') {
@@ -210,10 +263,14 @@ export class LevelSession {
             if (!rect || !player.isAlive || player.invulnTimer > 0) continue;
             if (player.right <= rect.left || player.left >= rect.right ||
                 player.bottom <= rect.top || player.top >= rect.bottom) continue;
-            player.takeDamage(3, true);
-            if (trap.type === 'spikes') player.bounce();
+            const lip = trap.type === 'spikes' ? this.world.lipBeside(trap, player.centerX, SPIKE_GRAZE) : null;
+            player.takeDamage(lip ? 1 : 3, true);
+            if (lip) {
+                const stand = lip.side < 0 ? lip.x - player.width - 2 : lip.x + 2;
+                player.catchLip(stand, lip.y - player.height);
+            } else if (trap.type === 'spikes') player.bounce();
             this.run.level.damages++;
-            out.push({ type: 'trapHit', trap });
+            out.push({ type: lip && player.isAlive ? 'graze' : 'trapHit', trap });
         }
     }
 
@@ -251,14 +308,18 @@ export class LevelSession {
         });
     }
 
-    private collect(out: SessionEvent[]): void {
+    /** Where a checkpoint belongs, if the blade was just taken up. */
+    private collect(out: SessionEvent[]): { x: number; floor: number } | null {
         const { player, run } = this;
+        let blade: { x: number; floor: number } | null = null;
         for (const item of this.world.collectibles) {
             if (!item.touches(player.left, player.top, player.right, player.bottom)) continue;
             if (item.type === 'owl') {
                 this.touchOwl(item, out);
                 continue;
             }
+            // A heal waits until there is something to heal
+            if (item.type === 'potion_hp' && player.health >= player.maxHealth) continue;
             item.collected = true;
             let points = 0;
             switch (item.type) {
@@ -277,6 +338,10 @@ export class LevelSession {
                 case 'item_sword':
                     player.inventory.hasBlade = true;
                     player.inCombatMode = true;
+                    blade = {
+                        x: item.x,
+                        floor: this.world.floorUnder(Math.floor(item.x / TILE_SIZE), Math.floor(item.y / TILE_SIZE)),
+                    };
                     break;
                 case 'item_armor': player.wearArmor(); break;
                 case 'item_boots': player.inventory.hasBoots = true; break;
@@ -288,6 +353,7 @@ export class LevelSession {
                 this.pendingRaise = true;
             }
         }
+        return blade;
     }
 
     private touchOwl(owl: Collectible, out: SessionEvent[]): void {
@@ -302,12 +368,19 @@ export class LevelSession {
         out.push({ type: 'owl' });
     }
 
-    /** Plates and false rock respond to where Kael is. */
-    private press(out: SessionEvent[]): void {
+    /**
+     * Plates and false rock respond to where Kael is. Returns where a checkpoint
+     * belongs, if a switch was just thrown.
+     */
+    private press(out: SessionEvent[]): { x: number; floor: number } | null {
         const { player, world, run } = this;
+        let thrown: { x: number; floor: number } | null = null;
         if (player.isGrounded) {
             const { clicked, opened } = world.pressPlates(player.centerX, player.feetY);
-            for (const plate of clicked) out.push({ type: 'plate', plate });
+            for (const plate of clicked) {
+                out.push({ type: 'plate', plate });
+                thrown = { x: (plate.tileX + 0.5) * TILE_SIZE, floor: (plate.tileY + 1) * TILE_SIZE };
+            }
             for (const gate of opened) out.push({ type: 'gate', gate });
         }
         for (const secret of world.revealSecrets(player.left, player.top, player.right, player.bottom)) {
@@ -316,6 +389,7 @@ export class LevelSession {
             const cell = secret.cells[0];
             out.push({ type: 'secret', x: (cell.x + 0.5) * TILE_SIZE, y: (cell.y + 0.5) * TILE_SIZE });
         }
+        return thrown;
     }
 
     private updateBoss(dt: number, out: SessionEvent[]): void {

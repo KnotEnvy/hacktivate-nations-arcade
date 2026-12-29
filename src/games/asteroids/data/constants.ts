@@ -24,6 +24,16 @@ export const GUN = {
 
 export const WARP = { grace: 0.45, tries: 14 };
 
+/** Where the corner readouts sit, as [left, top, right, bottom]. A warp never lands under them. */
+export const HUD_CORNERS: ReadonlyArray<
+  readonly [number, number, number, number]
+> = [
+  [0, 0, 210, 135], // score, ships and chain
+  [570, 0, 800, 85], // sector name
+  [0, 530, 160, 600], // warp gauge
+  [640, 500, 800, 600], // power timers
+];
+
 export const TIMERS = { rapid: 8, spread: 10, combo: 2, drop: 12 };
 
 export const DROP = { rock: 0.15, saucer: 0.4 };

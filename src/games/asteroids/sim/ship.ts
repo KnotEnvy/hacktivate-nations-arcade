@@ -1,5 +1,13 @@
 // Flying: thrust with no friction, the guns, and the panic warp.
-import { GUN, MINE, SHIP, VIEW, WARP, WELL } from '../data/constants';
+import {
+  GUN,
+  HUD_CORNERS,
+  MINE,
+  SHIP,
+  VIEW,
+  WARP,
+  WELL,
+} from '../data/constants';
 import { threatFor } from '../data/threat';
 import { pull } from './hazards';
 import { limit, wrap } from './space';
@@ -113,16 +121,26 @@ export function clearance(w: World, x: number, y: number): number {
   return best;
 }
 
+export const underHud = (x: number, y: number): boolean =>
+  HUD_CORNERS.some(([l, t, r, b]) => x > l && x < r && y > t && y < b);
+
 export function warp(w: World): void {
   const p = w.ship;
   const from = { x: p.x, y: p.y };
   let to = from;
   let room = -Infinity;
-  for (let i = 0; i < WARP.tries; i++) {
+  // Spots under a readout are drawn again, within reason
+  for (
+    let i = 0, draws = 0;
+    i < WARP.tries && draws < WARP.tries * 3;
+    draws++
+  ) {
     const spot = {
       x: 50 + w.rng() * (VIEW.w - 100),
       y: 50 + w.rng() * (VIEW.h - 100),
     };
+    if (underHud(spot.x, spot.y)) continue;
+    i++;
     const space = clearance(w, spot.x, spot.y);
     if (space > room) {
       room = space;

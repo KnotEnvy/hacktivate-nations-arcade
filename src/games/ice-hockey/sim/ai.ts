@@ -34,6 +34,12 @@ import { playSpots, traitsOf, type Spot } from './plays';
 import { BASE_SPEED } from './skating';
 import { idleCommand, type Command, type Match, type Skater } from './types';
 
+/** Off the puck, a skater tries to keep this much ice from his own side. */
+const ROOM = 115;
+/** Spots closer than this to the carrier, or to another man's, are poor ones. */
+const CLEAR_OF_CARRIER = 140;
+const CLEAR_OF_MATE = 150;
+
 const SHOOT_RANGE: Record<Attack, number> = {
   shoot: 265,
   balanced: 230,
@@ -199,12 +205,13 @@ function supportSpot(
       dist(s.x, s.y, x, y) / 420;
     if (attacking && deepest) score += shotQuality(m, s.side, x, y, 250) * 0.6;
     const toCarrier = dist(x, y, carrier.x, carrier.y);
-    if (toCarrier < 110) score -= (110 - toCarrier) / 55;
+    if (toCarrier < CLEAR_OF_CARRIER)
+      score -= (CLEAR_OF_CARRIER - toCarrier) / 45;
     for (const mate of m.skaters) {
       if (mate.side !== s.side || mate === s || !mate.active) continue;
       if (mate.id === m.puck.owner) continue;
       const d = dist(x, y, mate.plan.x, mate.plan.y);
-      if (d < 130) score -= (130 - d) / 75;
+      if (d < CLEAR_OF_MATE) score -= (CLEAR_OF_MATE - d) / 60;
     }
     // Sticking with the last choice stops them dithering.
     if (dist(x, y, s.plan.x, s.plan.y) < 25) score += 0.25;
@@ -587,12 +594,17 @@ export function aiCommand(
   } else {
     dx = dy = 0;
   }
+  // Going for the puck or the man, only avoid a collision; otherwise hold ice
+  const holding =
+    !carrying && s.plan.kind !== 'press' && s.plan.kind !== 'chase';
   for (const mate of m.skaters) {
     if (mate === s || mate.side !== s.side || !mate.active) continue;
     const gap = dist(s.x, s.y, mate.x, mate.y);
-    if (gap > 44 || gap === 0) continue;
-    dx += ((s.x - mate.x) / gap) * (44 - gap) * 4;
-    dy += ((s.y - mate.y) / gap) * (44 - gap) * 4;
+    if (gap === 0) continue;
+    const push =
+      Math.max(0, 44 - gap) * 4 + (holding ? Math.max(0, ROOM - gap) * 1.8 : 0);
+    dx += ((s.x - mate.x) / gap) * push;
+    dy += ((s.y - mate.y) / gap) * push;
   }
   const len = Math.hypot(dx, dy);
   if (len > 26) {

@@ -11,7 +11,13 @@ import { VIEW } from './data/constants';
 import { stageFor } from './data/stages';
 import { Backdrop } from './render/backdrops';
 import { Effects } from './render/effects';
-import { drawCard, drawHint, drawHud, type Card } from './render/hud';
+import {
+  drawCard,
+  drawHint,
+  drawHud,
+  type Card,
+  type Learned,
+} from './render/hud';
 import { makeLayer, stamp, type Layer } from './render/layer';
 import { drawBattle } from './render/scene';
 import { drawDebrief, drawEnd, drawHangar } from './render/screens';
@@ -61,6 +67,7 @@ export class SpaceShooterGame extends BaseGame {
   private grain: Layer | null = null;
 
   private card: Card | null = null;
+  private learned: Learned = untaught();
   private time = 0;
   private bombQueued = 0;
   private screenPhase: Phase = 'wave';
@@ -96,6 +103,7 @@ export class SpaceShooterGame extends BaseGame {
     // Touch devices fire on their own: the pad has no fire button.
     this.input.touch = isCoarse();
     this.card = null;
+    this.learned = untaught();
     this.time = 0;
     this.bombQueued = 0;
     this.screenPhase = 'wave';
@@ -140,6 +148,12 @@ export class SpaceShooterGame extends BaseGame {
   }
 
   private fight(dt: number, intent: Intent): void {
+    const { left, right, up, down, dragX, dragY, fire, bomb } = intent.play;
+    if (left || right || up || down || dragX || dragY)
+      this.learned.moved = true;
+    // A touch screen fires by itself, so that line is read rather than done
+    if (fire && (!this.input.touch || this.time > 4)) this.learned.fired = true;
+    if (bomb) this.learned.bombed = true;
     if (intent.play.bomb) this.bombQueued = BOMB_BUFFER;
     const step = this.effects.hitStop.filter(dt);
     if (step > 0) {
@@ -248,6 +262,16 @@ export class SpaceShooterGame extends BaseGame {
     ctx.save();
     this.effects.shake.apply(ctx);
     this.backdrop.draw(ctx, settings.flashes);
+    // Advice goes under the ships and their fire, so it never hides either
+    if (
+      world.stage === 1 &&
+      world.wave === 0 &&
+      world.phase !== 'debrief' &&
+      world.phase !== 'hangar'
+    ) {
+      const fade = Math.min(HINT_SECONDS - this.time, (this.time - 1.4) * 3);
+      drawHint(ctx, this.input.touch, this.learned, fade);
+    }
     drawBattle(ctx, this.art, world, this.time);
     this.effects.draw(ctx);
     this.effects.drawPopups(ctx);
@@ -275,9 +299,6 @@ export class SpaceShooterGame extends BaseGame {
     } else {
       drawHud(ctx, world, touch);
       if (this.card) drawCard(ctx, world, this.card);
-      if (world.stage === 1 && world.wave === 0) {
-        drawHint(ctx, touch, Math.min(1, HINT_SECONDS - this.time));
-      }
     }
   }
 
@@ -299,6 +320,8 @@ export class SpaceShooterGame extends BaseGame {
     this.effects.clear();
   }
 }
+
+const untaught = (): Learned => ({ moved: false, fired: false, bombed: false });
 
 /** True on devices whose main pointer is a finger. */
 function isCoarse(): boolean {

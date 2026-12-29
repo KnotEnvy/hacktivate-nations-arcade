@@ -12,6 +12,7 @@ const DOWN = ['ArrowDown', 'KeyS'];
 const FIRE = ['Space', 'KeyJ'];
 const WARP = ['ShiftLeft', 'ShiftRight', 'KeyK'];
 const CONFIRM = ['Space', 'Enter', 'KeyJ'];
+const AUTO = ['KeyF'];
 const PICKS = [
   ['Digit1', 'Numpad1'],
   ['Digit2', 'Numpad2'],
@@ -24,12 +25,15 @@ const CODES = [
   ...DOWN,
   ...CONFIRM,
   ...WARP,
+  ...AUTO,
   ...PICKS.flat(),
 ];
 
 export interface Intent {
   play: Controls;
   confirm: boolean;
+  /** Switches auto-fire on or off. */
+  auto: boolean;
   /** Card picked by number key, or -1. */
   pick: number;
   step: number;
@@ -66,6 +70,7 @@ export class Input {
         warp: t.anyJustPressed(WARP),
       },
       confirm: t.anyJustPressed(CONFIRM),
+      auto: t.anyJustPressed(AUTO),
       pick: PICKS.findIndex(codes => t.anyJustPressed(codes)),
       step:
         (t.anyJustPressed(RIGHT) ? 1 : 0) - (t.anyJustPressed(LEFT) ? 1 : 0),

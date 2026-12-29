@@ -46,6 +46,16 @@ export interface GuardSpawn {
     type: GuardType;
 }
 
+/** The edge of a spike bed beside solid footing. */
+export interface SpikeLip {
+    /** Level x of the edge itself. */
+    x: number;
+    /** Top of the footing beside it. */
+    y: number;
+    /** -1 when the footing is to the left of the edge, 1 when to the right. */
+    side: -1 | 1;
+}
+
 export interface SwitchResult {
     clicked: Plate[];
     opened: Gate[];
@@ -72,6 +82,7 @@ export class LevelWorld implements TileWorld {
     readonly owl: { x: number; y: number } | null = null;
     readonly seeker: { x: number; y: number } | null = null;
     totalGems = 0;
+    readonly lips: SpikeLip[] = [];
 
     private readonly gateAt = new Map<number, Gate>();
     private readonly looseAt = new Map<number, Trap>();
@@ -164,6 +175,58 @@ export class LevelWorld implements TileWorld {
             this.collectibles.push(new Collectible(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2 + 4, secret.reward));
         }
         this.placeGuards(spawns);
+        this.findLips();
+    }
+
+    private findLips(): void {
+        for (const trap of this.traps) {
+            if (trap.type !== 'spikes') continue;
+            const tx = trap.x / TILE_SIZE;
+            const ty = trap.y / TILE_SIZE;
+            for (const side of [-1, 1] as const) {
+                const beside = tx + side;
+                if (getTileAt(this.definition, beside, ty) === 'spikes') continue;
+                // Footing to climb out onto, with room to stand on it
+                const footing = this.solidityAt(beside, ty) !== 'none';
+                if (!footing || this.solidityAt(beside, ty - 1) === 'solid') continue;
+                this.lips.push({ x: (side < 0 ? tx : tx + 1) * TILE_SIZE, y: ty * TILE_SIZE, side });
+            }
+        }
+    }
+
+    /** The lip close enough to the middle of a body over these spikes to catch. */
+    lipBeside(trap: Trap, centerX: number, reach: number): SpikeLip | null {
+        let best: SpikeLip | null = null;
+        for (const lip of this.lips) {
+            if (lip.y !== trap.y || Math.abs(lip.x - centerX) > reach) continue;
+            if (!best || Math.abs(lip.x - centerX) < Math.abs(best.x - centerX)) best = lip;
+        }
+        return best;
+    }
+
+    /** Put back the plates, gates and alcoves of a checkpoint, already settled. */
+    restore(plates: ReadonlySet<string>, secrets: readonly boolean[]): void {
+        for (const plate of this.plates) {
+            if (!plates.has(`${plate.tileX},${plate.tileY}`)) continue;
+            plate.pressed = true;
+            for (const gate of this.gates) {
+                if (gate.color !== plate.color) continue;
+                gate.open = true;
+                gate.openProgress = 1;
+            }
+        }
+        this.secrets.forEach((secret, i) => {
+            if (!secrets[i]) return;
+            secret.found = true;
+            secret.reveal = 1;
+        });
+    }
+
+    /** The first footing at or below a tile. */
+    floorUnder(tx: number, ty: number): number {
+        let floor = ty;
+        while (floor < this.height && this.solidityAt(tx, floor) === 'none') floor++;
+        return floor * TILE_SIZE;
     }
 
     private placeGuards(spawns: Array<{ tx: number; ty: number }>): void {

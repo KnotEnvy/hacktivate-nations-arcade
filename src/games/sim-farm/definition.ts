@@ -26,6 +26,13 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: ID,
+  ownTitle: true,
+  runPhase: game =>
+    /^(title|confirm|challenges|help|over)$/.test(
+      (game as { session: { screen: string } }).session.screen
+    )
+      ? 'menu'
+      : 'play',
   controls: [
     {
       action: 'Work a bed',

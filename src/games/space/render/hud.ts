@@ -186,16 +186,27 @@ export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
   }
 }
 
+/** Seconds the stage title holds the middle, and takes to leave it. */
+const TITLE_READ = 1.3;
+const TITLE_LIFT = 0.5;
+
 export function drawCard(ctx: Ctx, w: World, card: Card): void {
   const stage = stageFor(w.stage);
   const alpha = Math.min(card.t * 5, (card.seconds - card.t) * 3);
   if (card.kind === 'stage') {
+    // Says its piece, then lifts off the sightline before the first squadron
+    const leaving = Math.max(
+      0,
+      Math.min(1, (card.t - TITLE_READ) / TITLE_LIFT)
+    );
+    if (leaving >= 1) return;
     titleCard(
       ctx,
       reelName(w.stage),
       stage.name.toUpperCase(),
       `WAVE 1: ${stage.waves[0].title.toUpperCase()}`,
-      alpha
+      Math.min(card.t * 5, 1 - leaving),
+      262 - leaving * 170
     );
     return;
   }
@@ -239,32 +250,49 @@ export function drawCard(ctx: Ctx, w: World, card: Card): void {
   ctx.restore();
 }
 
-/** Teaching by doing: one quiet line until the first wave is under way. */
-export function drawHint(ctx: Ctx, touch: boolean, alpha: number): void {
+export interface Learned {
+  moved: boolean;
+  fired: boolean;
+  bombed: boolean;
+}
+
+/** Which lines are still worth saying: each goes once its thing is done. */
+export function hintLines(touch: boolean, learned: Learned): string[] {
+  const lines: string[] = [];
+  if (!learned.moved) lines.push(touch ? 'STICK OR DRAG TO FLY' : 'ARROWS FLY');
+  if (!learned.fired)
+    lines.push(touch ? 'GUNS AUTO-FIRE' : 'HOLD SPACE TO FIRE');
+  if (!learned.bombed)
+    lines.push(touch ? 'BOMB CLEARS THE SKY' : 'B DROPS A BOMB');
+  lines.push(
+    touch ? 'ONLY YOUR WHITE CORE CAN BE HIT' : 'ONLY THE CORE CAN BE HIT'
+  );
+  return lines;
+}
+
+/** Teaching by doing: quiet lines above the ship while the first wave is flown. */
+export function drawHint(
+  ctx: Ctx,
+  touch: boolean,
+  learned: Learned,
+  alpha: number
+): void {
   if (alpha <= 0) return;
   ctx.save();
   ctx.globalAlpha = Math.min(1, alpha);
-  caps(
-    ctx,
-    touch ? 'STICK OR DRAG. GUNS AUTO-FIRE.' : 'ARROWS FLY. HOLD SPACE.',
-    400,
-    398,
-    touch ? 26 : 20,
-    IVORY,
-    2,
-    700
-  );
-  caps(
-    ctx,
-    touch
-      ? 'ONLY YOUR WHITE CORE CAN BE HIT'
-      : 'B DROPS A BOMB. ONLY THE CORE IS HIT.',
-    400,
-    432,
-    touch ? 22 : 17,
-    FADED,
-    1.5,
-    600
-  );
+  const lines = hintLines(touch, learned);
+  lines.forEach((line, i) => {
+    const info = i === lines.length - 1;
+    caps(
+      ctx,
+      line,
+      400,
+      436 - (lines.length - 1 - i) * 30,
+      info ? (touch ? 22 : 17) : touch ? 24 : 19,
+      info ? FADED : IVORY,
+      info ? 1.5 : 2,
+      info ? 600 : 700
+    );
+  });
   ctx.restore();
 }

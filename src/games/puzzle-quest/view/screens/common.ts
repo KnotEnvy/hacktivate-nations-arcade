@@ -170,6 +170,7 @@ export function button(
     w,
     h,
     enabled,
+    button: true,
     press,
     draw(c, focused) {
       plaque(c, x, y, w, h, focused, enabled);

@@ -139,6 +139,26 @@ function drape(ctx: Ctx, left: boolean, a: string, lo: string): void {
   ctx.restore();
 }
 
+/**
+ * The booth's name plate on the board under the range. Drawn apart from the
+ * frame: menus and messages that would sit on it leave it off.
+ */
+export function drawSign(ctx: Ctx, booth: number): void {
+  ctx.fillStyle = 'rgba(16, 6, 18, 0.72)';
+  rrect(ctx, 276, 453, 248, 31, 6);
+  ctx.fill();
+  text(ctx, lookOf(booth).sign, 400, 469, {
+    size: 21,
+    display: true,
+    color: BRASS_HI,
+  });
+  for (const x of [256, 544]) {
+    ctx.fillStyle = BRASS;
+    starPath(ctx, x, 469, 9);
+    ctx.fill();
+  }
+}
+
 function paintFrame(ctx: Ctx, booth: number): void {
   const look = lookOf(booth);
 
@@ -150,16 +170,6 @@ function paintFrame(ctx: Ctx, booth: number): void {
   ctx.fillStyle = 'rgba(12, 4, 14, 0.35)';
   ctx.fillRect(0, 448, 800, 5);
   bar(ctx, 0, 443, 800, 9, BRASS_STOPS, 2);
-  ctx.fillStyle = 'rgba(16, 6, 18, 0.72)';
-  rrect(ctx, 276, 453, 248, 31, 6);
-  ctx.fill();
-  text(ctx, look.sign, 400, 469, { size: 21, display: true, color: BRASS_HI });
-  for (const x of [256, 544]) {
-    ctx.fillStyle = BRASS;
-    starPath(ctx, x, 469, 9);
-    ctx.fill();
-  }
-
   drape(ctx, true, look.stripe, look.stripeLo);
   drape(ctx, false, look.stripe, look.stripeLo);
 

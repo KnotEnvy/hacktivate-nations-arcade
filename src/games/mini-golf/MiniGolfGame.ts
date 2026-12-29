@@ -5,13 +5,14 @@ import { PressTracker } from '@/games/shared/input/PressTracker';
 import { HitStop, ParticlePool, Shake, createRng, flashAlpha } from '@/games/shared/fx/juice';
 import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { play, type SfxName } from './audio/sfx';
 import { BALL_SKINS, type BallSkin } from './content/balls';
 import { HOLES, TOTAL_PAR } from './content/holes';
 import {
   STEP,
   compileCourse,
+  forecastJump,
   newBall,
   stepBall,
   strike,
@@ -37,6 +38,7 @@ import {
   drawBall,
   drawBumpers,
   drawCup,
+  drawForecast,
   drawMechanisms,
   drawSlopeFlow,
   drawTunnels,
@@ -213,6 +215,11 @@ export class MiniGolfGame extends BaseGame {
   }
 
   // ------------------------------------------------------------ update --
+
+  protected runPhase(): RunPhase {
+    if (this.state === 'title') return 'menu';
+    return this.state === 'end' ? 'decided' : 'play';
+  }
 
   protected onUpdate(dt: number): void {
     this.clock += dt;
@@ -606,6 +613,7 @@ export class MiniGolfGame extends BaseGame {
     const after = savedMedalPoints(this.save);
     this.unlocked = [...BALL_SKINS].reverse().find(s => s.needs > this.pointsAtStart && s.needs <= after)?.name ?? null;
     this.report(true);
+    this.endGameOutcome = 'completed';
     this.stopRunClock();
     this.setState('end');
     this.sound(t.strokes <= t.par ? 'ace' : 'great');
@@ -663,7 +671,13 @@ export class MiniGolfGame extends BaseGame {
     this.layer = paintCourse(this.geometry, this.hole, Math.max(2, scale));
   }
 
+  /** The same picture, with nothing left in it that asks for a press. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    const over = !this.isRunning;
     this.ensureLayer();
     const hole = this.geometry;
     const theme = THEMES[hole.theme];
@@ -687,7 +701,7 @@ export class MiniGolfGame extends BaseGame {
     if (!flying) this.drawTheBall(ctx);
     drawMechanisms(ctx, hole, theme, this.holeTime);
     if (flying) this.drawTheBall(ctx);
-    if (this.state === 'aim' && !this.peeking) {
+    if (this.state === 'aim' && !this.peeking && !over) {
       drawAim(
         ctx,
         this.ball,
@@ -701,7 +715,16 @@ export class MiniGolfGame extends BaseGame {
         monoFont(20, 800),
         t
       );
-      if (this.hole === 0 && this.strokes === 0 && !this.dragAnchor) this.drawCoach(ctx);
+      const forecast = forecastJump(
+        this.course,
+        this.ball,
+        this.angle,
+        this.power,
+        this.holeTime
+      );
+      if (forecast) drawForecast(ctx, forecast, sansFont(19, 800));
+      if (this.hole === 0 && this.strokes === 0 && !this.dragAnchor)
+        this.drawCoach(ctx);
     }
     this.drawParticles(ctx);
     ctx.restore();
@@ -711,7 +734,7 @@ export class MiniGolfGame extends BaseGame {
       return;
     }
     if (this.state === 'end') {
-      drawRoundEnd(ctx, this.card, this.save.best, savedMedalPoints(this.save), this.coinsSoFar(), this.newBestRound, this.unlocked, this.stateTime);
+      drawRoundEnd(ctx, this.card, this.save.best, savedMedalPoints(this.save), this.coinsSoFar(), this.newBestRound, this.unlocked, over ? 0 : this.stateTime);
       this.drawParticles(ctx);
       return;
     }
@@ -724,7 +747,7 @@ export class MiniGolfGame extends BaseGame {
       ctx.fillRect(0, 0, 800, 600);
     }
     if (this.state === 'card' || this.peeking) this.drawCard(ctx);
-    else if (this.message.time > 0) {
+    else if (this.message.time > 0 && !over) {
       const y = this.state === 'holed' || this.state === 'water' ? 300 : hole.tee.y > 330 && !hole.bannerLow ? 128 : 512;
       banner(ctx, this.message.title, this.message.sub, y, this.message.time * 3);
     }
@@ -787,8 +810,8 @@ export class MiniGolfGame extends BaseGame {
       medal(ctx, 250, 451, 16, medalFor(last, HOLES[this.hole]));
       const points = savedMedalPoints(this.save);
       text(ctx, `${points} of 27 medal points`, 284, 452, 22, '#3a2716', 'left');
-      button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
-    } else {
+      if (this.isRunning) button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
+    } else if (this.isRunning) {
       text(ctx, this.touchUi ? 'Tap to close' : 'Tap or Space to close', 400, 434, 21, '#7d5a35');
     }
   }
@@ -819,8 +842,11 @@ export class MiniGolfGame extends BaseGame {
   }
 
   protected onRestart(): void {
+    // Straight back to the tee, unless there is a new ball to choose.
+    const newBall = this.unlocked;
     this.save = golfSave.load();
     this.resetRun();
+    if (!newBall) this.teeOff();
   }
 
   protected onDestroy(): void {

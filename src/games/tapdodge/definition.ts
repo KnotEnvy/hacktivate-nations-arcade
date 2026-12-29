@@ -14,6 +14,7 @@ import type { GameDefinition } from '@/games/shared/definition';
 // and pickups are bounded by it: a coin is 50 points.
 export const definition: GameDefinition = {
   id: 'tapdodge',
+  ownTitle: true,
   controls: [
     {
       action: 'Change lane',

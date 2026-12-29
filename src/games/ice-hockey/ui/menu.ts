@@ -100,6 +100,7 @@ export class Menu {
         ctx.lineWidth = 3;
         ctx.stroke();
       }
+      if (b.on) tickBadge(ctx, b.x + b.w - 3, b.y + 3);
     }
   }
 }
@@ -121,12 +122,10 @@ function face(ctx: Ctx, b: Button, focused: boolean): void {
   const size = b.size ?? 22;
   const cy = b.y + b.h / 2;
   if (b.label) {
-    // A chosen button makes room for its tick.
-    const room = b.on ? 16 : 0;
-    text(ctx, b.label, b.x + (b.w - room) / 2, b.sub ? cy - 11 : cy + 1, {
+    text(ctx, b.label, b.x + b.w / 2, b.sub ? cy - 11 : cy + 1, {
       font: displayFont(size, 700),
       color,
-      max: b.w - 20 - room,
+      max: b.w - 20,
     });
   }
   if (b.sub) {
@@ -136,18 +135,29 @@ function face(ctx: Ctx, b: Button, focused: boolean): void {
       max: b.w - 20,
     });
   }
-  if (b.on) {
-    // Never by colour alone: the chosen one carries a tick.
-    ctx.strokeStyle = INK.you;
-    ctx.lineWidth = 3.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(b.x + b.w - 24, b.y + 13);
-    ctx.lineTo(b.x + b.w - 19, b.y + 18);
-    ctx.lineTo(b.x + b.w - 10, b.y + 8);
-    ctx.stroke();
-  }
   ctx.globalAlpha = 1;
+}
+
+/**
+ * Never by colour alone: the chosen one carries a tick. It sits on the corner,
+ * over the frame, so it never covers a word.
+ */
+export function tickBadge(ctx: Ctx, x: number, y: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, 11, 0, Math.PI * 2);
+  ctx.fillStyle = INK.you;
+  ctx.fill();
+  ctx.strokeStyle = INK.outline;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.strokeStyle = INK.navy;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 5, y);
+  ctx.lineTo(x - 1.5, y + 3.5);
+  ctx.lineTo(x + 5, y - 3.5);
+  ctx.stroke();
 }
 
 /** The nearest button in the arrow's direction. */

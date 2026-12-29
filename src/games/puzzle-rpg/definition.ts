@@ -23,6 +23,7 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: 'puzzle-rpg',
+  ownTitle: true,
   controls: [
     { action: 'Trace a stroke', keys: 'Space, arrows, Space', touch: 'Drag across runes' },
     { action: 'Corner to corner', keys: 'Q E Z C, or two arrows', touch: 'Drag diagonally' },

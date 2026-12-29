@@ -752,7 +752,8 @@ export class BattleScene {
     };
   }
 
-  draw(c: Ctx): void {
+  /** `over`: the run has ended, so there is no turn left to prompt. */
+  draw(c: Ctx, over = false): void {
     const s = this.state;
     const hero = this.pose(this.heroPose, 1, 1.7);
     heroPanel(c, {
@@ -782,8 +783,10 @@ export class BattleScene {
     });
     this.board.draw(c, this.time);
     this.overlays(c);
-    const banner = this.ribbonText();
-    ribbon(c, banner.title, banner.detail, banner.warn);
+    if (!over) {
+      const banner = this.ribbonText();
+      ribbon(c, banner.title, banner.detail, banner.warn);
+    }
     for (const w of this.spellWidgets) w.draw(c, false);
     this.fx.draw(c);
     if (this.relicTip !== null) {

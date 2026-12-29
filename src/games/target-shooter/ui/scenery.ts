@@ -1,7 +1,7 @@
 // The standing booth behind every screen: its place, the onlookers, the awning
 // and the bulbs.
 
-import { drawBulbs, frameLayer } from '../render/booth';
+import { drawBulbs, drawSign, frameLayer } from '../render/booth';
 import { Crowd } from '../render/crowd';
 import { blit, type Ctx } from '../render/kit';
 import { drawPlace, placeOf } from '../render/places';
@@ -27,8 +27,9 @@ export function drawSky(ctx: Ctx, scene: Scene): void {
   crowd.draw(ctx, placeOf(scene.booth).crowd, scene.time, scene.still);
 }
 
-export function drawFront(ctx: Ctx, scene: Scene): void {
+export function drawFront(ctx: Ctx, scene: Scene, sign = true): void {
   blit(ctx, frameLayer(scene.booth));
+  if (sign) drawSign(ctx, scene.booth);
   drawBulbs(ctx, scene.time, scene.excite, scene.still);
   drawPrizes(ctx, scene.still ? 0 : scene.time, scene.wind ?? 0);
 }
@@ -36,7 +37,8 @@ export function drawFront(ctx: Ctx, scene: Scene): void {
 /** Menus sit on the whole booth, dimmed so cards read clearly. */
 export function drawMenuBack(ctx: Ctx, scene: Scene, dim = 0.45): void {
   drawSky(ctx, scene);
-  drawFront(ctx, scene);
+  // Cards cover the middle: a name plate would only peek out under them.
+  drawFront(ctx, scene, false);
   if (dim > 0) {
     ctx.fillStyle = `rgba(18, 6, 24, ${dim})`;
     ctx.fillRect(22, 78, 756, 408);

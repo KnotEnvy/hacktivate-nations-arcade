@@ -444,6 +444,20 @@ export class Player {
         this.setState('jump');
     }
 
+    /** Catch a ledge and haul up onto it, whatever just happened. */
+    catchLip(x: number, y: number): void {
+        if (!this.isAlive) return;
+        this.hurtTime = 0;
+        this.isGrounded = false;
+        this.facingRight = x > this.x;
+        this.mantleFrom = { x: this.x, y: this.y };
+        this.mantleTo = { x, y };
+        this.mantleTime = 0;
+        this.vx = this.vy = 0;
+        this.jumpCutAvailable = false;
+        this.setState('mantle');
+    }
+
     heal(amount = 1): void {
         this.health = Math.min(this.health + amount, this.maxHealth);
     }

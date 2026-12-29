@@ -113,6 +113,8 @@ export interface DrillDef {
   name: string;
   /** One short line for the intro card. */
   blurb: string;
+  /** One line of advice on the range, the first time the drill is played. */
+  tip?: string;
   /** 0..4 */
   booth: number;
   boss?: boolean;

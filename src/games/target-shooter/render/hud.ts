@@ -26,6 +26,8 @@ import {
 export interface HudView {
   run: DrillRun;
   score: number;
+  /** What this run has banked so far: the arcade's own score. */
+  banked: number;
   /** "14/30" style goal, or a wave number. */
   goal: string;
   goalLabel: string;
@@ -37,6 +39,8 @@ export interface HudView {
   time: number;
   touch: boolean;
   showStrikes: boolean;
+  /** The run has ended: no key hints. */
+  over: boolean;
 }
 
 export const RELOAD_BUTTON = { x: 72, y: 542, r: 46 };
@@ -65,7 +69,7 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
       maxWidth: 78,
     });
   } else {
-    text(ctx, 'SCORE', 200, 41, { size: 20, color: CREAM_DIM });
+    text(ctx, 'ROUND', 200, 41, { size: 20, color: CREAM_DIM });
   }
 
   board(ctx, 296, 8, 208, 62);
@@ -96,6 +100,20 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
   const a = -Math.PI / 2 + (view.clock % 10) * (Math.PI / 5);
   ctx.lineTo(701 + Math.cos(a) * 10, 40 + Math.sin(a) * 10);
   ctx.stroke();
+
+  // The arcade counts only what is banked, so say which number is which.
+  text(
+    ctx,
+    `BANKED ${formatScore(view.banked)}`,
+    view.showStrikes ? 152 : 20,
+    86,
+    {
+      size: 20,
+      color: CREAM_DIM,
+      align: 'left',
+      outline: true,
+    }
+  );
 
   if (view.showStrikes) {
     for (let i = 0; i < STRIKES; i++) {
@@ -157,7 +175,7 @@ export function drawAmmo(ctx: Ctx, view: HudView): void {
     color: low ? '#ff8a90' : CREAM,
     outline: true,
   });
-  if (!touch) {
+  if (!touch && !view.over) {
     text(ctx, 'R / right-click', left, 589, {
       size: 17,
       color: CREAM_DIM,
@@ -189,7 +207,7 @@ export function drawBreath(ctx: Ctx, view: HudView): void {
   // Notches, so the level reads without its colour.
   ctx.fillStyle = INK;
   for (let i = 1; i < 5; i++) ctx.fillRect(right - w + (w / 5) * i, 534, 2, 12);
-  if (!view.touch) {
+  if (!view.touch && !view.over) {
     text(ctx, 'hold Shift', right, 562, {
       size: 17,
       color: CREAM_DIM,

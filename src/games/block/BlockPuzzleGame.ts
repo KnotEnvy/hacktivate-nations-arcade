@@ -6,7 +6,7 @@ import { createRng } from '@/games/shared/fx/juice';
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { displayFont, sansFont } from '@/games/shared/hud/canvasUi';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import { AutoRepeat } from './input/autoRepeat';
 import { CABINET_REACH, Gestures, type Gesture } from './input/gestures';
@@ -26,7 +26,6 @@ import {
   HEIGHT,
   TALL_SPRITES,
   WIDTH,
-  tallHeight,
   tallLayout,
   toWell,
   type Tall,
@@ -124,7 +123,6 @@ export class BlockPuzzleGame extends BaseGame {
   private lastMouse = { x: -1, y: -1 };
   /** The upright cabinet, or null for the 4:3 one. */
   private tall: Tall | null = null;
-  private shellStyle: { width: string; aspectRatio: string } | null = null;
 
   protected onInit(): void {
     this.endGameSound = null;
@@ -140,24 +138,14 @@ export class BlockPuzzleGame extends BaseGame {
     this.toMenu();
   }
 
-  /** Switches cabinets when the screen is turned, mid-run or not. */
+  /**
+   * Switches cabinets when the screen is turned, mid-run or not. The shell
+   * resizes the canvas; a taller one than 4:3 means the upright cabinet.
+   */
   private fitScreen(): void {
-    const height = tallHeight(this.canvas);
+    const height = this.canvas.height > HEIGHT ? this.canvas.height : null;
     if (height === (this.tall?.height ?? null)) return;
-    const style = this.canvas.style;
     this.tall = height ? tallLayout(height) : null;
-    this.resize(WIDTH, height ?? HEIGHT);
-    if (height) {
-      // The shell sizes its canvas for 4:3, so the tall one says otherwise.
-      this.shellStyle ??= {
-        width: style.width,
-        aspectRatio: style.aspectRatio,
-      };
-      style.aspectRatio = `${WIDTH} / ${height}`;
-      style.width = `min(100cqw, calc(100cqh * ${WIDTH / height}))`;
-    } else {
-      this.restoreStyle();
-    }
     const cell = this.tall?.cell;
     this.gestures.cancel();
     this.gestures.reach = cell
@@ -167,22 +155,16 @@ export class BlockPuzzleGame extends BaseGame {
     this.wellView.setDetail(cell ? TALL_SPRITES : 2);
   }
 
-  private restoreStyle(): void {
-    if (!this.shellStyle) return;
-    this.canvas.style.width = this.shellStyle.width;
-    this.canvas.style.aspectRatio = this.shellStyle.aspectRatio;
-    this.shellStyle = null;
-  }
-
-  protected onDestroy(): void {
-    if (!this.tall) return;
-    this.tall = null;
-    this.resize(WIDTH, HEIGHT);
-    this.restoreStyle();
-  }
-
   private cards(): Rect[] {
     return this.tall ? tallCards(this.tall.height) : MODE_CARDS;
+  }
+  getClockMs(): number {
+    return Math.round(this.played * 1000);
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'menu' || this.gameState === 'ready') return 'menu';
+    return this.gameState === 'playing' ? 'play' : 'decided';
   }
 
   protected onUpdate(dt: number): void {

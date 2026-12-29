@@ -8,8 +8,10 @@ import {
   type ChallengeTemplate,
 } from '@/lib/challenges';
 import { getGameDefinition } from '@/games/definitions';
+import { isEarningList, type Earning } from '@/lib/earnings';
 import { isGameImplemented, PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
 import { runCoins, type RunFacts } from '@/lib/payout';
+import { findImpossibility, keepReportedMetrics } from '@/lib/sessionRules';
 import { isDefaultUnlockedGame } from '@/lib/unlocks';
 import { UserService, type UserStats } from '@/services/UserServices';
 
@@ -75,6 +77,10 @@ export interface TrustedGameSessionInput {
   timePlayedMs?: number;
   metrics?: TrustedSessionMetrics;
   clientMutationId?: string;
+  /** Browser only: when the run ended, to tell how long it was queued. */
+  finishedAt?: number;
+  /** Absent from games that pay as they go, and from older pages. */
+  earnings?: Earning[];
 }
 
 export interface TrustedChallengeSyncInput {
@@ -347,6 +353,13 @@ const assertBelievableRun = (input: TrustedGameSessionInput): void => {
   for (const [metric, max] of Object.entries(limits.metrics ?? {})) {
     if ((input.metrics?.[metric] ?? 0) > max) reject(`metric "${metric}"`);
   }
+  const impossible = findImpossibility(
+    input.gameId,
+    input.pickups,
+    input.timePlayedMs ?? 0,
+    input.metrics ?? {}
+  );
+  if (impossible) reject(impossible);
 };
 
 export const validateTrustedGameSession = (
@@ -369,12 +382,20 @@ export const validateTrustedGameSession = (
       normalizeBoundedInteger(input.timePlayedMs ?? 0, 'timePlayedMs', Number.MAX_SAFE_INTEGER),
       MAX_TRUSTED_TIME_PLAYED_MS
     ),
-    metrics: normalizeTrustedSessionMetrics(input.metrics),
+    // Only what this game reports counts. Anything else is dropped rather than
+    // refused, so a run from a newer or older page is never lost over a key.
+    metrics: keepReportedMetrics(input.gameId, normalizeTrustedSessionMetrics(input.metrics)),
     clientMutationId: input.clientMutationId?.trim() || undefined,
   };
 
   assertBelievableRun(session);
 
+  if (input.earnings !== undefined) {
+    if (!isEarningList(input.earnings)) {
+      throw new TrustedProgressionValidationError('earnings must be a list of earnings.');
+    }
+    session.earnings = input.earnings;
+  }
   return session;
 };
 

@@ -4,7 +4,7 @@
  */
 import { BaseGame } from '@/games/shared/BaseGame';
 import { createRng } from '@/games/shared/fx/juice';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { Soundscape } from './audio/soundscape';
 import { zoomFor } from './render/view';
 import { profileStore, type Profile } from './season/save';
@@ -12,6 +12,9 @@ import { noMetrics, type App, type Metrics, type Screen } from './ui/app';
 import { Controls } from './ui/input';
 import { Backdrop } from './ui/screens/backdrop';
 import { HubScreen } from './ui/screens/hub';
+import { PlayScreen } from './ui/screens/play';
+import { ResultScreen } from './ui/screens/result';
+import { ShootoutScreen } from './ui/screens/shootout';
 import { TitleScreen } from './ui/screens/title';
 
 export interface IceHockeyOptions {
@@ -68,6 +71,7 @@ export class IceHockeyGame extends BaseGame {
       touch: () => this.touch,
       small: () => this.small,
       zoom: () => zoomFor(this.profile.settings.camera, this.small),
+      over: () => !this.isRunning,
     };
     const seed = () => Math.floor(this.rng() * 1e9);
     return {
@@ -98,6 +102,9 @@ export class IceHockeyGame extends BaseGame {
         this.score += Math.round(points);
       },
       finishRun: () => this.finishRun(),
+      get over() {
+        return live.over();
+      },
       seed,
     };
   }
@@ -111,6 +118,24 @@ export class IceHockeyGame extends BaseGame {
   private measure(): void {
     const width = this.canvas.clientWidth ?? 0;
     this.small = width > 0 && width < SMALL_PICTURE;
+  }
+
+  /** Whether the match or shoot-out on screen is won, once it is decided. */
+  private won(): boolean | null {
+    const screen = this.screen;
+    return screen instanceof PlayScreen ||
+      screen instanceof ShootoutScreen ||
+      screen instanceof ResultScreen
+      ? screen.won
+      : null;
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.won() !== null) return 'decided';
+    return this.screen instanceof PlayScreen ||
+      this.screen instanceof ShootoutScreen
+      ? 'play'
+      : 'menu';
   }
 
   protected onUpdate(dt: number): void {
@@ -142,6 +167,8 @@ export class IceHockeyGame extends BaseGame {
 
   finishRun(): void {
     if (!this.isRunning) return;
+    const won = this.won();
+    if (won !== null) this.endingWords ??= won ? 'won' : 'lost';
     // A match left part-way is kept before the run is closed.
     this.screen.suspend?.();
     this.extendedGameData = { ...this.metrics };

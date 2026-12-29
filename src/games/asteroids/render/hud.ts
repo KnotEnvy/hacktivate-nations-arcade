@@ -1,7 +1,7 @@
 // Readouts in the monitor's own lettering, drawn sharp over the tube.
 import { VIEW } from '../data/constants';
 import { UPGRADES } from '../data/upgrades';
-import { mixFor, type Extra } from '../data/threat';
+import { mixFor, threatFor, type Extra } from '../data/threat';
 import { CYCLE, loopOf, waveDef } from '../data/waves';
 import { WARN_AT } from '../sim/camper';
 import { warpCooldown } from '../sim/ship';
@@ -58,7 +58,12 @@ function gauge(
   }
 }
 
-export function drawHud(beam: Beam, w: World, touch: boolean): void {
+export function drawHud(
+  beam: Beam,
+  w: World,
+  touch: boolean,
+  autoFire = false
+): void {
   const p = w.ship;
   beam.text(String(w.score), 16, 28, touch ? 28 : 24, INK.text, 'left');
   lives(beam, w.lives);
@@ -86,6 +91,8 @@ export function drawHud(beam: Beam, w: World, touch: boolean): void {
     const order = w.spinning ? 'STOP SPINNING' : 'KEEP MOVING';
     beam.text(order, 400, 32, 24, INK.foe);
   }
+
+  if (autoFire) beam.text('AUTO-FIRE', 16, VIEW.h - 68, 18, INK.dim, 'left');
 
   const ready = p.warpClock <= 0;
   beam.text(
@@ -152,26 +159,34 @@ export function drawBanner(beam: Beam, w: World): void {
     return;
   }
   if (w.phase !== 'wave' || w.briefing <= 0) return;
+  // The title says its piece, then lifts out of the way while the field is still empty
+  const total = threatFor(w.wave).briefing;
+  const leaving = Math.max(
+    0,
+    Math.min(1, (total - w.briefing - Math.min(1.4, total - 0.6)) / 0.4)
+  );
+  if (leaving >= 1) return;
+  const lift = leaving * 90;
   const def = waveDef(w.wave);
-  const alpha = Math.min(1, w.briefing * 3);
+  const alpha = Math.min(1, w.briefing * 3) * (1 - leaving);
   const loop = loopOf(w.wave);
   beam.text(
     loop ? `SECTOR ${w.wave} - LAP ${loop + 1}` : `SECTOR ${w.wave}`,
     400,
-    120,
+    120 - lift,
     22,
     INK.dim,
     'center',
     alpha
   );
-  beam.text(def.title, 400, 166, 40, INK.text, 'center', alpha);
-  beam.text(def.brief, 400, 210, 22, INK.dim, 'center', alpha);
+  beam.text(def.title, 400, 166 - lift, 40, INK.text, 'center', alpha);
+  beam.text(def.brief, 400, 210 - lift, 22, INK.dim, 'center', alpha);
   const mixed = mixFor(def.kind, loop).map(e => MIXED[e]);
   if (mixed.length) {
     beam.text(
       `PLUS ${mixed.join(' AND ')}`,
       400,
-      244,
+      244 - lift,
       22,
       INK.foe,
       'center',
@@ -179,22 +194,65 @@ export function drawBanner(beam: Beam, w: World): void {
     );
   }
   if (w.wave === FIRST_ELITE_WAVE) {
-    beam.text('ELITE ROCKS FROM HERE ON', 400, 376, 22, INK.foe);
+    beam.text(
+      'ELITE ROCKS FROM HERE ON',
+      400,
+      376,
+      22,
+      INK.foe,
+      'center',
+      alpha
+    );
   }
 }
 
-/** Teaching by doing: two quiet lines before the first field fades in. */
-export function drawHint(beam: Beam, touch: boolean, alpha: number): void {
+export interface Learned {
+  turned: boolean;
+  thrust: boolean;
+  fired: boolean;
+  warped: boolean;
+}
+
+/** Seconds into the first sector after which hints not yet acted on give up. */
+const HINT_SECONDS = 20;
+
+/** Which lines are still worth saying. */
+export function hintLines(
+  touch: boolean,
+  autoFire: boolean,
+  learned: Learned
+): string[] {
+  const lines: string[] = [];
+  if (!learned.turned || !learned.thrust) {
+    lines.push(touch ? 'STICK TURNS AND THRUSTS' : 'ARROWS TURN AND THRUST.');
+  }
+  if (!learned.fired && !autoFire)
+    lines.push(touch ? 'HOLD FIRE TO SHOOT' : 'SPACE FIRES.');
+  if (!learned.warped)
+    lines.push(
+      touch ? 'NO BRAKES. WARP IF TRAPPED.' : 'NO BRAKES. SHIFT WARPS OUT.'
+    );
+  return lines;
+}
+
+/** Teaching by doing: quiet lines low down, above the readouts and clear of the ship. */
+export function drawHints(
+  beam: Beam,
+  w: World,
+  touch: boolean,
+  autoFire: boolean,
+  learned: Learned
+): void {
+  if (w.phase !== 'wave') return;
+  const alpha = Math.min(1, (HINT_SECONDS - w.waveClock) / 2);
   if (alpha <= 0) return;
-  const lines = touch
-    ? ['STICK TURNS AND THRUSTS', 'NO BRAKES. WARP IF TRAPPED.']
-    : ['ARROWS TURN AND THRUST. SPACE FIRES.', 'NO BRAKES. SHIFT WARPS OUT.'];
+  const lines = hintLines(touch, autoFire, learned);
   lines.forEach((line, i) => {
     beam.text(
       line,
       400,
-      406 + i * 42,
-      touch ? 24 : 20,
+      486 - (lines.length - 1 - i) * 38,
+      touch ? 22 : 19,
       INK.text,
       'center',
       alpha

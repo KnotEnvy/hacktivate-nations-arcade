@@ -634,6 +634,62 @@ function cupPull(course: Course, ball: Ball, dt: number, emit: Emit): boolean {
   return false;
 }
 
+/** What a boost pad will do to a putt. */
+export interface JumpForecast {
+  /** `slow` crosses the pad without leaving it; `splash` ends in the water. */
+  kind: 'lands' | 'splash' | 'slow';
+  /** Where the ball leaves the pad, or crosses it. */
+  from: Vec;
+  /** Where the flight comes down, or where it goes in. */
+  to: Vec;
+}
+
+/**
+ * Rolls a copy of the putt far enough to say what the pad does to it, and no
+ * further: the rest of the roll stays the player's to judge. Null when the putt
+ * never reaches a pad.
+ */
+export function forecastJump(
+  course: Course,
+  from: Vec,
+  angle: number,
+  power: number,
+  t0: number
+): JumpForecast | null {
+  const jumps = course.hole.jumps;
+  if (!jumps?.length) return null;
+  const ball = newBall(from);
+  const events: SimEvent[] = [];
+  let t = t0;
+  let slow: Vec | null = null;
+  let takeoff: Vec | null = null;
+  let landing: Vec | null = null;
+  strike(ball, angle, power);
+  while (!ball.rest && !ball.sunk) {
+    stepBall(course, ball, t, events);
+    t += STEP;
+    for (const e of events) {
+      if (e.kind === 'jump') takeoff ??= { x: e.x, y: e.y };
+      else if (e.kind === 'land' && takeoff) landing ??= { x: e.x, y: e.y };
+      else if (e.kind === 'water') {
+        if (takeoff)
+          return { kind: 'splash', from: takeoff, to: { x: e.x, y: e.y } };
+        return slow && { kind: 'slow', from: slow, to: slow };
+      }
+    }
+    events.length = 0;
+    if (!takeoff && ball.air <= 0) {
+      const over = jumps.some(
+        j =>
+          inRect(ball.x, ball.y, j.rect) && ball.vx * j.dx + ball.vy * j.dy > 0
+      );
+      if (over) slow ??= { x: ball.x, y: ball.y };
+    }
+  }
+  if (takeoff && landing) return { kind: 'lands', from: takeoff, to: landing };
+  return slow && { kind: 'slow', from: slow, to: slow };
+}
+
 export interface RollResult {
   ball: Ball;
   time: number;

@@ -4,6 +4,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
+import { copyOwed } from '@/games/shared/save/purse';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore } from '@/lib/types';
 import { FarmAudio } from './audio/sfx';
@@ -605,8 +606,11 @@ export class SimFarmGame extends BaseGame {
   // ---- Frame ------------------------------------------------------------
 
   private refreshScore(): void {
-    this.score = runScoreFor(this.session.save.unpaid, this.gameTime);
-    this.extendedGameData = this.session.metrics();
+    this.score = runScoreFor(this.session.save.unpaid, this.playTime);
+    this.extendedGameData = {
+      ...this.session.metrics(),
+      earnings: copyOwed(this.session.save.owed),
+    };
   }
 
   /** The purse counts up to what is in it; a different farm shows at once. */

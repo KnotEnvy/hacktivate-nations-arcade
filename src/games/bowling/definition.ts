@@ -27,6 +27,7 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: GAME,
+  ownTitle: true,
   controls: [
     { action: 'Pick stance, aim or hook', keys: 'Up / Down', touch: 'Tap the arrows' },
     { action: 'Adjust it', keys: 'Left / Right', touch: 'Drag the lane or your ball' },

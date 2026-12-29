@@ -1,5 +1,7 @@
 // Kael: how each thing he does looks, and the scarf that follows him.
+import { TILE_SIZE } from '../data/TileTypes';
 import type { Player } from '../entities/Player';
+import type { TileWorld } from '../world/physics';
 import { BASE_POSE, drawFigure, type Gear, type Palette, type Pose } from './figure';
 import { glow, rgba, stroke } from './paint';
 
@@ -100,6 +102,28 @@ export function gearFor(player: Player): Gear {
     };
 }
 
+/** Room a fallen body needs beside its feet. */
+const BODY_LENGTH = 48;
+
+export type Lie = 'back' | 'forward' | 'slump';
+
+/** Which way a falling body can lie down without going into stone. */
+export function lieFor(world: TileWorld, player: { centerX: number; feetY: number; facingRight: boolean }): Lie {
+    const col = Math.floor(player.centerX / TILE_SIZE);
+    // Where he will come to rest, not where he is when struck
+    let row = Math.floor((player.feetY - 6) / TILE_SIZE);
+    for (let i = 0; i < 24 && world.solidityAt(col, row + 1) === 'none'; i++) row++;
+    const clear = (dir: number): boolean => {
+        for (let reach = 8; reach <= BODY_LENGTH; reach += 8) {
+            const at = Math.floor((player.centerX + dir * reach) / TILE_SIZE);
+            if (world.solidityAt(at, row) === 'solid') return false;
+        }
+        return true;
+    };
+    const behind = player.facingRight ? -1 : 1;
+    return clear(behind) ? 'back' : clear(-behind) ? 'forward' : 'slump';
+}
+
 interface Link {
     x: number;
     y: number;
@@ -147,6 +171,8 @@ export class Scarf {
 
 export class HeroArt {
     private readonly scarf = new Scarf();
+    /** Chosen once, as he falls. */
+    private lie: Lie | null = null;
 
     update(dt: number, player: Player, time: number): void {
         const facing = player.facingRight ? 1 : -1;
@@ -156,7 +182,7 @@ export class HeroArt {
         this.scarf.update(dt, neckX, neckY, facing, player.vx, player.vy, time);
     }
 
-    draw(ctx: CanvasRenderingContext2D, player: Player, camX: number, camY: number, time: number, highContrast: boolean, atRest = false): void {
+    draw(ctx: CanvasRenderingContext2D, player: Player, world: TileWorld, camX: number, camY: number, time: number, highContrast: boolean, atRest = false): void {
         const x = player.centerX - camX;
         const y = player.feetY - camY;
         // Blink while the last hit still protects him
@@ -167,6 +193,7 @@ export class HeroArt {
 
         const dying = player.state === 'dying' || player.state === 'dead';
         if (!dying) this.scarf.draw(ctx, camX, camY);
+        this.lie = dying ? this.lie ?? lieFor(world, player) : null;
 
         ctx.translate(x, y);
         const squash = player.landingSquash * 0.22;
@@ -174,8 +201,16 @@ export class HeroArt {
         ctx.scale((player.facingRight ? 1 : -1) * (1 + squash - stretch * 0.7), 1 - squash + stretch);
         if (dying) {
             const t = Math.min(1, player.state === 'dead' ? 1 : player.animTimer / 0.6);
-            ctx.translate(-8 * t, -2 * t);
-            ctx.rotate(-ease(t) * 1.45);
+            if (this.lie === 'slump') {
+                // No room to stretch out: he crumples where he stands
+                ctx.rotate(-ease(t) * 0.25);
+                ctx.scale(1, 1 - ease(t) * 0.5);
+            } else {
+                const way = this.lie === 'forward' ? 1 : -1;
+                // Lifted by half his girth, so he rests on the floor and not in it
+                ctx.translate(way * 8 * t, -9 * t);
+                ctx.rotate(way * ease(t) * 1.45);
+            }
         }
         // Someone being spoken to stands and listens, wherever the words caught him
         const pose = atRest && player.isGrounded ? breathingPose(time) : poseFor(player, time);
