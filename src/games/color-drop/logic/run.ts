@@ -11,6 +11,7 @@ export interface RunStats {
   gemsCleared: number;
   /** Longest cascade from a single move. */
   bestCascade: number;
+  /** Longest planned chain from a single move (see turn.ts). */
   maxCombo: number;
   levelsCleared: number;
   crustBroken: number;
@@ -27,7 +28,6 @@ export class ColorRun {
   moves = 0;
   /** Progress toward the current goal. */
   have = 0;
-  combo = 0;
   readonly stats: RunStats = {
     totalMatches: 0,
     specialGems: 0,
@@ -99,7 +99,7 @@ export class ColorRun {
     const b = this.grid[to.r][to.c];
     const bothSpecial =
       !!a && !!b && a.special !== 'none' && b.special !== 'none';
-    const waves = playSwap(this.board, this.dispenser, from, to, this.combo);
+    const waves = playSwap(this.board, this.dispenser, from, to);
     if (!waves.length) return waves;
     this.moves--;
     if (bothSpecial) this.stats.specialCombos++;
@@ -109,7 +109,7 @@ export class ColorRun {
 
   /** Leftover moves pay out once the goal is met. */
   boil(): Wave[] {
-    const waves = boilOver(this.board, this.dispenser, this.moves, this.combo);
+    const waves = boilOver(this.board, this.dispenser, this.moves);
     this.moves = 0;
     this.tally(waves);
     return waves;
@@ -118,11 +118,6 @@ export class ColorRun {
   /** The level is won: count it. */
   clearLevel(): void {
     this.stats.levelsCleared++;
-  }
-
-  /** The chain cools when the player pauses too long. */
-  cool(): void {
-    this.combo = 0;
   }
 
   /** True when the tray had to be stirred. */
@@ -136,7 +131,6 @@ export class ColorRun {
     const s = this.stats;
     s.bestCascade = Math.max(s.bestCascade, waves.length);
     for (const wave of waves) {
-      this.combo = wave.combo;
       s.maxCombo = Math.max(s.maxCombo, wave.combo);
       this.score += wave.points;
       this.levelScore += wave.points;
