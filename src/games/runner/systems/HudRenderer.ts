@@ -1,12 +1,10 @@
 // ===== src/games/runner/systems/HudRenderer.ts =====
 //
 // Every pixel of chrome the runner draws. It lives apart from RunnerGame for
-// two reasons: the game file was already the largest in the folder, and the
-// HUD is the one part of a game that has to obey the arcade's design system
-// rather than the game's own art direction.
+// size: the game file was already the largest in the folder.
 //
-// Palette and type are taken from the @theme block in src/app/globals.css
-// (see DOCS/UI-DESIGN-SYSTEM-HANDOFF.md): a dark neutral ramp, amber ALWAYS
+// This game's own HUD choice is a dark neutral ramp close to the arcade shell,
+// with platform type from src/app/globals.css, amber ALWAYS
 // meaning currency, emerald meaning earned, red meaning a problem, and the
 // stage accent used only to tint the frame the run is currently in.
 

@@ -7,6 +7,7 @@ import {
   type ChallengeMetric,
   type ChallengeTemplate,
 } from '@/lib/challenges';
+import { getGameDefinition } from '@/games/definitions';
 import { isGameImplemented } from '@/lib/gameCatalog';
 import { CurrencyService } from '@/services/CurrencyService';
 import { UserService, type UserStats } from '@/services/UserServices';
@@ -266,12 +267,36 @@ export const getTrustedUserStats = (stats: unknown): UserStats => {
   };
 };
 
+/** Rejects runs outside the limits the game itself declares. */
+const assertBelievableRun = (input: TrustedGameSessionInput): void => {
+  const limits = getGameDefinition(input.gameId)?.scoring;
+  if (!limits) return;
+  const seconds = Math.max(0, input.timePlayedMs ?? 0) / 1000;
+  const reject = (what: string) => {
+    throw new TrustedProgressionValidationError(
+      `${what} is outside the limits for ${input.gameId}.`
+    );
+  };
+  if (
+    input.score > limits.maxScore ||
+    input.score > (limits.scoreGrace ?? 0) + limits.maxScorePerSecond * seconds
+  ) {
+    reject('score');
+  }
+  if (input.pickups > limits.maxPickups) reject('pickups');
+  for (const [metric, max] of Object.entries(limits.metrics ?? {})) {
+    if ((input.metrics?.[metric] ?? 0) > max) reject(`metric "${metric}"`);
+  }
+};
+
 export const validateTrustedGameSession = (
   input: TrustedGameSessionInput
 ): TrustedGameSessionInput => {
   if (!isGameImplemented(input.gameId)) {
     throw new TrustedProgressionValidationError('Game is not registered for trusted progression writes.');
   }
+
+  assertBelievableRun(input);
 
   return {
     gameId: input.gameId,

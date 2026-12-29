@@ -12,6 +12,9 @@ import type { AchievementService } from '@/services/AchievementService';
 import { getGameTheme } from '@/lib/gameThemes';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { ComfortSettings } from './ComfortSettings';
+import { TouchPad } from './TouchPad';
+import { getGameDefinition } from '@/games/definitions';
 import { formatCoins } from '@/lib/utils';
 
 const EMPTY_SCORE: GameScore = {
@@ -55,10 +58,37 @@ function Readout({ label, value }: { label: string; value: string }) {
   );
 }
 
+const keyName = (code: string) => code.replace(/^Key/, '').replace('Escape', 'Esc');
+
+/** How to play, from the game's own definition. */
+function ControlsList({ gameId, fallback }: { gameId: string; fallback: string }) {
+  const controls = getGameDefinition(gameId)?.controls ?? [];
+  if (controls.length === 0) {
+    return <p className="mt-4 text-xs text-ink-faint">Controls: {fallback}</p>;
+  }
+  return (
+    <dl className="mx-auto mt-5 grid max-w-xs grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-left text-xs">
+      {controls.map(({ action, keys, touch }) => (
+        <div key={action} className="contents">
+          <dt className="text-ink-faint">{action}</dt>
+          <dd className="font-semibold text-ink-muted">
+            <span className={touch ? '[@media(pointer:coarse)]:hidden' : ''}>{keys}</span>
+            {touch && (
+              <span className="hidden [@media(pointer:coarse)]:inline">{touch}</span>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function OverlayShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-canvas-deep/85 p-6 backdrop-blur-sm">
-      <div className="animate-rise-in w-full max-w-sm text-center">{children}</div>
+    <div className="absolute inset-0 flex items-center justify-center bg-canvas-deep/85 p-3 sm:p-6 backdrop-blur-sm">
+      <div className="animate-rise-in max-h-full w-full max-w-sm overflow-y-auto text-center">
+        {children}
+      </div>
     </div>
   );
 }
@@ -72,7 +102,7 @@ export function ThemedGameCanvas({
   achievementService,
   analyticsOwnerId,
 }: ThemedGameCanvasProps) {
-  const { canvasRef } = useCanvas(GAME_CONFIG.CANVAS_WIDTH, GAME_CONFIG.CANVAS_HEIGHT);
+  const { canvasRef, fit, trackFrame } = useCanvas(GAME_CONFIG.CANVAS_WIDTH, GAME_CONFIG.CANVAS_HEIGHT);
   const { isInitialized, isRunning, startGame, stopGame, pauseGame, resumeGame } =
     useGameModule(
       canvasRef.current,
@@ -80,7 +110,8 @@ export function ThemedGameCanvas({
       currencyService,
       audioManager,
       achievementService,
-      analyticsOwnerId
+      analyticsOwnerId,
+      trackFrame
     );
 
   const [runState, setRunState] = useState<RunState>('loading');
@@ -146,7 +177,22 @@ export function ThemedGameCanvas({
     return () => clearInterval(interval);
   }, [game, isInitialized, stopGame, onGameEnd]);
 
+  // Keep the picture sharp at any window size, redrawing if nothing else will.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    const refit = () => {
+      if (!fit() || !isInitialized || isRunning) return;
+      const ctx = canvas.getContext('2d');
+      if (ctx) game?.render(ctx);
+    };
+    const observer = new ResizeObserver(refit);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [canvasRef, fit, game, isInitialized, isRunning]);
+
   const handleStart = () => {
+    canvasRef.current?.focus({ preventScroll: true });
     if (runState === 'ended') {
       game?.restart?.();
       setRunState('ready');
@@ -158,9 +204,39 @@ export function ThemedGameCanvas({
     if (runState === 'playing') {
       pauseGame();
     } else if (runState === 'paused') {
+      canvasRef.current?.focus({ preventScroll: true });
       resumeGame();
     }
   };
+
+  const pauseRef = useRef(handlePause);
+  useEffect(() => {
+    pauseRef.current = handlePause;
+  });
+  const gameId = game?.manifest.id;
+  useEffect(() => {
+    if (runState !== 'playing' && runState !== 'paused') return;
+    const keys = (gameId && getGameDefinition(gameId)?.pauseKeys) || ['KeyP', 'Escape'];
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (keys.includes(e.code)) pauseRef.current();
+    };
+    // Looking away should never cost a life.
+    const onHide = () => {
+      if (runState === 'playing') pauseRef.current();
+    };
+    const onVisibility = () => {
+      if (document.hidden) onHide();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onHide);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onHide);
+    };
+  }, [runState, gameId]);
 
   if (!game) {
     return (
@@ -171,6 +247,8 @@ export function ThemedGameCanvas({
   }
 
   const { manifest } = game;
+  const definition = getGameDefinition(manifest.id);
+  const pauseKeys = (definition?.pauseKeys ?? ['KeyP', 'Escape']).map(keyName).join(' or ');
   // The game's own palette is allowed exactly one job in the harness: tinting
   // the frame around its canvas so each cabinet still feels distinct.
   const accentStyle = { '--game-accent': theme.colors.primary } as CSSProperties;
@@ -214,9 +292,14 @@ export function ThemedGameCanvas({
       <div className="relative bg-canvas-deep">
         <canvas
           ref={canvasRef}
-          className="mx-auto block border-y-2 border-[color:var(--game-accent)]"
+          tabIndex={0}
+          role="application"
+          aria-label={`${manifest.title} game screen`}
+          className="mx-auto block border-y-2 border-[color:var(--game-accent)] outline-none"
           style={{
-            maxWidth: '100%',
+            // Fill the cabinet without pushing the picture off a short window.
+            width: 'min(100%, max(20rem, calc((100dvh - 11rem) * 4 / 3)))',
+            aspectRatio: '4 / 3',
             height: 'auto',
             backgroundColor: '#000000',
             // Suppress browser-level touch gestures (pinch-zoom, swipe-back,
@@ -246,9 +329,10 @@ export function ThemedGameCanvas({
               <Icon name="play" size={16} />
               Start run
             </Button>
-            <p className="mt-4 text-xs text-ink-faint">
-              Controls: {manifest.inputSchema.join(' · ')}
-            </p>
+            <ControlsList
+              gameId={manifest.id}
+              fallback={manifest.inputSchema.join(' · ')}
+            />
           </OverlayShell>
         )}
 
@@ -263,11 +347,18 @@ export function ThemedGameCanvas({
                 <Icon name="play" size={14} />
                 Resume
               </Button>
-              {onExit && (
-                <Button variant="secondary" onClick={onExit}>
-                  Back to hub
+              {game.finishRun && (
+                <Button variant="secondary" onClick={() => game.finishRun?.()}>
+                  End run
                 </Button>
               )}
+            </div>
+            <ControlsList
+              gameId={manifest.id}
+              fallback={manifest.inputSchema.join(' · ')}
+            />
+            <div className="mx-auto mt-5 max-w-xs border-t border-line pt-4">
+              <ComfortSettings />
             </div>
           </OverlayShell>
         )}
@@ -323,11 +414,15 @@ export function ThemedGameCanvas({
         )}
       </div>
 
+      {definition && definition.touch !== 'native' && runState === 'playing' && (
+        <TouchPad controls={definition.touch} />
+      )}
+
       {/* Run footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-ink-faint">
+      <div className="hidden sm:flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-ink-faint">
         <p className="min-w-0 flex-1 truncate">{manifest.description}</p>
         <span className="whitespace-nowrap">
-          Controls: {manifest.inputSchema.join(' · ')}
+          Pause: {pauseKeys}
         </span>
       </div>
     </div>

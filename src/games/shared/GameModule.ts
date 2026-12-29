@@ -16,6 +16,8 @@ export interface GameModule {
   isGameOver?(): boolean;
   getScore?(): GameScore;
   restart?(): void;
+  /** End the run now, keeping what was earned. */
+  finishRun?(): void;
   
   // Metadata
   manifest: GameManifest;

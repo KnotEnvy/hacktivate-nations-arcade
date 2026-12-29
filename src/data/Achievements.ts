@@ -1,4 +1,5 @@
 import type { Achievement } from '@/services/AchievementService';
+import { GAME_DEFINITIONS } from '@/games/definitions';
 import { DUNGEON_CRAWL_ACHIEVEMENTS } from '@/data/dungeonCrawlAchievements';
 
 export const ACHIEVEMENTS: Achievement[] = [
@@ -1267,6 +1268,9 @@ export const ACHIEVEMENTS: Achievement[] = [
         requirement: { type: 'score', value: 15000 },
         reward: 300,
         unlocked: false
-      }
+      },
+      ...Object.values(GAME_DEFINITIONS).flatMap(
+        definition => definition.achievements ?? []
+      ),
     ];
 

@@ -12,6 +12,10 @@ export interface GamepadState {
   axes: number[];
 }
 
+const isFormField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
 export class InputManager {
   private state: InputState = {
     keyboard: new Set(),
@@ -21,6 +25,7 @@ export class InputManager {
   };
 
   private canvas: HTMLCanvasElement | null = null;
+  private active = true;
   private listeners: Array<() => void> = [];
 
   init(canvas: HTMLCanvasElement): void {
@@ -33,8 +38,12 @@ export class InputManager {
 
     // Keyboard events
     const onKeyDown = (e: KeyboardEvent) => {
+      // Leave browser shortcuts, form fields and a stopped run alone.
+      if (!this.active || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isFormField(e.target)) return;
       this.state.keyboard.add(e.code);
-      e.preventDefault();
+      // Tab must keep moving focus, and Escape and F-keys stay the browser's.
+      if (!/^(Tab|Escape|F\d+)$/.test(e.code)) e.preventDefault();
     };
     
     const onKeyUp = (e: KeyboardEvent) => {
@@ -74,7 +83,15 @@ export class InputManager {
       this.updateTouchState(e);
     };
 
+    const onRelease = () => this.releaseAll();
+    const onVisibility = () => {
+      if (document.hidden) this.releaseAll();
+    };
+
     // Add all listeners
+    window.addEventListener('blur', onRelease);
+    document.addEventListener('visibilitychange', onVisibility);
+    this.canvas.addEventListener('touchcancel', onTouchEnd);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
     this.canvas.addEventListener('mousemove', onMouseMove);
@@ -89,6 +106,9 @@ export class InputManager {
 
     // Store cleanup functions
     this.listeners = [
+      () => window.removeEventListener('blur', onRelease),
+      () => document.removeEventListener('visibilitychange', onVisibility),
+      () => this.canvas?.removeEventListener('touchcancel', onTouchEnd),
       () => document.removeEventListener('keydown', onKeyDown),
       () => document.removeEventListener('keyup', onKeyUp),
       () => this.canvas?.removeEventListener('mousemove', onMouseMove),
@@ -114,6 +134,19 @@ export class InputManager {
       x: (touch.clientX - rect.left) * scaleX,
       y: (touch.clientY - rect.top) * scaleY,
     }));
+  }
+
+  /** Forget everything held down, so nothing sticks after focus is lost. */
+  releaseAll(): void {
+    this.state.keyboard.clear();
+    this.state.mouse.buttons.clear();
+    this.state.touch = [];
+  }
+
+  /** The shell turns input off while a run is not being played. */
+  setActive(active: boolean): void {
+    this.active = active;
+    if (!active) this.releaseAll();
   }
 
   // Public API for games

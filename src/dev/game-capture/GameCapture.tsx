@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GAME_CONFIG } from '@/lib/constants';
 import { gameLoader } from '@/games/registry';
+import { attachSurface } from '@/games/shared/render/surface';
 import type { GameModule, Services } from '@/lib/types';
 
 /** Deterministic PRNG so round N and round N+1 are pixel-comparable. */
@@ -72,6 +73,10 @@ function makeCaptureServices(state: FakeInputState): Services {
     },
     audio: {
       playSound: noop,
+      playSfx: noop,
+      getAudioTime: () => Date.now() / 1000,
+      getOutputLatency: () => 0,
+      triggerMusicStinger: noop,
       playMusic: noop,
       stopMusic: noop,
       stopSound: noop,
@@ -188,8 +193,14 @@ export default function GameCapture() {
         Date.now = realNow;
       };
 
-      canvas.width = GAME_CONFIG.CANVAS_WIDTH;
-      canvas.height = GAME_CONFIG.CANVAS_HEIGHT;
+      // Same sharp surface the run shell uses.
+      attachSurface(
+        canvas,
+        GAME_CONFIG.CANVAS_WIDTH,
+        GAME_CONFIG.CANVAS_HEIGHT,
+        Number(params.get('scale') ?? '2')
+      );
+      canvas.style.width = `${GAME_CONFIG.CANVAS_WIDTH}px`;
       const ctx = canvas.getContext('2d')!;
 
       const input: FakeInputState = {
@@ -313,7 +324,18 @@ export default function GameCapture() {
           if (!octx) return;
           octx.imageSmoothingEnabled = false;
           octx.clearRect(0, 0, out.width, out.height);
-          octx.drawImage(canvas, x, y, w, h, 0, 0, out.width, out.height);
+          const k = Number(params.get('scale') ?? '2');
+          octx.drawImage(
+            canvas,
+            x * k,
+            y * k,
+            w * k,
+            h * k,
+            0,
+            0,
+            out.width,
+            out.height
+          );
         },
       };
       window.__gc = control;

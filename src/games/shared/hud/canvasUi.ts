@@ -1,11 +1,9 @@
 // ===== src/games/shared/hud/canvasUi.ts =====
 //
-// The arcade design system, for canvas. Every game owns its own internal art
-// direction, but the chrome a player reads (score, lives, timers, banners,
-// power-up chips) has to look like it belongs to the same cabinet as the hub
-// and the run shell. This module mirrors the @theme tokens in
-// src/app/globals.css (see DOCS/UI-DESIGN-SYSTEM-HANDOFF.md) so a game can
-// draw that chrome without hand-rolling colours and font strings.
+// Platform type and optional chrome helpers for canvas. Every game owns its
+// look, HUD included; what games share is these three fonts, amber for
+// currency and red for problems. Use the drawing helpers only where they suit
+// the game's own style. Tokens follow src/app/globals.css.
 //
 // Rules the tokens encode:
 //   - amber (`coin`) ALWAYS means currency and is never decorative

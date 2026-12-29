@@ -1,3 +1,4 @@
+import { playRecipe, type SfxOptions, type SfxRecipe } from '@/services/sfxSynth';
 import {
   ProceduralMusicEngine,
   TRACK_DEFINITIONS,
@@ -137,6 +138,8 @@ if (typeof window !== 'undefined' && window.localStorage) {
   }
 }
 
+const MAX_SFX_VOICES = 32;
+
 export class AudioManager {
   private static savedFactory: { new(): AudioContext } | null = null;
   private context: AudioContext | null = null;
@@ -145,6 +148,7 @@ export class AudioManager {
   private sfxVolume = 1.0;
   private musicVolume = 0.4;
   private muted = false;
+  private sfxEnds: number[] = [];
   private currentMusic: { oscillator: OscillatorNode; gain: GainNode } | null = null;
   private audioContextFactory: { new(): AudioContext } | null = null;
 
@@ -221,7 +225,8 @@ export class AudioManager {
   // Helper to get effective volume
   private getEffectiveVolume(optionsVolume?: number): number {
     if (this.muted) return 0;
-    return optionsVolume ?? this.masterVolume * this.sfxVolume;
+    // Per-call volume scales the player's settings; it never replaces them.
+    return (optionsVolume ?? 1) * this.masterVolume * this.sfxVolume;
   }
 
   // Create a noise buffer for impact sounds
@@ -235,6 +240,37 @@ export class AudioManager {
       data[i] = Math.random() * 2 - 1;
     }
     return buffer;
+  }
+
+  /** Play one of a game's own sound recipes. */
+  playSfx(recipe: SfxRecipe, options: SfxOptions = {}): void {
+    if (!this.context || !this.masterGain || this.muted) return;
+    const now = this.context.currentTime;
+    this.sfxEnds = this.sfxEnds.filter(end => end > now);
+    if (this.sfxEnds.length >= MAX_SFX_VOICES) return;
+    try {
+      this.sfxEnds.push(
+        playRecipe(
+          this.context,
+          this.masterGain,
+          recipe,
+          (options.volume ?? 1) * this.sfxVolume,
+          options
+        )
+      );
+    } catch {
+      // A sound must never stop a run.
+    }
+  }
+
+  /** The audio clock in seconds, for anything that must stay on the beat. */
+  getAudioTime(): number {
+    return this.context?.currentTime ?? performance.now() / 1000;
+  }
+
+  /** Seconds between scheduling a sound and hearing it. */
+  getOutputLatency(): number {
+    return this.context?.outputLatency || this.context?.baseLatency || 0;
   }
 
   playSound(name: SoundName, options: AudioOptions = {}): void {

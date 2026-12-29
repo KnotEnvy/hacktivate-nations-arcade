@@ -1,9 +1,9 @@
 // BaseGame.render after a run ends.
 //
 // The optional onRenderEnded hook lets a game keep its final frame on screen
-// under the run shell's summary. It must be strictly additive: a game that
-// does not implement it gets the same black frame it always did, and onRender
-// / onRenderUI are never called for a finished run either way.
+// under the run shell's summary. A game that does not implement it keeps its
+// last live frame, and onRender / onRenderUI are never called for a finished
+// run either way.
 
 import { BaseGame } from '../BaseGame';
 import type { GameManifest } from '@/lib/types';
@@ -42,7 +42,7 @@ class EndedFrameGame extends PlainGame {
 }
 
 describe('BaseGame.render once the run has ended', () => {
-  it('still clears to black and draws nothing for a game without the hook', () => {
+  it('leaves the last live frame alone for a game without the hook', () => {
     const game = new PlainGame();
     const h = initGame(game);
     h.game.render(h.ctx);
@@ -50,11 +50,12 @@ describe('BaseGame.render once the run has ended', () => {
     expect(game.uiRenders).toBe(1);
 
     game.finish();
+    h.ctx.fillStyle = '#abcdef';
     h.game.render(h.ctx);
     expect(game.renders).toBe(1);
     expect(game.uiRenders).toBe(1);
-    // The last fill before the early return is the black clear.
-    expect(h.ctx.fillStyle).toBe('#000000');
+    // Nothing was cleared or drawn.
+    expect(h.ctx.fillStyle).toBe('#abcdef');
   });
 
   it('calls onRenderEnded instead of onRender for a game that opts in', () => {

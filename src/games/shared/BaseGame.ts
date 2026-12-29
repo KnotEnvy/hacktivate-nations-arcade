@@ -60,14 +60,14 @@ export abstract class BaseGame implements GameModule {
   }
 
   render(ctx: CanvasRenderingContext2D): void {
-    // Clear canvas
+    // A finished run keeps its last frame on screen under the run shell's
+    // summary, unless the game draws its own ending.
+    if (!this.isRunning && !this.onRenderEnded) return;
+
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
     if (!this.isRunning) {
-      // A finished run used to leave a black canvas under the run shell's
-      // summary. A game may opt in to drawing its final frame instead; games
-      // that do not implement the hook behave exactly as before.
       this.onRenderEnded?.(ctx);
       return;
     }
@@ -142,6 +142,11 @@ export abstract class BaseGame implements GameModule {
     this.onRestart?.();
   }
 
+  /** End the run early but keep what was earned. */
+  finishRun(): void {
+    this.endGame();
+  }
+
   protected endGame(): void {
     if (!this.isRunning) return;
 
@@ -204,7 +209,7 @@ export abstract class BaseGame implements GameModule {
   protected onRenderUI?(ctx: CanvasRenderingContext2D): void;
   /**
    * Draw the frame shown once the run has ended (after endGame). Optional:
-   * without it the canvas stays black, as it always has. Keep it static —
+   * without it the last live frame stays on screen. Keep it static —
    * the loop stops shortly after game over, so nothing here animates.
    */
   protected onRenderEnded?(ctx: CanvasRenderingContext2D): void;

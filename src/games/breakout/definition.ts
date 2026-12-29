@@ -1,0 +1,7 @@
+import type { GameDefinition } from '@/games/shared/definition';
+
+export const definition: GameDefinition = {
+  id: 'breakout',
+  controls: [],
+  touch: 'native',
+};

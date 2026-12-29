@@ -3,7 +3,9 @@
 ## All games
 
 - Each game should look, sound and read as if its own studio made it. Games share only the platform fonts, amber for currency and red for problems.
-- The run shell owns pause. Don't bind Escape or P to it inside a game. Crystal Caverns already has its own Escape menu; ask before removing it.
+- The run shell owns pause (P and Escape). A game that needs one of those keys lists its `pauseKeys` in its `definition.ts`. Crystal Caverns has its own Escape menu; ask before removing it.
+- `src/games/<folder>/definition.ts` holds what the platform needs: controls, touch buttons, server score limits, achievements, `save: true`. The server imports it, so it must not import game code.
+- Canvas size always reads 800×600; the real backing store can be up to twice that. `getImageData` and `drawImage(canvas, …)` see real pixels.
 - Use only self-made or openly licensed assets (CC BY 4.0 or freer).
 - A key still held from the shell's Start button must not act on a game's first screen.
 - Achievement metrics must be numbers on the game-end payload. Only the server's unlock is permanent.

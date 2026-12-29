@@ -1,6 +1,6 @@
 // ===== src/services/GameSaveSync.ts =====
 // Cloud promotion for owner-scoped localStorage game saves (Dungeon Crawl's
-// hero roster today; any future game joins via SYNCED_GAME_SAVES). The local
+// hero roster, plus every game whose definition has `save: true`). The local
 // save stays the offline cache and the game keeps reading/writing it exactly
 // as before — this layer only mirrors it to the game_saves table for
 // signed-in players.
@@ -21,6 +21,9 @@
 //   ride the trusted-mutation outbox.
 // - Saves are STATE, never currency: rewards ride trusted session metrics.
 
+import { AVAILABLE_GAMES } from '@/data/Games';
+import { GAME_DEFINITIONS } from '@/games/definitions';
+import { gameSaveKey } from '@/games/shared/save/GameSave';
 import type { Json } from '@/lib/supabase.types';
 import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
 
@@ -42,6 +45,13 @@ export const SYNCED_GAME_SAVES: SyncedGameSave[] = [
     title: 'Dungeon Crawl',
     storageKeyFor: owner => `dungeon-crawl-save:${owner}`,
   },
+  ...Object.values(GAME_DEFINITIONS)
+    .filter(definition => definition.save)
+    .map(({ id }) => ({
+      gameId: id,
+      title: AVAILABLE_GAMES.find(game => game.id === id)?.title ?? id,
+      storageKeyFor: (owner: string) => gameSaveKey(id, owner),
+    })),
 ];
 
 export interface GuestSaveOffer {

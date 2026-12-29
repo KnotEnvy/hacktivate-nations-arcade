@@ -93,6 +93,12 @@ export function makeStubServices(): Services {
     },
     audio: {
       playSound: jest.fn(),
+      playSfx: jest.fn(),
+      getAudioTime: jest.fn(() => 0),
+      getOutputLatency: jest.fn(() => 0),
+      playGameMusic: jest.fn(),
+      setMusicIntensity: jest.fn(),
+      triggerMusicStinger: jest.fn(),
       playMusic: jest.fn(),
       stopMusic: jest.fn(),
       stopSound: jest.fn(),
