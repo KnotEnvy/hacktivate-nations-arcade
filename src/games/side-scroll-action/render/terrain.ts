@@ -1,5 +1,6 @@
 // Solid ground, platforms, props and hazards, drawn in world coordinates.
 
+import { blink, idleTime } from '@/games/shared/fx/comfort';
 import { VIEW_H, VIEW_W } from '../core/constants';
 import type { Ledge, Mover, Prop, Solid, StageDef } from '../content/stageTypes';
 import { hazardState } from '../sim/hazards';
@@ -339,7 +340,7 @@ function prop(ctx: Ctx, q: Prop, p: StagePalette, time: number): void {
 }
 
 function hazards(ctx: Ctx, stage: StageDef, world: World, p: StagePalette): void {
-  const t = world.time;
+  const t = idleTime(world.time);
   for (const h of stage.hazards) {
     const state = hazardState(h, world);
     switch (h.kind) {
@@ -421,7 +422,7 @@ function hazards(ctx: Ctx, stage: StageDef, world: World, p: StagePalette): void
         } else if (state.warning > 0) {
           // A flashing marker at the edge of the screen it will come from.
           const x = Math.min(state.x, world.cam.x + VIEW_W - 34);
-          if (Math.floor(t * 8) % 2 === 0) {
+          if (blink(Math.floor(t * 8) % 2, 0) === 0) {
             ctx.fillStyle = DANGER;
             ctx.beginPath();
             ctx.moveTo(x - 16, h.y + 22);
@@ -466,17 +467,17 @@ export function drawTerrain(ctx: Ctx, stage: StageDef, world: World, p: StagePal
   if (stage.id === 'train') {
     rect(ctx, camX - 20, 572, VIEW_W + 40, 6, p.body);
     rect(ctx, camX - 20, 578, VIEW_W + 40, VIEW_H, INK);
-    const shift = (world.time * 620) % 46;
+    const shift = (t * 620) % 46;
     for (let x = camX - 46 - shift; x < camX + VIEW_W + 46; x += 46) rect(ctx, x, 580, 24, 9, p.detail);
   }
   if (stage.id === 'yard') pits(ctx, stage, p, seen);
 
-  for (const s of stage.solids) if (seen(s.x, s.w)) solid(ctx, s, stage, p, world.time, camX);
+  for (const s of stage.solids) if (seen(s.x, s.w)) solid(ctx, s, stage, p, t, camX);
   for (const l of stage.ledges) {
     if (!seen(l.x, l.w)) continue;
     const crumble = l.crumbles ? world.crumbles.find(c => c.id === l.id) : undefined;
     if (crumble && crumble.t >= CRUMBLE_HOLD) continue;
-    const shake = crumble ? Math.sin(world.time * 70) * 2.5 : 0;
+    const shake = crumble && !calm ? Math.sin(world.time * 70) * 2.5 : 0;
     ledge(ctx, l.x + shake, l.y, l.w, l.style, p, camY - 40);
     if (l.crumbles) {
       // Cracks tell a weak girder from a sound one before you stand on it.

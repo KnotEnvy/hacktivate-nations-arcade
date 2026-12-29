@@ -1,7 +1,8 @@
 // Turns simulation events into particles, shake, freeze frames and ghosts.
 // Nothing here feeds back into the run.
 
-import { HitStop, ParticlePool, Shake, createRng, flashAlpha } from '@/games/shared/fx/juice';
+import { HitStop, ParticlePool, Shake, createRng } from '@/games/shared/fx/juice';
+import { screenFlash } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { monoFont } from '@/games/shared/hud/canvasUi';
 import type { SimEvent, World } from '../sim/types';
@@ -109,7 +110,7 @@ export class Effects {
   }
 
   private flashScreen(alpha: number, color: string): void {
-    this.flash = Math.max(this.flash, flashAlpha(alpha));
+    this.flash = Math.max(this.flash, alpha);
     this.flashColor = color;
   }
 
@@ -242,9 +243,10 @@ export class Effects {
     this.shake.update(dt);
     this.particles.update(dt);
     this.flash = Math.max(0, this.flash - dt * 1.6);
+    const rise = getPlayerSettings().reducedMotion ? 0 : 34;
     for (const p of this.popups) {
       p.life -= dt;
-      p.y -= 34 * dt;
+      p.y -= rise * dt;
     }
     this.popups = this.popups.filter(p => p.life > 0);
     for (const a of this.arcs) a.life -= dt;
@@ -261,7 +263,10 @@ export class Effects {
   }
 
   draw(ctx: Ctx): void {
+    // Reduce motion keeps the sparks of a hit; no smoke, splats or debris.
+    const calm = getPlayerSettings().reducedMotion;
     this.particles.forEach((p, t) => {
+      if (calm && p.kind !== Kind.Spark) return;
       switch (p.kind) {
         case Kind.Spark: {
           const len = Math.min(14, Math.hypot(p.vx, p.vy) * 0.035) + 2;
@@ -339,8 +344,8 @@ export class Effects {
   }
 
   drawFlash(ctx: Ctx, width: number, height: number): void {
-    if (this.flash <= 0) return;
-    ctx.globalAlpha = this.flash;
+    if (screenFlash(this.flash) <= 0) return;
+    ctx.globalAlpha = screenFlash(this.flash);
     ctx.fillStyle = this.flashColor;
     ctx.fillRect(0, 0, width, height);
     ctx.globalAlpha = 1;
