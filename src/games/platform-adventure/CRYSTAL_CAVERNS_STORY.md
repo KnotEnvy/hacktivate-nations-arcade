@@ -395,25 +395,6 @@ TITLE CARD: GAME OVER
 
 ---
 
-## 📽️ CUTSCENE SUMMARY & TIMING
-
-| Trigger | Type | Duration | Description |
-|---------|------|----------|-------------|
-| Game Start | Opening Cinematic | 90 sec | Oracle Flame dying, Kael volunteers |
-| Level 1 Start | Text Crawl | 15 sec | "The Forgotten Threshold" introduction |
-| Level 2 Start | Text Crawl + Voice | 20 sec | Whispers begin speaking to player |
-| Level 2 End | Vision Sequence | 30 sec | Three braziers, three memories |
-| Level 3 Mid | Mini-Boss Intro | 20 sec | Captain confrontation |
-| Level 3 End | Death Scene | 30 sec | Captain's final words |
-| Level 4 Mid | Moral Choice | 30 sec | Trapped seeker decision |
-| Level 5 Start | Boss Reveal | 45 sec | Shadow Guardian appears |
-| Victory | Ending Cinematic | 90 sec | Owl claimed, light restored |
-| Defeat | Failure Scene | 45 sec | Kael becomes Guardian |
-
-**Total Cutscene Time:** ~7 minutes (skippable)
-
----
-
 ## 🎭 THEMES & MOTIFS
 
 ### Core Themes
@@ -428,16 +409,6 @@ TITLE CARD: GAME OVER
 - **Torches/Fire** — Hope, guidance, also destruction (Thornhold)
 - **Eyes** — The Owl's eyes, hollow-eyed enemies, the watchful crystals
 - **Dust** — What remains after failure (the Captain, skeleton remains)
-
-### Color Palette for Cutscenes
-
-| Emotion | Color |
-|---------|-------|
-| Danger/Guilt | Deep red, orange fire |
-| Mystery | Cold blue crystals |
-| Hope | Warm gold, amber |
-| Shadow/Fear | Purple-black, void colors |
-| Redemption | White-gold, sunrise tones |
 
 ---
 
@@ -456,31 +427,6 @@ For marketing, loading screens, and player recall:
 > *"Guilt without action is just another kind of hiding."* — The Golden Owl
 
 > *"The light was always there. I just had to stop hiding from it."* — Kael (final line)
-
----
-
-## 🛠️ IMPLEMENTATION NOTES
-
-### Technical Requirements
-
-1. **Text Rendering System** — For scrolling intro text and subtitles
-2. **Fade Transitions** — Smooth scene-to-scene fades
-3. **Voice Audio Hooks** — Even if launching without VO, structure supports future recording
-4. **Skip Button** — All cutscenes must be skippable (respect player time)
-5. **Save After Cutscenes** — Don't make players rewatch on death
-
-### Dialogue Display
-
-- Use a simple text box at bottom of screen
-- Character name tag before dialogue
-- Typewriter effect for immersion (skippable with button press)
-- Line-break pacing for dramatic effect
-
-### Environmental Text
-
-- Inscriptions glow when player approaches
-- Fade in/out smoothly
-- Optional interaction to "read more"
 
 ---
 

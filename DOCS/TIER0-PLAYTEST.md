@@ -6,13 +6,12 @@ Five tier-0 games got their polish round in one session, each as the work of
 its own imagined studio: Snake (Mosslight), Minesweeper (Fieldmark), Mini
 Breakout (Floodlight), Memory Match (Lamplit Parlour) and Tap Dodge (highway
 signage). Endless Runner had its round on September 19 and is not covered
-here. Each game's `RECAP.md` in `src/games/<id>/` has the full account; this
-guide is the short version for a human playtest before the tier is promoted.
+here. This is the script for a human playtest before the tier is promoted.
 
 Budget: about 30 minutes for all five, on two inputs.
 
 ## Setup (5 minutes)
-1. `git fetch origin && git checkout claude/eloquent-ramanujan-qhd02z && npm ci`
+1. On `master`, run `npm ci`. Point `.env.local` at a disposable Supabase project and use a QA account, never production. New accounts own only Endless Runner, so add `snake`, `minesweeper`, `breakout`, `memory` and `tapdodge` to the account's `unlocked_games` in `player_state`.
 2. `npm run dev`, open http://localhost:3000, sign in, open the library.
 3. Test on two inputs: a desktop browser with a mouse + keyboard, and a phone
    (or Chrome DevTools device mode with touch emulation).
@@ -79,8 +78,8 @@ Controls: ← →/A D hop one lane per press (buffered), ↑/W jump, ↓/S duck;
 2. Mash left twice quickly: two hops, not one. Hold a key: still one hop.
 3. First HIGH beam (pink beam with "HIGH" tags and down-chevrons): duck under it; first LOW beam: jump. Hold ↑: you must not chain jumps — one dodge per press. On the phone, use swipes.
 4. Walls with a gap: the coin/gem sits in the gap; the gap is never more than two lanes from the previous safe lane.
-5. Skim past a crate by one lane: "CLOSE +75", brief slow-mo, a chain count on the fever plate. Passing a lane away should NOT count.
-6. Survive 10s clean: fever WARM x1.5; 30s: FEVER x3.0; a hit resets it and freezes for a blink with a red edge.
+5. Skim past a crate by one lane: "CLOSE +25", brief slow-mo, a chain count on the fever plate. Passing a lane away should NOT count.
+6. Survive 10s clean: fever WARM x1.5; 40s: FEVER x3.0; a hit resets it and freezes for a blink with a red edge.
 7. Around 45s: RUSH warning, then pink rails and HOLD THE LINE for 10s; surviving pays CLEAR +300.
 8. Zone changes at 30/60/90s: the name is painted across the lanes and the shoulders change (clouds → rooftops → canyon → storm); after 120s speed keeps rising to a cap.
 9. Die: ship shatters, 1.4s, then RUN REPORT with a letter grade and eight tiles; it auto-continues after 4s or on tap; then the summary over the dimmed report.
@@ -92,5 +91,4 @@ For each game: pass / fail per numbered step, the red flags you saw, how the
 game *felt* in one sentence, and whether it reads as its own studio next to
 the other four. Frame drops, sound oddities and anything the READY card did
 not explain are worth a line each. Coins credited per run are worth noting
-too, so the tier's economy can be balanced as a set (the per-game estimates
-are in each RECAP).
+too, so the tier's economy can be balanced as a set.

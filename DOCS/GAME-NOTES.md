@@ -1,0 +1,34 @@
+# Game notes
+
+## All games
+
+- Each game should look, sound and read as if its own studio made it. Games share only the platform fonts, amber for currency and red for problems.
+- The run shell owns pause. Don't bind Escape or P to it inside a game. Crystal Caverns already has its own Escape menu; ask before removing it.
+- Use only self-made or openly licensed assets (CC BY 4.0 or freer).
+- A key still held from the shell's Start button must not act on a game's first screen.
+- Achievement metrics must be numbers on the game-end payload. Only the server's unlock is permanent.
+- A new game needs `category` and `tagline` in `Games.ts`, and the approval test's ID list and counts updated.
+
+## Tap Dodge, Memory and Snake
+
+- Tap Dodge dropped its background effects, obstacle glows, after-images and lane warnings for readability. High and low beams share a color on purpose. It hops on release so a swipe doesn't also hop.
+- Memory has no shuffle power-up because it punishes memorizing.
+- Snake's golden apple is undecided: amber means currency, and it would raise payouts.
+
+## Color Drop
+
+- Known bug: matching four or five gems usually doesn't produce the special gem its readme promises.
+
+## Dungeon Crawl
+
+- All text is original, terse and mythic, in second person. No TSR or Wizards of the Coast names. Never commit or quote the reference books in `DOCS/ADD2ndEdition/`.
+- Saves stay at `version: 2`; give every new field a default. A version the loader doesn't know loads as an empty roster. Never lower `LEVEL_CAP`: heroes above it are dropped. Never rename or remove a saved ID or lower a limit the loader clamps to, because the next save makes the loss permanent.
+- Never take back what a hero earned, and never raise an existing achievement's `value`.
+- Dice notation appears only on the hit-die labels. The thief's skill percentages are the only probabilities on screen.
+- Feature-complete since 2026-08-04. New content needs the owner's direction; polish doesn't.
+- Open polish: full-width floor banner; same darkness tint in every biome; floors look flat; warm browns in cold planes; quest board and character sheet lack the shared panel; several enemies share silhouettes; few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two; enemy HP pressure stops rising at level 16; morale breaks pass through walls.
+
+## Crystal Caverns
+
+- Story canon is in `CRYSTAL_CAVERNS_STORY.md`; much of it isn't in the game yet, including the cinematics and the Level 4 choice. Any cutscene must be skippable.
+- Also unbuilt: secret areas, ledge correction, story portraits, bespoke audio and a performance pass.
