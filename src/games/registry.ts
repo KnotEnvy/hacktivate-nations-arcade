@@ -76,6 +76,10 @@ gameLoader.registerGame('dungeon-crawl', async () => {
   const { DungeonCrawlGame } = await import('./dungeon-crawl/DungeonCrawlGame');
   return new DungeonCrawlGame();
 });
+gameLoader.registerGame('puzzle-quest', async () => {
+  const { PuzzleQuestGame } = await import('./puzzle-quest/PuzzleQuestGame');
+  return new PuzzleQuestGame();
+});
 
 // Future games will be registered here
 // gameLoader.registerGame('puzzle', async () => {
