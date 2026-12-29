@@ -157,15 +157,17 @@ export function contrastRatio(a: Rgba, b: Rgba): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** Ink darker than this is meant for a light ground and gets a white rim. */
+/**
+ * Ink darker than this is meant for a light ground the game already chose, or
+ * is the drop shadow of a lighter word: it is left exactly as drawn.
+ */
 const DARK_INK = 0.1;
 /** Lighter ink is lifted to at least this: 7:1 against its black rim. */
 const LIGHT_INK = 0.3;
 
-/** The ink and rim high-contrast text is drawn in. */
-export function textColors(ink: Rgba): { fill: string; rim: string } {
-  const rgb = (c: Rgba) => `rgb(${c.r}, ${c.g}, ${c.b})`;
-  if (luminance(ink) < DARK_INK) return { fill: rgb(ink), rim: '#ffffff' };
+/** The solid ink light text is drawn in over its black rim; null for dark ink. */
+export function liftedInk(ink: Rgba): string | null {
+  if (luminance(ink) < DARK_INK) return null;
   let lifted = ink;
   for (let t = 0.1; luminance(lifted) < LIGHT_INK && t <= 1; t += 0.1) {
     lifted = {
@@ -175,14 +177,15 @@ export function textColors(ink: Rgba): { fill: string; rim: string } {
       a: 1,
     };
   }
-  return { fill: rgb(lifted), rim: '#000000' };
+  return `rgb(${lifted.r}, ${lifted.g}, ${lifted.b})`;
 }
 
 /**
- * High contrast for every word a frame writes: a rim of the opposite tone
- * around each glyph, so text reads at 4.5:1 or better over any picture, and
+ * High contrast for the light words a frame writes: a black rim around each
+ * glyph, so they read at 4.5:1 or better over any picture, and dim or
  * see-through ink made solid. Wraps `ctx.fillText` until the returned function
- * is called. Text a game caches on another canvas is its own to handle.
+ * is called. Text a game caches on another canvas, or draws as paths, is its
+ * own to handle.
  */
 export function contrastText(ctx: CanvasRenderingContext2D): () => void {
   if (!getPlayerSettings().highContrast) return () => {};
@@ -190,24 +193,26 @@ export function contrastText(ctx: CanvasRenderingContext2D): () => void {
   const plain = ctx.fillText;
 
   ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
-    const fill: unknown = ctx.fillStyle;
-    const ink = parseColor(fill);
     const rest: [number, number, number?] =
       maxWidth === undefined ? [x, y] : [x, y, maxWidth];
-    // Invisible on purpose stays invisible; a faint watermark stays faint.
-    if (ink && ink.a < 0.05) return plain.call(ctx, text, ...rest);
-    const colors = ink ? textColors(ink) : { fill: null, rim: '#000000' };
+    const ink = parseColor(ctx.fillStyle);
+    // A gradient or pattern fill is a title: rim it, keep its paint.
+    const solid = ink ? liftedInk(ink) : null;
+    // A faint watermark stays faint, and dark ink is left alone.
+    if (ink && (ink.a < 0.35 || !solid)) {
+      return plain.call(ctx, text, ...rest);
+    }
     const size = Number(/([\d.]+)px/.exec(ctx.font ?? '')?.[1] ?? 16);
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowColor = 'transparent';
-    ctx.strokeStyle = colors.rim;
+    ctx.strokeStyle = '#000000';
     ctx.lineWidth = Math.min(9, Math.max(3, size * 0.24));
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
     ctx.setLineDash?.([]);
-    if (!ink || ink.a >= 0.35) ctx.strokeText?.(text, ...rest);
-    if (colors.fill && ink && ink.a >= 0.35) ctx.fillStyle = colors.fill;
+    ctx.strokeText?.(text, ...rest);
+    if (solid) ctx.fillStyle = solid;
     plain.call(ctx, text, ...rest);
     ctx.restore();
   };
