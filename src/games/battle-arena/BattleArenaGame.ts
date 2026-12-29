@@ -21,7 +21,7 @@ import { Fight } from './flow/fight';
 import { recordBout, snapshot, summarise, type Start } from './flow/record';
 import { dropCheckpoint, keepCheckpoint, Session } from './flow/session';
 import { Controls } from './input/controls';
-import { drawHud } from './render/hud';
+import { drawHud, drawReady } from './render/hud';
 import { Scene } from './render/scene';
 import { CREAM } from './render/view';
 import { fromCheckpoint } from './save/checkpoint';
@@ -75,6 +75,17 @@ export type Screen =
   | 'results';
 
 const DIFFICULTIES: Difficulty[] = ['squire', 'gladiator', 'champion'];
+/** Seconds both sides stand before the first blow of a bout. */
+const READY_SECONDS = 1.2;
+/** Any blow button, or a tap, cuts the wait short. Walking keys do not. */
+const START_NOW = [
+  'confirm',
+  'attack',
+  'heavy',
+  'dodge',
+  'parry',
+  'sig',
+] as const;
 const MODE_NAMES: Record<ModeId, string> = {
   gauntlet: 'Gauntlet',
   tournament: 'Tournament',
@@ -108,6 +119,8 @@ export class BattleArenaGame extends BaseGame {
   summary: Summary | null = null;
 
   private age = 0;
+  /** Seconds left before the first blow; below zero once it may land. */
+  private ready = 0;
   private clock = 0;
   private acc = 0;
   private next: AfterBout = 'lost';
@@ -265,6 +278,7 @@ export class BattleArenaGame extends BaseGame {
     this.scene.reset();
     this.hitStop.reset();
     this.sound.play('horn', 0.55);
+    this.ready = READY_SECONDS;
     this.go('intro');
   }
 
@@ -410,6 +424,8 @@ export class BattleArenaGame extends BaseGame {
 
   private updateFight(dt: number): void {
     const fight = this.fight!;
+    if (this.ready > 0) return this.standReady(dt);
+    this.ready -= dt;
     fight.read(this.controls, this.scene);
     if (this.controls.pressed('lock')) fight.cycleLock();
     const result = fight.update(dt, {
@@ -420,6 +436,20 @@ export class BattleArenaGame extends BaseGame {
     });
     this.sync();
     if (result !== null) this.finishBout(result);
+  }
+
+  /**
+   * The rules are not stepped, so both sides stand where they entered. The
+   * press that ends the wait is not passed on as a blow.
+   */
+  private standReady(dt: number): void {
+    const c = this.controls;
+    const hurried =
+      this.age > 0.2 &&
+      (c.clicked || c.rightClicked || START_NOW.some(a => c.pressed(a)));
+    this.ready = hurried ? 0 : this.ready - dt;
+    this.scene.update(dt, this.world);
+    this.sound.drums(this.world.favour, false);
   }
 
   private finishBout(won: boolean): void {
@@ -541,6 +571,7 @@ export class BattleArenaGame extends BaseGame {
       case 'fight':
         this.hud(ctx);
         this.coach?.draw(ctx, this.controls.touch);
+        drawReady(ctx, this.ready, this.controls.touch);
         break;
       case 'verdict':
         this.hud(ctx);

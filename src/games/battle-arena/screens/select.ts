@@ -30,13 +30,13 @@ import type { Hot } from './menu';
 import { portrait } from './portrait';
 
 const tileX = (i: number) => 22 + i * 128;
-const HEAVY = { x: 296, y: 296, w: 236, h: 76 };
-const SPECIAL = { x: 542, y: 296, w: 236, h: 76 };
+const HEAVY = { x: 296, y: 278, w: 236, h: 106 };
+const SPECIAL = { x: 542, y: 278, w: 236, h: 106 };
 
 export const selectHots = (): Hot[] => [
   { id: 'heavy', ...HEAVY },
   { id: 'special', ...SPECIAL },
-  ...KIND_IDS.map((id, i) => ({ id, x: tileX(i), y: 392, w: 116, h: 122 })),
+  ...KIND_IDS.map((id, i) => ({ id, x: tileX(i), y: 396, w: 116, h: 122 })),
   { id: 'back', x: 22, y: 532, w: 148, h: 52 },
   { id: 'colours', x: 186, y: 532, w: 208, h: 52 },
   { id: 'fight', x: 518, y: 532, w: 260, h: 52 },
@@ -115,61 +115,59 @@ export function drawSelect(
     next ? (p.xp[kind] - from) / (next - from) : 1,
     TEAL
   );
-  text(ctx, 'MOVES BROUGHT', 298, 280, 20, MUTED, 'left', 900);
+  text(ctx, 'MOVES BROUGHT', 298, 268, 20, MUTED, 'left', 900);
 
+  // The move carried in is never padlocked. The line under it names the other
+  // one and what it still takes to earn it.
   const chosen = p.moves[kind] ?? {};
   const slot = (
     id: 'heavy' | 'special',
     box: typeof HEAVY,
     label: string,
-    name: string,
+    base: string,
+    alternate: string,
     needs: number
   ) => {
     const on = focus === id;
     const locked = level < needs;
+    const swapped = !locked && !!chosen[id];
     slab(ctx, box.x, box.y, box.w, box.h, on ? '#7a2f5c' : INK, on);
-    text(ctx, label, box.x + 14, box.y + 28, 20, MUTED, 'left', 700);
-    text(ctx, name, box.x + 14, box.y + 60, 23, CREAM, 'left', 900);
-    // Two moves to swap between, or a padlock until the second is earned.
-    if (locked) {
-      lockIcon(ctx, box.x + box.w - 24, box.y + 20);
-      text(
-        ctx,
-        `at ${needs}`,
-        box.x + box.w - 46,
-        box.y + 28,
-        20,
-        MUTED,
-        'right'
-      );
-    } else {
-      text(
-        ctx,
-        'SWAP',
-        box.x + box.w - 14,
-        box.y + 28,
-        20,
-        '#8fe3d8',
-        'right',
-        900
-      );
+    const left = box.x + 12;
+    text(ctx, label, left, box.y + 25, 20, MUTED, 'left', 700);
+    const name = swapped ? alternate : base;
+    text(ctx, name, left, box.y + 52, 24, CREAM, 'left', 900);
+    const other = swapped ? base : alternate;
+    if (!locked) {
+      const right = box.x + box.w - 12;
+      text(ctx, 'SWAP', right, box.y + 25, 20, '#8fe3d8', 'right', 900);
+      text(ctx, `or ${other}`, left, box.y + 80, 20, MUTED, 'left', 700);
+      return;
     }
+    ctx.save();
+    ctx.translate(left + 8, box.y + 72);
+    ctx.scale(0.65, 0.65);
+    lockIcon(ctx, 0, 0);
+    ctx.restore();
+    text(ctx, other, left + 24, box.y + 79, 20, MUTED, 'left', 900);
+    const short = LEVEL_XP[needs - 1] - p.xp[kind];
+    const how = `${short} XP to Mastery ${needs}`;
+    text(ctx, how, left, box.y + 99, 18, MUTED, 'left', 700);
   };
-  const other = ALTERNATES[kind];
+  const alternates = ALTERNATES[kind];
   slot(
     'heavy',
     HEAVY,
     'Heavy',
-    chosen.heavy && level >= HEAVY_LEVEL ? other.heavy.name : HEAVY_NAMES[kind],
+    HEAVY_NAMES[kind],
+    alternates.heavy.name,
     HEAVY_LEVEL
   );
   slot(
     'special',
     SPECIAL,
     'Signature',
-    chosen.special && level >= SPECIAL_LEVEL
-      ? other.special.script.name
-      : kit.signature.name,
+    kit.signature.name,
+    alternates.special.script.name,
     SPECIAL_LEVEL
   );
 
@@ -177,10 +175,10 @@ export function drawSelect(
     const x = tileX(i);
     const mine = p.fighter === id;
     const free = unlocked(id, p.totals);
-    slab(ctx, x, 392, 116, 122, mine ? '#7a2f5c' : '#3b2344', focus === id);
+    slab(ctx, x, 396, 116, 122, mine ? '#7a2f5c' : '#3b2344', focus === id);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(x + 2, 394, 112, 92);
+    ctx.rect(x + 2, 398, 112, 92);
     ctx.clip();
     if (!free) ctx.globalAlpha = 0.35;
     portrait(
@@ -188,21 +186,21 @@ export function drawSelect(
       id,
       playerPalette(id, p.colours[id] ?? 0),
       x + 58,
-      478,
+      482,
       0.9,
       Math.PI * 0.35,
       time,
       false
     );
     ctx.restore();
-    if (!free) lockIcon(ctx, x + 58, 432);
+    if (!free) lockIcon(ctx, x + 58, 436);
     ctx.fillStyle = INK;
-    ctx.fillRect(x + 2, 486, 112, 26);
+    ctx.fillRect(x + 2, 490, 112, 26);
     text(
       ctx,
       KITS[id].name.split(' ')[0],
       x + 58,
-      507,
+      511,
       22,
       mine ? CREAM : MUTED,
       'center',

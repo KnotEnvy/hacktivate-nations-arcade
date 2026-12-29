@@ -120,6 +120,65 @@ it('ignores a key still held from the start button', () => {
   expect(b.game.screen).toBe('select');
 });
 
+/** Past the intro card, standing on the sand. */
+function toReady(b: Bench): void {
+  intoGauntlet(b);
+  step(b, 30);
+  b.press('Enter');
+  expect(b.game.screen).toBe('fight');
+}
+
+const places = (game: BattleArenaGame) =>
+  game.world.fighters.map(f => [f.x, f.y, f.state]);
+
+it('holds both sides for a beat before the first blow', () => {
+  const b = bench();
+  toReady(b);
+  const before = places(b.game);
+  b.held.add('KeyD'); // walking keys neither skip the beat nor move anyone
+  step(b, 40);
+  expect(b.game.world.time).toBe(0);
+  expect(places(b.game)).toEqual(before);
+  step(b, 40);
+  expect(b.game.world.time).toBeGreaterThan(0);
+  expect(places(b.game)).not.toEqual(before);
+});
+
+it('starts at once on a blow button, without swinging', () => {
+  const b = bench();
+  toReady(b);
+  step(b, 20);
+  b.press('KeyJ');
+  expect(b.game.world.time).toBeGreaterThan(0);
+  expect(b.game.world.fighters[0].state).toBe('free');
+});
+
+it('names the move still locked and what it takes, not the one carried', () => {
+  const b = bench();
+  step(b, 2);
+  b.press('Enter'); // gauntlet
+  const texts = () => {
+    jest.mocked(b.ctx.fillText).mockClear();
+    step(b, 1);
+    return jest.mocked(b.ctx.fillText).mock.calls.map(c => c[0]);
+  };
+  let drawn = texts();
+  expect(drawn).toEqual(
+    expect.arrayContaining([
+      'Cleave',
+      'Sun Thrust',
+      '300 XP to Mastery 2',
+      'Noon Flash',
+      '1500 XP to Mastery 4',
+    ])
+  );
+  b.game.progress.xp.vela = 300;
+  drawn = texts();
+  expect(drawn).toContain('or Sun Thrust');
+  expect(drawn).toContain('1200 XP to Mastery 4');
+  expect(drawn).not.toContain('300 XP to Mastery 2');
+});
+
 it('plays a whole gauntlet to its ending card and a believable result', () => {
   const b = bench();
   intoGauntlet(b);
