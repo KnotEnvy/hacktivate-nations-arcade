@@ -136,7 +136,12 @@ export class Effects {
         ctx.globalAlpha = Math.min(1, t * 2.4);
         ctx.fillStyle = p.color;
         const flip = Math.abs(Math.cos(p.rotation));
-        ctx.fillRect(p.x - p.size / 2, p.y - (p.size * flip) / 2, p.size, p.size * flip + 1);
+        ctx.fillRect(
+          p.x - p.size / 2,
+          p.y - (p.size * flip) / 2,
+          p.size,
+          p.size * flip + 1
+        );
       } else {
         ctx.globalAlpha = Math.min(1, t * 1.6);
         ctx.fillStyle = p.color;
@@ -149,7 +154,10 @@ export class Effects {
   /** The lamps behind each net, in rink coordinates. */
   drawLamps(ctx: Ctx): void {
     for (const side of [0, 1] as const) {
-      const x = side === 0 ? GOAL_LINE - GOAL_DEPTH - 12 : RINK_W - GOAL_LINE + GOAL_DEPTH + 12;
+      const x =
+        side === 0
+          ? GOAL_LINE - GOAL_DEPTH - 12
+          : RINK_W - GOAL_LINE + GOAL_DEPTH + 12;
       const lit = this.lamps[side] > 0;
       const pulse = lit ? 0.6 + 0.4 * Math.sin(this.time * 14) : 0;
       if (lit) {

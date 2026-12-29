@@ -38,7 +38,6 @@ gameLoader.registerGame('tapdodge', async () => {
 gameLoader.registerGame('minesweeper', async () => {
   const { MinesweeperGame } = await import('./minesweeper/MinesweeperGame');
   return new MinesweeperGame();
-
 });
 gameLoader.registerGame('mini-golf', async () => {
   const { MiniGolfGame } = await import('./mini-golf/MiniGolfGame');
@@ -91,4 +90,3 @@ gameLoader.registerGame('ice-hockey', async () => {
 //   const { PuzzleGame } = await import('./puzzle/PuzzleGame');
 //   return new PuzzleGame();
 // });
-

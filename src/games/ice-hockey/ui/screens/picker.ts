@@ -87,9 +87,7 @@ export class PickerScreen extends MenuScreen {
     heading(
       ctx,
       this.ours ? 'PICK THE OPPONENT' : 'PICK YOUR CLUB',
-      this.ours
-        ? `You are the ${teamById(this.ours).name}`
-        : undefined
+      this.ours ? `You are the ${teamById(this.ours).name}` : undefined
     );
     // Details for whichever card is in focus.
     const id = this.menu.focused.replace('club-', '');

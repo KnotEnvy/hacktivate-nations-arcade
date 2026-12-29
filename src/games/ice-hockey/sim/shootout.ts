@@ -9,13 +9,7 @@ import {
   type DifficultyId,
 } from '../content/rules';
 import type { Team } from '../content/teams';
-import {
-  bladePoint,
-  carryPuck,
-  chargePower,
-  gainPuck,
-  shoot,
-} from './actions';
+import { bladePoint, carryPuck, chargePower, gainPuck, shoot } from './actions';
 import { goalieCovers, goalieSave, makeGoalie, stepGoalie } from './goalie';
 import { createMatch } from './match';
 import { movePuck, restInNet } from './puck';
@@ -128,9 +122,10 @@ function shooterAi(a: Attempt): Command {
   const dir = attackDir(s.side);
   const gx = targetGoalX(s.side);
   const ahead = (gx - s.x) * dir;
-  const sway = Math.sin(a.age * 3.3 + a.plan.weave) * (ahead > a.plan.depth ? 0.75 : 0.35);
+  const sway =
+    Math.sin(a.age * 3.3 + a.plan.weave) * (ahead > a.plan.depth ? 0.75 : 0.35);
   command.mx = dir;
-  command.my = clamp(sway + ((CY - s.y) / 130), -1, 1);
+  command.my = clamp(sway + (CY - s.y) / 130, -1, 1);
   if (ahead < a.plan.depth && s.charge < 0 && a.age > 0.6) s.charge = 0;
   if (s.charge >= 0 && (s.charge >= a.plan.fire || ahead < 70)) {
     const read = DIFFICULTIES[m.config.difficulty.id].aggression;
@@ -150,11 +145,7 @@ function keep(a: Attempt, cmd: Command, dt: number): void {
   const g = m.goalies[other(a.side)];
   const home = ownGoalX(g.side);
   const out = attackDir(g.side);
-  const depth = clamp(
-    (g.x - home) * out + cmd.mx * out * 70 * dt,
-    10,
-    54
-  );
+  const depth = clamp((g.x - home) * out + cmd.mx * out * 70 * dt, 10, 54);
   g.x = home + out * depth;
   g.y = clamp(g.y + cmd.my * 138 * dt, CY - GOAL_HALF + 6, CY + GOAL_HALF - 6);
   a.diveCooldown = Math.max(0, a.diveCooldown - dt);
@@ -209,9 +200,18 @@ export function stepAttempt(a: Attempt, dt: number, human: Command): void {
   if (puck.owner === s.id) {
     carryPuck(m, dt);
     const blade = bladePoint(s);
-    if (goalieCovers(goalie, puck.x, puck.y) || goalieCovers(goalie, blade.x, blade.y)) {
+    if (
+      goalieCovers(goalie, puck.x, puck.y) ||
+      goalieCovers(goalie, blade.x, blade.y)
+    ) {
       puck.owner = -1;
-      m.events.push({ type: 'save', x: puck.x, y: puck.y, side: goalie.side, held: true });
+      m.events.push({
+        type: 'save',
+        x: puck.x,
+        y: puck.y,
+        side: goalie.side,
+        held: true,
+      });
       finish(a, 'save');
       return;
     }
@@ -274,7 +274,11 @@ export function shootoutWinner(
     if (them > us + left[0]) return 1;
   }
   // Sudden death: decided once both have had the same number of goes.
-  if (goals[0].length >= rounds && goals[0].length === goals[1].length && us !== them) {
+  if (
+    goals[0].length >= rounds &&
+    goals[0].length === goals[1].length &&
+    us !== them
+  ) {
     return us > them ? 0 : 1;
   }
   return null;

@@ -48,7 +48,8 @@ const PASS_MARGIN: Record<Attack, number> = {
   patient: 0.08,
 };
 
-const isRival = (m: Match, s: Skater): boolean => !m.config.human || s.side === 1;
+const isRival = (m: Match, s: Skater): boolean =>
+  !m.config.human || s.side === 1;
 
 export const thinkEvery = (m: Match, s: Skater): number =>
   isRival(m, s) ? m.config.difficulty.think : 0.13;
@@ -65,7 +66,8 @@ export function interceptTime(m: Match, s: Skater): number {
   const sy = s.y + s.vy * 0.25;
   const step = 0.1;
   for (let t = 0; t <= 2; t += step) {
-    if (dist(sx, sy, px, py) <= speed * t + 16) return t + (s.stun > 0 ? s.stun : 0);
+    if (dist(sx, sy, px, py) <= speed * t + 16)
+      return t + (s.stun > 0 ? s.stun : 0);
     px += vx * step;
     py += vy * step;
     vx *= 0.96;
@@ -98,13 +100,16 @@ export function shotQuality(
   const goalie = m.goalies[other(side)];
   const corner = goalie.y > CY ? CY - GOAL_HALF + 15 : CY + GOAL_HALF - 15;
   const lane = laneClear(m, side, x, y, gx, corner);
-  return clamp(1.25 - d / range - Math.max(0, angle - 0.55) * 0.6, 0, 1) + lane * 0.4;
+  return (
+    clamp(1.25 - d / range - Math.max(0, angle - 0.55) * 0.6, 0, 1) + lane * 0.4
+  );
 }
 
 const openness = (m: Match, side: Side, x: number, y: number): number => {
   let best = 130;
   for (const o of m.skaters) {
-    if (o.side !== side && o.active) best = Math.min(best, dist(o.x, o.y, x, y));
+    if (o.side !== side && o.active)
+      best = Math.min(best, dist(o.x, o.y, x, y));
   }
   return best / 130;
 };
@@ -166,11 +171,13 @@ function supportSpot(
   if (attacking) {
     if (deepest) {
       for (const back of [50, 95, 140]) {
-        for (const dy of [-105, -55, 0, 55, 105]) spots.push([gx - dir * back, CY + dy]);
+        for (const dy of [-105, -55, 0, 55, 105])
+          spots.push([gx - dir * back, CY + dy]);
       }
     } else {
       for (const back of [180, 240, 300]) {
-        for (const dy of [-130, -60, 60, 130]) spots.push([gx - dir * back, CY + dy]);
+        for (const dy of [-130, -60, 60, 130])
+          spots.push([gx - dir * back, CY + dy]);
       }
     }
   } else {
@@ -234,7 +241,8 @@ function decide(m: Match, s: Skater): void {
     owner?.side === s.side || puck.keeper >= 0
       ? NO_ROLES
       : assignRoles(m, s.side, tactics.forecheck);
-  const far = (x: number, y: number) => dist(s.x, s.y, x, y) > 70 && s.stamina > 30;
+  const far = (x: number, y: number) =>
+    dist(s.x, s.y, x, y) > 70 && s.stamina > 30;
 
   if (puck.keeper === s.side) {
     const y = s.slot === 1 ? 70 : s.slot === 2 ? 354 : CY;
@@ -249,11 +257,19 @@ function decide(m: Match, s: Skater): void {
 
   if (owner && owner.side === s.side) {
     if (owner === s) return;
-    const mates = m.skaters.filter(o => o.side === s.side && o.active && o !== owner);
+    const mates = m.skaters.filter(
+      o => o.side === s.side && o.active && o !== owner
+    );
     const deepest =
       mates.reduce((a, b) => ((a.x - b.x) * dir >= 0 ? a : b), mates[0]) === s;
     const spot = supportSpot(m, s, owner, deepest);
-    setPlan(s, 'move', spot.x, spot.y, far(spot.x, spot.y) && dist(s.x, s.y, spot.x, spot.y) > 140);
+    setPlan(
+      s,
+      'move',
+      spot.x,
+      spot.y,
+      far(spot.x, spot.y) && dist(s.x, s.y, spot.x, spot.y) > 140
+    );
     return;
   }
 
@@ -269,7 +285,11 @@ function decide(m: Match, s: Skater): void {
     }
     const lead = s.id === roles.cover ? -120 : 110;
     const x = clamp(puck.x + dir * lead, 70, RINK_W - 70);
-    const y = clamp(CY + (puck.y - CY) * 0.35 + (s.slot === 1 ? -80 : s.slot === 2 ? 80 : 0), 40, 384);
+    const y = clamp(
+      CY + (puck.y - CY) * 0.35 + (s.slot === 1 ? -80 : s.slot === 2 ? 80 : 0),
+      40,
+      384
+    );
     setPlan(s, 'move', x, y);
     return;
   }
@@ -284,7 +304,14 @@ function decide(m: Match, s: Skater): void {
     return;
   }
   if (s.id === roles.second) {
-    setPlan(s, 'press', owner.x + owner.vx * 0.4, owner.y + owner.vy * 0.4, far(owner.x, owner.y), owner.id);
+    setPlan(
+      s,
+      'press',
+      owner.x + owner.vx * 0.4,
+      owner.y + owner.vy * 0.4,
+      far(owner.x, owner.y),
+      owner.id
+    );
     return;
   }
   if (trapped) {
@@ -292,7 +319,9 @@ function decide(m: Match, s: Skater): void {
     const y =
       s.id === roles.presser
         ? owner.y
-        : CY + (owner.y - CY) * 0.4 + (s.id === roles.marker ? (owner.y > CY ? -95 : 95) : 0);
+        : CY +
+          (owner.y - CY) * 0.4 +
+          (s.id === roles.marker ? (owner.y > CY ? -95 : 95) : 0);
     setPlan(s, 'cover', line, y);
     return;
   }
@@ -301,7 +330,13 @@ function decide(m: Match, s: Skater): void {
     const dy = owner.y - CY;
     const d = Math.hypot(dx, dy) || 1;
     const out = clamp(d * 0.45, 62, 165);
-    setPlan(s, 'cover', goal + (dx / d) * out, CY + (dy / d) * out, far(goal, CY) && Math.abs(s.x - goal) > 250);
+    setPlan(
+      s,
+      'cover',
+      goal + (dx / d) * out,
+      CY + (dy / d) * out,
+      far(goal, CY) && Math.abs(s.x - goal) > 250
+    );
     return;
   }
   // Mark the most dangerous man without the puck.
@@ -499,7 +534,8 @@ function defend(m: Match, s: Skater, dt: number): void {
   const d = dist(s.x, s.y, owner.x, owner.y);
   if (d > 64) return;
   const facing =
-    Math.abs(wrapAngle(Math.atan2(puck.y - s.y, puck.x - s.x) - s.heading)) < 0.8;
+    Math.abs(wrapAngle(Math.atan2(puck.y - s.y, puck.x - s.x) - s.heading)) <
+    0.8;
   const keen = isRival(m, s) ? m.config.difficulty.aggression : 0.85;
   const rough = m.teams[s.side].team.style === 'bruisers' ? 1.7 : 1;
   toward.mx = owner.x - s.x;
@@ -526,6 +562,14 @@ export function wantsOneTimer(m: Match, s: Skater): boolean {
 
 /** Forget the last play after a stoppage. */
 export const resetPlan = (s: Skater): void => {
-  s.plan = { kind: 'idle', x: s.x, y: s.y, sprint: false, mark: -1, patience: 0.3, fire: -1 };
+  s.plan = {
+    kind: 'idle',
+    x: s.x,
+    y: s.y,
+    sprint: false,
+    mark: -1,
+    patience: 0.3,
+    fire: -1,
+  };
   s.thinkIn = 0;
 };

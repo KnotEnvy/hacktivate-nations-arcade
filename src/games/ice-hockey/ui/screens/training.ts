@@ -80,7 +80,15 @@ export class TrainingScreen extends MenuScreen {
         align: 'left',
         max: 400,
       });
-      pips(ctx, 484, y + 34, season.training[track.id], MAX_TRAINING_LEVEL, 11, INK.you);
+      pips(
+        ctx,
+        484,
+        y + 34,
+        season.training[track.id],
+        MAX_TRAINING_LEVEL,
+        11,
+        INK.you
+      );
     });
   }
 }

@@ -27,7 +27,8 @@ export const puckPace = (m: Match): number =>
   m.config.assists.slowPuck ? 0.82 : 1;
 
 /** True for skaters the computer controls on the far side of a person. */
-const isRival = (m: Match, s: Skater): boolean => !m.config.human || s.side === 1;
+const isRival = (m: Match, s: Skater): boolean =>
+  !m.config.human || s.side === 1;
 
 export function bladePoint(s: Skater): { x: number; y: number } {
   const hx = Math.cos(s.heading);
@@ -226,7 +227,13 @@ export function pass(
 
   looseFrom(m, s, Math.cos(angle) * speed, Math.sin(angle) * speed, 0.3);
   puck.passTo = meant;
-  m.events.push({ type: 'pass', x: puck.x, y: puck.y, to: meant, side: s.side });
+  m.events.push({
+    type: 'pass',
+    x: puck.x,
+    y: puck.y,
+    to: meant,
+    side: s.side,
+  });
 }
 
 // ---- Shooting ------------------------------------------------------------------
@@ -234,17 +241,11 @@ export function pass(
 /** True where a shot is aimed at the net instead of along the heading. */
 export function inShootingZone(s: Skater): boolean {
   const out = attackDir(s.side);
-  return (
-    (s.x - CX) * out > -90 && (targetGoalX(s.side) - s.x) * out > 6
-  );
+  return (s.x - CX) * out > -90 && (targetGoalX(s.side) - s.x) * out > 6;
 }
 
 /** The y on the goal line a shot is going for. */
-export function shotTargetY(
-  m: Match,
-  s: Skater,
-  aimY: number
-): number {
+export function shotTargetY(m: Match, s: Skater, aimY: number): number {
   const goalie = m.goalies[other(s.side)];
   const corner = GOAL_HALF - 13;
   if (Math.abs(aimY) > 0.4) return CY + Math.sign(aimY) * corner;

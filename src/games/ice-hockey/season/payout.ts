@@ -41,8 +41,7 @@ export interface PayoutContext {
 }
 
 export function payoutMultiplier(c: PayoutContext): number {
-  const ratio =
-    teamRating(teamById(c.opponent)) / teamRating(teamById(c.team));
+  const ratio = teamRating(teamById(c.opponent)) / teamRating(teamById(c.team));
   const strength = Math.max(0.5, Math.min(1.4, ratio ** 4));
   const friendly = c.occasion === 'exhibition' || c.occasion === 'shootout';
   const stale = friendly
@@ -55,8 +54,7 @@ export function payoutMultiplier(c: PayoutContext): number {
     OCCASION[c.occasion] *
     strength *
     stale *
-    (friendly ? 1 : PERIOD_PAYOUT[c.length]) *
-    (c.occasion === 'exhibition' ? PERIOD_PAYOUT[c.length] : 1) *
+    (c.occasion === 'shootout' ? 1 : PERIOD_PAYOUT[c.length]) *
     (c.assists.slowPuck ? 0.85 : 1) *
     (c.assists.passAim ? 1 : 1.05) *
     (c.assists.shotAim ? 1 : 1.05)

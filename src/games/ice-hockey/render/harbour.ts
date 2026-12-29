@@ -3,7 +3,15 @@
 
 import { createRng } from '@/games/shared/fx/juice';
 import type { Team } from '../content/teams';
-import { INK, makeLayer, roundRect, sign, text, displayFont, type Ctx } from './kit';
+import {
+  INK,
+  makeLayer,
+  roundRect,
+  sign,
+  text,
+  displayFont,
+  type Ctx,
+} from './kit';
 
 const WINDOW_WARM = ['#ffe6b0', '#ffd9a0', '#cfe6ff', '#fff4dc'];
 
@@ -191,7 +199,14 @@ export function paintHarbour(home: Team, away: Team): HTMLCanvasElement | null {
 }
 
 const SKIN = ['#e8c4a2', '#c99a74', '#8d5f43', '#f1d3b8'];
-const COATS = ['#2f3b59', '#4a3550', '#23485a', '#5a3a2e', '#394a35', '#6b6f7c'];
+const COATS = [
+  '#2f3b59',
+  '#4a3550',
+  '#23485a',
+  '#5a3a2e',
+  '#394a35',
+  '#6b6f7c',
+];
 
 /** One frame of the stand: `lift` raises arms and hats for a roar. */
 export function paintCrowd(
@@ -242,7 +257,11 @@ export function drawRipples(ctx: Ctx, time: number): void {
   for (let i = 0; i < 26; i++) {
     const side = i % 3;
     const x =
-      side === 0 ? 30 + ((i * 97) % 740) : side === 1 ? 3 + (i % 5) * 3 : 778 + (i % 5) * 3;
+      side === 0
+        ? 30 + ((i * 97) % 740)
+        : side === 1
+          ? 3 + (i % 5) * 3
+          : 778 + (i % 5) * 3;
     const y = side === 0 ? 76 + ((i * 7) % 13) : 140 + ((i * 53) % 400);
     const phase = Math.sin(time * 1.6 + i * 2.3);
     ctx.globalAlpha = 0.1 + Math.max(0, phase) * 0.3;

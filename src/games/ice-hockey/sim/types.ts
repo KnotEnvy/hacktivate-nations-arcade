@@ -58,7 +58,13 @@ export interface Skater {
 }
 
 export type PlanKind =
-  'idle' | 'move' | 'carry' | 'chase' | 'press' | 'mark' | 'cover';
+  | 'idle'
+  | 'move'
+  | 'carry'
+  | 'chase'
+  | 'press'
+  | 'mark'
+  | 'cover';
 
 export interface Plan {
   kind: PlanKind;
@@ -124,7 +130,10 @@ export interface Penalty {
 }
 
 export type PenaltyReason =
-  'Tripping' | 'Boarding' | 'Interference' | 'Slashing';
+  | 'Tripping'
+  | 'Boarding'
+  | 'Interference'
+  | 'Slashing';
 
 export type Phase = 'faceoff' | 'play' | 'goal' | 'break' | 'over';
 

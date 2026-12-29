@@ -116,7 +116,14 @@ export const SFX = {
   hit: {
     layers: [
       { wave: 'sine', freq: 120, to: 36, decay: 0.23, gain: 0.85 },
-      { wave: 'sawtooth', freq: 190, to: 80, decay: 0.11, gain: 0.16, filter: { type: 'lowpass', freq: 600 } },
+      {
+        wave: 'sawtooth',
+        freq: 190,
+        to: 80,
+        decay: 0.11,
+        gain: 0.16,
+        filter: { type: 'lowpass', freq: 600 },
+      },
       {
         wave: 'noise',
         decay: 0.13,
@@ -127,8 +134,22 @@ export const SFX = {
   },
   whistle: {
     layers: [
-      { wave: 'square', freq: 2040, attack: 0.01, hold: 0.22, decay: 0.08, gain: 0.1 },
-      { wave: 'square', freq: 2160, attack: 0.01, hold: 0.22, decay: 0.08, gain: 0.1 },
+      {
+        wave: 'square',
+        freq: 2040,
+        attack: 0.01,
+        hold: 0.22,
+        decay: 0.08,
+        gain: 0.1,
+      },
+      {
+        wave: 'square',
+        freq: 2160,
+        attack: 0.01,
+        hold: 0.22,
+        decay: 0.08,
+        gain: 0.1,
+      },
       {
         wave: 'noise',
         attack: 0.01,
@@ -141,16 +162,64 @@ export const SFX = {
   },
   horn: {
     layers: [
-      { wave: 'sawtooth', freq: 116, attack: 0.05, hold: 1.25, decay: 0.45, gain: 0.3, filter: { type: 'lowpass', freq: 1100 } },
-      { wave: 'sawtooth', freq: 147, attack: 0.05, hold: 1.25, decay: 0.45, gain: 0.26, filter: { type: 'lowpass', freq: 1300 } },
-      { wave: 'sawtooth', freq: 174.5, attack: 0.07, hold: 1.2, decay: 0.45, gain: 0.22, filter: { type: 'lowpass', freq: 1500 } },
-      { wave: 'square', freq: 58, attack: 0.05, hold: 1.2, decay: 0.45, gain: 0.14, filter: { type: 'lowpass', freq: 500 } },
+      {
+        wave: 'sawtooth',
+        freq: 116,
+        attack: 0.05,
+        hold: 1.25,
+        decay: 0.45,
+        gain: 0.3,
+        filter: { type: 'lowpass', freq: 1100 },
+      },
+      {
+        wave: 'sawtooth',
+        freq: 147,
+        attack: 0.05,
+        hold: 1.25,
+        decay: 0.45,
+        gain: 0.26,
+        filter: { type: 'lowpass', freq: 1300 },
+      },
+      {
+        wave: 'sawtooth',
+        freq: 174.5,
+        attack: 0.07,
+        hold: 1.2,
+        decay: 0.45,
+        gain: 0.22,
+        filter: { type: 'lowpass', freq: 1500 },
+      },
+      {
+        wave: 'square',
+        freq: 58,
+        attack: 0.05,
+        hold: 1.2,
+        decay: 0.45,
+        gain: 0.14,
+        filter: { type: 'lowpass', freq: 500 },
+      },
     ],
   },
   buzzer: {
     layers: [
-      { wave: 'sawtooth', freq: 140, attack: 0.02, hold: 0.55, decay: 0.2, gain: 0.3, filter: { type: 'lowpass', freq: 1500 } },
-      { wave: 'square', freq: 94, attack: 0.02, hold: 0.55, decay: 0.2, gain: 0.18, filter: { type: 'lowpass', freq: 900 } },
+      {
+        wave: 'sawtooth',
+        freq: 140,
+        attack: 0.02,
+        hold: 0.55,
+        decay: 0.2,
+        gain: 0.3,
+        filter: { type: 'lowpass', freq: 1500 },
+      },
+      {
+        wave: 'square',
+        freq: 94,
+        attack: 0.02,
+        hold: 0.55,
+        decay: 0.2,
+        gain: 0.18,
+        filter: { type: 'lowpass', freq: 900 },
+      },
     ],
   },
   roar: {

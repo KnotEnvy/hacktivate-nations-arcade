@@ -31,7 +31,9 @@ export class ResultScreen implements Screen {
     private readonly scene: Scene,
     private readonly match: Match
   ) {
-    this.menu = new Menu(s => app.sound.play(s === 'move' ? 'menuMove' : 'menuPick', 0.6));
+    this.menu = new Menu(s =>
+      app.sound.play(s === 'move' ? 'menuMove' : 'menuPick', 0.6)
+    );
     this.buttons = [
       {
         id: 'continue',
@@ -44,7 +46,10 @@ export class ResultScreen implements Screen {
         act: () => this.close(),
       },
     ];
-    app.sound.play(summary.score[0] > summary.score[1] ? 'reward' : 'groan', 0.9);
+    app.sound.play(
+      summary.score[0] > summary.score[1] ? 'reward' : 'groan',
+      0.9
+    );
   }
 
   private close(): void {
@@ -99,11 +104,17 @@ export function drawSummary(ctx: Ctx, s: Summary): void {
     const n = scorers.filter(x => x === name).length;
     return n > 1 ? `${name} x${n}` : name;
   });
-  text(ctx, tally.length ? `Scorers: ${tally.join(', ')}` : 'No scorers tonight', 400, 156, {
-    font: sansFont(16, 700),
-    color: INK.creamDim,
-    max: 360,
-  });
+  text(
+    ctx,
+    tally.length ? `Scorers: ${tally.join(', ')}` : 'No scorers tonight',
+    400,
+    156,
+    {
+      font: sansFont(16, 700),
+      color: INK.creamDim,
+      max: 360,
+    }
+  );
 
   const rows: Array<[string, number, number]> = [
     ['Shots', s.stats[0].shots, s.stats[1].shots],

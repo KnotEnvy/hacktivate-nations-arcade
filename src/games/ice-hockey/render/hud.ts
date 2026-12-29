@@ -1,7 +1,12 @@
 // Match furniture: the scoreboard, who you are, where the puck is going, and
 // the big calls.
 
-import { inShootingZone, pickReceiver, shotTargetY, CHARGE_TIME } from '../sim/actions';
+import {
+  inShootingZone,
+  pickReceiver,
+  shotTargetY,
+  CHARGE_TIME,
+} from '../sim/actions';
 import { targetGoalX } from '../sim/rink';
 import type { Command, Match, Skater } from '../sim/types';
 import { drawCrest } from './crests';
@@ -19,7 +24,15 @@ import {
 import { toScreenX, toScreenY, type View } from './view';
 
 export const periodName = (period: number): string =>
-  period === 1 ? '1ST' : period === 2 ? '2ND' : period === 3 ? '3RD' : period === 4 ? 'OT' : `OT${period - 3}`;
+  period === 1
+    ? '1ST'
+    : period === 2
+      ? '2ND'
+      : period === 3
+        ? '3RD'
+        : period === 4
+          ? 'OT'
+          : `OT${period - 3}`;
 
 export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
   const h = compact ? 52 : 66;
@@ -63,9 +76,15 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
     const px = p.side === 0 ? x + 8 : x + w - 158;
     sign(ctx, px, h + 6, 150, 26, { r: 6, fill: 'rgba(60, 12, 24, 0.95)' });
     const s = m.skaters[p.skater];
-    text(ctx, `BOX #${s.profile.number}  ${clockText(p.left)}`, px + 75, h + 19.5, {
-      font: monoFont(15, 700),
-    });
+    text(
+      ctx,
+      `BOX #${s.profile.number}  ${clockText(p.left)}`,
+      px + 75,
+      h + 19.5,
+      {
+        font: monoFont(15, 700),
+      }
+    );
   }
 }
 
@@ -141,7 +160,8 @@ export function drawIceMarks(
     ctx.fillStyle = INK.outline;
     roundRect(ctx, s.x - 24, y - 23, 48, 11, 5);
     ctx.fill();
-    ctx.fillStyle = power >= 1 ? '#ff5d5d' : power > 0.65 ? '#ffffff' : '#7fe3ff';
+    ctx.fillStyle =
+      power >= 1 ? '#ff5d5d' : power > 0.65 ? '#ffffff' : '#7fe3ff';
     ctx.fillRect(s.x - 21, y - 20, 42 * power, 5);
   }
 }

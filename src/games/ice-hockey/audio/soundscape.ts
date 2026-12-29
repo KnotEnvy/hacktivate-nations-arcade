@@ -101,7 +101,12 @@ export class Soundscape {
     this.strides -= dt * (speed / 62);
     if (this.strides <= 0 && speed > 45 && s.braking <= 0) {
       this.strides = 1;
-      this.play('stride', 0.25 + Math.min(1, speed / 240) * 0.6, s.x, 0.8 + speed / 600);
+      this.play(
+        'stride',
+        0.25 + Math.min(1, speed / 240) * 0.6,
+        s.x,
+        0.8 + speed / 600
+      );
     }
   }
 }

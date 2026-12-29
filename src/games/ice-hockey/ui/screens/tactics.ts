@@ -1,13 +1,7 @@
 // Line tactics for the season.
 
 import { TACTIC_OPTIONS, type Tactics } from '../../content/rules';
-import {
-  displayFont,
-  INK,
-  sansFont,
-  text,
-  type Ctx,
-} from '../../render/kit';
+import { displayFont, INK, sansFont, text, type Ctx } from '../../render/kit';
 import type { App, Screen } from '../app';
 import type { Button } from '../menu';
 import { heading, MenuScreen } from './base';
@@ -59,7 +53,9 @@ export class TacticsScreen extends MenuScreen {
         color: '#8fd8ff',
         halo: 4,
       });
-      const chosen = TACTIC_OPTIONS[row.key].find(o => o.id === tactics[row.key])!;
+      const chosen = TACTIC_OPTIONS[row.key].find(
+        o => o.id === tactics[row.key]
+      )!;
       text(ctx, chosen.note, 400, 208 + r * 150, {
         font: sansFont(19, 700),
         color: INK.cream,

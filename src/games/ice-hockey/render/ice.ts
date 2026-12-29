@@ -209,7 +209,12 @@ function boards(ctx: Ctx): void {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  const ads = ['TIDE & CO', 'PIER NINE FISH', 'LAMPLIGHT FERRY', 'ROPEWALK ALE'];
+  const ads = [
+    'TIDE & CO',
+    'PIER NINE FISH',
+    'LAMPLIGHT FERRY',
+    'ROPEWALK ALE',
+  ];
   const spots = [150, 270, 470, 590];
   for (const [y, shift] of [
     [-BOARD / 2 - 0.5, 0],
@@ -258,7 +263,8 @@ export function paintIce(home: Team): HTMLCanvasElement | null {
     // Grain and old cuts.
     const rng = createRng(1903);
     for (let i = 0; i < 1400; i++) {
-      ctx.fillStyle = rng() < 0.5 ? 'rgba(90,130,175,0.22)' : 'rgba(255,255,255,0.7)';
+      ctx.fillStyle =
+        rng() < 0.5 ? 'rgba(90,130,175,0.22)' : 'rgba(255,255,255,0.7)';
       ctx.fillRect(rng() * RINK_W, rng() * RINK_H, 1.3, 1.3);
     }
     ctx.strokeStyle = 'rgba(100, 145, 190, 0.13)';
@@ -306,7 +312,9 @@ export class Scratches {
     const ny = (x1 - x0) / len;
     const off = hard ? 6 : 4.5 * foot;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = hard ? 'rgba(74, 122, 172, 0.2)' : 'rgba(64, 112, 164, 0.17)';
+    ctx.strokeStyle = hard
+      ? 'rgba(74, 122, 172, 0.2)'
+      : 'rgba(64, 112, 164, 0.17)';
     ctx.lineWidth = hard ? 2.6 : 1;
     ctx.beginPath();
     ctx.moveTo(x0 + nx * off, y0 + ny * off);

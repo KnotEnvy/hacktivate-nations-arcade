@@ -37,7 +37,12 @@ export interface Snapshot {
   stamina: [number[], number[]];
   lines: [number, number];
   penalties: Array<{ side: 0 | 1; slot: number; left: number }>;
-  goals: Array<{ side: 0 | 1; roster: number; oneTimer: boolean; powerPlay: boolean }>;
+  goals: Array<{
+    side: 0 | 1;
+    roster: number;
+    oneTimer: boolean;
+    powerPlay: boolean;
+  }>;
   seed: number;
 }
 
@@ -298,7 +303,12 @@ function playFinalGame(season: Season, mine: Result | null): void {
       round: season.round,
       home: pair[0],
       away: pair[1],
-      ...simulateGame(pair[0], pair[1], gameRng(season, 60 + season.round), true),
+      ...simulateGame(
+        pair[0],
+        pair[1],
+        gameRng(season, 60 + season.round),
+        true
+      ),
     }
   );
   const [a, b] = seriesScore(season);

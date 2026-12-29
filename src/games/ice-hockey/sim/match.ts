@@ -34,9 +34,21 @@ import {
   SKATER_R,
   type Side,
 } from './rink';
-import { changeLine, changeOnTheFly, legsFor, tickStamina, wantsChange } from './roster';
+import {
+  changeLine,
+  changeOnTheFly,
+  legsFor,
+  tickStamina,
+  wantsChange,
+} from './roster';
 import { keepOnIce, skate } from './skating';
-import { idleCommand, type Command, type GoalRecord, type Match, type Skater } from './types';
+import {
+  idleCommand,
+  type Command,
+  type GoalRecord,
+  type Match,
+  type Skater,
+} from './types';
 
 export { createMatch } from './roster';
 
@@ -57,7 +69,12 @@ export const faceoffSpots = {
 const command = idleCommand();
 
 /** Line everyone up for a draw. */
-export function setupFaceoff(m: Match, x: number, y: number, delay = 1.5): void {
+export function setupFaceoff(
+  m: Match,
+  x: number,
+  y: number,
+  delay = 1.5
+): void {
   m.phase = 'faceoff';
   m.phaseTime = 0;
   m.faceoff = { x, y, in: delay, press: [null, null] };
@@ -104,13 +121,19 @@ function nearestDot(x: number, y: number): { x: number; y: number } {
     faceoffSpots.zone(1, true),
     faceoffSpots.zone(1, false),
   ];
-  return dots.reduce((a, b) => (dist(x, y, a.x, a.y) <= dist(x, y, b.x, b.y) ? a : b));
+  return dots.reduce((a, b) =>
+    dist(x, y, a.x, a.y) <= dist(x, y, b.x, b.y) ? a : b
+  );
 }
 
 function stepFaceoff(m: Match, dt: number, human: Command | null): void {
   const f = m.faceoff;
   f.in -= dt;
-  if (human && (human.passPressed || human.shootPressed) && f.press[0] === null) {
+  if (
+    human &&
+    (human.passPressed || human.shootPressed) &&
+    f.press[0] === null
+  ) {
     f.press[0] = f.in;
   }
   // The puck drops on time; the draw is decided a beat later.
@@ -123,7 +146,7 @@ function stepFaceoff(m: Match, dt: number, human: Command | null): void {
   if (!m.config.human) {
     chance = 0.5;
   } else if (clean) {
-    chance = Math.min(0.92, chance + 0.38);
+    chance = Math.min(0.88, chance + 0.26);
   } else if (early) {
     chance *= 0.3;
   }
@@ -131,9 +154,13 @@ function stepFaceoff(m: Match, dt: number, human: Command | null): void {
   m.stats[winner].faceoffWins++;
 
   const mine = m.skaters.filter(s => s.side === winner && s.active);
-  const wing = mine.length > 1 ? mine[1 + Math.floor(m.rng() * (mine.length - 1))] : mine[0];
+  const wing =
+    mine.length > 1
+      ? mine[1 + Math.floor(m.rng() * (mine.length - 1))]
+      : mine[0];
   const { puck } = m;
-  const angle = Math.atan2(wing.y - puck.y, wing.x - puck.x) + (m.rng() - 0.5) * 0.2;
+  const angle =
+    Math.atan2(wing.y - puck.y, wing.x - puck.x) + (m.rng() - 0.5) * 0.2;
   puck.vx = Math.cos(angle) * 300;
   puck.vy = Math.sin(angle) * 300;
   addTouch(m, mine[0]);
@@ -380,7 +407,8 @@ function keepPuckOut(m: Match): void {
   const { puck } = m;
   const inMouth = Math.abs(puck.y - CY) < GOAL_HALF + PUCK_R;
   if (inMouth) {
-    if (puck.x < GOAL_LINE + PUCK_R && puck.x > GOAL_LINE - 30) puck.x = GOAL_LINE + PUCK_R;
+    if (puck.x < GOAL_LINE + PUCK_R && puck.x > GOAL_LINE - 30)
+      puck.x = GOAL_LINE + PUCK_R;
     const right = RINK_W - GOAL_LINE;
     if (puck.x > right - PUCK_R && puck.x < right + 30) puck.x = right - PUCK_R;
   }
@@ -396,7 +424,13 @@ function keepPuckOut(m: Match): void {
       puck.vy = 0;
       goalieSave(m, g);
     } else {
-      looseFrom(m, carrier, attackDir(g.side) * 190, (m.rng() - 0.5) * 260, 0.6);
+      looseFrom(
+        m,
+        carrier,
+        attackDir(g.side) * 190,
+        (m.rng() - 0.5) * 260,
+        0.6
+      );
     }
     return;
   }
@@ -498,7 +532,8 @@ export function stepMatch(m: Match, dt: number, human: Command | null): void {
   m.sinceManual += dt;
 
   const driven = human && m.controlled >= 0 ? m.skaters[m.controlled] : null;
-  if (driven && driven.active && driven.stun <= 0) driveHuman(m, driven, human!);
+  if (driven && driven.active && driven.stun <= 0)
+    driveHuman(m, driven, human!);
   stepSkaters(m, dt, human);
   collideSkaters(m);
 
@@ -545,7 +580,8 @@ function unstick(m: Match, dt: number): void {
     puck.x > RINK_W + 20 ||
     puck.y < -20 ||
     puck.y > RINK_H + 20;
-  const still = puck.owner < 0 && puck.keeper < 0 && Math.hypot(puck.vx, puck.vy) < 14;
+  const still =
+    puck.owner < 0 && puck.keeper < 0 && Math.hypot(puck.vx, puck.vy) < 14;
   m.stuck = still ? m.stuck + dt : 0;
   if (!lost && m.stuck < 3.5) return;
   m.stuck = 0;

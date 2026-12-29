@@ -29,7 +29,12 @@ export const createSide = (
   boost: { ...(boost ?? NO_BOOST) },
 });
 
-const makeSkater = (id: number, side: Side, slot: number, team: Team): Skater => ({
+const makeSkater = (
+  id: number,
+  side: Side,
+  slot: number,
+  team: Team
+): Skater => ({
   id,
   side,
   slot,
@@ -162,13 +167,17 @@ export function tickStamina(m: Match, dt: number): void {
         const drain = s.sprinting ? 9.5 : speed > 70 ? 2.2 : -2.5;
         s.stamina = Math.max(
           0,
-          Math.min(100, s.stamina - (drain > 0 ? (drain * work) / save : drain) * dt)
+          Math.min(
+            100,
+            s.stamina - (drain > 0 ? (drain * work) / save : drain) * dt
+          )
         );
       }
       team.stamina[s.roster] = s.stamina;
     }
     for (let i = 0; i < team.stamina.length; i++) {
-      if (!out.has(i)) team.stamina[i] = Math.min(100, team.stamina[i] + 8 * dt);
+      if (!out.has(i))
+        team.stamina[i] = Math.min(100, team.stamina[i] + 8 * dt);
     }
   }
 }
@@ -239,8 +248,7 @@ export function changeOnTheFly(m: Match, side: Side): void {
     tired.vy = -90;
   }
   const stillOn = m.skaters.some(
-    s =>
-      s.side === side && s.active && Math.floor(s.roster / 3) === team.line
+    s => s.side === side && s.active && Math.floor(s.roster / 3) === team.line
   );
   if (!stillOn) team.line = next;
   m.events.push({ type: 'change', side });

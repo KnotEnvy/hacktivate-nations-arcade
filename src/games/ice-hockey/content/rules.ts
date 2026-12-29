@@ -211,7 +211,11 @@ export const TRAINING: ReadonlyArray<{
   name: string;
   note: string;
 }> = [
-  { id: 'skating', name: 'Edge work', note: 'Faster skating and tighter turns' },
+  {
+    id: 'skating',
+    name: 'Edge work',
+    note: 'Faster skating and tighter turns',
+  },
   {
     id: 'shooting',
     name: 'Shooting',

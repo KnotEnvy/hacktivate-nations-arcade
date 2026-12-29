@@ -1,12 +1,6 @@
 // Assists, match length and camera.
 
-import {
-  displayFont,
-  INK,
-  sansFont,
-  text,
-  type Ctx,
-} from '../../render/kit';
+import { displayFont, INK, sansFont, text, type Ctx } from '../../render/kit';
 import type { App, Screen } from '../app';
 import type { Button } from '../menu';
 import { heading, MenuScreen } from './base';

@@ -123,7 +123,9 @@ export class HubScreen extends MenuScreen {
       length: settings.length,
       assists: settings.assists,
       // A resumed match is the same payment, not a second one.
-      repeats: season.suspended ? Math.max(0, (paid[key] ?? 1) - 1) : (paid[key] ?? 0),
+      repeats: season.suspended
+        ? Math.max(0, (paid[key] ?? 1) - 1)
+        : (paid[key] ?? 0),
     });
     if (!season.suspended) paid[key] = (paid[key] ?? 0) + 1;
     app.save();
@@ -184,13 +186,10 @@ export class HubScreen extends MenuScreen {
       font: sansFont(17, 800),
       max: 320,
     });
-    text(
-      ctx,
-      `${DIFFICULTIES[season.difficulty].name} league`,
-      616,
-      382,
-      { font: sansFont(15, 700), color: INK.creamDim }
-    );
+    text(ctx, `${DIFFICULTIES[season.difficulty].name} league`, 616, 382, {
+      font: sansFont(15, 700),
+      color: INK.creamDim,
+    });
   }
 
   private table(ctx: Ctx, season: Season): void {

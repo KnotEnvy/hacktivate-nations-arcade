@@ -4,13 +4,7 @@
 // Without it, it only moves when a team-mate is clearly better placed, never
 // while you are on top of the puck and not straight after you chose.
 
-import {
-  chargePower,
-  pass,
-  shoot,
-  startCheck,
-  startPoke,
-} from './actions';
+import { chargePower, pass, shoot, startCheck, startPoke } from './actions';
 import { interceptTime } from './ai';
 import { attackDir, dist, ownGoalX } from './rink';
 import type { Command, Match, Skater } from './types';
@@ -105,7 +99,9 @@ export function driveHuman(m: Match, s: Skater, cmd: Command): void {
       shoot(
         m,
         s,
-        snap ? Math.max(0.85, chargePower(m, s, s.charge)) : chargePower(m, s, s.charge),
+        snap
+          ? Math.max(0.85, chargePower(m, s, s.charge))
+          : chargePower(m, s, s.charge),
         cmd.mx,
         cmd.my,
         snap && s.charge < ONE_TIMER_WINDOW

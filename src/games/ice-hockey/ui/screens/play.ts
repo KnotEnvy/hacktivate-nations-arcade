@@ -29,7 +29,12 @@ import { Scene } from '../../render/scene';
 import { goalPoints } from '../../season/payout';
 import { createMatch, isDecided, stepMatch } from '../../sim/match';
 import { restoreSnapshot, takeSnapshot } from '../../sim/snapshot';
-import { idleCommand, type Command, type Match, type MatchEvent } from '../../sim/types';
+import {
+  idleCommand,
+  type Command,
+  type Match,
+  type MatchEvent,
+} from '../../sim/types';
 import type { App, Screen } from '../app';
 import type { Intent } from '../input';
 import { hintFor, learn } from './hints';
@@ -275,9 +280,14 @@ export class PlayScreen implements Screen {
       this.replayAge += dt;
       this.replayAt += dt * REPLAY_RATE * REPLAY_SPEED;
       const skip =
-        this.replayAge > 0.35 && (intent.confirm || intent.command.passPressed || !!intent.tap);
+        this.replayAge > 0.35 &&
+        (intent.confirm || intent.command.passPressed || !!intent.tap);
       if (skip || this.replayAt >= this.replay.length + 6) this.replayAt = -1;
-      this.scene.update(dt * REPLAY_SPEED, this.replay.at(m, this.replayAt), this.app.small);
+      this.scene.update(
+        dt * REPLAY_SPEED,
+        this.replay.at(m, this.replayAt),
+        this.app.small
+      );
       return;
     }
 
@@ -392,7 +402,9 @@ export class PlayScreen implements Screen {
     if (replaying) {
       this.drawReplayFrame(ctx);
     } else {
-      const hint = this.call?.big ? null : hintFor(m, this.app.profile, this.app.touch);
+      const hint = this.call?.big
+        ? null
+        : hintFor(m, this.app.profile, this.app.touch);
       if (hint) drawHint(ctx, hint, compact);
     }
     if (this.call) {

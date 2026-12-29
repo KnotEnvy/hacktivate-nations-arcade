@@ -98,7 +98,11 @@ export function stepGoalie(m: Match, g: Goalie, dt: number): void {
   const wantV = clamp(gap * 14, -top, top);
   g.vy += clamp(wantV - g.vy, -1500 * dt, 1500 * dt);
   g.y += g.vy * dt;
-  g.reach += clamp(reach - g.reach, -9 * skill.speed * dt, 9 * skill.speed * dt);
+  g.reach += clamp(
+    reach - g.reach,
+    -9 * skill.speed * dt,
+    9 * skill.speed * dt
+  );
 }
 
 export function goalieHalves(g: Goalie): { up: number; down: number } {

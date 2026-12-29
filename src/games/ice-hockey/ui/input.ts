@@ -1,7 +1,10 @@
 // Keys, pointer and the shell's touch pad (which sends keys) turned into one
 // intent per frame.
 
-import { PressTracker, type InputSource } from '@/games/shared/input/PressTracker';
+import {
+  PressTracker,
+  type InputSource,
+} from '@/games/shared/input/PressTracker';
 import { idleCommand, type Command } from '../sim/types';
 
 const KEYS = {

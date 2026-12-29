@@ -45,7 +45,13 @@ export interface Career {
 }
 
 export type HintId =
-  'move' | 'pass' | 'shoot' | 'defend' | 'onetimer' | 'faceoff' | 'sprint';
+  | 'move'
+  | 'pass'
+  | 'shoot'
+  | 'defend'
+  | 'onetimer'
+  | 'faceoff'
+  | 'sprint';
 
 export interface Profile {
   v: 1;
@@ -91,8 +97,7 @@ function parseSettings(raw: unknown): Settings {
       shotAim: bool(a.shotAim, DEFAULT_ASSISTS.shotAim),
       slowPuck: bool(a.slowPuck, DEFAULT_ASSISTS.slowPuck),
     },
-    length:
-      s.length === 'short' || s.length === 'long' ? s.length : 'normal',
+    length: s.length === 'short' || s.length === 'long' ? s.length : 'normal',
     camera: s.camera === 'rink' || s.camera === 'close' ? s.camera : 'auto',
     difficulty: isDifficultyId(s.difficulty) ? s.difficulty : 'rookie',
     team: isTeamId(s.team) ? s.team : TEAMS[0].id,
@@ -150,8 +155,7 @@ const STAGES: readonly Stage[] = ['regular', 'semi', 'final', 'done'];
 function parseResult(raw: unknown): Result | null {
   const r = bag(raw);
   if (!isTeamId(r.home) || !isTeamId(r.away) || r.home === r.away) return null;
-  const stage =
-    r.stage === 'semi' || r.stage === 'final' ? r.stage : 'regular';
+  const stage = r.stage === 'semi' || r.stage === 'final' ? r.stage : 'regular';
   return {
     stage,
     round: int(r.round, 0, 0, 20),

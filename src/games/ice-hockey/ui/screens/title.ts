@@ -1,12 +1,6 @@
 // The front door.
 
-import {
-  displayFont,
-  INK,
-  sansFont,
-  text,
-  type Ctx,
-} from '../../render/kit';
+import { displayFont, INK, sansFont, text, type Ctx } from '../../render/kit';
 import { teamById } from '../../content/teams';
 import type { App } from '../app';
 import type { Button } from '../menu';

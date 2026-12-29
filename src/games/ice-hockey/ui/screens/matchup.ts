@@ -8,13 +8,7 @@ import {
 } from '../../content/rules';
 import { teamById } from '../../content/teams';
 import { drawCrest } from '../../render/crests';
-import {
-  displayFont,
-  INK,
-  sansFont,
-  text,
-  type Ctx,
-} from '../../render/kit';
+import { displayFont, INK, sansFont, text, type Ctx } from '../../render/kit';
 import { payoutMultiplier } from '../../season/payout';
 import { newSeason } from '../../season/season';
 import type { App, Screen } from '../app';
@@ -89,7 +83,11 @@ export class LeagueScreen extends MenuScreen {
 
   protected paint(ctx: Ctx): void {
     const team = teamById(this.team);
-    heading(ctx, 'CHOOSE YOUR LEAGUE', 'Difficulty is set for the whole season');
+    heading(
+      ctx,
+      'CHOOSE YOUR LEAGUE',
+      'Difficulty is set for the whole season'
+    );
     drawCrest(ctx, team, 400, 162, 58);
     text(ctx, team.name, 400, 248, { font: displayFont(26, 800), halo: 5 });
     const d = DIFFICULTIES[this.app.profile.settings.difficulty];

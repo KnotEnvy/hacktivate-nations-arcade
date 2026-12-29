@@ -1,6 +1,14 @@
 // Buttons that work the same from arrows, a gamepad, a mouse or a finger.
 
-import { displayFont, INK, roundRect, sansFont, sign, text, type Ctx } from '../render/kit';
+import {
+  displayFont,
+  INK,
+  roundRect,
+  sansFont,
+  sign,
+  text,
+  type Ctx,
+} from '../render/kit';
 import type { Intent } from './input';
 
 export interface Button {
@@ -48,7 +56,8 @@ export class Menu {
     const at = intent.tap ?? intent.hover;
     if (at) {
       const under = usable.find(
-        b => at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h
+        b =>
+          at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h
       );
       if (under) {
         if (under.id !== this.focus && !intent.tap) this.sound('move');

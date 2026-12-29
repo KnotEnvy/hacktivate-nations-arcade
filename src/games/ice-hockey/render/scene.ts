@@ -44,7 +44,11 @@ export class Scene {
     this.effects = new Effects(this.rng);
     this.jersey = jerseys(home, away);
     this.harbour = paintHarbour(home, away);
-    this.crowd = [paintCrowd(home, 0), paintCrowd(home, 1), paintCrowd(home, 2)];
+    this.crowd = [
+      paintCrowd(home, 0),
+      paintCrowd(home, 1),
+      paintCrowd(home, 2),
+    ];
     this.ice = paintIce(home);
   }
 
@@ -124,7 +128,12 @@ export class Scene {
   private trail(s: Skater, dt: number, m: Match): void {
     let t = this.trails[s.id];
     if (!t) {
-      t = this.trails[s.id] = { x: s.x, y: s.y, foot: 1, breath: this.rng() * 1.4 };
+      t = this.trails[s.id] = {
+        x: s.x,
+        y: s.y,
+        foot: 1,
+        breath: this.rng() * 1.4,
+      };
     }
     const moved = dist(t.x, t.y, s.x, s.y);
     if (!s.active) {
@@ -164,7 +173,8 @@ export class Scene {
     ctx.scale(view.zoom, view.zoom);
 
     // The harbour is painted in picture space, hung at its rink offset.
-    if (this.harbour) ctx.drawImage(this.harbour, WORLD.x, WORLD.y, WORLD.w, WORLD.h);
+    if (this.harbour)
+      ctx.drawImage(this.harbour, WORLD.x, WORLD.y, WORLD.w, WORLD.h);
     if (!getPlayerSettings().reducedMotion) {
       ctx.save();
       ctx.translate(WORLD.x, WORLD.y);
@@ -227,11 +237,17 @@ export class Scene {
     const order: Array<{ y: number; draw: () => void }> = [];
     for (const s of m.skaters) {
       if (s.active) {
-        order.push({ y: s.y, draw: () => drawSkater(ctx, s, this.jersey[s.side]) });
+        order.push({
+          y: s.y,
+          draw: () => drawSkater(ctx, s, this.jersey[s.side]),
+        });
       }
     }
     for (const g of m.goalies) {
-      order.push({ y: g.y, draw: () => drawGoalie(ctx, g, this.jersey[g.side]) });
+      order.push({
+        y: g.y,
+        draw: () => drawGoalie(ctx, g, this.jersey[g.side]),
+      });
     }
     order.sort((a, b) => a.y - b.y);
     for (const item of order) item.draw();

@@ -48,7 +48,9 @@ export function restoreSnapshot(m: Match, snap: Snapshot): void {
     stats.shots = snap.shots[side];
     stats.saves = snap.saves[side];
     stats.hits = snap.hits[side];
-    team.stamina = team.team.skaters.map((_, i) => snap.stamina[side][i] ?? 100);
+    team.stamina = team.team.skaters.map(
+      (_, i) => snap.stamina[side][i] ?? 100
+    );
     team.line = snap.lines[side];
     for (const s of m.skaters) {
       if (s.side !== side) continue;

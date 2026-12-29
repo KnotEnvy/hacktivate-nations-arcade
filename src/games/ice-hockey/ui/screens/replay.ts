@@ -38,7 +38,9 @@ export class Replay {
   /** The match as it looked `index` frames into the clip. */
   at(m: Match, index: number): Match {
     const frame =
-      this.frames[Math.max(0, Math.min(this.frames.length - 1, Math.floor(index)))];
+      this.frames[
+        Math.max(0, Math.min(this.frames.length - 1, Math.floor(index)))
+      ];
     return frame ? { ...m, ...frame, phase: 'play', controlled: -1 } : m;
   }
 }

@@ -108,7 +108,8 @@ export class ShootoutScreen implements Screen {
     this.goals[attempt.side].push(scored);
     if (scored && attempt.side === 0) this.pay(POINTS);
     if (!scored && attempt.side === 1) this.pay(POINTS);
-    if (!scored) this.app.sound.play(attempt.side === 1 ? 'cheer' : 'groan', 0.9);
+    if (!scored)
+      this.app.sound.play(attempt.side === 1 ? 'cheer' : 'groan', 0.9);
     this.winner = shootoutWinner(this.goals, ROUNDS);
     if (this.winner === null) return;
     const { career } = this.app.profile;
@@ -244,7 +245,12 @@ export class ShootoutScreen implements Screen {
       drawCrest(ctx, teams[side], at(32), 38, 24);
       text(ctx, teams[side].short, at(90), 25, { font: displayFont(19, 700) });
       const list = this.goals[side];
-      const first = Math.max(0, list.length - ROUNDS + (list.length >= ROUNDS && this.winner === null ? 1 : 0));
+      const first = Math.max(
+        0,
+        list.length -
+          ROUNDS +
+          (list.length >= ROUNDS && this.winner === null ? 1 : 0)
+      );
       for (let i = 0; i < ROUNDS; i++) {
         const x = at(72 + i * 24);
         const y = 53;
@@ -268,7 +274,9 @@ export class ShootoutScreen implements Screen {
       }
     }
     const score = this.goals.map(list => list.filter(Boolean).length);
-    text(ctx, `${score[0]} - ${score[1]}`, 400, 32, { font: displayFont(30, 800) });
+    text(ctx, `${score[0]} - ${score[1]}`, 400, 32, {
+      font: displayFont(30, 800),
+    });
     const left = Math.max(0, ATTEMPT_SECONDS - this.attempt.age);
     text(
       ctx,

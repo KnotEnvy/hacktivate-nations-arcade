@@ -1,12 +1,6 @@
 // What every menu shares: the rink behind, a heading, buttons and a way back.
 
-import {
-  displayFont,
-  INK,
-  sansFont,
-  text,
-  type Ctx,
-} from '../../render/kit';
+import { displayFont, INK, sansFont, text, type Ctx } from '../../render/kit';
 import type { App, Screen } from '../app';
 import type { Intent } from '../input';
 import { Menu, type Button } from '../menu';

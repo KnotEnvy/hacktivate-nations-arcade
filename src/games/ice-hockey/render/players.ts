@@ -47,7 +47,8 @@ export function drawShadow(ctx: Ctx, x: number, y: number, r: number): void {
 
 export function drawSkater(ctx: Ctx, s: Skater, jersey: Jersey): void {
   const speed = Math.hypot(s.vx, s.vy);
-  const swing = s.braking > 0 ? 0 : Math.sin(s.stride * 4.2) * Math.min(1, speed / 110);
+  const swing =
+    s.braking > 0 ? 0 : Math.sin(s.stride * 4.2) * Math.min(1, speed / 110);
   const hand = s.deking > 0 ? -s.hand : s.hand;
 
   drawShadow(ctx, s.x, s.y, SKATER_R);
@@ -67,7 +68,15 @@ export function drawSkater(ctx: Ctx, s: Skater, jersey: Jersey): void {
       const x = -5 - push * 8;
       const y = side * (7 + push * 6);
       stroke(ctx, x - 5, y + side * push * 3, x + 7, y, INK.outline, 4.4);
-      stroke(ctx, x - 5, y + side * push * 3 + side * 1.6, x + 7, y + side * 1.6, '#c9d6e8', 1);
+      stroke(
+        ctx,
+        x - 5,
+        y + side * push * 3 + side * 1.6,
+        x + 7,
+        y + side * 1.6,
+        '#c9d6e8',
+        1
+      );
     }
   }
   oval(ctx, -3, 0, 8.5, 11, shade(jersey.body, -0.45));
@@ -105,8 +114,24 @@ export function drawSkater(ctx: Ctx, s: Skater, jersey: Jersey): void {
 
   // Arms and gloves.
   for (const side of [-1, 1]) {
-    stroke(ctx, lean + 1, side * 11, 10, side * 3 + hand * 1.5, INK.outline, 6.6);
-    stroke(ctx, lean + 1, side * 11, 10, side * 3 + hand * 1.5, jersey.body, 4.4);
+    stroke(
+      ctx,
+      lean + 1,
+      side * 11,
+      10,
+      side * 3 + hand * 1.5,
+      INK.outline,
+      6.6
+    );
+    stroke(
+      ctx,
+      lean + 1,
+      side * 11,
+      10,
+      side * 3 + hand * 1.5,
+      jersey.body,
+      4.4
+    );
     disc(ctx, 10.5, side * 3 + hand * 1.5, 3, INK.outline);
   }
 
@@ -211,7 +236,15 @@ export function drawPuck(
   if (speed > 230) {
     ctx.lineCap = 'round';
     const k = Math.min(0.09, 34 / speed);
-    stroke(ctx, x - vx * k, y - vy * k, x, y, 'rgba(20, 45, 80, 0.3)', PUCK_R * 1.7);
+    stroke(
+      ctx,
+      x - vx * k,
+      y - vy * k,
+      x,
+      y,
+      'rgba(20, 45, 80, 0.3)',
+      PUCK_R * 1.7
+    );
   }
   oval(ctx, x + 2, y + 3, PUCK_R + 1, PUCK_R, 'rgba(10, 30, 60, 0.28)');
   // A halo so the little black disc is never lost.
