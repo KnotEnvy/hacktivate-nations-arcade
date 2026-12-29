@@ -88,6 +88,12 @@ gameLoader.registerGame('puzzle-quest', async () => {
   const { PuzzleQuestGame } = await import('./puzzle-quest/PuzzleQuestGame');
   return new PuzzleQuestGame();
 });
+gameLoader.registerGame('target-shooter', async () => {
+  const { TargetShooterGame } = await import(
+    './target-shooter/TargetShooterGame'
+  );
+  return new TargetShooterGame();
+});
 
 gameLoader.registerGame('ice-hockey', async () => {
   const { IceHockeyGame } = await import('./ice-hockey/IceHockeyGame');
@@ -97,6 +103,17 @@ gameLoader.registerGame('ice-hockey', async () => {
 gameLoader.registerGame('battle-arena', async () => {
   const { BattleArenaGame } = await import('./battle-arena/BattleArenaGame');
   return new BattleArenaGame();
+});
+
+gameLoader.registerGame('side-scroll-action', async () => {
+  const { SideScrollGame } = await import('./side-scroll-action/SideScrollGame');
+  return new SideScrollGame();
+});
+gameLoader.registerGame('block-defense', async () => {
+  const { BlockDefenseGame } = await import(
+    './block-defense/BlockDefenseGame'
+  );
+  return new BlockDefenseGame();
 });
 
 // Future games will be registered here

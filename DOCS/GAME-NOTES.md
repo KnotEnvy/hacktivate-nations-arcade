@@ -17,10 +17,6 @@
 - Memory has no shuffle power-up because it punishes memorizing.
 - Snake's golden apple is undecided: amber means currency, and it would raise payouts.
 
-## Color Drop
-
-- Known bug: matching four or five gems usually doesn't produce the special gem its readme promises.
-
 ## Dungeon Crawl
 
 - All text is original, terse and mythic, in second person. No TSR or Wizards of the Coast names. Never commit or quote the reference books in `DOCS/ADD2ndEdition/`.
@@ -28,9 +24,10 @@
 - Never take back what a hero earned, and never raise an existing achievement's `value`.
 - Dice notation appears only on the hit-die labels. The thief's skill percentages are the only probabilities on screen.
 - Feature-complete since 2026-08-04. New content needs the owner's direction; polish doesn't.
-- Open polish: full-width floor banner; same darkness tint in every biome; floors look flat; warm browns in cold planes; quest board and character sheet lack the shared panel; several enemies share silhouettes; few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two; enemy HP pressure stops rising at level 16; morale breaks pass through walls.
+- Waiting on the owner (new content): few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two.
 
 ## Crystal Caverns
 
-- Story canon is in `CRYSTAL_CAVERNS_STORY.md`; much of it isn't in the game yet, including the cinematics and the Level 4 choice. Any cutscene must be skippable.
-- Also unbuilt: secret areas, ledge correction, story portraits, bespoke audio and a performance pass.
+- Story canon is in `CRYSTAL_CAVERNS_STORY.md`. Any cutscene must be skippable.
+- Not built: Level 2's braziers and mirrors, the Captain's Journal, and separate final lines for each Level 4 choice (the story document has none).
+- The Captain's speech in the game differs from the story document; the game's version stands until the owner decides.

@@ -8,7 +8,9 @@ import {
   TIMERS,
   VIEW,
   type PowerKind,
+  type SaucerKind,
 } from '../data/constants';
+import { mixFor, threatFor, type Extra } from '../data/threat';
 import {
   noUpgrades,
   UPGRADES,
@@ -16,6 +18,7 @@ import {
   type UpgradeLevels,
 } from '../data/upgrades';
 import { loopOf, waveDef } from '../data/waves';
+import { Camper } from './camper';
 import { resolveCollisions } from './collisions';
 import {
   createMothership,
@@ -26,15 +29,22 @@ import {
   updateWell,
 } from './hazards';
 import { damageRock, makeRock, spawnField, spawnMeteor } from './rocks';
-import { damageSaucer, spawnSaucer, updateSaucers } from './saucers';
+import {
+  callSaucer,
+  damageSaucer,
+  updateIncoming,
+  updateSaucers,
+  WARNING_SECONDS,
+} from './saucers';
 import { clearance, freshShip, updateShip } from './ship';
-import { drift, near } from './space';
+import { drift, limit, near } from './space';
 import type {
   Cause,
   Controls,
   Drop,
   FoeShot,
   GameEvent,
+  Incoming,
   Mine,
   Mothership,
   Phase,
@@ -45,10 +55,10 @@ import type {
   Well,
 } from './types';
 
-const CLEAR_BEAT = 1.6;
 const DYING_SECONDS = 2.4;
 const RESPAWN_SECONDS = 1.5;
 const RESPAWN_PATIENCE = 3;
+const RESPAWN_ROOM = 110;
 
 const noTotals = () => ({
   kills: 0,
@@ -71,6 +81,7 @@ export class World {
   readonly saucers: Saucer[] = [];
   readonly mines: Mine[] = [];
   readonly drops: Drop[] = [];
+  readonly incoming: Incoming[] = [];
   mothership: Mothership | null = null;
   well: Well | null = null;
   ship: Ship = freshShip();
@@ -80,6 +91,8 @@ export class World {
   phaseClock = 0;
   wave = 1;
   waveClock = 0;
+  /** Seconds left of the sector's announcement. */
+  briefing = 0;
   score = 0;
   pickups = 0;
   lives = SHIP.lives;
@@ -93,8 +106,10 @@ export class World {
   private visitClock = 0;
   private meteorsLeft = 0;
   private meteorClock = 0;
-  private patrol: Array<{ at: number; kind: 'drifter' | 'hunter' | 'thief' }> =
-    [];
+  private patrol: Array<{ at: number; kind: SaucerKind }> = [];
+  private readonly camper = new Camper();
+  /** Times the ship has been caught loitering this sector. */
+  private found = 0;
   private nextExtra = SHIP.extraLifeEvery;
   private extras = 0;
   private ids = 0;
@@ -136,46 +151,70 @@ export class World {
     this.saucers.length = 0;
     this.mines.length = 0;
     this.drops.length = 0;
+    this.incoming.length = 0;
     this.mothership = null;
     this.well = null;
     this.patrol = [];
     this.meteorsLeft = 0;
   }
 
+  /** Announces a sector. Nothing hostile exists until the briefing ends. */
   startWave(wave: number): void {
     this.clearField();
     this.wave = wave;
     this.phase = 'wave';
     this.waveClock = 0;
     this.lostThisWave = false;
-    this.visitClock = 14;
+    const threat = threatFor(wave);
+    this.briefing = threat.briefing;
+    this.visitClock = threat.saucerFirst;
     const p = this.ship;
     p.vx = 0;
     p.vy = 0;
-    p.invulnerable = Math.max(p.invulnerable, 2);
-    const loop = loopOf(wave);
+    const { kind } = waveDef(wave);
+    if (kind === 'mines') {
+      p.x = VIEW.w / 2;
+      p.y = VIEW.h / 2;
+    } else if (kind === 'well' || kind === 'mothership') {
+      p.x = VIEW.w / 2;
+      p.y = VIEW.h - 75;
+      p.angle = -Math.PI / 2;
+    }
+    this.camper.reset(p.x, p.y);
+    this.found = 0;
+    this.emit({ type: 'wave', wave, kind });
+  }
+
+  /** Puts the sector's hazards on the field. */
+  deploy(): void {
+    this.briefing = 0;
+    const wave = this.wave;
+    const lap = loopOf(wave);
+    const p = this.ship;
     const { kind } = waveDef(wave);
     switch (kind) {
       case 'field':
         spawnField(
           this,
-          Math.min(3 + (wave > 1 ? 1 : 0) + loop * 2, 14),
+          Math.min(3 + (wave > 3 ? 1 : 0) + lap * 4, 16),
           'large'
         );
+        spawnField(this, wave > 3 ? 3 : 2, 'medium');
         break;
       case 'shower':
-        this.meteorsLeft = 26 + loop * 10;
-        this.meteorClock = 1.8;
+        this.meteorsLeft = wave <= 3 ? 12 : 24 + lap * 8;
+        this.meteorClock = 0.3;
+        if (wave > 3) spawnField(this, 2, 'medium');
         break;
       case 'patrol':
-        spawnField(this, 2 + loop, 'large');
+        spawnField(this, 3 + lap, 'large');
         this.patrol = [
-          { at: 1.5, kind: 'drifter' },
-          { at: 6, kind: 'drifter' },
-          { at: 11, kind: 'hunter' },
+          { at: 0.5, kind: 'drifter' },
+          { at: 5, kind: 'drifter' },
+          { at: 9, kind: 'hunter' },
           // one more hunter joins for every lap flown
-          ...Array.from({ length: Math.min(loop, 4) }, (_, i) => ({
-            at: 13 + i * 2.5,
+          ...Array.from({ length: Math.min(lap, 4) }, (_, i) => ({
+            at: 10.5 + i * 2,
             kind: 'hunter' as const,
           })),
         ];
@@ -187,35 +226,60 @@ export class World {
           p.x < VIEW.w / 2 ? VIEW.w - MONOLITH.r : MONOLITH.r,
           MONOLITH.r + 20,
           'monolith'
-        );
+        ).birth = 0.9;
         break;
       case 'crystal':
-        spawnField(this, 4 + loop, 'large', 'crystal');
+        spawnField(this, Math.min(4 + lap, 8), 'large', 'crystal');
         break;
       case 'mines':
-        p.x = VIEW.w / 2;
-        p.y = VIEW.h / 2;
-        spawnMines(this, 9 + loop * 3);
+        spawnMines(this, 8 + lap * 3);
         spawnField(this, 2, 'large');
         break;
       case 'well':
-        this.well = { x: VIEW.w / 2, y: VIEW.h / 2, t: 0 };
-        p.x = VIEW.w / 2;
-        p.y = VIEW.h - 80;
-        p.angle = 0;
-        spawnField(this, 4 + loop, 'medium');
+        this.openWell();
+        spawnField(this, 4 + lap, 'medium');
         break;
       case 'swarm':
-        spawnField(this, 12 + loop * 3, 'small');
+        spawnField(this, Math.min(11 + lap * 3, 24), 'small');
         break;
       case 'mothership':
-        p.x = VIEW.w / 2;
-        p.y = VIEW.h - 70;
-        p.angle = -Math.PI / 2;
         this.mothership = createMothership(this);
         break;
     }
-    this.emit({ type: 'wave', wave, kind });
+    for (const extra of mixFor(kind, lap)) this.mix(extra, lap);
+    this.patrol.sort((a, b) => a.at - b.at);
+  }
+
+  /** The well opens in the middle, unless the ship is sitting there. */
+  private openWell(): void {
+    const p = this.ship;
+    const clear = !near(p.x, p.y, VIEW.w / 2, VIEW.h / 2, 190);
+    this.well = {
+      x: clear ? VIEW.w / 2 : p.x < VIEW.w / 2 ? 640 : 160,
+      y: clear ? VIEW.h / 2 : p.y < VIEW.h / 2 ? 440 : 160,
+      t: 0,
+    };
+  }
+
+  private mix(extra: Extra, lap: number): void {
+    switch (extra) {
+      case 'mines':
+        spawnMines(this, 2 + lap);
+        break;
+      case 'saucers':
+        this.patrol.push(
+          { at: 2, kind: 'hunter' },
+          { at: 8, kind: lap > 1 ? 'hunter' : 'drifter' }
+        );
+        break;
+      case 'meteors':
+        this.meteorsLeft += 6 + lap * 3;
+        this.meteorClock = 3;
+        break;
+      case 'well':
+        if (!this.well) this.openWell();
+        break;
+    }
   }
 
   addScore(points: number): void {
@@ -223,7 +287,7 @@ export class World {
     this.score += points;
     while (this.score >= this.nextExtra) {
       this.extras++;
-      this.nextExtra += SHIP.extraLifeEvery + this.extras * SHIP.extraLifeStep;
+      this.nextExtra += SHIP.extraLifeEvery * 3 ** this.extras;
       this.addLife();
     }
   }
@@ -299,7 +363,7 @@ export class World {
         p.spread = TIMERS.spread;
         break;
       case 'shield':
-        p.shield = TIMERS.shield;
+        p.shield = threatFor(this.wave).shieldSeconds;
         break;
       case 'life':
         this.addLife();
@@ -333,8 +397,11 @@ export class World {
     if (!final) {
       if (p.invulnerable > 0 || p.shield > 0) return;
       if (this.upgrades.deflector && p.deflectorClock <= 0) {
-        p.deflectorClock = this.upgrades.deflector > 1 ? 14 : 24;
+        const level = this.upgrades.deflector > 1 ? 1 : 0;
+        p.deflectorClock = threatFor(this.wave).deflector[level];
         p.invulnerable = 1.2;
+        // the save costs the chain
+        this.combo = 0;
         this.emit({ type: 'deflect', x: p.x, y: p.y });
         return;
       }
@@ -361,13 +428,33 @@ export class World {
     const x = VIEW.w / 2;
     const y = this.well ? VIEW.h - 80 : VIEW.h / 2;
     // wait for a gap, but not for ever
-    if (clearance(this, x, y) < 70 && this.respawnClock > -RESPAWN_PATIENCE) {
-      return;
-    }
+    const cramped = clearance(this, x, y) < RESPAWN_ROOM;
+    if (cramped && this.respawnClock > -RESPAWN_PATIENCE) return;
     this.ship = freshShip();
     this.ship.x = x;
     this.ship.y = y;
+    this.ship.invulnerable = threatFor(this.wave).safety;
+    this.makeRoom(x, y);
+    this.camper.reset(x, y);
     this.emit({ type: 'respawn', x, y });
+  }
+
+  /** A new ship shoves its surroundings away. */
+  private makeRoom(x: number, y: number): void {
+    for (let i = this.foeShots.length - 1; i >= 0; i--) {
+      const s = this.foeShots[i];
+      if (near(s.x, s.y, x, y, 230)) this.foeShots.splice(i, 1);
+    }
+    const push = (b: { x: number; y: number; vx: number; vy: number }) => {
+      if (!near(b.x, b.y, x, y, 210)) return;
+      const a = Math.atan2(b.y - y, b.x - x);
+      const speed = Math.max(60, Math.hypot(b.vx, b.vy));
+      b.vx = Math.cos(a) * speed;
+      b.vy = Math.sin(a) * speed;
+    };
+    for (const rock of this.rocks) if (!rock.meteor) push(rock);
+    this.mines.forEach(push);
+    this.saucers.forEach(push);
   }
 
   chooseUpgrade(index: number): boolean {
@@ -404,48 +491,87 @@ export class World {
       this.mines.length === 0 &&
       !this.mothership &&
       this.meteorsLeft === 0 &&
+      this.incoming.length === 0 &&
       this.patrol.length === 0
     );
   }
 
   private arrivals(dt: number): void {
     this.waveClock += dt;
+    const threat = threatFor(this.wave);
     if (this.meteorsLeft > 0) {
       this.meteorClock -= dt;
       if (this.meteorClock <= 0) {
         // the stream changes side as it goes
-        const fromLeft = Math.floor(this.meteorsLeft / 9) % 2 === 0;
+        const left = Math.floor(this.meteorsLeft / 9) % 2 === 0;
         const burst = Math.min(this.meteorsLeft, 3);
-        for (let i = 0; i < burst; i++) spawnMeteor(this, fromLeft);
+        for (let i = 0; i < burst; i++) {
+          this.incoming.push({
+            what: 'meteor',
+            left,
+            y: 60 + this.rng() * (VIEW.h - 120),
+            clock: WARNING_SECONDS,
+            stalker: false,
+          });
+        }
+        this.emit({ type: 'incoming', x: left ? 0 : VIEW.w });
         this.meteorsLeft -= burst;
-        this.meteorClock = 1.7;
+        this.meteorClock = Math.max(1.1, 1.9 - threat.lap * 0.2);
       }
     }
     while (this.patrol.length && this.patrol[0].at <= this.waveClock) {
-      spawnSaucer(this, this.patrol.shift()!.kind);
+      callSaucer(this, this.patrol.shift()!.kind);
     }
     const { kind } = waveDef(this.wave);
-    if (this.wave < 3 || kind === 'patrol' || kind === 'mothership') return;
+    if (kind === 'patrol' || kind === 'mothership') return;
     this.visitClock -= dt;
     // no late visitor holds up a cleared sector
-    const room = 1 + Math.min(loopOf(this.wave), 3);
+    const about = this.saucers.length + this.incoming.length;
     if (
       this.visitClock > 0 ||
-      this.saucers.length >= room ||
+      about >= threat.saucerRoom ||
       this.rocks.length < 2
     ) {
       return;
     }
-    this.visitClock = Math.max(4, 17 - loopOf(this.wave) * 4);
+    this.visitClock = threat.saucerGap;
     const roll = this.rng();
-    spawnSaucer(
+    callSaucer(
       this,
-      this.drops.length && this.wave >= 3 && roll < 0.5
+      this.drops.length && roll < 0.35
         ? 'thief'
-        : this.wave >= 4 && roll < 0.75
+        : this.wave >= 5 && roll < 0.8
           ? 'hunter'
           : 'drifter'
     );
+  }
+
+  private watchCamper(dt: number, c: Controls): void {
+    const p = this.ship;
+    if (this.wave < 4 || !p.alive) return;
+    const threat = threatFor(this.wave);
+    const turn = Number(c.right) - Number(c.left);
+    if (!this.camper.update(p, turn, dt, threat.campLimit)) return;
+    // every repeat offence brings one more
+    this.found = Math.min(3, this.found + 1);
+    const kind = threat.lap || this.found > 1 ? 'hunter' : 'drifter';
+    for (let i = 0; i < this.found; i++) callSaucer(this, kind, true);
+    this.emit({ type: 'camper', x: p.x, y: p.y });
+  }
+
+  /** 0 while the ship keeps flying, up to 1 as it is about to be found. */
+  get loitering(): number {
+    if (this.wave < 4 || this.briefing > 0) return 0;
+    return this.camper.level(threatFor(this.wave).campLimit);
+  }
+
+  get spinning(): boolean {
+    return this.camper.spinning;
+  }
+
+  /** Too long in one turn: the guns stay shut until it is let go. */
+  get jammed(): boolean {
+    return this.camper.jammed;
   }
 
   private moveThings(dt: number): void {
@@ -466,6 +592,8 @@ export class World {
       const r = this.rocks[i];
       r.angle += r.spin * dt;
       r.flash = Math.max(0, r.flash - dt);
+      r.birth = Math.max(0, r.birth - dt);
+      if (r.trait === 'hunting') this.stalk(r, dt);
       r.x += r.vx * dt;
       r.y += r.vy * dt;
       if (!r.meteor) {
@@ -494,6 +622,16 @@ export class World {
       drift(d, dt, 14);
       if (d.life <= 0) this.drops.splice(i, 1);
     }
+  }
+
+  /** A hunting rock leans toward the ship, never faster than it can flee. */
+  private stalk(rock: Rock, dt: number): void {
+    const p = this.ship;
+    if (!p.alive || rock.birth > 0) return;
+    const a = Math.atan2(p.y - rock.y, p.x - rock.x);
+    rock.vx += Math.cos(a) * 55 * dt;
+    rock.vy += Math.sin(a) * 55 * dt;
+    limit(rock, 70 + threatFor(this.wave).rockPace * 50);
   }
 
   /** Seeker shots lean toward the nearest target ahead of them. */
@@ -536,6 +674,7 @@ export class World {
     if (this.ship.alive) updateShip(this, dt, c);
     else this.respawn(dt);
     this.moveThings(dt);
+    updateIncoming(this, dt, (left, y) => spawnMeteor(this, left, y));
     updateSaucers(this, dt);
     updateMothership(this, dt);
     updateMines(this, dt);
@@ -544,8 +683,12 @@ export class World {
     // `hit` may have ended the run while resolving.
     if ((this.phase as Phase) === 'dying') return;
 
-    if (this.phase === 'wave') {
+    if (this.phase === 'wave' && this.briefing > 0) {
+      this.briefing -= dt;
+      if (this.briefing <= 0) this.deploy();
+    } else if (this.phase === 'wave') {
       this.arrivals(dt);
+      this.watchCamper(dt, c);
       if (this.waveDone && this.ship.alive) this.clearWave();
     } else if (this.phase === 'clear') {
       this.phaseClock -= dt;
@@ -562,7 +705,7 @@ export class World {
     if (flawless) this.totals.flawless++;
     this.foeShots.length = 0;
     this.phase = 'clear';
-    this.phaseClock = CLEAR_BEAT;
+    this.phaseClock = threatFor(this.wave).clearBeat;
     this.emit({ type: 'clear', wave: this.wave, bonus, flawless });
   }
 }

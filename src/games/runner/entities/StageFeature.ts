@@ -419,3 +419,14 @@ export class StageFeature {
     ctx.restore();
   }
 }
+
+/**
+ * Said once, the first time a run meets each stage feature. After that the
+ * shape of the thing is the instruction.
+ */
+export const FEATURE_HINTS: Record<StageFeatureKind, { title: string; body: string }> = {
+  geyser: { title: 'EMBER VENT', body: 'It flares on a cycle. Cross it while it sleeps.' },
+  updraft: { title: 'UPDRAFT', body: 'Ride the column to the high route.' },
+  gust: { title: 'SAND GUST', body: 'Hold RIGHT to keep your ground.' },
+  bounce: { title: 'SPORE PAD', body: 'Land on it for a launch no jump can match.' },
+};

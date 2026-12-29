@@ -85,6 +85,8 @@ interface FlyingCoin {
 export class ParticleSystem {
   private parts: Particle[] = [];
   private popups: Popup[] = [];
+  /** Popup type is enlarged on a phone screen. */
+  textScale = 1;
   private coins: FlyingCoin[] = [];
 
   update(dt: number): void {
@@ -218,7 +220,16 @@ export class ParticleSystem {
 
   popup(x: number, y: number, text: string, color: string, size = 13): void {
     if (this.popups.length > 24) this.popups.shift();
-    this.popups.push({ x, y, text, color, size, life: 0.8, max: 0.8 });
+    const scaled = size * this.textScale;
+    this.popups.push({
+      x,
+      y,
+      text,
+      color,
+      size: scaled,
+      life: 0.8,
+      max: 0.8,
+    });
   }
 
   /** An amber coin arcing from a paying brick up to the scorebug. */

@@ -128,14 +128,17 @@ function ironclad(w: World, b: Boss, dt: number): void {
   for (const p of turrets) {
     p.telegraph = p === gun && b.clocks[0] < 0.45 ? 1 - b.clocks[0] / 0.45 : 0;
   }
-  if (gun && tick(b, 0, dt, 1.7)) {
+  // the first phase is the lesson: slower, sparser, with room between volleys
+  const opening = b.phase === 1;
+  if (gun && tick(b, 0, dt, opening ? 2.3 : 1.7)) {
     const x = partX(b, gun);
     const y = partY(b, gun) + 24;
-    fan(w, x, y, aimAt(w, x, y), 3, 0.42, 185, 'dart');
+    const spread = opening ? 0.55 : 0.42;
+    fan(w, x, y, aimAt(w, x, y), 3, spread, opening ? 160 : 185, 'dart');
     fired(w, x);
   }
-  if (b.phase === 1 && tick(b, 1, dt, 3.4)) {
-    fan(w, b.x, b.y + 50, DOWN, 5, 1.6, 135);
+  if (opening && tick(b, 1, dt, 4.6)) {
+    fan(w, b.x, b.y + 50, DOWN, 4, 1.6, 118);
     fired(w, b.x, true);
   }
   if (b.phase === 2 && tick(b, 1, dt, 2.7)) {

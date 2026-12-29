@@ -37,9 +37,15 @@ export interface FoeShot extends Body {
 
 export type RockKind = 'stone' | 'crystal' | 'monolith';
 
+/** Elite rocks: one leaves a live charge, one steers for the ship. */
+export type RockTrait = 'plain' | 'volatile' | 'hunting';
+
 export interface Rock extends Body {
   id: number;
   kind: RockKind;
+  trait: RockTrait;
+  /** Seconds left of fading in, during which it cannot touch the ship. */
+  birth: number;
   size: RockSize;
   r: number;
   hp: number;
@@ -67,6 +73,20 @@ export interface Saucer extends Body {
   /** What a thief is carrying off. */
   loot: PowerKind | null;
   dodge: number;
+  /** Came for a loitering ship: it does not miss. */
+  stalker: boolean;
+  /** Shots still to fire in this volley, and the time to the next. */
+  volley: number;
+  volleyClock: number;
+}
+
+/** Something about to enter from a side, so it can be seen coming. */
+export interface Incoming {
+  what: SaucerKind | 'meteor';
+  left: boolean;
+  y: number;
+  clock: number;
+  stalker: boolean;
 }
 
 export interface MotherNode {
@@ -149,6 +169,8 @@ export type GameEvent =
   | { type: 'nodeDown'; x: number; y: number }
   | { type: 'mothershipDown'; x: number; y: number }
   | { type: 'foeFire'; x: number }
+  | { type: 'incoming'; x: number }
+  | { type: 'camper'; x: number; y: number }
   | { type: 'armed'; x: number }
   | { type: 'blast'; x: number; y: number; r: number }
   | { type: 'chain'; x: number; y: number; to: { x: number; y: number } }

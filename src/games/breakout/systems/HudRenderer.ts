@@ -46,7 +46,19 @@ export interface HudState {
   streakPulse: number;
   powers: ActivePowers;
   time: number;
+  /** Phone layout: fewer cells, type of 20px and up. */
+  compact?: boolean;
+  /** False holds the warning blinks steady (the flashes setting). */
+  blink?: boolean;
 }
+
+/** How to word and size the prompts. */
+export interface PromptStyle {
+  compact: boolean;
+  touch: boolean;
+}
+
+const DESK: PromptStyle = { compact: false, touch: false };
 
 export interface BannerState {
   title: string;
@@ -68,6 +80,16 @@ export const CELLS = {
   power: { x: 368, w: 204 },
   serves: { x: 580, w: 108 },
   streak: { x: 696, w: 92 },
+} as const;
+
+/** The phone band: score, set, power, serves and streak, in large type. */
+export const COMPACT_CELLS = {
+  flag: { x: 8, w: 6 },
+  score: { x: 20, w: 180 },
+  set: { x: 208, w: 84 },
+  power: { x: 300, w: 288 },
+  serves: { x: 596, w: 112 },
+  streak: { x: 716, w: 72 },
 } as const;
 
 /** Where a paying brick's coin flies to. */
@@ -154,23 +176,26 @@ const POWER_SLOTS = [
 ];
 
 /** Everything in the band that never changes: ground, flag, cells. */
-function paintBandChrome(ctx: CanvasRenderingContext2D): void {
+function paintBandChrome(
+  ctx: CanvasRenderingContext2D,
+  cells: typeof CELLS | typeof COMPACT_CELLS = CELLS
+): void {
   ctx.fillStyle = COURT.void;
   ctx.fillRect(0, 0, VIEW_W, HUD_BAND);
   ctx.fillStyle = UI.line;
   ctx.fillRect(0, HUD_BAND - 1, VIEW_W, 1);
 
   // House flag.
-  slantPath(ctx, CELLS.flag.x, CELL_Y, CELLS.flag.w, CELL_H, SKEW);
+  slantPath(ctx, cells.flag.x, CELL_Y, cells.flag.w, CELL_H, SKEW);
   ctx.fillStyle = COURT.mint;
   ctx.fill();
 
   for (const c of [
-    CELLS.score,
-    CELLS.set,
-    CELLS.power,
-    CELLS.serves,
-    CELLS.streak,
+    cells.score,
+    cells.set,
+    cells.power,
+    cells.serves,
+    cells.streak,
   ]) {
     cell(ctx, c.x, c.w);
   }
@@ -180,14 +205,14 @@ export class HudRenderer {
   private chrome: HTMLCanvasElement | null = null;
 
   /** Paint the band's static chrome once. */
-  build(): void {
+  build(compact = false): void {
     if (typeof document === 'undefined') return;
     const c = document.createElement('canvas');
     c.width = VIEW_W;
     c.height = HUD_BAND;
     const g = c.getContext('2d');
     if (!g) return;
-    paintBandChrome(g);
+    paintBandChrome(g, compact ? COMPACT_CELLS : CELLS);
     this.chrome = c;
   }
 
@@ -197,7 +222,12 @@ export class HudRenderer {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
     if (this.chrome) ctx.drawImage(this.chrome, 0, 0);
-    else paintBandChrome(ctx);
+    else paintBandChrome(ctx, s.compact ? COMPACT_CELLS : CELLS);
+    if (s.compact) {
+      this.compactBand(ctx, s);
+      ctx.restore();
+      return;
+    }
 
     this.scoreCell(ctx, s);
     this.setCell(ctx, s);
@@ -205,6 +235,74 @@ export class HudRenderer {
     this.servesCell(ctx, s);
     this.streakCell(ctx, s);
     ctx.restore();
+  }
+
+  private compactBand(ctx: CanvasRenderingContext2D, s: HudState): void {
+    const C = COMPACT_CELLS;
+    const label = (text: string, x: number): void => {
+      ctx.font = sansFont(20, 700);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = UI.inkMuted;
+      ctx.fillText(text, x, 24);
+    };
+    label('SCORE', C.score.x + 16);
+    boardNumber(ctx, s.score, 6, C.score.x + 14, 46, 22);
+    label('SET', C.set.x + 18);
+    boardNumber(ctx, s.level, 2, C.set.x + 18, 46, 22);
+
+    const live = POWER_ORDER.filter(t =>
+      t === 'blast' ? s.powers.blast : (s.powers[t as 'widen'] ?? 0) > 0
+    );
+    if (live.length === 0) {
+      label('POWER', C.power.x + 16);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(20, 600);
+      ctx.fillText('Catch a capsule', C.power.x + 14, 46);
+    }
+    live.forEach((type, i) => {
+      const x = C.power.x + 14 + (i % 2) * 136 - Math.floor(i / 2) * 4;
+      const y = i < 2 ? 24 : 45;
+      const def = POWER_DEFS[type];
+      const left = type === 'blast' ? 0 : (s.powers[type as 'widen'] ?? 0);
+      ctx.save();
+      // Fading in the last two seconds.
+      if (type !== 'blast' && left < 2 && s.blink !== false) {
+        ctx.globalAlpha = 0.55 + 0.45 * Math.sin(s.time * 16);
+      }
+      powerIcon(ctx, type, x + 9, y - 7, 15, def.color);
+      ctx.font = sansFont(20, 700);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = def.color;
+      const time = type === 'blast' ? '' : ` ${Math.ceil(left)}`;
+      ctx.fillText(`${def.label}${time}`, x + 22, y);
+      ctx.restore();
+    });
+
+    label('SERVES', C.serves.x + 14);
+    const last = s.lives === 1;
+    for (let i = 0; i < s.maxLives; i++) {
+      const filled = i < s.lives;
+      ctx.save();
+      if (filled && last && s.blink !== false) {
+        ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(s.time * 5));
+      }
+      servePip(
+        ctx,
+        C.serves.x + 13 + i * 18,
+        32,
+        14,
+        12,
+        filled,
+        last ? UI.bad : COURT.mint,
+        'rgba(255, 255, 255, 0.16)'
+      );
+      ctx.restore();
+    }
+
+    ctx.font = displayFont(28);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = s.streak > 0 ? STREAK_COLORS[s.streakMult - 1] : UI.inkFaint;
+    ctx.fillText(`x${s.streakMult}`, C.streak.x + C.streak.w / 2, 37);
   }
 
   private scoreCell(ctx: CanvasRenderingContext2D, s: HudState): void {
@@ -280,7 +378,10 @@ export class HudRenderer {
     const left = type === 'blast' ? 1 : (s.powers[type as 'widen'] ?? 0);
     const frac = total ? left / total : 1;
     // Warn in the last two seconds by blinking.
-    const blink = total && left < 2 ? 0.55 + 0.45 * Math.sin(s.time * 16) : 1;
+    const blink =
+      total && left < 2 && s.blink !== false
+        ? 0.55 + 0.45 * Math.sin(s.time * 16)
+        : 1;
 
     ctx.save();
     ctx.globalAlpha = blink;
@@ -315,8 +416,9 @@ export class HudRenderer {
     for (let i = 0; i < s.maxLives; i++) {
       const filled = i < s.lives;
       ctx.save();
-      if (filled && last)
+      if (filled && last && s.blink !== false) {
         ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(s.time * 5));
+      }
       servePip(
         ctx,
         x + 13 + i * 18,
@@ -372,9 +474,18 @@ export class HudRenderer {
   // ====================================================== serve card ====
 
   /** The first serve of a run: what the controls are. */
-  serveCard(ctx: CanvasRenderingContext2D, alpha: number, level: number): void {
+  serveCard(
+    ctx: CanvasRenderingContext2D,
+    alpha: number,
+    level: number,
+    style: PromptStyle = DESK
+  ): void {
     if (alpha <= 0) return;
-    const w = 470;
+    if (style.compact) {
+      this.compactServeCard(ctx, alpha, level, style.touch);
+      return;
+    }
+    const w = 488;
     const h = 78;
     const x = VIEW_W / 2 - w / 2;
     const y = 352;
@@ -405,9 +516,9 @@ export class HudRenderer {
     );
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(x + 188, y + 14, 1, h - 28);
+    ctx.fillRect(x + 206, y + 14, 1, h - 28);
 
-    let cx = x + 204;
+    let cx = x + 222;
     const r1 = y + 20;
     cx += keycap(ctx, cx, r1, 'left') + 4;
     cx += keycap(ctx, cx, r1, 'right') + 6;
@@ -419,14 +530,67 @@ export class HudRenderer {
     cx += keycap(ctx, cx, r1, 'D') + 8;
     ctx.font = sansFont(11, 600);
     ctx.fillStyle = UI.inkMuted;
-    ctx.fillText('mouse or drag to move', cx, r1 + 12);
+    ctx.fillText(
+      style.touch ? 'drag to move' : 'mouse or drag to move',
+      cx,
+      r1 + 12
+    );
 
-    cx = x + 200;
+    cx = x + 218;
     const r2 = y + 44;
     cx += keycap(ctx, cx, r2, 'SPACE') + 8;
     ctx.font = sansFont(11, 600);
     ctx.fillStyle = UI.inkMuted;
-    ctx.fillText('click or tap to launch', cx, r2 + 12);
+    ctx.fillText(
+      style.touch ? 'or tap to launch' : 'click or tap to launch',
+      cx,
+      r2 + 12
+    );
+    ctx.restore();
+  }
+
+  private compactServeCard(
+    ctx: CanvasRenderingContext2D,
+    alpha: number,
+    level: number,
+    touch: boolean
+  ): void {
+    const w = 540;
+    const h = 156;
+    const x = VIEW_W / 2 - w / 2;
+    const y = 330;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textBaseline = 'alphabetic';
+    slantPath(ctx, x, y, w, h, 14);
+    ctx.fillStyle = 'rgba(8, 10, 30, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = UI.lineStrong;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    slantPath(ctx, x + 8, y + 10, 10, h - 20, 10);
+    ctx.fillStyle = COURT.mint;
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = UI.ink;
+    ctx.font = displayFont(40);
+    ctx.fillText('SERVE', x + 38, y + 56);
+    ctx.font = sansFont(20, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.fillText(`SET ${String(level).padStart(2, '0')}`, x + 250, y + 52);
+    ctx.fillStyle = UI.ink;
+    ctx.font = sansFont(26, 600);
+    ctx.fillText(
+      touch ? 'Drag to move the paddle' : 'Mouse or arrows move the paddle',
+      x + 40,
+      y + 100
+    );
+    ctx.fillText(
+      touch ? 'Tap to serve' : 'Click or Space to serve',
+      x + 40,
+      y + 136
+    );
     ctx.restore();
   }
 
@@ -436,36 +600,44 @@ export class HudRenderer {
     cx: number,
     y: number,
     alpha: number,
-    verb = 'SERVE'
+    verb = 'SERVE',
+    style: PromptStyle = DESK
   ): void {
     if (alpha <= 0) return;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = sansFont(10, 700);
+    ctx.font = sansFont(style.compact ? 22 : 10, 700);
     ctx.textAlign = 'center';
     ctx.fillStyle = UI.inkMuted;
     const x = Math.max(120, Math.min(VIEW_W - 120, cx));
-    ctx.fillText(`${verb}  ·  SPACE, CLICK OR TAP`, x, y);
+    const how = style.touch ? 'TAP' : 'SPACE OR CLICK';
+    ctx.fillText(`${verb}  ·  ${how}`, x, y);
     ctx.restore();
   }
 
   // ========================================================= banners ====
 
   /** A lower-third strip that wipes in from the left and out to the right. */
-  banner(ctx: CanvasRenderingContext2D, b: BannerState): void {
+  banner(
+    ctx: CanvasRenderingContext2D,
+    b: BannerState,
+    compact = false
+  ): void {
     const inT = Math.min(1, b.t / 0.24);
     const outT = Math.max(0, (b.t - (b.dur - 0.22)) / 0.22);
     if (outT >= 1) return;
     ctx.save();
     ctx.textBaseline = 'alphabetic';
-    ctx.font = displayFont(26);
+    const titleSize = compact ? 42 : 26;
+    const subSize = compact ? 21 : 11;
+    ctx.font = displayFont(titleSize);
     const tw = ctx.measureText(b.title).width;
-    ctx.font = monoFont(11, 700);
+    ctx.font = monoFont(subSize, 700);
     const sw = ctx.measureText(b.sub).width;
-    const w = Math.max(360, Math.max(tw, sw) + 96);
-    const h = 64;
+    const w = Math.max(compact ? 480 : 360, Math.max(tw, sw) + 96);
+    const h = compact ? 104 : 64;
     const x0 = VIEW_W / 2 - w / 2;
-    const y = 318;
+    const y = compact ? 300 : 318;
     const x =
       x0 -
       (1 - ease.outCubic(inT)) * (x0 + w + 20) +
@@ -499,11 +671,11 @@ export class HudRenderer {
 
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.ink;
-    ctx.font = displayFont(26);
-    ctx.fillText(b.title, x + 36, y + 35);
-    ctx.font = monoFont(11, 700);
+    ctx.font = displayFont(titleSize);
+    ctx.fillText(b.title, x + 36, y + (compact ? 52 : 35));
+    ctx.font = monoFont(subSize, 700);
     ctx.fillStyle = UI.inkMuted;
-    ctx.fillText(b.sub, x + 38, y + 53);
+    ctx.fillText(b.sub, x + 38, y + (compact ? 86 : 53));
     ctx.restore();
   }
 

@@ -384,6 +384,7 @@ export class Combat {
     this.host.shake.kick(dirX, dirY, JUICE.KICK_MELEE); // Wave K — follow-through
 
     if (enemy.hp <= 0) this.killEnemy(enemy);
+    else if (source === 'sword') this.host.juice.hitStop(JUICE.HITSTOP_HIT);
   }
 
   /** Direct wound with no knockback/sound spam — Thorn Mail retaliation. */
@@ -499,6 +500,8 @@ export class Combat {
       if (other === enemy || !other.alive || other.dormant) continue;
       if (!other.config.morale || other.elite !== null) continue;
       if (Math.hypot(other.x - enemy.x, other.y - enemy.y) > MORALE.PACK_RADIUS) continue;
+      // A foe that could not see its packmate fall is not rattled by it.
+      if (!this.host.map().hasLineOfSight(enemy.x, enemy.y, other.x, other.y)) continue;
       if (rng.next() >= chance) continue;
       if (other.breakAndFlee()) this.host.onFoeRouted();
       if (firstBreaker) {

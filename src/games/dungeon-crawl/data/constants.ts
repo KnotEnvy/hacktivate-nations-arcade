@@ -151,6 +151,7 @@ export const LIGHTING = {
 // real dt so the world stays alive through the freeze.
 export const JUICE = {
   // Hit-stop lengths (seconds of frozen sim).
+  HITSTOP_HIT: 0.022,
   HITSTOP_KILL: 0.045,
   HITSTOP_BOSS_HIT: 0.03,
   HITSTOP_BOSS_KILL: 0.22,
@@ -286,6 +287,10 @@ export interface BiomePalette {
    * (the Silver Void has no night to fall).
    */
   darkness?: number;
+  /** "r, g, b" of the unlit dark here; torchlight is tinted by the flame. */
+  shade?: string;
+  /** A cold place: iron and slate where a warm one has wood and clay. */
+  cold?: boolean;
 }
 
 /**
@@ -320,6 +325,7 @@ export const BIOMES: readonly BiomePalette[] = [
     flameOuter: '#ff7a1a',
     flameInner: '#ffc94d',
     hazardStyle: 'vent',
+    shade: '16, 6, 2',
   },
   {
     id: 'bone',
@@ -332,6 +338,7 @@ export const BIOMES: readonly BiomePalette[] = [
     flameOuter: '#ffa04d',
     flameInner: '#ffe08a',
     hazardStyle: 'spikes',
+    shade: '13, 12, 8',
   },
   {
     id: 'sunken',
@@ -344,6 +351,8 @@ export const BIOMES: readonly BiomePalette[] = [
     flameOuter: '#3edb9e',
     flameInner: '#b4ffd9',
     hazardStyle: 'spikes',
+    shade: '1, 13, 16',
+    cold: true,
   },
   {
     id: 'ash',
@@ -356,6 +365,8 @@ export const BIOMES: readonly BiomePalette[] = [
     flameOuter: '#8f9dff',
     flameInner: '#dbe2ff',
     hazardStyle: 'vent',
+    shade: '7, 8, 20',
+    cold: true,
   },
 ];
 
@@ -385,6 +396,8 @@ export const PLANE_PALETTES: readonly BiomePalette[] = [
     hazardStyle: 'spikes',
     style: 'void',
     darkness: 0.14,
+    shade: '24, 34, 64',
+    cold: true,
   },
   {
     // Machined plains under a brass sky, ruled and ruled again.
@@ -400,6 +413,7 @@ export const PLANE_PALETTES: readonly BiomePalette[] = [
     hazardStyle: 'vent',
     style: 'void',
     darkness: 0.42,
+    shade: '30, 20, 2',
   },
   {
     // Raw possibility. The ground is a rumour and it changes its mind.
@@ -415,6 +429,8 @@ export const PLANE_PALETTES: readonly BiomePalette[] = [
     hazardStyle: 'spikes',
     style: 'void',
     darkness: 0.5,
+    shade: '18, 4, 38',
+    cold: true,
   },
   {
     // Ordered cruelty, terraced downward. The legion keeps the stairs.
@@ -430,6 +446,7 @@ export const PLANE_PALETTES: readonly BiomePalette[] = [
     hazardStyle: 'vent',
     style: 'void',
     darkness: 0.6,
+    shade: '34, 2, 0',
   },
 ];
 

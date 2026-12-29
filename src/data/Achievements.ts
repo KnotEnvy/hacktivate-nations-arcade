@@ -40,6 +40,7 @@ export const ACHIEVEMENTS: Achievement[] = [
         title: 'Marathon Runner',
         description: 'Run 5000 meters in a single game',
         icon: '🏃‍♂️',
+        gameId: 'runner',
         category: 'skill',
         requirement: { type: 'distance', value: 5000 },
         reward: 300,
@@ -154,11 +155,11 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speed_freak',
         title: 'Speed Freak',
-        description: 'Reach 3x speed',
+        description: 'Reach 2.75x speed',
         icon: '💨',
         gameId: 'runner',
         category: 'skill',
-        requirement: { type: 'max_speed', value: 3 },
+        requirement: { type: 'max_speed', value: 2.75 },
         reward: 300,
         unlocked: false
       },
@@ -239,8 +240,8 @@ export const ACHIEVEMENTS: Achievement[] = [
       },
       {
         id: 'puzzle_tetris',
-        title: 'Tetris!',
-        description: 'Clear a Tetris in Block Puzzle',
+        title: 'Four at Once',
+        description: 'Clear four lines at once in Block Puzzle',
         icon: '🎯',
         gameId: 'puzzle',
         category: 'gameplay',
@@ -250,8 +251,8 @@ export const ACHIEVEMENTS: Achievement[] = [
       },
       {
         id: 'puzzle_tetris_king',
-        title: 'Tetris King',
-        description: 'Clear 10 Tetrises in Block Puzzle',
+        title: 'Quad King',
+        description: 'Clear four lines at once 10 times in Block Puzzle',
         icon: '👑',
         gameId: 'puzzle',
         category: 'skill',
@@ -398,7 +399,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'memory_perfect_level',
         title: 'Perfect Memory',
-        description: 'Complete a level without mistakes',
+        description: 'Clear a table at par or better',
         icon: '💫',
         gameId: 'memory',
         category: 'skill',
@@ -828,11 +829,11 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speedracer_full_loop',
         title: 'Round Trip',
-        description: 'Clear all 5 sections and loop back',
+        description: 'Clear all 7 sections and loop back',
         icon: '🔁',
         gameId: 'speed-racer',
         category: 'progression',
-        requirement: { type: 'sections_cleared', value: 5 },
+        requirement: { type: 'sections_cleared', value: 7 },
         reward: 500,
         unlocked: false
       },

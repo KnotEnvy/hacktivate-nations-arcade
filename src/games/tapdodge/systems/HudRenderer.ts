@@ -19,6 +19,11 @@ import {
   sansFont,
 } from '@/games/shared/hud/canvasUi';
 import { POWERUP_CONFIG, PowerUpType } from '../entities/PowerUp';
+import {
+  renderCompactBands,
+  renderCompactPopups,
+  renderCompactReady,
+} from './CompactHud';
 import { chevron, chevronPair, icon, plate, wedgePath } from './icons';
 import { DECK_Y, GANTRY_H, VIEW_H, VIEW_W } from './layout';
 import { RUSH_HOT, SHIP } from './palette';
@@ -56,6 +61,10 @@ export interface HudState {
   /** 0..1 progress of the zone sign's flip, 1 when settled. */
   zoneFlip: number;
   time: number;
+  /** A phone-sized screen: the big-type layout in CompactHud. */
+  compact: boolean;
+  /** The player's comfort setting: false holds every blink steady. */
+  flashes: boolean;
 }
 
 export interface Popup {
@@ -77,6 +86,10 @@ export class HudRenderer {
   // ======================================================== bands ====
 
   renderBands(ctx: CanvasRenderingContext2D, s: HudState): void {
+    if (s.compact) {
+      renderCompactBands(ctx, s);
+      return;
+    }
     ctx.save();
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = BAND;
@@ -168,7 +181,7 @@ export class HudRenderer {
         RUSH_HOT
       );
     } else if (warn) {
-      const on = Math.floor(s.time * 6) % 2 === 0;
+      const on = !s.flashes || Math.floor(s.time * 6) % 2 === 0;
       eyebrow(
         ctx,
         'RUSH INBOUND',
@@ -207,7 +220,7 @@ export class HudRenderer {
     plate(ctx, x, PLATE_Y, w, PLATE_H, {
       strip: s.feverColor,
       border:
-        s.feverFlash > 0
+        s.flashes && s.feverFlash > 0
           ? `rgba(255, 255, 255, ${(0.2 + s.feverFlash).toFixed(3)})`
           : undefined,
     });
@@ -265,7 +278,8 @@ export class HudRenderer {
       ctx.save();
       wedgePath(ctx, cx, y, 18, 20);
       if (alive) {
-        ctx.globalAlpha = last
+        ctx.globalAlpha =
+          last && s.flashes
           ? 0.55 + 0.45 * Math.abs(Math.sin(s.time * 6))
           : 1;
         ctx.fillStyle = last ? UI.bad : SHIP.hull;
@@ -296,7 +310,15 @@ export class HudRenderer {
 
   // ======================================================= popups ====
 
-  renderPopups(ctx: CanvasRenderingContext2D, popups: Popup[]): void {
+  renderPopups(
+    ctx: CanvasRenderingContext2D,
+    popups: Popup[],
+    compact: boolean
+  ): void {
+    if (compact) {
+      renderCompactPopups(ctx, popups);
+      return;
+    }
     ctx.save();
     ctx.textBaseline = 'middle';
     for (const p of popups) {
@@ -325,7 +347,16 @@ export class HudRenderer {
   // ======================================================== ready ====
 
   /** `t` 0..1 through the READY beat. */
-  renderReady(ctx: CanvasRenderingContext2D, accent: string, t: number): void {
+  renderReady(
+    ctx: CanvasRenderingContext2D,
+    accent: string,
+    t: number,
+    view: { compact: boolean; touch: boolean }
+  ): void {
+    if (view.compact) {
+      renderCompactReady(ctx, accent, t, view.touch);
+      return;
+    }
     const w = 548;
     const h = 232;
     const x = (VIEW_W - w) / 2;
@@ -419,7 +450,11 @@ export class HudRenderer {
     ctx.textAlign = 'right';
     ctx.font = sansFont(11, 700);
     ctx.fillStyle = UI.ink;
-    ctx.fillText('Any key or tap to start', x + w - 26, y + h - 12);
+    ctx.fillText(
+      view.touch ? 'Tap to start' : 'Any key or tap to start',
+      x + w - 26,
+      y + h - 12
+    );
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.inkFaint;
     ctx.fillText('Three hull plates. Hits reset fever.', x + 26, y + h - 12);

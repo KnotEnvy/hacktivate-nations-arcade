@@ -1,5 +1,6 @@
 // Rocks: how they are cut, how they split, what the monolith sheds.
 import { DROP, MONOLITH, ROCKS, VIEW, type RockSize } from '../data/constants';
+import { threatFor } from '../data/threat';
 import { loopOf } from '../data/waves';
 import { near } from './space';
 import type { Rock, RockKind } from './types';
@@ -11,9 +12,9 @@ const NEXT: Record<RockSize, RockSize | null> = {
   small: null,
 };
 
-/** Extra speed: quick at first, then a steady climb with every lap. */
-export const rockPace = (wave: number): number =>
-  Math.min(wave, 10) * 0.035 + loopOf(wave) * 0.3;
+const BIRTH_SECONDS = 0.9;
+/** A charge left by a volatile rock burns this long before it goes off. */
+const CHARGE_FUSE = 0.75;
 
 function outline(w: World, kind: RockKind): number[] {
   if (kind === 'crystal') {
@@ -36,21 +37,20 @@ export function makeRock(
 ): Rock {
   const spec = ROCKS[size];
   const monolith = kind === 'monolith';
-  // the first two sectors drift slowly while the pilot learns the inertia
-  const ease = w.wave <= 2 ? 0.82 : 1;
+  const threat = threatFor(w.wave);
   const speed =
     (monolith ? MONOLITH.speed : spec.speed) *
-    (0.8 + w.rng() * 0.4 + rockPace(w.wave)) *
-    ease *
+    (0.85 + w.rng() * 0.3) *
+    threat.rockPace *
     boost;
-  // One extra hit from wave three, and one more every other lap: heavy
-  // enough to matter, never so much that rocks stop breaking crisply.
   const hp = monolith
     ? MONOLITH.hp + loopOf(w.wave) * 12
-    : spec.hp + (w.wave >= 3 ? 1 : 0) + Math.floor(loopOf(w.wave) / 2);
+    : Math.max(1, spec.hp + threat.rockHp);
   const rock: Rock = {
     id: w.nextId(),
     kind,
+    trait: 'plain',
+    birth: 0,
     size,
     x,
     y,
@@ -70,19 +70,27 @@ export function makeRock(
   return rock;
 }
 
-/** A point on the rim of the screen, well away from the ship. */
-export function edgePoint(w: World): { x: number; y: number } {
+/** Anywhere on the field that is not close to the ship. */
+function openPoint(w: World): { x: number; y: number } {
   let x = 0;
   let y = 0;
-  for (let i = 0; i < 12; i++) {
-    const side = Math.floor(w.rng() * 4);
-    x = side === 0 ? 0 : side === 1 ? VIEW.w : w.rng() * VIEW.w;
-    y = side === 2 ? 0 : side === 3 ? VIEW.h : w.rng() * VIEW.h;
-    if (!near(x, y, w.ship.x, w.ship.y, 220)) break;
+  for (let i = 0; i < 24; i++) {
+    x = w.rng() * VIEW.w;
+    y = w.rng() * VIEW.h;
+    if (!near(x, y, w.ship.x, w.ship.y, 210)) break;
   }
   return { x, y };
 }
 
+function rollTrait(w: World, rock: Rock): void {
+  if (rock.kind !== 'stone' || rock.size === 'small') return;
+  const threat = threatFor(w.wave);
+  const roll = w.rng();
+  if (roll < threat.volatile) rock.trait = 'volatile';
+  else if (roll < threat.volatile + threat.hunting) rock.trait = 'hunting';
+}
+
+/** A field fades in across the screen, heading to cross its middle. */
 export function spawnField(
   w: World,
   count: number,
@@ -90,25 +98,35 @@ export function spawnField(
   kind: RockKind = 'stone'
 ): void {
   for (let i = 0; i < count; i++) {
-    const at = edgePoint(w);
-    makeRock(w, size, at.x, at.y, kind);
+    const at = openPoint(w);
+    const a = w.rng() * Math.PI * 2;
+    // the opening sectors pass wider of the middle, where the ship waits
+    const reach = (w.wave <= 2 ? 200 : 130) + w.rng() * 100;
+    const heading = Math.atan2(
+      VIEW.h / 2 + Math.sin(a) * reach - at.y,
+      VIEW.w / 2 + Math.cos(a) * reach - at.x
+    );
+    const rock = makeRock(w, size, at.x, at.y, kind, heading);
+    rock.birth = BIRTH_SECONDS;
+    rollTrait(w, rock);
   }
 }
 
 /** One meteor from a side of the screen; it will not wrap. */
-export function spawnMeteor(w: World, fromLeft: boolean): void {
+export function spawnMeteor(w: World, fromLeft: boolean, y: number): void {
   const size: RockSize = w.rng() < 0.45 ? 'medium' : 'small';
   const r = ROCKS[size].r;
   const rock = makeRock(
     w,
     size,
     fromLeft ? -r : VIEW.w + r,
-    60 + w.rng() * (VIEW.h - 120),
+    y,
     'stone',
     fromLeft ? 0 : Math.PI
   );
   rock.meteor = true;
-  rock.vx = (fromLeft ? 1 : -1) * (150 + w.rng() * 90 + w.wave * 2);
+  const pace = Math.min(1.8, threatFor(w.wave).rockPace);
+  rock.vx = (fromLeft ? 1 : -1) * (150 + w.rng() * 90) * pace;
   rock.vy = (w.rng() - 0.5) * 50;
 }
 
@@ -178,6 +196,19 @@ export function damageRock(
     crystal: rock.kind === 'crystal',
   });
   w.maybeDrop(rock.x, rock.y, DROP.rock);
+  // the charge is seen and heard before it goes off
+  if (rock.trait === 'volatile' && splits) {
+    w.mines.push({
+      id: w.nextId(),
+      x: rock.x,
+      y: rock.y,
+      vx: 0,
+      vy: 0,
+      fuse: CHARGE_FUSE,
+      t: 0,
+    });
+    w.emit({ type: 'armed', x: rock.x });
+  }
 
   const next = NEXT[rock.size];
   if (!next || !splits) return;
@@ -196,6 +227,9 @@ export function damageRock(
       heading + turn,
       crystal ? 1.15 : 1
     );
+    if (rock.trait === 'hunting' && child.size !== 'small') {
+      child.trait = 'hunting';
+    }
     if (rock.meteor) {
       child.meteor = true;
       child.vx = rock.vx * (1 + (w.rng() - 0.5) * 0.3);

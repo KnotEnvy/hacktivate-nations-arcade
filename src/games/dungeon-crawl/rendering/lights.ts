@@ -6,10 +6,31 @@
 // orchestrator's onRender — the Wave C "view assembly lives with the views"
 // precedent.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { BiomePalette, TILE, VIEW } from '../data/constants';
 import { Boss } from '../entities/Boss';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
-import { Lighting, LightSource } from '../systems/Lighting';
+import { Lighting, LightSource, Tint } from '../systems/Lighting';
+import { ParticleSystem } from '../systems/ParticleSystem';
+
+/** Sparks drift off the wall torches near the hero. */
+export function emitTorchEmbers(
+  torches: LightGatherView['torches'],
+  player: { x: number; y: number },
+  biome: BiomePalette,
+  particles: ParticleSystem,
+): void {
+  for (const torch of torches) {
+    const x = torch.tx * TILE + TILE / 2;
+    const y = torch.ty * TILE + TILE / 2;
+    if (Math.abs(x - player.x) > VIEW.WIDTH / 2 + TILE) continue;
+    if (Math.abs(y - player.y) > VIEW.HEIGHT / 2 + TILE) continue;
+    if (Math.random() < 0.02) {
+      particles.ember(x, y - 6, Math.random() < 0.5 ? biome.flameOuter : biome.flameInner);
+    }
+  }
+}
 
 export interface LightGatherView {
   player: Player;
@@ -85,6 +106,7 @@ export interface DarknessView extends LightGatherView {
   floor: number;
   /** The live palette's override; undefined on every dungeon floor. */
   darkness: number | undefined;
+  tint: Tint;
 }
 
 export function renderDarkness(
@@ -93,6 +115,16 @@ export function renderDarkness(
   view: DarknessView,
 ): void {
   const lights = gatherLights(view);
-  lights.push(...view.flashLights);
-  lighting.render(ctx, view.width, view.height, view.camX, view.camY, view.floor, lights, view.darkness);
+  if (getPlayerSettings().flashes) lights.push(...view.flashLights);
+  lighting.render(
+    ctx,
+    view.width,
+    view.height,
+    view.camX,
+    view.camY,
+    view.floor,
+    lights,
+    view.darkness,
+    view.tint,
+  );
 }

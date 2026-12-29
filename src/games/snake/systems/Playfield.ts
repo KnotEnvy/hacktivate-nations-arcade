@@ -7,6 +7,7 @@
 // It reads a view of the game and never changes it.
 
 import { UI, roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   BOARD_H,
   BOARD_RADIUS,
@@ -99,7 +100,10 @@ export function drawPlayfield(
     y: BOARD_Y + (v.food.y + 0.5) * CELL,
   };
   const hitK = v.state === 'hit' ? v.stateTime / HIT_STOP : 1;
-  const flashOn = v.state === 'hit' && Math.floor(v.stateTime * 14) % 2 === 0;
+  // With flashes off the struck cell stays lit instead of strobing.
+  const flashOn =
+    v.state === 'hit' &&
+    (!getPlayerSettings().flashes || Math.floor(v.stateTime * 14) % 2 === 0);
   if (flashOn && v.hitCell) drawHitCell(ctx, v.hitCell);
   drawSnake(ctx, {
     cells: v.snake,

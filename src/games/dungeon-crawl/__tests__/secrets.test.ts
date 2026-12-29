@@ -10,12 +10,21 @@ import { SecretRoomPlan } from '@/games/dungeon-crawl/dungeon/DungeonGenerator';
 import { Tile, TileMap } from '@/games/dungeon-crawl/dungeon/TileMap';
 import { initGame, type Harness } from '@/games/shared/gameTestHarness';
 
+// The run seed mixes Date.now() with Math.random(): both are pinned, or each
+// run walks different floors. TWIN_SEALS_CLOCK is a floor layout whose two
+// seals sit close enough for one blast to reach both.
+const CLOCK = 1 * 7919;
+const TWIN_SEALS_CLOCK = 101 * 7919;
+
 let randomSpy: jest.SpyInstance;
+let clockSpy: jest.SpyInstance;
 beforeEach(() => {
   randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.42);
+  clockSpy = jest.spyOn(Date, 'now').mockReturnValue(CLOCK);
 });
 afterEach(() => {
   randomSpy.mockRestore();
+  clockSpy.mockRestore();
 });
 
 function wireHeldKeys(h: Harness): Set<string> {
@@ -53,6 +62,7 @@ interface GameInternals {
   state: string;
   map: TileMap;
   plan: { secrets: SecretRoomPlan[] };
+  pickupItems: unknown[];
   enemies: Array<{ alive: boolean }>;
   player: { placeAt(x: number, y: number): void };
   combat: { explosions: StagedExplosion[] };
@@ -115,6 +125,23 @@ describe('cracked walls', () => {
     expect(metrics(h).secrets_found).toBe(1);
   });
 
+  test('one blast that reaches two seals opens and counts both', () => {
+    clockSpy.mockReturnValue(TWIN_SEALS_CLOCK);
+    const h = initGame(new DungeonCrawlGame());
+    startWithFighter(h);
+    const game = internals(h);
+    findSecret(game, false);
+    const [a, b] = game.plan.secrets.map(s => s.seal);
+
+    const x = ((a.tx + b.tx) / 2 + 0.5) * TILE;
+    const y = ((a.ty + b.ty) / 2 + 0.5) * TILE;
+    game.combat.explosions.push({ x, y, fuse: 0.01, radius: 60, source: 'player', damage: 1 });
+    h.game.update(1 / 60);
+
+    expect([game.map.get(a.tx, a.ty), game.map.get(b.tx, b.ty)]).toEqual([Tile.Floor, Tile.Floor]);
+    expect(metrics(h).secrets_found).toBe(2);
+  });
+
   test('a revealed nest stirs on entry and pays its hoard when cleared', () => {
     const h = initGame(new DungeonCrawlGame());
     startWithFighter(h);
@@ -126,6 +153,9 @@ describe('cracked walls', () => {
     expect(game.map.get(secret.seal.tx, secret.seal.ty)).toBe(Tile.Floor);
     h.game.update(1 / 60);
     expect(metrics(h).secrets_found).toBe(1);
+
+    // Loose gold on the floor would blur the payout under test.
+    game.pickupItems = [];
 
     // Step into the room: the pack spawns.
     const before = new Set(game.enemies);

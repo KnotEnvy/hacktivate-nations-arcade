@@ -94,7 +94,7 @@ describe('gameCatalog', () => {
 
   describe('sanitizeUnlockedGameIds', () => {
     test('removes unimplemented ids', () => {
-      const result = sanitizeUnlockedGameIds(['runner', 'target-shooter', 'snake']);
+      const result = sanitizeUnlockedGameIds(['runner', 'unreleased-game', 'snake']);
       expect(result).toEqual(['runner', 'snake']);
     });
 
@@ -114,7 +114,7 @@ describe('gameCatalog', () => {
     });
 
     test('returns empty array when nothing is implemented', () => {
-      expect(sanitizeUnlockedGameIds(['target-shooter', 'bogus'])).toEqual([]);
+      expect(sanitizeUnlockedGameIds(['unreleased-game', 'bogus'])).toEqual([]);
     });
 
     test('only returns implemented ids', () => {

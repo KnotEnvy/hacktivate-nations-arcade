@@ -1,5 +1,13 @@
 # Tower Builder: how to play
 
-Tap, or press Space or Enter, to drop the block. Within 5 pixels is a perfect landing and within 15 is good. Consecutive perfects add bonus points.
+Tap, click, or press Space or Enter to drop the floor on the hook. Whatever overhangs is cut off. A miss ends the run, and so does a tower that leans too far.
 
-Power-ups work as soon as you collect them: ⏱ slows time, ↔ makes the next block wider, and ★ centers your next drop.
+Within 6 pixels is a perfect landing: it keeps the full width and nudges the tower back towards plumb. Three perfects in a row, and every second one after that, widen the tower again. Growth halves at floor 30 and stops at floor 45.
+
+Press X, S or Down, right-click, or tap the HOLD card to keep a floor for later, once per drop.
+
+Floors: **steel** falls fast and calms the sway. **Glass** scores double but loses width unless it lands perfectly. **Garden** widens the tower when it lands well.
+
+Supply balloons: **SLOW** slows everything, **WIDE** makes the next floor wider and **AUTO** drops the next one dead centre. Build up to a balloon to collect it.
+
+Every floor you place earns crew rank. Each rank adds a perk, and job orders carry over between runs until they are done.

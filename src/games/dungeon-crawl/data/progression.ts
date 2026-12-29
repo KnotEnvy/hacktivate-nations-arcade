@@ -124,12 +124,11 @@ export const PROGRESSION = {
   ELITE_XP_MULT: 3,
   BOSS_XP: 200,
   // Level pressure: enemy hp scales with hero level so floor 1 stays honest.
-  // Wave Q1 — the cap rose with the level cap (it was 1.45, reached at level
-  // 10, which left an ascended hero walking through the old depths). The
-  // per-level rate is UNCHANGED, so a level-10 hero meets exactly the
-  // resistance it always did; only 11-20 pushes past the old ceiling.
+  // The cap is where the rate lands at LEVEL_CAP. It stopped at level 16 once,
+  // and levelPressure.test.ts showed 16-20 flat: the same foes while the
+  // hero's pool grew another quarter.
   PRESSURE_HP_PER_LEVEL: 0.05,
-  PRESSURE_HP_CAP: 1.75,
+  PRESSURE_HP_CAP: 1.95,
   RETIRE_HOLD_SECONDS: 1.5, // hold R on the recap to retire the hero
 } as const;
 

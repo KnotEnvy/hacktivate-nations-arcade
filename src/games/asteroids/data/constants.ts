@@ -9,9 +9,8 @@ export const SHIP = {
   lives: 3,
   maxLives: 5,
   invulnerable: 3,
-  /** The first extra ship; each later one costs `extraLifeStep` more. */
-  extraLifeEvery: 10000,
-  extraLifeStep: 10000,
+  /** The first extra ship; the gap to each later one triples. */
+  extraLifeEvery: 30000,
 };
 
 export const GUN = {
@@ -23,9 +22,9 @@ export const GUN = {
   life: 1.1,
 };
 
-export const WARP = { cooldown: 5, grace: 0.45, tries: 14 };
+export const WARP = { grace: 0.45, tries: 14 };
 
-export const TIMERS = { rapid: 8, spread: 10, shield: 8, combo: 2, drop: 12 };
+export const TIMERS = { rapid: 8, spread: 10, combo: 2, drop: 12 };
 
 export const DROP = { rock: 0.15, saucer: 0.4 };
 
@@ -65,7 +64,7 @@ export const MOTHERSHIP = {
 
 export const MINE = { r: 11, trigger: 130, fuse: 1.1, blast: 90, score: 80 };
 
-export const WELL = { core: 22, reach: 330, pull: 190 };
+export const WELL = { core: 22, reach: 330 };
 
 export type PowerKind = 'rapid' | 'spread' | 'shield' | 'life' | 'bomb';
 
@@ -74,9 +73,9 @@ export const POWERS: Record<
   PowerKind,
   { weight: number; letter: string; label: string }
 > = {
-  rapid: { weight: 0.3, letter: 'R', label: 'RAPID FIRE' },
-  spread: { weight: 0.25, letter: 'S', label: 'SPREAD SHOT' },
+  rapid: { weight: 0.34, letter: 'R', label: 'RAPID FIRE' },
+  spread: { weight: 0.28, letter: 'S', label: 'SPREAD SHOT' },
   shield: { weight: 0.25, letter: 'O', label: 'SHIELD' },
-  life: { weight: 0.1, letter: '+', label: 'EXTRA SHIP' },
+  life: { weight: 0.03, letter: '+', label: 'EXTRA SHIP' },
   bomb: { weight: 0.1, letter: 'B', label: 'NOVA BOMB' },
 };

@@ -30,6 +30,7 @@ import {
   MIN_FIRST_OPENING,
   tileDistance,
 } from '../systems/Board';
+import { SFX } from '../systems/sfx';
 import {
   BOARD_MARGIN,
   CANVAS_H,
@@ -130,7 +131,7 @@ function rig(opts: { seed?: number; difficulty?: Difficulty } = {}): Rig {
     game,
     g: game as unknown as Internals,
     input,
-    sounds: h.services.audio.playSound as unknown as jest.Mock,
+    sounds: h.services.audio.playSfx as unknown as jest.Mock,
   };
 }
 
@@ -257,8 +258,8 @@ describe('the victory beat (bug: a win ended the run the same frame)', () => {
     ]);
     clickCell(r, 8, 4);
     expect(r.g.gameState).toBe('won');
-    expect(r.sounds).toHaveBeenCalledWith('success', undefined);
-    expect(r.sounds).not.toHaveBeenCalledWith('win');
+    expect(r.sounds).toHaveBeenCalledWith(SFX.clear, undefined);
+    expect(r.sounds).not.toHaveBeenCalledWith(SFX.fanfare);
 
     seconds(r, VICTORY_BEAT - 0.15);
     expect(r.game.isGameOver()).toBe(false);
@@ -271,8 +272,10 @@ describe('the victory beat (bug: a win ended the run the same frame)', () => {
     expect(r.game.isGameOver()).toBe(true);
     expect(addCoins(r)).toHaveBeenCalledTimes(1);
     // A clear ends on the fanfare and reports completed, never a death.
-    expect(r.sounds).toHaveBeenCalledWith('win');
-    expect(r.sounds).not.toHaveBeenCalledWith('game_over');
+    expect(r.sounds).toHaveBeenCalledWith(SFX.fanfare);
+    expect(r.sounds).not.toHaveBeenCalledWith(SFX.over);
+    // Only this cabinet's own recipes, never the shared generic sounds.
+    expect(r.h.services.audio.playSound).not.toHaveBeenCalled();
     const trackEnd = r.h.services.analytics
       .trackGameEnd as unknown as jest.Mock;
     expect(trackEnd.mock.calls[0][3]).toBe('completed');
@@ -290,7 +293,7 @@ describe('the victory beat (bug: a win ended the run the same frame)', () => {
     const mine = hiddenMine(r.g.board)!;
     clickCell(r, mine.row, mine.col);
     seconds(r, DEATH_BEAT + 0.1);
-    expect(r.sounds).toHaveBeenLastCalledWith('game_over');
+    expect(r.sounds).toHaveBeenLastCalledWith(SFX.over);
     const trackEnd = r.h.services.analytics
       .trackGameEnd as unknown as jest.Mock;
     expect(trackEnd.mock.calls[1][3]).toBe('died');
@@ -409,7 +412,7 @@ describe('the death beat', () => {
       .flat()
       .filter(c => c.mine && !c.flagged).length;
     expect(seen.size).toBe(unflagged - 1);
-    const booms = r.sounds.mock.calls.filter(c => c[0] === 'explosion');
+    const booms = r.sounds.mock.calls.filter(c => c[0] === SFX.boom);
     expect(booms.length).toBeGreaterThan(0);
     expect(booms.length).toBeLessThanOrEqual(EXPLOSION_BUDGET);
     expect(timeout).not.toHaveBeenCalled();
@@ -430,6 +433,53 @@ describe('the death beat', () => {
     expect(r.g.board.cells[0][2].flagged).toBe(true);
     expect(Number.isFinite(r.g.fx[0][2].detonateT)).toBe(false);
     expect(Number.isFinite(r.g.fx[2][2].detonateT)).toBe(true);
+  });
+});
+
+// ------------------------------------------- starting and leaving early ----
+
+describe('a run started, ended early or abandoned', () => {
+  it('ignores a key or button still held from the Start button', () => {
+    for (const held of ['Enter', 'Space', 'mouse'] as const) {
+      const r = rig();
+      r.game.restart();
+      const p = centre(r, 4, 4);
+      r.input.mouse = { ...p };
+      if (held === 'mouse') r.input.buttons.add(0);
+      else r.input.keys.add(held);
+      seconds(r, 0.5);
+      r.input.buttons.clear();
+      r.input.keys.clear();
+      step(r.h, 2);
+      expect(r.g.gameState).toBe('ready');
+      expect(r.g.cursor.visible).toBe(false);
+      expect(r.g.hudView().readyCard).toBe(1);
+      // The next, fresh press is a real one.
+      clickCell(r, 4, 4);
+      expect(r.g.gameState).toBe('playing');
+    }
+  });
+
+  it('End run mid-field still reports the tiles opened', () => {
+    const r = rig({ seed: 11 });
+    clickCell(r, 4, 4);
+    const opened = r.g.board.safeOpened;
+    r.game.finishRun();
+    expect(r.game.getScore()).toMatchObject({
+      cells_cleared: opened,
+      games_won: 0,
+      fast_win: 0,
+      score: opened * 10,
+    });
+    expect(r.sounds).toHaveBeenLastCalledWith(SFX.over);
+  });
+
+  it('leaving the cabinet mid-field plays no sting', () => {
+    const r = rig({ seed: 11 });
+    clickCell(r, 4, 4);
+    r.sounds.mockClear();
+    r.game.destroy();
+    expect(r.sounds).not.toHaveBeenCalled();
   });
 });
 
@@ -729,6 +779,37 @@ describe('layout (bug: medium and hard ran into the footer)', () => {
       expect(L.hintY).toBeLessThanOrEqual(CANVAS_H - 4);
     });
   }
+
+  it('the phone arrangement fits every field, with keys a finger can hit', () => {
+    for (const d of DIFFICULTY_ORDER) {
+      const spec = DIFFICULTIES[d];
+      const L = computeLayout(spec.cols, spec.rows, CANVAS_W, CANVAS_H, true);
+      for (const r of [L.board, L.well, L.header, L.housing, L.footer]) {
+        expect(inside(r, canvas)).toBe(true);
+      }
+      expect(intersects(L.housing, L.footer)).toBe(false);
+      expect(inside(L.minesReadout, L.header)).toBe(true);
+      expect(inside(L.timeReadout, L.header)).toBe(true);
+      const controls = [
+        L.keys.easy,
+        L.keys.medium,
+        L.keys.hard,
+        L.flagSwitch,
+        L.best,
+      ];
+      controls.forEach((r, i) => {
+        expect(inside(r, L.footer)).toBe(true);
+        expect(r.h).toBeGreaterThanOrEqual(56);
+        for (const other of controls.slice(i + 1)) {
+          expect(intersects(r, other)).toBe(false);
+        }
+      });
+      // No field gets smaller tiles than it had, and easy gets bigger ones.
+      const wide = computeLayout(spec.cols, spec.rows);
+      expect(L.cell).toBeGreaterThanOrEqual(wide.cell);
+      if (d === 'easy') expect(L.cell).toBeGreaterThan(wide.cell);
+    }
+  });
 
   it('hard is 20x14 at 32px, with the housing clear of the canvas top', () => {
     const L = computeLayout(20, 14);
