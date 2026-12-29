@@ -26,6 +26,8 @@ const ENTRY_PREFIX = 'hacktivate-sync-op-v2:';
 const LEGACY_KEY = 'hacktivate-supabase-sync-outbox-v1';
 /** A run another tab is still finishing is left to that tab for this long. */
 const DRAFT_GRACE_MS = 10_000;
+/** A run for a game the account does not own is kept this long for its unlock. */
+const UNLOCK_WAIT_MS = 24 * 60 * 60 * 1000;
 
 export type OutboxOperation =
   | {
@@ -97,7 +99,8 @@ export type StoredOutboxOperation = OutboxOperation & {
 export type Delivery =
   | { status: 'sent'; result: unknown }
   | { status: 'refused'; error: TrustedProgressionRequestError }
-  | { status: 'waiting' };
+  /** `held`: the server answered, and says why it cannot take the run yet. */
+  | { status: 'waiting'; held?: string };
 
 export interface SyncOutboxDiagnostics {
   pendingCount: number;
@@ -132,6 +135,12 @@ const isUnlock = (kind: OutboxOperation['kind']): boolean =>
 /** Nothing the player would miss: a failure here must not hold up a reward. */
 const isMinor = (kind: OutboxOperation['kind']): boolean =>
   kind === 'profile-sync' || kind === 'trusted-challenge-sync';
+
+/** A run for a game the server does not have as unlocked. */
+const isNotUnlocked = (kind: OutboxOperation['kind'], error: unknown): boolean =>
+  kind === 'trusted-session-record' &&
+  error instanceof TrustedProgressionRequestError &&
+  error.code === 'not_unlocked';
 
 /** The answers that mean "never". A run is only given up when it is invalid. */
 const isRefusal = (kind: OutboxOperation['kind'], error: unknown): boolean =>
@@ -534,6 +543,7 @@ export class SupabaseSyncOutbox {
     let processed = 0;
     let runFailed = false;
     const tried = new Set<string>();
+    const awaitingUnlock = new Set<string>();
     const next = () =>
       this.readAll(owner).find(
         entry =>
@@ -555,8 +565,24 @@ export class SupabaseSyncOutbox {
         if (!this.tell(entry.id, { status: 'sent', result }) && shown()) {
           this.reportReplay(entry, result, callbacks);
         }
+        // Runs played before this unlock arrived can be taken now.
+        if (entry.kind === 'trusted-game-unlock') {
+          awaitingUnlock.forEach(id => tried.delete(id));
+          awaitingUnlock.clear();
+        }
       } catch (error) {
-        if (isRefusal(entry.kind, error)) {
+        const notUnlocked = isNotUnlocked(entry.kind, error);
+        // Its unlock may be queued behind it, so it blocks nothing.
+        if (notUnlocked && Date.now() - Date.parse(entry.createdAt) < UNLOCK_WAIT_MS) {
+          this.markFailure(entry, error);
+          this.tell(entry.id, {
+            status: 'waiting',
+            held: (error as TrustedProgressionRequestError).message,
+          });
+          awaitingUnlock.add(entry.id);
+          continue;
+        }
+        if (notUnlocked || isRefusal(entry.kind, error)) {
           const refusal = error as TrustedProgressionRequestError;
           console.warn('Discarding permanently rejected Supabase sync operation:', error);
           this.remove(owner, entry.id);

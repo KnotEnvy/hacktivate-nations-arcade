@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { getChallengeTemplate } from '@/lib/challenges';
 import { DEFAULT_UNLOCKED_GAME_IDS } from '@/lib/unlocks';
 import { setSaveOwner } from '@/games/shared/save/GameSave';
 import { onSlotSaved } from '@/games/shared/save/saveSlot';
-import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
+import { loadDailyChallenges, showDailyChallenges } from '@/services/dailyChallengeSync';
 import {
   EMPTY_SAVE_STATUS,
   GameSaveSync,
@@ -137,7 +137,6 @@ export function useArcadeSupabaseSync({
   );
   const saveUnlockStateRef = useRef(saveUnlockState);
   const syncTimeoutRef = useRef<number | null>(null);
-  const challengeSyncTimeoutRef = useRef<number | null>(null);
   const flushesRef = useRef(0);
   const isHydratingRef = useRef(false);
   const hasHydratedRef = useRef(false);
@@ -562,46 +561,6 @@ export function useArcadeSupabaseSync({
     };
   }, [flushPendingSyncs, isAccountHydrating, session?.access_token, supabaseService]);
 
-  useEffect(() => {
-    if (!supabaseService || !session) return;
-    const accessToken = session.access_token;
-    if (!accessToken) {
-      console.warn('Supabase challenge sync skipped: missing access token.');
-      return;
-    }
-
-    const unsubscribe = challengeService.onChallengesChanged(next => {
-      if (isHydratingRef.current) return;
-      if (challengeSyncTimeoutRef.current) {
-        clearTimeout(challengeSyncTimeoutRef.current);
-      }
-      challengeSyncTimeoutRef.current = window.setTimeout(() => {
-        const payload = next.map(challenge => ({
-          challengeId: challenge.id,
-          progress: challenge.progress,
-          completed: challenge.completed,
-        }));
-        void supabaseService
-          .syncChallengesTrusted(payload, { accessToken })
-          .catch(error => {
-            console.warn('Supabase challenge sync failed:', error);
-            queueSyncOperation({
-              kind: 'trusted-challenge-sync',
-              payload,
-            });
-          });
-      }, 500);
-    });
-
-    return () => {
-      unsubscribe();
-      if (challengeSyncTimeoutRef.current) {
-        clearTimeout(challengeSyncTimeoutRef.current);
-        challengeSyncTimeoutRef.current = null;
-      }
-    };
-  }, [challengeService, queueSyncOperation, session, supabaseService]);
-
   // Only a service that never loaded is worth loading again.
   const serviceAttempt = supabaseService ? 0 : hydrateAttempt;
   useEffect(() => {
@@ -697,7 +656,7 @@ export function useArcadeSupabaseSync({
           supabaseService.fetchPlayerState(userId, { accessToken }),
           supabaseService.fetchWallet(userId, { accessToken }),
           supabaseService.fetchAchievements(userId, { accessToken }),
-          supabaseService.fetchChallenges(userId, { accessToken }),
+          loadDailyChallenges(supabaseService, userId, accessToken),
         ]);
 
         if (!active) return;
@@ -773,6 +732,7 @@ export function useArcadeSupabaseSync({
           if (balancesRef.current === balancesBefore) {
             saveUnlockState(tiers, games, { sync: false });
           }
+          challengeService.setPlayer(userId, games);
         }
 
         // A run or purchase confirmed while this loaded has the newer figure.
@@ -795,49 +755,16 @@ export function useArcadeSupabaseSync({
           achievementService.setUnlockedAchievements([]);
         }
 
-        if (challengeRows.length > 0) {
-          const mapped = challengeRows.map(row => ({
-            id: row.challenge_id,
-            title: row.title,
-            description: row.description,
-            type: row.type,
-            gameId: row.game_id ?? undefined,
-            target: row.target,
-            progress: row.progress,
-            reward: row.reward,
-            completed: !!row.completed_at || row.progress >= row.target,
-            expiresAt: new Date(row.expires_at),
-            requirement: getChallengeTemplate(row.challenge_id)?.requirement,
-          }));
-          challengeService.setChallenges(mapped);
-          // The account's lifetime count includes today's; an account from
-          // before the server counted it only has today's rows.
-          nextStats = {
-            ...nextStats,
-            challengesCompleted: Math.max(
-              nextStats.challengesCompleted,
-              mapped.filter(challenge => challenge.completed).length
-            ),
-          };
-        } else {
-          removeDevice('hacktivate-challenges');
-          challengeService.init();
-          const localChallenges = challengeService.getChallenges();
-          if (localChallenges.length > 0) {
-            // A refusal here (a wrong device clock) must not stop the
-            // rest of the account from loading.
-            await supabaseService
-              .syncChallengesTrusted(
-                localChallenges.map(challenge => ({
-                  challengeId: challenge.id,
-                  progress: challenge.progress,
-                  completed: challenge.completed,
-                })),
-                { accessToken }
-              )
-              .catch(error => console.warn('Supabase challenge sync failed:', error));
-          }
-        }
+        const daily = showDailyChallenges(challengeService, challengeRows);
+        // The account's lifetime count includes today's; an account from
+        // before the server counted it only has today's rows.
+        nextStats = {
+          ...nextStats,
+          challengesCompleted: Math.max(
+            nextStats.challengesCompleted,
+            daily.filter(challenge => challenge.completed).length
+          ),
+        };
 
         userService.setProfile(nextProfile);
         userService.setStats(nextStats);

@@ -6,7 +6,7 @@
 
 1. Confirm which project you are connected to, get the owner's approval, and verify a database backup.
 2. Try the change on a disposable project first.
-3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005` and `006` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them.
+3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006` and `007` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them.
 4. Run the permission check below.
 
 `005` (rewards, XP, unlock fix) keeps all data and is safe to run again. Run it again after any rerun of `003` or `004`, which restore older functions.
@@ -39,6 +39,10 @@ notify pgrst, 'reload schema';
 commit;
 ```
 
+### Daily challenges and score labels (`007`)
+
+`007` keeps all data, is safe to run again, and may be applied before or after the code. It adds `leaderboard_scores.arrival` (`live` for a score sent as the run ended, `late` for one from the offline queue, empty for older rows) and two server-only functions: `assign_daily_challenges`, which locks the account so two first logins store one set, and `commit_arcade_session_checked`, which labels a run's scores. Without it the app works the same, except that new scores are not labelled. It needs `005`. No score is hidden either way.
+
 ### When a part is missing
 
 If the database lacks something the code needs, the server log says `[progression] ACTION NEEDED` and names the migration. Nothing is dropped: runs stay queued in the player's browser, or their bonus rewards are held. To see who is owed:
@@ -64,7 +68,7 @@ from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prosecdef order by 1;
 ```
 
-Expect ten rows: `apply_trusted_unlock_purchase`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score`. Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
+Expect twelve rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (ten before `007`). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
 
 ## Deploying
 

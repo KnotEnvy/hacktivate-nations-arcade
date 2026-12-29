@@ -94,6 +94,8 @@ export interface TrustedGameSessionInput extends LeaderboardScoreInput {
   timePlayedMs: number;
   metrics?: TrustedSessionMetrics;
   clientMutationId?: string;
+  /** When the run ended, by this browser's clock: tells how long it queued. */
+  finishedAt?: number;
 }
 
 /** One stored cloud save. The last two are absent before migration 006. */
@@ -120,6 +122,8 @@ export interface TrustedWalletMutationResult {
   bonusCoins?: number;
   /** The database cannot pay some of this run yet; the server kept a record. */
   rewardsHeld?: boolean;
+  /** Played on an earlier day: paid, but counted toward no daily challenge. */
+  challengesClosed?: boolean;
   challenges?: Array<{ challengeId: string; progress: number; completed: boolean }>;
   challengeRewards?: Array<{ challengeId: string; title: string; reward: number }>;
   diagnostics?: {
@@ -537,9 +541,20 @@ export class SupabaseArcadeService {
         timePlayedMs: Math.min(input.timePlayedMs, MAX_TRUSTED_TIME_PLAYED_MS),
         metrics: input.metrics ?? {},
         clientMutationId: input.clientMutationId,
+        // Both times are this browser's, so a wrong clock does not matter.
+        queuedMs:
+          input.finishedAt === undefined ? undefined : Math.max(0, Date.now() - input.finishedAt),
       },
       options
     );
+  }
+
+  /** Today's tasks; the server chooses them on the day's first request. */
+  async fetchDailyChallenges(options?: SupabaseRequestOptions) {
+    return this.postTrustedProgression<{
+      day: string;
+      challenges: Database['public']['Tables']['challenge_assignments']['Row'][];
+    }>({ action: 'daily-challenges' }, options);
   }
 
   async claimAchievements(

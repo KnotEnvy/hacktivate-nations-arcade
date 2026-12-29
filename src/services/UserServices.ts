@@ -1,5 +1,7 @@
 import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
 // ===== src/services/UserService.ts =====
+import { ECONOMY } from '@/lib/constants';
+
 export interface UserProfile {
   username: string;
   level: number;
@@ -26,6 +28,8 @@ export interface UserStats {
 
 export const MAX_LEVEL = 35;
 const WARRIOR_XP_STEP = 250000;
+/** Keeps an average player at about the pace the old score-based XP gave. */
+const XP_PER_ACTIVE_MINUTE = 240;
 
 export interface PerkModifiers {
   coinMultiplier: number;
@@ -283,10 +287,17 @@ export class UserService {
     return WARRIOR_XP_TABLE[clampedLevel] ?? WARRIOR_XP_TABLE[MAX_LEVEL];
   }
 
-  /** XP one finished run is worth. The server and the browser both use this. */
-  public static experienceForRun(score: number, coins: number, level: number): number {
-    const base = Math.floor(Math.max(0, score) / 10) + Math.max(0, coins);
-    return Math.floor(base * UserService.getPerkModifiersForLevel(level).xpMultiplier);
+  /**
+   * XP one finished run is worth: the coins it earned plus the minutes spent
+   * playing. Game scores are not used, as their scales differ a hundredfold.
+   * The server and the browser both use this.
+   */
+  public static experienceForRun(coins: number, timePlayedMs: number, level: number): number {
+    const earned = Math.max(0, coins);
+    const minutes = Math.min(Math.max(0, timePlayedMs), ECONOMY.MAX_RUN_TIME_MS) / 60_000;
+    // The time part never passes twice the coins, so idling earns nothing.
+    const time = Math.min(Math.floor(XP_PER_ACTIVE_MINUTE * minutes), 2 * earned);
+    return Math.floor((earned + time) * UserService.getPerkModifiersForLevel(level).xpMultiplier);
   }
 
   /** Add XP to a level and XP total. Neither ever goes down. */
