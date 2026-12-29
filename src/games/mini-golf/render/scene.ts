@@ -1,5 +1,7 @@
 // Everything that moves: water, slope arrows, mechanisms, cup, ball and aim.
 
+import { MARK_COLORS } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   type JumpForecast,
   BALL_R,
@@ -26,6 +28,27 @@ const disc = (ctx: Ctx, x: number, y: number, r: number, fill: string) => {
   ctx.arc(x, y, r, 0, TAU);
   ctx.fill();
 };
+
+/** High contrast: rings every pond, since the ball cannot be hit out of one. */
+export function drawHazardEdges(ctx: Ctx, hole: Hole): void {
+  if (!getPlayerSettings().highContrast) return;
+  ctx.save();
+  greensPath(ctx, hole);
+  ctx.clip();
+  for (const patch of hole.patches ?? []) {
+    if (patch.kind !== 'water') continue;
+    traceSoft(ctx, patch.poly);
+    ctx.setLineDash([]);
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#000000';
+    ctx.stroke();
+    ctx.setLineDash([10, 6]);
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = MARK_COLORS.danger;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 export function drawWater(ctx: Ctx, hole: Hole, t: number): void {
   for (const patch of hole.patches ?? []) {
@@ -179,11 +202,13 @@ export function drawBumpers(ctx: Ctx, hole: Hole, theme: Theme, flash: readonly 
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
     const hot = Math.max(0, flash[i] ?? 0);
-    const r = b.r * (1 + hot * 0.22);
+    const { reducedMotion, flashes } = getPlayerSettings();
+    // A struck bumper swells; with Reduce motion it lights instead, if it may.
+    const r = b.r * (1 + (reducedMotion ? 0 : hot * 0.22));
     disc(ctx, b.x + 5, b.y + 8, r, 'rgba(20,10,0,0.28)');
     disc(ctx, b.x, b.y + 2, r, theme.railDark);
     disc(ctx, b.x, b.y - 2, r - 1, b.kick ? theme.accent : theme.rail);
-    disc(ctx, b.x, b.y - 3, r * 0.64, hot > 0 ? '#fff7d1' : '#fdf6e6');
+    disc(ctx, b.x, b.y - 3, r * 0.64, hot > 0 && flashes ? '#fff7d1' : '#fdf6e6');
     disc(ctx, b.x, b.y - 3, r * 0.36, b.kick ? theme.accent : theme.railDark);
     disc(ctx, b.x - r * 0.32, b.y - r * 0.4 - 2, r * 0.14, 'rgba(255,255,255,0.85)');
   }
