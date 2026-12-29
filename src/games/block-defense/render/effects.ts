@@ -35,6 +35,8 @@ interface Float {
   color: string;
   size: number;
   cog: boolean;
+  /** Cogs picked up here, so neighbours can add to one number. */
+  cogs?: number;
 }
 
 const MAX_RINGS = 40;
@@ -110,6 +112,26 @@ export class Effects {
     });
   }
 
+  /** A crowd falling in one spot reads as one rising total, not a smudge. */
+  private pickup(x: number, y: number, amount: number, size: number): void {
+    const near = this.floats.find(
+      f =>
+        f.cogs !== undefined &&
+        f.t < 0.35 &&
+        Math.abs(f.x - x) < CELL &&
+        Math.abs(f.y - Math.max(BOARD.y + 36, y)) < CELL * 0.75
+    );
+    if (near) {
+      near.cogs = (near.cogs ?? 0) + amount;
+      near.value = `+${near.cogs}`;
+      near.size = Math.max(near.size, size);
+      near.t = 0.08;
+      return;
+    }
+    this.float(x, y, `+${amount}`, C.brass, size);
+    this.floats[this.floats.length - 1].cogs = amount;
+  }
+
   private line(
     points: number[],
     color: string,
@@ -169,9 +191,7 @@ export class Effects {
           this.ringAt(x, y, 70, C.brass, 0.6, 6);
           this.shake.add(0.8);
         }
-        if (e.reward > 0) {
-          this.float(x, y - 14, `+${e.reward}`, C.brass, def.boss ? 24 : 17);
-        }
+        if (e.reward > 0) this.pickup(x, y - 14, e.reward, def.boss ? 24 : 17);
         break;
       }
       case 'leak':

@@ -66,9 +66,7 @@ export interface Anchor {
  */
 export function infoCard(ctx: Ctx, info: Info, anchor: Anchor): void {
   ctx.font = font.sans(18, 600);
-  const lines = info.lines.flatMap(line =>
-    wrap(ctx, line, CARD_W - 32, 18)
-  );
+  const lines = info.lines.flatMap(line => wrap(ctx, line, CARD_W - 32, 18));
   const h = 46 + lines.length * 23;
   const clamp = (v: number, max: number) => Math.max(8, Math.min(max, v));
   const beside = anchor.x >= SIDE.x - 4 && anchor.y < FOOT.y - 4;

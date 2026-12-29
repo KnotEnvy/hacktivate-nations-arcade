@@ -43,13 +43,7 @@ export type EnemyKind =
   | 'dragon'
   | 'clockmaker';
 
-export type Crest =
-  | 'gears'
-  | 'tacks'
-  | 'bell'
-  | 'lookout'
-  | 'mint'
-  | 'varnish';
+export type Crest = 'gears' | 'tacks' | 'bell' | 'lookout' | 'mint' | 'varnish';
 
 export type Terrain =
   | 'paper'

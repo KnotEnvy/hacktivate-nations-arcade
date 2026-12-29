@@ -125,7 +125,13 @@ export function stamp(
   x: number,
   y: number
 ): void {
-  ctx.drawImage(layer.canvas, x - layer.w / 2, y - layer.h / 2, layer.w, layer.h);
+  ctx.drawImage(
+    layer.canvas,
+    x - layer.w / 2,
+    y - layer.h / 2,
+    layer.w,
+    layer.h
+  );
 }
 
 export function disc(

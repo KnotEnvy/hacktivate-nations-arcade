@@ -43,7 +43,12 @@ type Ctx = CanvasRenderingContext2D;
 export interface BoardView {
   time: number;
   /** A block being aimed, with whether it may be laid there. */
-  ghost: { cells: number[]; paint: Parameters<typeof blockSquare>[3]; ok: boolean; field: Int16Array | null } | null;
+  ghost: {
+    cells: number[];
+    paint: Parameters<typeof blockSquare>[3];
+    ok: boolean;
+    field: Int16Array | null;
+  } | null;
   selected: number | null;
   /** Reach to show around the selected square, in squares. */
   range: number | null;
@@ -272,8 +277,14 @@ export class BoardArt {
       ctx.lineWidth = 2;
       ctx.beginPath();
       for (const s of [-0.45, 0.45]) {
-        ctx.moveTo(x - e.dx * (r + 4) - e.dy * s * r, y - e.dy * (r + 4) + e.dx * s * r);
-        ctx.lineTo(x - e.dx * (r + 14) - e.dy * s * r, y - e.dy * (r + 14) + e.dx * s * r);
+        ctx.moveTo(
+          x - e.dx * (r + 4) - e.dy * s * r,
+          y - e.dy * (r + 4) + e.dx * s * r
+        );
+        ctx.lineTo(
+          x - e.dx * (r + 14) - e.dy * s * r,
+          y - e.dy * (r + 14) + e.dx * s * r
+        );
       }
       ctx.stroke();
     }
@@ -305,7 +316,16 @@ export class BoardArt {
     for (const cell of cells) {
       const x = cellX(colOf(cell));
       const y = cellY(rowOf(cell)) - LIFT;
-      frame(ctx, x + 2, y + 2, CELL - 4, CELL - 4, 5, ok ? '#ffffff' : C.bad, 3);
+      frame(
+        ctx,
+        x + 2,
+        y + 2,
+        CELL - 4,
+        CELL - 4,
+        5,
+        ok ? '#ffffff' : C.bad,
+        3
+      );
       if (!ok) icon(ctx, 'cross', x + CELL / 2, y + CELL / 2, 13, C.bad);
     }
   }

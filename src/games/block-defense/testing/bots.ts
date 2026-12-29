@@ -365,8 +365,7 @@ function power(
       break;
     case 'glue': {
       // Support is worth a share of the damage it helps along.
-      const help =
-        (stats.slow ?? 0) * 0.55 + (stats.freezeEvery ? 0.12 : 0);
+      const help = (stats.slow ?? 0) * 0.55 + (stats.freezeEvery ? 0.12 : 0);
       value =
         ((stats.dot ?? 0) + backing * help * (1 + mix.sprint)) *
         (1 - mix.flying);

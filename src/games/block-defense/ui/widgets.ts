@@ -64,7 +64,8 @@ export function spatialNext(
     const along =
       dir === 'left' ? -dx : dir === 'right' ? dx : dir === 'up' ? -dy : dy;
     if (along <= 4) continue;
-    const across = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
+    const across =
+      dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
     const s = along + across * 2.2;
     if (s < score) {
       score = s;
@@ -128,7 +129,8 @@ export function button(
       const lift = hot ? 1 : 0;
       box(ctx, x, y + 3, w, h - 3, 7, t.edge);
       box(ctx, x, y - lift, w, h - 3, 7, hot || active ? t.light : t.face);
-      if (active) frame(ctx, x + 1, y + 1 - lift, w - 2, h - 5, 6, C.brass, 2.5);
+      if (active)
+        frame(ctx, x + 1, y + 1 - lift, w - 2, h - 5, 6, C.brass, 2.5);
       ctx.globalAlpha = off ? 0.45 : 1;
       const mid = y + (h - 3) / 2 - lift;
       const color = C.cream;

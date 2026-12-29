@@ -482,15 +482,9 @@ export const towerAt = (world: World, cell: number): Tower | undefined =>
 export const towerUnlocked = (world: World, kind: TowerKind): boolean =>
   world.reach + 1 >= TOWERS[kind].from;
 
-export function towerCost(
-  world: World,
-  kind: TowerKind,
-  cell: number
-): number {
+export function towerCost(world: World, kind: TowerKind, cell: number): number {
   const base = TOWERS[kind].cost;
-  return world.blocks[cell]?.paint === 'pine'
-    ? Math.round(base * 0.75)
-    : base;
+  return world.blocks[cell]?.paint === 'pine' ? Math.round(base * 0.75) : base;
 }
 
 export function buildTower(

@@ -18,11 +18,7 @@ import {
   wrap,
 } from '../render/kit';
 import type { Campaign } from '../sim/campaign';
-import {
-  bestStars,
-  freeStars,
-  totalStars,
-} from '../sim/save';
+import { bestStars, freeStars, totalStars } from '../sim/save';
 import type { Difficulty } from '../sim/types';
 import { DIFFICULTIES } from '../sim/world';
 import { miniPiece, panel } from './common';
@@ -112,9 +108,20 @@ export function miniMap(
       if (!color) continue;
       ctx.fillStyle = color;
       if (line[c] === 'h') {
-        disc(ctx, x + (c + 0.5) * square, y + (r + 0.5) * square, square * 0.3, color);
+        disc(
+          ctx,
+          x + (c + 0.5) * square,
+          y + (r + 0.5) * square,
+          square * 0.3,
+          color
+        );
       } else {
-        ctx.fillRect(x + c * square + 0.5, y + r * square + 0.5, square - 1, square - 1);
+        ctx.fillRect(
+          x + c * square + 0.5,
+          y + r * square + 0.5,
+          square - 1,
+          square - 1
+        );
       }
     }
   });
@@ -158,7 +165,15 @@ function card(env: TableEnv, sheet: number): Widget {
     draw(ctx, hot) {
       const chosen = state.sheet === sheet;
       box(ctx, x + 3, y + 4, 148, 118, 9, 'rgba(0,0,0,0.35)');
-      box(ctx, x, y, 148, 118, 9, chosen ? '#7a5537' : hot ? '#5c4230' : C.panel);
+      box(
+        ctx,
+        x,
+        y,
+        148,
+        118,
+        9,
+        chosen ? '#7a5537' : hot ? '#5c4230' : C.panel
+      );
       if (chosen) frame(ctx, x + 1.5, y + 1.5, 145, 115, 8, C.brass, 3);
       ctx.globalAlpha = open ? 1 : 0.35;
       miniMap(ctx, sheet, x + 32, y + 8, 6);
@@ -266,7 +281,15 @@ function detail(env: TableEnv): Widget[] {
       },
       draw(ctx, hot) {
         const chosen = state.difficulty === i;
-        box(ctx, 608, y, 164, 42, 7, chosen ? '#7a5537' : hot ? '#5c4230' : '#2f1e12');
+        box(
+          ctx,
+          608,
+          y,
+          164,
+          42,
+          7,
+          chosen ? '#7a5537' : hot ? '#5c4230' : '#2f1e12'
+        );
         if (chosen) frame(ctx, 609, y + 1, 162, 40, 6, C.brass, 2.5);
         text(ctx, d.name, 618, y + 22, { size: 17, max: 96 });
         stars(ctx, 744, y + 21, 6, row[i]);
@@ -339,21 +362,19 @@ export function tableWidgets(env: TableEnv): Widget[] {
       });
     }),
     button('help', 508, 14, 46, 42, { icon: 'help', press: env.help }),
-    button('shop', 564, 14, 222, 42, {
-      label: `Blueprints  (${freeStars(campaign.save)} free)`,
-      size: 18,
-      press: env.openShop,
-      info: {
-        title: 'Blueprint drawer',
-        lines: ['Spend stars on new tower finishes, crests and tools.'],
-      },
-    }),
+    shopButton(env, freeStars(campaign.save)),
     ...MAPS.map((_, i) => card(env, i)),
     ...detail(env),
   ];
 }
 
-function blueprintArt(env: TableEnv, ctx: Ctx, index: number, x: number, y: number) {
+function blueprintArt(
+  env: TableEnv,
+  ctx: Ctx,
+  index: number,
+  x: number,
+  y: number
+) {
   const def = BLUEPRINTS[index];
   if (def.tower) {
     env.art.towers.portrait(ctx, def.tower, 3, 'b', x, y, 0.95);
@@ -372,6 +393,25 @@ function blueprintArt(env: TableEnv, ctx: Ctx, index: number, x: number, y: numb
   } else {
     cog(ctx, x, y, 17);
   }
+}
+
+/** The door to the drawer, showing the stars there are to spend in it. */
+function shopButton(env: TableEnv, stars: number): Widget {
+  const widget = button('shop', 564, 14, 222, 42, {
+    press: env.openShop,
+    info: {
+      title: 'Blueprint drawer',
+      lines: ['Spend stars on new tower finishes, crests and tools.'],
+    },
+  });
+  const base = widget.draw;
+  widget.draw = (ctx, hot) => {
+    base(ctx, hot);
+    text(ctx, 'Blueprints', 650, 34, { size: 19, align: 'center' });
+    star(ctx, 722, 33, 10, C.brass, C.ink);
+    text(ctx, `${stars}`, 737, 34, { size: 19, weight: 800 });
+  };
+  return widget;
 }
 
 export function shopWidgets(env: TableEnv): Widget[] {
@@ -425,7 +465,8 @@ export function shopWidgets(env: TableEnv): Widget[] {
       },
     });
   });
-  const chosen = BLUEPRINTS.find(b => b.id === state.blueprint) ?? BLUEPRINTS[0];
+  const chosen =
+    BLUEPRINTS.find(b => b.id === state.blueprint) ?? BLUEPRINTS[0];
   const has = owned.includes(chosen.id);
   widgets.push(
     passive('detail', 14, 392, 772, 130, ctx => {

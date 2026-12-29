@@ -119,7 +119,9 @@ export function* pilot(
       if (!tower) return false;
       yield* clickCell(tower.cell);
       if (towerAt(world, tower.cell)) {
-        yield* tapKey(tower.level === 2 && buy.branch === 'b' ? 'KeyI' : 'KeyU');
+        yield* tapKey(
+          tower.level === 2 && buy.branch === 'b' ? 'KeyI' : 'KeyU'
+        );
       }
     }
     yield* tapKey('KeyX');

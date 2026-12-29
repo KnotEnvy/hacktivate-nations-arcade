@@ -89,15 +89,7 @@ function head(
         }
         break;
       }
-      box(
-        ctx,
-        11,
-        -10 * big,
-        11 * big,
-        20 * big,
-        3,
-        a ? '#5d6671' : '#c2563f'
-      );
+      box(ctx, 11, -10 * big, 11 * big, 20 * big, 3, a ? '#5d6671' : '#c2563f');
       ctx.fillStyle = 'rgba(255,255,255,0.3)';
       ctx.fillRect(12, -10 * big + 1.5, 11 * big - 3, 3);
       ctx.fillStyle = 'rgba(0,0,0,0.25)';

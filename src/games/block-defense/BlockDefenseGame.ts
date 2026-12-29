@@ -31,7 +31,12 @@ import { woodGrain } from './render/paper';
 import { distanceLeft } from './sim/battle';
 import { Campaign, type SheetResult } from './sim/campaign';
 import { effectiveStats } from './sim/effective';
-import { openMaps, parseSave, lifetimeMetrics, type SaveData } from './sim/save';
+import {
+  openMaps,
+  parseSave,
+  lifetimeMetrics,
+  type SaveData,
+} from './sim/save';
 import {
   COLS,
   ROWS,
@@ -484,9 +489,7 @@ export class BlockDefenseGame extends BaseGame {
   private onSheet(x: number, y: number): [number, number] | null {
     const col = Math.floor((x - BOARD.x) / CELL);
     const row = Math.floor((y - BOARD.y) / CELL);
-    return col >= 0 && col < COLS && row >= 0 && row < ROWS
-      ? [col, row]
-      : null;
+    return col >= 0 && col < COLS && row >= 0 && row < ROWS ? [col, row] : null;
   }
 
   private read(dt: number): void {
@@ -501,7 +504,8 @@ export class BlockDefenseGame extends BaseGame {
     const at = tracker.pointerPosition();
     this.touch = tracker.isTouch();
     const moved =
-      Math.abs(at.x - this.pointer.x) > 1 || Math.abs(at.y - this.pointer.y) > 1;
+      Math.abs(at.x - this.pointer.x) > 1 ||
+      Math.abs(at.y - this.pointer.y) > 1;
     this.pointer = at;
     if (moved || tracker.pointerJustPressed()) this.keyboard = false;
 
@@ -532,7 +536,9 @@ export class BlockDefenseGame extends BaseGame {
   private readPointer(dt: number, moved: boolean): void {
     const { tracker, battle } = this;
     const at = this.pointer;
-    const under = this.keyboard ? undefined : widgetAt(this.widgets, at.x, at.y);
+    const under = this.keyboard
+      ? undefined
+      : widgetAt(this.widgets, at.x, at.y);
     const cell =
       battle && this.screen === 'battle' && !this.helpOpen
         ? this.onSheet(at.x, at.y)
@@ -583,7 +589,13 @@ export class BlockDefenseGame extends BaseGame {
         }
       } else if (!this.touch && sheet && moved) {
         battle.aimAt(...sheet);
-      } else if (this.touch && sheet && tracker.pointerDown() && !this.drag && moved) {
+      } else if (
+        this.touch &&
+        sheet &&
+        tracker.pointerDown() &&
+        !this.drag &&
+        moved
+      ) {
         battle.aimAt(...sheet);
       }
     }
@@ -653,7 +665,8 @@ export class BlockDefenseGame extends BaseGame {
     if (battle.world.pending) {
       if (arrow) this.moveFocus(ARROWS[arrow]);
       if (!this.focus?.startsWith('crest') && arrow) this.focus = 'crest0';
-      if (tracker.justPressed('Digit1')) battle.crest(battle.world.pending.offers[0]);
+      if (tracker.justPressed('Digit1'))
+        battle.crest(battle.world.pending.offers[0]);
       else if (tracker.justPressed('Digit2')) {
         battle.crest(battle.world.pending.offers[1]);
       } else if (confirm) {
@@ -882,9 +895,12 @@ export class BlockDefenseGame extends BaseGame {
   }
 
   /** The first sheet teaches by pointing at the next thing to do. */
-  private coach(battle: Battle): { say: string; x: number; y: number; up: boolean } | null {
+  private coach(
+    battle: Battle
+  ): { say: string; x: number; y: number; up: boolean } | null {
     const world = battle.world;
-    if (this.campaign.save.taught || world.wave > 0 || this.helpOpen) return null;
+    if (this.campaign.save.taught || world.wave > 0 || this.helpOpen)
+      return null;
     if (world.phase !== 'build' || world.pending) return null;
     const busy = battle.selection.kind !== 'none';
     const used = world.blocks.filter(b => b && b.piece > 0).length;
@@ -906,7 +922,9 @@ export class BlockDefenseGame extends BaseGame {
           };
     }
     // Not while the bench is open: it would cover its buttons.
-    return busy ? null : { say: 'Now let them march!', x: 690, y: 505, up: false };
+    return busy
+      ? null
+      : { say: 'Now let them march!', x: 690, y: 505, up: false };
   }
 
   private drawCoach(ctx: CanvasRenderingContext2D, battle: Battle): void {
@@ -935,12 +953,11 @@ export class BlockDefenseGame extends BaseGame {
     }
   }
 
-  private drawMessage(
-    ctx: CanvasRenderingContext2D,
-    battle: Battle
-  ): void {
+  private drawMessage(ctx: CanvasRenderingContext2D, battle: Battle): void {
     const message = battle.message;
     if (!message || this.ending) return;
+    // With a block in hand the path preview matters more than old news.
+    if (!message.bad && battle.selection.kind === 'piece') return;
     ctx.font = 'bold 21px sans-serif';
     const w = Math.min(560, ctx.measureText(message.text).width + 60);
     const x = BOARD.x + BOARD.w / 2 - w / 2;

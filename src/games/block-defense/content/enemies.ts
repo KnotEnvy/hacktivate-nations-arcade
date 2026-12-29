@@ -203,7 +203,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   tick: {
     name: 'Grandfather Tick',
-    hp: 1400,
+    hp: 3200,
     speed: 0.52,
     reward: 80,
     bite: 8,
@@ -238,7 +238,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   dragon: {
     name: 'Paper Dragon',
-    hp: 1600,
+    hp: 4400,
     speed: 0.5,
     reward: 100,
     bite: 8,
@@ -250,7 +250,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   clockmaker: {
     name: 'The Clockmaker',
-    hp: 3600,
+    hp: 5000,
     speed: 0.45,
     reward: 150,
     bite: 20,

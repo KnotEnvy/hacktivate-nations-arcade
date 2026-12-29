@@ -28,16 +28,19 @@ const note = (
   gain = 0.3
 ): SfxRecipe['layers'] => [
   { wave: 'sine', freq, decay, gain, delay },
-  { wave: 'sine', freq: freq * 2.76, decay: decay * 0.4, gain: gain * 0.3, delay },
+  {
+    wave: 'sine',
+    freq: freq * 2.76,
+    decay: decay * 0.4,
+    gain: gain * 0.3,
+    delay,
+  },
 ];
 
 export const RECIPES = {
   pick: { layers: knock(520, 0.3), gain: 0.7 },
   turn: {
-    layers: [
-      ...knock(660, 0.25),
-      ...knock(780, 0.2, 0.05),
-    ],
+    layers: [...knock(660, 0.25), ...knock(780, 0.2, 0.05)],
     gain: 0.6,
   },
   lay: {
@@ -69,7 +72,14 @@ export const RECIPES = {
   nope: {
     layers: [
       { wave: 'square', freq: 150, to: 110, decay: 0.12, gain: 0.18 },
-      { wave: 'square', freq: 120, to: 90, decay: 0.12, gain: 0.18, delay: 0.09 },
+      {
+        wave: 'square',
+        freq: 120,
+        to: 90,
+        decay: 0.12,
+        gain: 0.18,
+        delay: 0.09,
+      },
     ],
   },
   build: {
@@ -93,7 +103,11 @@ export const RECIPES = {
     ],
   },
   upgrade: {
-    layers: [...note(523, 0, 0.2), ...note(659, 0.07, 0.2), ...note(880, 0.14, 0.4)],
+    layers: [
+      ...note(523, 0, 0.2),
+      ...note(659, 0.07, 0.2),
+      ...note(880, 0.14, 0.4),
+    ],
     gain: 0.8,
   },
   sell: {
@@ -220,11 +234,23 @@ export const RECIPES = {
     ],
   },
   wave: {
-    layers: [...note(659, 0, 0.3), ...note(784, 0.1, 0.3), ...note(988, 0.2, 0.6)],
+    layers: [
+      ...note(659, 0, 0.3),
+      ...note(784, 0.1, 0.3),
+      ...note(988, 0.2, 0.6),
+    ],
   },
   boss: {
     layers: [
-      { wave: 'sawtooth', freq: 82, to: 62, attack: 0.05, hold: 0.3, decay: 0.7, gain: 0.3 },
+      {
+        wave: 'sawtooth',
+        freq: 82,
+        to: 62,
+        attack: 0.05,
+        hold: 0.3,
+        decay: 0.7,
+        gain: 0.3,
+      },
       { wave: 'sine', freq: 41, decay: 1.1, gain: 0.5 },
       ...note(196, 0.1, 1.1, 0.25),
       ...note(208, 0.5, 1, 0.25),
@@ -287,7 +313,15 @@ export const RECIPES = {
       ...note(392, 0, 0.4),
       ...note(370, 0.3, 0.4),
       ...note(294, 0.6, 1.2),
-      { wave: 'triangle', freq: 220, to: 70, delay: 0.7, attack: 0.1, decay: 1, gain: 0.25 },
+      {
+        wave: 'triangle',
+        freq: 220,
+        to: 70,
+        delay: 0.7,
+        attack: 0.1,
+        decay: 1,
+        gain: 0.25,
+      },
     ],
   },
 } satisfies Record<string, SfxRecipe>;

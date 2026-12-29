@@ -138,10 +138,7 @@ const BODY: Record<EnemyKind, (ctx: Ctx, r: number) => void> = {
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
       ctx.beginPath();
-      ctx.moveTo(
-        -r * 0.05 + Math.cos(a) * r * 0.42,
-        Math.sin(a) * r * 0.4
-      );
+      ctx.moveTo(-r * 0.05 + Math.cos(a) * r * 0.42, Math.sin(a) * r * 0.4);
       ctx.lineTo(-r * 0.05 + Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.82);
       ctx.stroke();
       disc(
@@ -171,22 +168,11 @@ const BODY: Record<EnemyKind, (ctx: Ctx, r: number) => void> = {
   mole(ctx, r) {
     blob(ctx, -r * 0.2, 0, r * 0.88, r * 0.78, '#8a5d48');
     blob(ctx, r * 0.35, 0, r * 0.42, r * 0.52, '#c89478');
-    poly(
-      ctx,
-      [r * 0.55, -r * 0.44, r * 1.5, 0, r * 0.55, r * 0.44],
-      '#c9d1d8'
-    );
+    poly(ctx, [r * 0.55, -r * 0.44, r * 1.5, 0, r * 0.55, r * 0.44], '#c9d1d8');
     for (const s of [-1, 1]) {
       poly(
         ctx,
-        [
-          r * 0.1,
-          s * r * 0.62,
-          r * 0.75,
-          s * r * 0.95,
-          r * 0.55,
-          s * r * 0.55,
-        ],
+        [r * 0.1, s * r * 0.62, r * 0.75, s * r * 0.95, r * 0.55, s * r * 0.55],
         '#e8c9ac'
       );
       disc(ctx, r * 0.22, s * r * 0.3, 1.5, '#1c1410');
@@ -220,7 +206,16 @@ const BODY: Record<EnemyKind, (ctx: Ctx, r: number) => void> = {
   oilcan(ctx, r) {
     poly(
       ctx,
-      [r * 0.4, -r * 0.25, r * 1.55, -r * 0.06, r * 1.55, r * 0.06, r * 0.4, r * 0.25],
+      [
+        r * 0.4,
+        -r * 0.25,
+        r * 1.55,
+        -r * 0.06,
+        r * 1.55,
+        r * 0.06,
+        r * 0.4,
+        r * 0.25,
+      ],
       '#b9c4cc'
     );
     ring(ctx, -r * 0.75, 0, r * 0.4, '#8c2e26', 3);
@@ -401,13 +396,31 @@ const BODY: Record<EnemyKind, (ctx: Ctx, r: number) => void> = {
     // Head only; the folded body is strung out behind it live.
     poly(
       ctx,
-      [r * 1.15, 0, r * 0.35, -r * 0.55, -r * 0.2, -r * 0.35, -r * 0.2, r * 0.35, r * 0.35, r * 0.55],
+      [
+        r * 1.15,
+        0,
+        r * 0.35,
+        -r * 0.55,
+        -r * 0.2,
+        -r * 0.35,
+        -r * 0.2,
+        r * 0.35,
+        r * 0.35,
+        r * 0.55,
+      ],
       '#e3503f'
     );
     for (const s of [-1, 1]) {
       poly(
         ctx,
-        [r * 0.3, s * r * 0.45, -r * 0.45, s * r * 0.9, -r * 0.05, s * r * 0.35],
+        [
+          r * 0.3,
+          s * r * 0.45,
+          -r * 0.45,
+          s * r * 0.9,
+          -r * 0.05,
+          s * r * 0.35,
+        ],
         C.brass
       );
       disc(ctx, r * 0.45, s * r * 0.22, 3.2, '#fff6c8');
@@ -544,7 +557,14 @@ export class ToyArt {
         for (const s of [-1, 1]) {
           poly(
             ctx,
-            [-r * 0.3, s * r * 0.2, -r * 0.9, s * (r * 1.35 + flap), -r * 1.35, s * r * 0.5],
+            [
+              -r * 0.3,
+              s * r * 0.2,
+              -r * 0.9,
+              s * (r * 1.35 + flap),
+              -r * 1.35,
+              s * r * 0.5,
+            ],
             '#f2a03c'
           );
         }
@@ -810,7 +830,15 @@ export class ToyArt {
     const air = def.flying ? 13 : e.leap > 0 ? 8 + e.leap * 26 : 0;
     ctx.fillStyle = 'rgba(4,10,28,0.34)';
     ctx.beginPath();
-    ctx.ellipse(x + 3, y + 5 + air * 0.5, r * 1.02, r * 0.78, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      x + 3,
+      y + 5 + air * 0.5,
+      r * 1.02,
+      r * 0.78,
+      0,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
     ctx.translate(x, y - air);
     const angle = Math.atan2(e.dy, e.dx);

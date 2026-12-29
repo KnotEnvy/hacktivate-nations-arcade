@@ -118,7 +118,13 @@ function shadow(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   box(ctx, x + 3, y + 6, w, h, 6, 'rgba(6,14,32,0.4)');
 }
 
-function pencil(ctx: Ctx, x: number, y: number, len: number, up: boolean): void {
+function pencil(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  len: number,
+  up: boolean
+): void {
   ctx.save();
   ctx.translate(x, y);
   if (up) ctx.rotate(Math.PI / 2);
@@ -463,7 +469,16 @@ export function paintSheet(map: MapDef, layout: Layout): Layer {
   woodGrain(ctx, 0, 0, 800, 600, C.desk, 7, 0.22);
   sheet(ctx, BOARD.x - 7, BOARD.y - 7, BOARD.w + 14, BOARD.h + 14);
   grid(ctx);
-  frame(ctx, BOARD.x - 1, BOARD.y - 1, BOARD.w + 2, BOARD.h + 2, 2, C.pencil, 2);
+  frame(
+    ctx,
+    BOARD.x - 1,
+    BOARD.y - 1,
+    BOARD.w + 2,
+    BOARD.h + 2,
+    2,
+    C.pencil,
+    2
+  );
   // Tape holding the corners down.
   for (const [tx, ty, a] of [
     [BOARD.x - 4, BOARD.y - 2, -0.7],

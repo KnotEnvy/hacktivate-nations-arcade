@@ -294,7 +294,7 @@ export class Battle {
   }
 
   setSpeed(speed?: 1 | 2 | 3): void {
-    this.speed = speed ?? ((this.speed % 3) + 1) as 1 | 2 | 3;
+    this.speed = speed ?? (((this.speed % 3) + 1) as 1 | 2 | 3);
     this.held = false;
     this.hooks.sound('pick');
   }

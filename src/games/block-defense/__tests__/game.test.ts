@@ -50,7 +50,11 @@ describe('Block Defense', () => {
   it('can be won from the map table, pays once and restarts clean', () => {
     const r = rig();
     r.frames(2);
-    const script = pilot(r.eyes, r.hands, { sheet: 0, difficulty: 1, seed: 11 });
+    const script = pilot(r.eyes, r.hands, {
+      sheet: 0,
+      difficulty: 1,
+      seed: 11,
+    });
     until(r, script, () => r.game.isGameOver());
     r.game.render(r.ctx);
 

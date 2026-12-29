@@ -3,13 +3,7 @@
 
 import { BLUEPRINTS, type BlueprintId } from '../content/blueprints';
 import { MAPS, mapIndex } from '../content/maps';
-import {
-  freeStars,
-  openMaps,
-  packRun,
-  unpackRun,
-  type SaveData,
-} from './save';
+import { freeStars, openMaps, packRun, unpackRun, type SaveData } from './save';
 import { endlessPoints, sheetPoints, starsFor } from './score';
 import type { Difficulty } from './types';
 import { createWorld, type Outcome, type World } from './world';

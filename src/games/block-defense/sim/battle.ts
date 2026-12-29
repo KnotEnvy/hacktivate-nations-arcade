@@ -54,8 +54,7 @@ export const isFlying = (e: Enemy): boolean => !!ENEMIES[e.kind].flying;
 export function hpScale(world: World, kind: EnemyKind): number {
   const map = mapOf(world);
   const wave = ENEMIES[kind].boss ? 0 : world.wave;
-  let k =
-    map.toughness * DIFFICULTIES[world.difficulty].hp * (1 + 0.12 * wave);
+  let k = map.toughness * DIFFICULTIES[world.difficulty].hp * (1 + 0.12 * wave);
   const past = world.wave - map.waves.length + 1;
   if (past > 0) k *= Math.pow(1.09, past);
   return k;
@@ -96,7 +95,9 @@ function newEnemy(world: World, kind: EnemyKind, cell: number): Enemy {
     leap: 0,
     fromX: x,
     fromY: y,
-    timer: kind === 'frog' ? 2.5 : 0,
+    // Head starts, so a boss shows its trick before it can be shot down.
+    timer:
+      kind === 'frog' ? 2.5 : kind === 'tick' ? 5 : kind === 'dragon' ? 4.5 : 0,
     charges: kind === 'mole' ? 2 : kind === 'roller' ? 3 : 0,
     phase: 0,
     flight: 0,
@@ -276,7 +277,11 @@ function crushField(world: World): Float32Array {
   for (;;) {
     let best = -1;
     for (let i = 0; i < CELLS; i++) {
-      if (!done[i] && dist[i] < Infinity && (best < 0 || dist[i] < dist[best])) {
+      if (
+        !done[i] &&
+        dist[i] < Infinity &&
+        (best < 0 || dist[i] < dist[best])
+      ) {
         best = i;
       }
     }
@@ -591,8 +596,7 @@ const near = (a: Enemy, b: Enemy, r: number): boolean =>
   (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= r * r;
 
 const towerNear = (t: Tower, e: Enemy, r: number): boolean =>
-  (colOf(t.cell) + 0.5 - e.x) ** 2 + (rowOf(t.cell) + 0.5 - e.y) ** 2 <=
-  r * r;
+  (colOf(t.cell) + 0.5 - e.x) ** 2 + (rowOf(t.cell) + 0.5 - e.y) ** 2 <= r * r;
 
 interface Ground {
   fans: number[];
@@ -916,11 +920,7 @@ function zap(
   world.events.push({ t: 'zap', points });
 }
 
-function land(
-  world: World,
-  shot: Shot,
-  towers: Map<number, Tower>
-): void {
+function land(world: World, shot: Shot, towers: Map<number, Tower>): void {
   const { load } = shot;
   const tower = towers.get(shot.tower);
   const mint = !!tower && effectiveStats(world, tower).mint;

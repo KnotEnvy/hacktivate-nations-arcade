@@ -1,7 +1,11 @@
 // What is kept between visits: progress, and a sheet left half built. The
 // parser takes anything and always hands back a whole, valid save.
 
-import { BLUEPRINTS, isBlueprintId, type BlueprintId } from '../content/blueprints';
+import {
+  BLUEPRINTS,
+  isBlueprintId,
+  type BlueprintId,
+} from '../content/blueprints';
 import { CRESTS } from '../content/crests';
 import { MAPS, mapIndex } from '../content/maps';
 import { SHAPES, PAINTS } from '../content/pieces';
@@ -97,7 +101,8 @@ export const bestStars = (save: SaveData, map: string): number =>
 
 export const totalStars = (save: SaveData): number =>
   MAPS.reduce(
-    (sum, m) => sum + (save.stars[m.id] ?? [0, 0, 0]).reduce((a, b) => a + b, 0),
+    (sum, m) =>
+      sum + (save.stars[m.id] ?? [0, 0, 0]).reduce((a, b) => a + b, 0),
     0
   );
 

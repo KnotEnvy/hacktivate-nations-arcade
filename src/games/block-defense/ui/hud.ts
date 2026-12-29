@@ -166,7 +166,15 @@ function drawer(env: HudEnv): Widget[] {
         lines: [`${paint.bonus}.`, 'Six in a straight line make a bastion.'],
       },
       draw(ctx, hot) {
-        box(ctx, x, y, 68, 47, 7, chosen ? '#7a5537' : hot ? '#5c4230' : C.panel);
+        box(
+          ctx,
+          x,
+          y,
+          68,
+          47,
+          7,
+          chosen ? '#7a5537' : hot ? '#5c4230' : C.panel
+        );
         if (chosen) frame(ctx, x + 1, y + 1, 66, 45, 6, C.brass, 2.5);
         ctx.globalAlpha = world.lays > 0 ? 1 : 0.35;
         const cells = orient(piece.shape, piece.rot);
@@ -174,7 +182,15 @@ function drawer(env: HudEnv): Widget[] {
         const tall = Math.max(...cells.map(c => c[1])) + 1;
         // As large as the slot allows, so it can be told apart on a phone.
         const big = Math.min(17, Math.floor(Math.min(58 / wide, 40 / tall)));
-        miniPiece(ctx, piece.shape, piece.rot, piece.paint, x + 34, y + 25, big);
+        miniPiece(
+          ctx,
+          piece.shape,
+          piece.rot,
+          piece.paint,
+          x + 34,
+          y + 25,
+          big
+        );
         ctx.globalAlpha = 1;
         if (!env.touch) {
           text(ctx, String(i + 1), x + 5, y + 9, {
@@ -373,7 +389,9 @@ function shop(env: HudEnv, cell: number): Widget[] {
   const block = world.blocks[cell];
   if (!block) return [];
   const paint = PAINT_INFO[block.paint];
-  const widgets: Widget[] = [heading('Add a tower', `${paint.name} ${paint.short}`)];
+  const widgets: Widget[] = [
+    heading('Add a tower', `${paint.name} ${paint.short}`),
+  ];
   TOWER_KINDS.forEach((kind, i) => {
     const def = TOWERS[kind];
     const x = X + (i % 2) * 75;
@@ -593,7 +611,8 @@ function workbench(env: HudEnv, tower: Tower): Widget[] {
 /** What is coming in this wave, or still to be stopped. */
 export function waveCounts(world: World): Array<[EnemyKind, number]> {
   const counts = new Map<EnemyKind, number>();
-  const add = (kind: EnemyKind) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const add = (kind: EnemyKind) =>
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
   if (world.phase === 'build') {
     const groups = waveGroups(world.mapIndex, world.wave);
     for (const s of schedule(groups, world.layout.entries.length)) add(s.kind);
@@ -630,7 +649,8 @@ function outlook(env: HudEnv): Widget[] {
       press: () => undefined,
       draw(ctx, hot) {
         box(ctx, X, y, W, 45, 8, hot ? '#5c4230' : '#2f1e12');
-        if (ENEMIES[kind].boss) frame(ctx, X + 1, y + 1, W - 2, 43, 7, C.bad, 2);
+        if (ENEMIES[kind].boss)
+          frame(ctx, X + 1, y + 1, W - 2, 43, 7, C.bad, 2);
         const radius = ENEMIES[kind].boss ? 17 : 13;
         art.toys.portrait(ctx, kind, X + 24, y + 24, radius, env.time);
         text(ctx, `x${n}`, X + 46, y + 23, { size: 22, weight: 800 });
@@ -654,9 +674,7 @@ function outlook(env: HudEnv): Widget[] {
   });
   if (building && rows.length <= 4) {
     const later = [
-      ...new Set(
-        waveGroups(world.mapIndex, world.wave + 1).map(g => g.kind)
-      ),
+      ...new Set(waveGroups(world.mapIndex, world.wave + 1).map(g => g.kind)),
     ];
     const last = !world.endless && world.wave + 1 >= mapOf(world).waves.length;
     if (!last) {

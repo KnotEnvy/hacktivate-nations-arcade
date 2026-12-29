@@ -95,7 +95,7 @@ export function orient(shape: string, rot: number): Offset[] {
   let cells: Array<[number, number]> = (SHAPES[shape] ?? SHAPES.dowel).map(
     ([c, r]) => [c, r]
   );
-  for (let i = 0; i < (((rot % 4) + 4) % 4); i++) {
+  for (let i = 0; i < ((rot % 4) + 4) % 4; i++) {
     cells = cells.map(([c, r]) => [-r, c]);
   }
   const minC = Math.min(...cells.map(([c]) => c));
