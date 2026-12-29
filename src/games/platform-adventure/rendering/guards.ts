@@ -1,5 +1,6 @@
 // The guardians: echoes of failed seekers. Each rank has its own silhouette,
 // and every attack is announced by pose, glint and a mark overhead.
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Guard, GuardType } from '../entities/Guard';
 import { BASE_POSE, drawFigure, type Gear, type Palette, type Pose } from './figure';
 import { guardStance, runPose } from './hero';
@@ -174,7 +175,7 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
     const pose = { ...stance, lean: stance.lean + look.stoop };
     const winding = guard.state === 'attacking' && guard.windupProgress < 1;
     const joints = drawFigure(ctx, pose, look.palette, { ...look.gear, bladeAngle: winding ? 0.5 : guard.state === 'blocking' ? 1.5 : 1.15 }, time);
-    if (guard.flashTimer > 0) glow(ctx, '#ffffff', 0, -28, 40, Math.min(1, guard.flashTimer * 9));
+    if (guard.flashTimer > 0 && getPlayerSettings().flashes) glow(ctx, '#ffffff', 0, -28, 40, Math.min(1, guard.flashTimer * 9));
     if (winding) {
         const flare = guard.windupProgress;
         glow(ctx, '#ffffff', joints.tip[0], joints.tip[1], 6 + flare * 12, flare);

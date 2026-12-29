@@ -1,6 +1,8 @@
 // Sparks, dust, shards, floating numbers and flashes. All in world space
 // except the flash.
-import { flashAlpha, ParticlePool } from '@/games/shared/fx/juice';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { screenFlash } from '@/games/shared/fx/comfort';
+import { ParticlePool } from '@/games/shared/fx/juice';
 import { monoFont } from '@/games/shared/hud/canvasUi';
 import { VIEW_H, VIEW_W, ZOOM } from '../core/config';
 import { disc, fillPoly, glow, rgba, stroke } from './paint';
@@ -67,6 +69,7 @@ export class Effects {
 
     /** Slow motes hanging in the air around the view. */
     ambience(dt: number, camX: number, camY: number, color: string): void {
+        if (getPlayerSettings().reducedMotion) return;
         this.moteTimer -= dt;
         if (this.moteTimer > 0) return;
         this.moteTimer = 0.14;
@@ -88,22 +91,25 @@ export class Effects {
     }
 
     flashScreen(color: string, alpha: number, seconds: number): void {
-        const wanted = flashAlpha(alpha);
-        this.flash = { color, alpha: wanted, fade: wanted / seconds };
+        this.flash = { color, alpha, fade: alpha / seconds };
     }
 
     update(dt: number): void {
         this.pool.update(dt);
+        const rise = getPlayerSettings().reducedMotion ? 0 : 34;
         for (const p of this.popups) {
             p.life -= dt;
-            p.y -= 34 * dt;
+            p.y -= rise * dt;
         }
         this.popups = this.popups.filter(p => p.life > 0);
         this.flash.alpha = Math.max(0, this.flash.alpha - this.flash.fade * dt);
     }
 
     draw(ctx: CanvasRenderingContext2D, camX: number, camY: number): void {
+        // Reduce motion keeps the sparks of a blow; nothing that drifts.
+        const calm = getPlayerSettings().reducedMotion;
         this.pool.forEach((p, t) => {
+            if (calm && p.kind !== SPARK) return;
             const x = p.x - camX;
             const y = p.y - camY;
             if (x < -20 || x > VIEW_W + 20 || y < -20 || y > VIEW_H + 20) return;
@@ -142,8 +148,9 @@ export class Effects {
     }
 
     drawFlash(ctx: CanvasRenderingContext2D): void {
-        if (this.flash.alpha <= 0.005) return;
-        ctx.fillStyle = rgba(this.flash.color, this.flash.alpha);
+        const alpha = screenFlash(this.flash.alpha);
+        if (alpha <= 0.005) return;
+        ctx.fillStyle = rgba(this.flash.color, alpha);
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 }
