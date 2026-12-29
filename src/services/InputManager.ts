@@ -16,6 +16,14 @@ const isFormField = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
+/** Space or Enter on a button or link belongs to that control, not the game. */
+export const isControlActivation = (e: KeyboardEvent): boolean =>
+  /^(Space|Enter|NumpadEnter)$/.test(e.code) &&
+  e.target instanceof Element &&
+  e.target.closest(
+    'button, a[href], summary, [role="button"], [role="menuitem"], [role="tab"]'
+  ) !== null;
+
 export class InputManager {
   private state: InputState = {
     keyboard: new Set(),
@@ -41,9 +49,16 @@ export class InputManager {
       // Leave browser shortcuts, form fields and a stopped run alone.
       if (!this.active || e.ctrlKey || e.metaKey || e.altKey) return;
       if (isFormField(e.target)) return;
-      this.state.keyboard.add(e.code);
+      if (isControlActivation(e)) {
+        // Window-level game listeners must not hear it either.
+        e.stopPropagation();
+        return;
+      }
       // Tab must keep moving focus, and Escape and F-keys stay the browser's.
       if (!/^(Tab|Escape|F\d+)$/.test(e.code)) e.preventDefault();
+      // A key already held when the run went live is not a new press.
+      if (e.repeat && !this.state.keyboard.has(e.code)) return;
+      this.state.keyboard.add(e.code);
     };
     
     const onKeyUp = (e: KeyboardEvent) => {
@@ -60,6 +75,8 @@ export class InputManager {
     };
 
     const onMouseDown = (e: MouseEvent) => {
+      // A click without a preceding move still has to land where it happened.
+      onMouseMove(e);
       this.state.mouse.buttons.add(e.button);
     };
 
@@ -129,7 +146,8 @@ export class InputManager {
     const scaleX = rect.width > 0 ? this.canvas.width / rect.width : 1;
     const scaleY = rect.height > 0 ? this.canvas.height / rect.height : 1;
 
-    this.state.touch = Array.from(e.touches).map(touch => ({
+    // Only fingers that started here: one resting on the touch pad is not ours.
+    this.state.touch = Array.from(e.targetTouches).map(touch => ({
       id: touch.identifier,
       x: (touch.clientX - rect.left) * scaleX,
       y: (touch.clientY - rect.top) * scaleY,
@@ -163,7 +181,8 @@ export class InputManager {
   }
 
   getMousePosition(): { x: number; y: number } {
-    return { ...this.state.mouse };
+    const { x, y } = this.state.mouse;
+    return { x, y };
   }
 
   getTouches(): Array<{ id: number; x: number; y: number }> {

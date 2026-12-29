@@ -9,6 +9,7 @@ import { Icon } from '@/components/ui/Icon';
 import { EmptyState } from '@/components/ui/Panel';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { GameCard } from './GameCard';
+import { neighbour } from './gridNavigation';
 import { TIER_LABELS } from '@/lib/constants';
 import { getTierUnlockCost } from '@/lib/unlocks';
 import type { GameManifest } from '@/lib/types';
@@ -226,6 +227,27 @@ function TierHeader({
 
 /* -------------------------------------------------------------------------- */
 
+/** Arrow keys walk the shelves; Tab still works as usual. */
+const walkShelves = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const from = (event.target as HTMLElement).closest('[data-card]');
+  if (!from) return;
+  const cards = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>('[data-card]')
+  );
+  const next = neighbour(
+    cards.map(card => card.getBoundingClientRect()),
+    cards.indexOf(from as HTMLElement),
+    event.key
+  );
+  if (next === null) return;
+  event.preventDefault();
+  const primary = cards[next].querySelector<HTMLElement>(
+    '[data-primary]:not(:disabled)'
+  );
+  (primary ?? cards[next]).focus();
+};
+
 export function GameLibrary({
   games,
   unlockedTiers,
@@ -356,7 +378,7 @@ export function GameLibrary({
           }
         />
       ) : (
-        <div className="space-y-9">
+        <div className="space-y-9" onKeyDown={walkShelves}>
           {groups.map(group => (
             <section key={group.tier} className="space-y-4">
               <TierHeader
@@ -364,7 +386,7 @@ export function GameLibrary({
                 currentCoins={currentCoins}
                 onTierUnlock={onTierUnlock}
               />
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 {group.entries.map(entry => (
                   <GameCard
                     key={entry.game.id}

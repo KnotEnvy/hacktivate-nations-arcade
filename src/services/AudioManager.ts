@@ -1,4 +1,5 @@
 import { playRecipe, type SfxOptions, type SfxRecipe } from '@/services/sfxSynth';
+import { preferredMusic } from '@/services/musicPrefs';
 import {
   ProceduralMusicEngine,
   TRACK_DEFINITIONS,
@@ -139,6 +140,18 @@ if (typeof window !== 'undefined' && window.localStorage) {
 }
 
 const MAX_SFX_VOICES = 32;
+/** While audio is still locked the clock stands still, so only a few may queue. */
+const MAX_LOCKED_VOICES = 4;
+const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
+/** Built-in sounds big enough to dip the music under. */
+const STINGERS: Partial<Record<SoundName, number>> = {
+  game_over: 1.4,
+  success: 0.8,
+  unlock: 0.8,
+  achievement: 0.9,
+  waveComplete: 0.9,
+  explosion: 0.5,
+};
 
 export class AudioManager {
   private static savedFactory: { new(): AudioContext } | null = null;
@@ -168,7 +181,11 @@ export class AudioManager {
   private proceduralEngine: ProceduralMusicEngine | null = null;
   private useProceduralEngine: boolean = true; // Toggle for new vs legacy system
   private labCustomTrack: TrackDefinition | null = null;
-  private currentGameId: string | null = null;
+  /** The game whose music is on; outlives stopMusic until the hub takes over. */
+  private gameMusicId: string | null = null;
+  private playingPick: string | null = null;
+  private pendingMusic: number | null = null;
+  private musicBus: GainNode | null = null;
   private currentTrackVariant: 'primary' | 'secondary' = 'primary';
 
   // Pause/resume state
@@ -211,15 +228,56 @@ export class AudioManager {
     this.loadSettings();
     this.masterGain = this.context.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
-    this.masterGain.connect(this.context.destination);
-    if (this.context.state === 'suspended') {
-      await this.context.resume();
+    this.connectOutput(this.context, this.masterGain);
+
+    // Never await this: without a user gesture it stays pending.
+    this.unlock();
+    for (const type of UNLOCK_EVENTS) {
+      window.addEventListener(type, this.unlock, true);
     }
 
-    // Initialize the procedural music engine
-    if (this.context && this.masterGain) {
-      this.proceduralEngine = new ProceduralMusicEngine(this.context, this.masterGain);
+    this.musicBus = this.context.createGain();
+    this.musicBus.connect(this.masterGain);
+    this.proceduralEngine = new ProceduralMusicEngine(this.context, this.musicBus);
+    this.proceduralEngine.setVolume(this.musicVolume);
+  }
+
+  /** Browsers suspend audio until a gesture, and again after interruptions. */
+  private readonly unlock = (): void => {
+    const context = this.context;
+    if (!context || context.state === 'running' || context.state === 'closed') {
+      return;
     }
+    void Promise.resolve(context.resume()).catch(() => {});
+  };
+
+  /** A gentle limiter so piled-up sounds cannot clip. */
+  private connectOutput(context: AudioContext, output: GainNode): void {
+    const limiter = context.createDynamicsCompressor?.();
+    if (!limiter) {
+      output.connect(context.destination);
+      return;
+    }
+    limiter.threshold.value = -6;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.12;
+    // The compressor adds make-up gain of its own; take it back out.
+    const trim = context.createGain();
+    trim.gain.value = 0.674;
+    output.connect(limiter);
+    limiter.connect(trim);
+    trim.connect(context.destination);
+  }
+
+  private duckMusic(seconds: number): void {
+    const gain = this.musicBus?.gain;
+    if (!this.context || !gain?.setTargetAtTime) return;
+    const now = this.context.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(0.45, now, 0.02);
+    gain.setTargetAtTime(1, now + seconds, 0.3);
   }
 
   // Helper to get effective volume
@@ -247,17 +305,22 @@ export class AudioManager {
     if (!this.context || !this.masterGain || this.muted) return;
     const now = this.context.currentTime;
     this.sfxEnds = this.sfxEnds.filter(end => end > now);
-    if (this.sfxEnds.length >= MAX_SFX_VOICES) return;
+    const voices =
+      this.context.state === 'suspended' ? MAX_LOCKED_VOICES : MAX_SFX_VOICES;
+    if (this.sfxEnds.length >= voices) return;
     try {
-      this.sfxEnds.push(
-        playRecipe(
-          this.context,
-          this.masterGain,
-          recipe,
-          (options.volume ?? 1) * this.sfxVolume,
-          options
-        )
+      const end = playRecipe(
+        this.context,
+        this.masterGain,
+        recipe,
+        (options.volume ?? 1) * this.sfxVolume,
+        options
       );
+      this.sfxEnds.push(end);
+      // A long, loud effect is a stinger: let it through the music.
+      if (end - now > 0.6 && (options.volume ?? 1) >= 0.6) {
+        this.duckMusic(Math.min(end - now, 1.5));
+      }
     } catch {
       // A sound must never stop a run.
     }
@@ -280,6 +343,8 @@ export class AudioManager {
     const volume = this.getEffectiveVolume(options.volume);
     const ctx = this.context;
     const now = ctx.currentTime;
+    const stinger = STINGERS[name];
+    if (stinger) this.duckMusic(stinger);
 
     switch (name) {
       case 'coin':
@@ -1414,6 +1479,8 @@ export class AudioManager {
 
   stopMusic(fadeSeconds = 0): void {
     if (!this.context) return;
+    this.cancelPendingMusic();
+    this.playingPick = null;
 
     // Stop procedural engine if active
     if (this.proceduralEngine && this.proceduralEngine.getIsPlaying()) {
@@ -1454,7 +1521,12 @@ export class AudioManager {
 
     this.musicPlaying = false;
     this.currentMusicName = null;
-    this.currentGameId = null;
+  }
+
+  private cancelPendingMusic(): void {
+    if (this.pendingMusic === null) return;
+    clearTimeout(this.pendingMusic);
+    this.pendingMusic = null;
   }
 
   private resolveMusicPlaybackName(name: MusicName): MusicName {
@@ -1463,9 +1535,30 @@ export class AudioManager {
     return name;
   }
 
+  /** A game asking for music. The player's pick for that game wins. */
   playMusic(name: MusicName, fadeSeconds = 0): void {
+    if (this.gameMusicId && this.playPreferredMusic(this.gameMusicId, fadeSeconds)) {
+      return;
+    }
+    this.startMusic(name, fadeSeconds);
+  }
+
+  private playPreferredMusic(gameId: string, fadeSeconds: number): boolean {
+    if (!this.context || !this.masterGain) return false;
+    const pick = preferredMusic(gameId);
+    if (!pick || ('track' in pick && !TRACK_DEFINITIONS[pick.track])) return false;
+    const key = JSON.stringify(pick);
+    if (this.playingPick === key) return true;
+    if ('track' in pick) this.startMusic(pick.track as MusicName, fadeSeconds);
+    else this.playCustomTrack(pick.custom);
+    this.playingPick = key;
+    return true;
+  }
+
+  // Music keeps running while muted (the master gain is zero), so unmuting
+  // brings it straight back.
+  private startMusic(name: MusicName, fadeSeconds: number): void {
     if (!this.context || !this.masterGain) return;
-    if (this.muted) return;
 
     const playbackName = this.resolveMusicPlaybackName(name);
     const shouldUseProceduralEngine = this.useProceduralEngine || name === 'hub_music' || name === 'game_music';
@@ -1474,7 +1567,8 @@ export class AudioManager {
     this.stopMusic(0.1);
 
     // Wait a bit for cleanup then start new music
-    setTimeout(() => {
+    this.pendingMusic = window.setTimeout(() => {
+      this.pendingMusic = null;
       // Check if this is a procedural track name
       if (shouldUseProceduralEngine && this.proceduralEngine && TRACK_DEFINITIONS[playbackName]) {
         // Use new procedural engine for extended tracks
@@ -1508,27 +1602,29 @@ export class AudioManager {
    */
   playGameMusic(gameId: string, variant: 'primary' | 'secondary' = 'primary', fadeSeconds = 0.5): void {
     if (!this.context || !this.masterGain) return;
-    if (this.muted) return;
 
-    this.currentGameId = gameId;
+    this.gameMusicId = gameId;
     this.currentTrackVariant = variant;
+    if (variant === 'primary' && this.playPreferredMusic(gameId, fadeSeconds)) {
+      return;
+    }
 
     const tracks = getTracksForGame(gameId);
     const trackName = variant === 'primary' ?
       Object.keys(TRACK_DEFINITIONS).find(k => TRACK_DEFINITIONS[k] === tracks.primary) || 'arcade_retro' :
       Object.keys(TRACK_DEFINITIONS).find(k => TRACK_DEFINITIONS[k] === tracks.secondary) || 'arcade_bounce';
 
-    this.playMusic(trackName as MusicName, fadeSeconds);
+    this.startMusic(trackName as MusicName, fadeSeconds);
   }
 
   /**
    * Switch to the alternate track for the current game
    */
   switchGameTrack(): void {
-    if (!this.currentGameId) return;
+    if (!this.gameMusicId) return;
 
     const newVariant = this.currentTrackVariant === 'primary' ? 'secondary' : 'primary';
-    this.playGameMusic(this.currentGameId, newVariant, 0.3);
+    this.playGameMusic(this.gameMusicId, newVariant, 0.3);
   }
 
   /**
@@ -1537,7 +1633,7 @@ export class AudioManager {
   playRandomHubMusic(fadeSeconds = 0.5): void {
     const randomTrack = this.hubTracks[Math.floor(Math.random() * this.hubTracks.length)];
     this.lastPlayedHubTrack = randomTrack;
-    this.playMusic(randomTrack, fadeSeconds);
+    this.startMusic(randomTrack, fadeSeconds);
   }
 
   // ============= HUB MUSIC AUTO-ROTATION =============
@@ -1553,8 +1649,10 @@ export class AudioManager {
     this.autoRotationEnabled = true;
     this.autoRotationIntervalMs = intervalMinutes * 60 * 1000;
 
-    // Play initial hub track if nothing is playing
-    if (!this.musicPlaying || !this.currentMusicName) {
+    // Coming back from a game, its track gives way to the hub's own.
+    const leavingGame = this.gameMusicId !== null;
+    this.gameMusicId = null;
+    if (leavingGame || !this.musicPlaying || !this.currentMusicName) {
       this.playNextHubTrack(2.0);
     } else {
       // Track what's currently playing
@@ -1564,7 +1662,7 @@ export class AudioManager {
     // Set up the rotation interval
     this.autoRotationIntervalId = window.setInterval(() => {
       // Only rotate if we're still in hub mode (not playing a game)
-      if (this.autoRotationEnabled && !this.currentGameId && !this.isPaused) {
+      if (this.autoRotationEnabled && !this.gameMusicId && !this.isPaused) {
         this.playNextHubTrack(3.0); // Longer crossfade for smoother transition
       }
     }, this.autoRotationIntervalMs);
@@ -1597,7 +1695,7 @@ export class AudioManager {
         : this.hubTracks[0]; // Fallback if only one track
 
     this.lastPlayedHubTrack = nextTrack;
-    this.playMusic(nextTrack, fadeSeconds);
+    this.startMusic(nextTrack, fadeSeconds);
   }
 
   /**
@@ -1718,11 +1816,11 @@ export class AudioManager {
     if (trackName === 'hub_music' || trackName === 'game_music') {
       // Compatibility aliases now resolve to procedural SB32 tracks.
       this.setUseProceduralEngine(true);
-      this.playMusic(trackName as MusicName, fadeSeconds);
+      this.startMusic(trackName as MusicName, fadeSeconds);
     } else if (TRACK_DEFINITIONS[trackName]) {
       // Procedural tracks
       this.setUseProceduralEngine(true);
-      this.playMusic(trackName as MusicName, fadeSeconds);
+      this.startMusic(trackName as MusicName, fadeSeconds);
     }
   }
 
@@ -1733,11 +1831,12 @@ export class AudioManager {
     this.setMusicSeed(params.seed);
     this.setUseProceduralEngine(true);
 
-    if (!this.context || !this.masterGain || !this.proceduralEngine || this.muted) return;
+    if (!this.context || !this.masterGain || !this.proceduralEngine) return;
 
     this.stopMusic(0.1);
 
-    window.setTimeout(() => {
+    this.pendingMusic = window.setTimeout(() => {
+      this.pendingMusic = null;
       const customTrack = buildCustomTrackDefinition(params);
       this.labCustomTrack = customTrack;
       this.proceduralEngine?.startCustomTrack('lab_custom', customTrack, 0.3);
@@ -3027,10 +3126,6 @@ export class AudioManager {
     if (this.currentMusic && !this.muted) {
       this.currentMusic.gain.gain.value = this.masterVolume * this.musicVolume;
     }
-    // Update procedural music engine volume
-    if (this.proceduralEngine && !this.muted) {
-      this.proceduralEngine.setVolume(this.masterVolume * this.musicVolume);
-    }
   }
 
   getMasterVolume(): number {
@@ -3057,10 +3152,8 @@ export class AudioManager {
     if (this.musicGainNode && !this.muted) {
       this.musicGainNode.gain.value = this.masterVolume * this.musicVolume * 0.6;
     }
-    // Update procedural music engine volume
-    if (this.proceduralEngine && !this.muted) {
-      this.proceduralEngine.setVolume(this.masterVolume * this.musicVolume);
-    }
+    // The master level is applied downstream; only the music share goes here.
+    this.proceduralEngine?.setVolume(this.musicVolume);
   }
 
   getMusicVolume(): number {

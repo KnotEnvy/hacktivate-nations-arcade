@@ -1548,7 +1548,8 @@ export class ProceduralMusicEngine {
 
   // Volume control (0-1)
   private volume: number = 1.0;
-  private baseGainLevel: number = 0.5; // Base gain level for music
+  // At the default music volume (0.4) this lands where the mix was tuned.
+  private baseGainLevel: number = 1.25;
   private readonly schedulerTickMs: number = 25;
   private readonly scheduleAheadSeconds: number = 0.5;
 

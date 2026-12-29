@@ -25,7 +25,7 @@ import { AVAILABLE_GAMES } from '@/data/Games';
 import type { GameModule, GameScore } from '@/lib/types';
 import { CurrencyService } from '@/services/CurrencyService';
 import { AchievementService } from '@/services/AchievementService';
-import type { AudioManager } from '@/services/AudioManager';
+import { AudioManager } from '@/services/AudioManager';
 import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
 import { formatCoins } from '@/lib/utils';
 
@@ -103,6 +103,8 @@ export default function HubPreview() {
   const stubGame = useMemo(createStubGame, []);
   const stubCurrency = useMemo(() => new CurrencyService(), []);
   const stubAchievements = useMemo(() => new AchievementService(), []);
+  // Never initialised, so it stays silent but answers every call.
+  const stubAudio = useMemo(() => new AudioManager(), []);
 
   const state =
     scenario === 'gate' || scenario === 'run' ? SCENARIOS.mid : SCENARIOS[scenario];
@@ -185,7 +187,7 @@ export default function HubPreview() {
           <ThemedGameCanvas
             game={stubGame}
             currencyService={stubCurrency}
-            audioManager={{} as unknown as AudioManager}
+            audioManager={stubAudio}
             achievementService={stubAchievements}
             onExit={() => setScenario('mid')}
           />

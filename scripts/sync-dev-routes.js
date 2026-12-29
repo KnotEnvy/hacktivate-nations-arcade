@@ -33,6 +33,13 @@ export { default } from '@/dev/game-capture/GameCapture';
 `,
   },
   {
+    filePath: path.join(rootDir, 'src', 'app', 'dev', 'play', 'page.tsx'),
+    content: `// ${marker}: created by scripts/sync-dev-routes.js.
+// Production verification commands remove this file before type-check/build.
+export { default } from '@/dev/play/DevPlay';
+`,
+  },
+  {
     filePath: path.join(rootDir, 'src', 'app', 'dev', 'hub-preview', 'page.tsx'),
     content: `// ${marker}: created by scripts/sync-dev-routes.js.
 // Production verification commands remove this file before type-check/build.
