@@ -446,9 +446,12 @@ export class SnakeGame extends BaseGame {
     // A key or finger still down from the Start button says nothing.
     if (!this.armed) this.armed = !this.anythingHeld();
     const dirs = this.armed ? this.readDirections() : [];
+    // Pressing back over the body is not a turn: it must not start the snake
+    // moving the other way from the key.
+    const turned = dirs.some(d => d !== OPPOSITE[this.turns.heading]);
     const tapped = this.armed && this.tracker.pointerJustPressed();
     const counted = this.countIn && this.stateTime >= READY_AUTO_START;
-    if (dirs.length > 0 || tapped || counted) {
+    if (turned || tapped || counted) {
       this.turns.pushAll(dirs);
       this.readyFadeAge = 0;
       this.startMoving();
@@ -1039,6 +1042,7 @@ export class SnakeGame extends BaseGame {
       t: moving ? Math.min(1, this.stepProgress) : 1,
       bulges: this.bulges,
       heading: this.turns.heading,
+      queued: this.turns.queued(),
       food: this.food,
       coins: this.coins,
       powerUps: this.powerUps,
@@ -1064,8 +1068,16 @@ export class SnakeGame extends BaseGame {
     };
   }
 
+  /** Whole seconds until a replay starts itself; null when it is waiting. */
+  private countdown(): number | null {
+    if (!this.countIn) return null;
+    const waited = this.gameState === 'ready' ? this.stateTime : READY_AUTO_START;
+    return Math.max(1, Math.ceil(READY_AUTO_START - waited));
+  }
+
   private hudState(): HudState {
     return {
+      countdown: this.countdown(),
       score: this.score,
       best: this.highScore,
       coins: this.coinsSoFar(),

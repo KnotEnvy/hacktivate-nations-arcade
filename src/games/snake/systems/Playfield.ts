@@ -50,6 +50,8 @@ export interface PlayfieldView {
   t: number;
   bulges: readonly number[];
   heading: Dir;
+  /** Turns pressed but not yet taken, in order. */
+  queued: readonly Dir[];
   food: Food;
   coins: readonly Coin[];
   powerUps: readonly PowerUp[];
@@ -125,6 +127,7 @@ export function drawPlayfield(
     tongue: v.state === 'hit' || v.state === 'dying' ? 0 : tongue(time),
   });
 
+  if (moving) drawQueuedTurns(ctx, v.snake[0], v.queued);
   if (v.state === 'respawn') drawRespawnHints(ctx, head, v);
   if (v.state === 'hit' && v.hitCell) {
     drawHitRing(ctx, v.hitCell, v.stateTime, flashOn);
@@ -220,6 +223,40 @@ function drawMorsel(
     const color = POWERUP_CONFIGS[m.type].color;
     drawPowerUpIcon(ctx, m.type, cx, cy, (CELL / 2 - 3) * shrink, color);
   }
+}
+
+/**
+ * A chevron in each cell the queued turns will lead to, so a quick corner can
+ * be seen to have registered. The next to happen is the brightest.
+ */
+export function drawQueuedTurns(
+  ctx: CanvasRenderingContext2D,
+  from: Cell,
+  queued: readonly Dir[]
+): void {
+  let x = from.x;
+  let y = from.y;
+  queued.forEach((dir, i) => {
+    const v = DIR_VEC[dir];
+    x += v.x;
+    y += v.y;
+    ctx.save();
+    ctx.translate(BOARD_X + (x + 0.5) * CELL, BOARD_Y + (y + 0.5) * CELL);
+    ctx.rotate(Math.atan2(v.y, v.x));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, -7);
+    ctx.lineTo(4, 0);
+    ctx.lineTo(-4, 7);
+    ctx.strokeStyle = withAlpha(PAL.case, 0.8);
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = withAlpha(PAL.bone, i === 0 ? 0.95 : 0.6);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  });
 }
 
 /** The wait after hatching: a draining ring and the three ways out. */
