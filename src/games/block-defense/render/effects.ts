@@ -112,6 +112,14 @@ export class Effects {
     });
   }
 
+  /** Healers standing together share one ring. */
+  private pulse(x: number, y: number, r: number, color: string): void {
+    const shared = this.rings.some(
+      o => o.color === color && o.t < 0.4 && Math.hypot(o.x - x, o.y - y) < r
+    );
+    if (!shared) this.ringAt(x, y, r, color, 0.5, 2);
+  }
+
   /** A crowd falling in one spot reads as one rising total, not a smudge. */
   private pickup(x: number, y: number, amount: number, size: number): void {
     const near = this.floats.find(
@@ -223,7 +231,7 @@ export class Effects {
         this.float(px(e.x), py(e.y) - 20, 'Crushed', C.bad, 20);
         break;
       case 'heal':
-        this.ringAt(px(e.x), py(e.y), 1.6 * CELL, '#8fe59a', 0.5, 2);
+        this.pulse(px(e.x), py(e.y), 1.6 * CELL, '#8fe59a');
         break;
       default:
         break;
