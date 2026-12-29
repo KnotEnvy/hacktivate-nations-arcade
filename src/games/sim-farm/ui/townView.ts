@@ -54,7 +54,9 @@ function orderCard(
   text(
     ctx,
     accepted
-      ? `${days} day${days === 1 ? '' : 's'} left`
+      ? days > 0
+        ? `${days} day${days === 1 ? '' : 's'} left`
+        : 'due today'
       : `${order.days} days to do it`,
     142,
     y + 62,
@@ -213,7 +215,11 @@ function projects(app: App): Body {
         const goal = GOALS[id];
         const progress = progressOf(farm, id);
         const y = PROJECT_Y + i * PROJECT_STEP;
-        const style = progress.done ? 'good' : id === suggested ? 'active' : 'slip';
+        const style = progress.done
+          ? 'good'
+          : id === suggested
+            ? 'active'
+            : 'slip';
         card(ctx, 42, y, 716, PROJECT_STEP - 4, style);
         text(ctx, goal.name, 58, y + 32, { size: 26, weight: 800, max: 370 });
         text(ctx, goal.perk, 58, y + 68, {
@@ -245,7 +251,15 @@ function projects(app: App): Body {
             weight: 800,
             max: 118,
           });
-          meter(ctx, 446, y + 68, 146, 10, progress.paid / goal.money, '#e0a020');
+          meter(
+            ctx,
+            446,
+            y + 68,
+            146,
+            10,
+            progress.paid / goal.money,
+            '#e0a020'
+          );
         }
       });
     },
@@ -298,14 +312,18 @@ export function townView(app: App): View {
           ? challengeBrief(app)
           : projects(app);
   return {
-    widgets: [closeButton(app), ...tabs(app, labels, 42, 72, 182), ...body.widgets],
+    widgets: [
+      closeButton(app),
+      ...tabs(app, labels, 42, 72, 182),
+      ...body.widgets,
+    ],
     focus: 'tab0',
     paint: ctx => {
       paintPanel(ctx, 'Town');
       // Renown opens doors: helpers come once the valley knows you.
-      text(ctx, 'Renown', 462, 56, { size: 21, weight: 800, align: 'right' });
-      meter(ctx, 474, 46, 160, 19, farm.rep / 100, '#c9861e');
-      text(ctx, `${Math.round(farm.rep)}`, 648, 56, { size: 21, weight: 800 });
+      text(ctx, 'Renown', 442, 56, { size: 21, weight: 800, align: 'right' });
+      meter(ctx, 454, 46, 160, 19, farm.rep / 100, '#c9861e');
+      text(ctx, `${Math.round(farm.rep)}`, 626, 56, { size: 21, weight: 800 });
       body.paint(ctx);
     },
   };

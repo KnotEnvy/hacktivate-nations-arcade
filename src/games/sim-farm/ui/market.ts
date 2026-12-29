@@ -118,7 +118,9 @@ function sellRows(app: App, list: GoodId[]): { widgets: Widget[]; paint(ctx: Ctx
             ? `${kept} for town`
             : left === null
               ? 'keeps'
-              : `${left} day${left === 1 ? '' : 's'} fresh`;
+              : left === 0
+                ? 'spoils tonight'
+                : `${left} day${left === 1 ? '' : 's'} fresh`;
         text(ctx, note, 112, y + 50, {
           size: 20,
           color: craze || soon ? RED : INK_SOFT,
@@ -128,7 +130,7 @@ function sellRows(app: App, list: GoodId[]): { widgets: Widget[]; paint(ctx: Ctx
         art(ctx, coinIcon(), 290, y + 23, 24);
         text(ctx, priceOf(farm, good).toFixed(1), 318, y + 36, { size: 21, weight: 800 });
         mood(ctx, 366, y + 35, priceMood(farm, good));
-        spark(ctx, farm.history[good] ?? [], 430, y + 35);
+        spark(ctx, farm.history[good] ?? [], 436, y + 35);
       });
       if (!shown.length) {
         text(ctx, 'The barn is empty. Harvest something!', 400, 280, {
