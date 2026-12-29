@@ -111,10 +111,11 @@ export function useArcadePurchases({
     [currencyService, reconcileTrustedBalance, refreshAccount, reportProblem, saveUnlockState, unlocksRef]
   );
 
+  /** True once the player has what was asked for. */
   const buy = useCallback(
-    async (purchase: Purchase) => {
+    async (purchase: Purchase): Promise<boolean> => {
       const key = keyOf(purchase);
-      if (busy.current.has(key)) return;
+      if (busy.current.has(key)) return false;
       busy.current.add(key);
       setNewPrice(null);
       try {
@@ -122,27 +123,27 @@ export function useArcadePurchases({
         const delivery = await deliver(toOperation(purchase));
         if (delivery.status === 'refused') {
           await undo(purchase, delivery.error);
-          return;
+          return false;
         }
         if (delivery.status === 'sent') {
           const result = delivery.result as UnlockResult;
           reconcileTrustedBalance(result.balance);
           saveUnlockState(result.unlockedTiers, result.unlockedGames);
           onUnlocked(`${name} unlocked`, 'It is yours to play.', result.achievementIds ?? []);
-          return;
+          return true;
         }
 
         const { tiers, games } = unlocksRef.current;
         const owned =
           purchase.kind === 'tier' ? tiers.includes(purchase.tier) : games.includes(purchase.gameId);
-        if (owned) return;
+        if (owned) return true;
         if (!currencyService.spendCoins(purchase.cost, `unlock_${key}`)) {
           cancelDelivery(entry => {
             const queued = toPurchase(entry);
             return queued !== null && keyOf(queued) === key;
           });
           reportProblem(`There are not enough coins for ${name}. Nothing was spent.`);
-          return;
+          return false;
         }
         assumed.current.set(key, purchase.cost);
         saveUnlockState(
@@ -150,6 +151,7 @@ export function useArcadePurchases({
           purchase.kind === 'game' ? [...games, purchase.gameId] : games
         );
         onUnlocked(`${name} unlocked`, 'Your account will confirm it when it can be reached.', []);
+        return true;
       } finally {
         busy.current.delete(key);
       }

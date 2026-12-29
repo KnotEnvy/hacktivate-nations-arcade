@@ -120,8 +120,13 @@ describe('achievement rules', () => {
   });
 
   test('count only paid games as unlocked', () => {
-    expect(getUnlockTotals(['runner'])).toEqual({ games_unlocked: 0, all_games_unlocked: 0 });
-    expect(getUnlockTotals(['runner', 'memory', 'not-a-game']).games_unlocked).toBe(1);
+    expect(getUnlockTotals(['runner'], 'runner')).toEqual({
+      games_unlocked: 0,
+      all_games_unlocked: 0,
+    });
+    expect(getUnlockTotals(['runner', 'memory', 'not-a-game'], 'runner').games_unlocked).toBe(1);
+    // Whichever game was free does not count.
+    expect(getUnlockTotals(['memory'], 'memory').games_unlocked).toBe(0);
   });
 });
 

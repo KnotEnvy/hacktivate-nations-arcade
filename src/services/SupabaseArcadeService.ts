@@ -6,6 +6,7 @@ import { MAX_TRUSTED_TIME_PLAYED_MS } from '@/lib/trustedProgression';
 
 type DbClient = SupabaseClient<Database>;
 type LeaderboardPeriod = Database['public']['Enums']['leaderboard_period'];
+export type LeaderboardViewRow = Database['public']['Views']['leaderboards_view']['Row'];
 
 export class TrustedProgressionRequestError extends Error {
   constructor(
@@ -450,38 +451,34 @@ export class SupabaseArcadeService {
     throwOnError(error, 'recordLeaderboardScore');
   }
 
-  async fetchLeaderboard(query: LeaderboardQuery) {
-    const period = query.period ?? 'all_time';
-    const now = new Date();
-    const toDateKey = (value: Date) => value.toISOString().slice(0, 10);
-    const getWeekStartUtc = (value: Date) => {
-      const utc = new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
-      const day = utc.getUTCDay();
-      const diff = (day + 6) % 7;
-      utc.setUTCDate(utc.getUTCDate() - diff);
-      return utc;
-    };
-    const periodStart =
-      period === 'all_time'
-        ? '1970-01-01'
-        : period === 'daily'
-          ? toDateKey(now)
-          : period === 'weekly'
-            ? toDateKey(getWeekStartUtc(now))
-            : toDateKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
-    const { data, error } = await this.client
-      .from('leaderboards_view')
-      .select('*')
-      .eq('game_id', query.gameId)
-      .eq('period', period)
-      .eq('period_start', periodStart)
-      .order('score', { ascending: false })
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .limit(query.limit ?? 25);
+  /** The player's own bests, and whether public leaderboards are on. */
+  async fetchOwnScores(options: SupabaseRequestOptions) {
+    return this.getScores<{ publicBoards: boolean; bests: Record<string, number> }>('', options);
+  }
 
-    throwOnError(error, 'fetchLeaderboard');
-    return data ?? [];
+  /** One public board. The server refuses while they are switched off. */
+  async fetchLeaderboard(query: LeaderboardQuery, options: SupabaseRequestOptions) {
+    const params = new URLSearchParams({ game: query.gameId, period: query.period ?? 'all_time' });
+    const { rows } = await this.getScores<{ rows: LeaderboardViewRow[] }>(`?${params}`, options);
+    return rows;
+  }
+
+  private async getScores<TResponse>(
+    search: string,
+    options: SupabaseRequestOptions
+  ): Promise<TResponse> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(`/api/arcade/scores${search}`, {
+        headers: { authorization: `Bearer ${options.accessToken}` },
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('Scores could not be loaded.');
+      return (await response.json()) as TResponse;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   private async postTrustedProgression<TResponse>(
@@ -610,6 +607,15 @@ export class SupabaseArcadeService {
       },
       options
     );
+  }
+
+  async chooseFirstGameTrusted(gameId: string, options?: SupabaseRequestOptions) {
+    return this.postTrustedProgression<{
+      starter: string;
+      unlockedGames: string[];
+      unlockedTiers: number[];
+      balance: number;
+    }>({ action: 'choose-first-game', gameId }, options);
   }
 
   async unlockTierTrusted(tier: number, options?: UnlockRequestOptions) {

@@ -7,9 +7,12 @@ import { isGameImplemented } from '@/lib/gameCatalog';
 import {
   getNextGameUnlockCost,
   getPaidUnlockedCountInTier,
-  isDefaultUnlockedGame,
+  getTierUnlockCost,
+  isGameUnlocked,
   isTierUnlocked,
+  type Starter,
 } from '@/lib/unlocks';
+import type { ResumePoint } from '@/lib/resume';
 
 /**
  * What a player can actually do with a catalog entry right now. Ordered from
@@ -35,18 +38,31 @@ export interface GameEntry {
   status: GameStatus;
   /** Coin price to unlock this game right now. 0 when it is not for sale. */
   unlockCost: number;
+  /** What its tier costs to open first. 0 once the tier is open. */
+  tierCost: number;
   /** Most recent play timestamp (ms), or 0 if never played. */
   lastPlayed: number;
   plays: number;
+  /** Where the player left off, from the game's save. */
+  resume: ResumePoint | null;
+  /** The player's best score, 0 when there is none. */
+  best: number;
 }
 
 export interface LibraryState {
   unlockedTiers: number[];
+  /** Everything the account may play, its free game included. */
   unlockedGames: string[];
+  starterGame: Starter;
   currentCoins: number;
   /** Per-game play history keyed by game id. */
   activity?: Record<string, { plays: number; lastPlayed: number }>;
+  resumes?: Record<string, ResumePoint>;
+  bests?: Record<string, number>;
 }
+
+/** Everything still to pay before this game can be played. */
+export const totalCost = (entry: GameEntry): number => entry.tierCost + entry.unlockCost;
 
 export const isPlayable = (entry: GameEntry): boolean => entry.status === 'playable';
 
@@ -54,7 +70,8 @@ export function buildGameEntries(
   games: GameManifest[],
   state: LibraryState
 ): GameEntry[] {
-  const { unlockedTiers, unlockedGames, currentCoins, activity } = state;
+  const { unlockedTiers, unlockedGames, starterGame, currentCoins, activity, resumes, bests } =
+    state;
   // Cost is per tier, not per game: it climbs with each paid unlock already
   // owned in that tier, so it is computed once per tier rather than per card.
   const nextCostByTier = new Map<number, number>();
@@ -63,7 +80,7 @@ export function buildGameEntries(
     if (cached !== undefined) return cached;
     const cost = getNextGameUnlockCost(
       tier,
-      getPaidUnlockedCountInTier(tier, unlockedGames)
+      getPaidUnlockedCountInTier(tier, unlockedGames, starterGame)
     );
     nextCostByTier.set(tier, cost);
     return cost;
@@ -75,22 +92,26 @@ export function buildGameEntries(
       game,
       lastPlayed: history?.lastPlayed ?? 0,
       plays: history?.plays ?? 0,
+      tierCost: 0,
+      resume: resumes?.[game.id] ?? null,
+      best: bests?.[game.id] ?? 0,
     };
 
     if (!isGameImplemented(game.id)) {
       return { ...base, status: 'coming-soon' as const, unlockCost: 0 };
     }
 
-    const owned =
-      isDefaultUnlockedGame(game.id) ||
-      (isTierUnlocked(game.tier, unlockedTiers) && unlockedGames.includes(game.id));
-
-    if (owned) {
+    if (isGameUnlocked(game.id, unlockedTiers, unlockedGames)) {
       return { ...base, status: 'playable' as const, unlockCost: 0 };
     }
 
     if (!isTierUnlocked(game.tier, unlockedTiers)) {
-      return { ...base, status: 'tier-locked' as const, unlockCost: costForTier(game.tier) };
+      return {
+        ...base,
+        status: 'tier-locked' as const,
+        tierCost: getTierUnlockCost(game.tier),
+        unlockCost: costForTier(game.tier),
+      };
     }
 
     const cost = costForTier(game.tier);
@@ -174,7 +195,7 @@ export interface TierGroup {
 export function groupByTier(
   entries: GameEntry[],
   allEntries: GameEntry[],
-  state: Pick<LibraryState, 'unlockedTiers' | 'unlockedGames'>,
+  state: Pick<LibraryState, 'unlockedTiers' | 'unlockedGames' | 'starterGame'>,
   tierCostFor: (tier: number) => number
 ): TierGroup[] {
   const tiers = Array.from(new Set(allEntries.map(entry => entry.game.tier))).sort(
@@ -192,7 +213,7 @@ export function groupByTier(
         tierCost: tierCostFor(tier),
         nextGameCost: getNextGameUnlockCost(
           tier,
-          getPaidUnlockedCountInTier(tier, state.unlockedGames)
+          getPaidUnlockedCountInTier(tier, state.unlockedGames, state.starterGame)
         ),
         ownedCount: released.filter(entry => entry.status === 'playable').length,
         releasedCount: released.length,
@@ -202,18 +223,26 @@ export function groupByTier(
     .filter(group => group.entries.length > 0);
 }
 
+/** When the player was last in this game, by either record of it. */
+const lastSeen = (entry: GameEntry): number =>
+  Math.max(entry.lastPlayed, entry.resume?.savedAt ?? 0);
+
 /**
- * The single game the library leads with. Preference order: the game the player
- * was last in the middle of, then anything unlocked they have not tried, then
- * the cheapest thing they could unlock right now.
+ * The single game the library leads with: the one the player was last in, then
+ * one with something to continue or a score to beat, then anything they own,
+ * then the cheapest thing they could unlock right now.
  */
 export function pickFeatured(entries: GameEntry[]): GameEntry | null {
   const playable = entries.filter(isPlayable);
 
-  const lastPlayed = playable
-    .filter(entry => entry.lastPlayed > 0)
-    .sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
-  if (lastPlayed) return lastPlayed;
+  const recent = playable
+    .filter(entry => lastSeen(entry) > 0)
+    .sort((a, b) => lastSeen(b) - lastSeen(a))[0];
+  if (recent) return recent;
+
+  const unfinished =
+    playable.find(entry => entry.resume) ?? playable.find(entry => entry.best > 0);
+  if (unfinished) return unfinished;
 
   const untouched = playable.find(entry => entry.plays === 0);
   if (untouched) return untouched;
@@ -223,6 +252,20 @@ export function pickFeatured(entries: GameEntry[]): GameEntry | null {
     .filter(entry => entry.status === 'affordable')
     .sort((a, b) => a.unlockCost - b.unlockCost)[0];
   return affordable ?? null;
+}
+
+/**
+ * The next game worth pointing at: the cheapest the player does not own, tier
+ * included. Between equals, one unlike the game just played comes first.
+ */
+export function pickNextGame(entries: GameEntry[], justPlayed?: string): GameEntry | null {
+  const category = entries.find(entry => entry.game.id === justPlayed)?.game.category;
+  const same = (entry: GameEntry) => Number(entry.game.category === category);
+  return (
+    entries
+      .filter(entry => entry.status !== 'playable' && entry.status !== 'coming-soon')
+      .sort((a, b) => totalCost(a) - totalCost(b) || same(a) - same(b))[0] ?? null
+  );
 }
 
 export function countByStatus(entries: GameEntry[]): Record<StatusFilter, number> {

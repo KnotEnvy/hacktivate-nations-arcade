@@ -12,7 +12,6 @@ import { isEarningList, type Earning } from '@/lib/earnings';
 import { isGameImplemented, PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
 import { runCoins, type RunFacts } from '@/lib/payout';
 import { findImpossibility, keepReportedMetrics } from '@/lib/sessionRules';
-import { isDefaultUnlockedGame } from '@/lib/unlocks';
 import { UserService, type UserStats } from '@/services/UserServices';
 
 const MAX_TRUSTED_SCORE = 100000000;
@@ -549,11 +548,14 @@ const ACCOUNT_TOTALS: ReadonlySet<string> = new Set<AccountTotal>([
   'all_games_unlocked',
 ]);
 
-export const getUnlockTotals = (unlockedGames: string[]): AccountTotals => {
-  const playable = new Set(unlockedGames.filter(isGameImplemented));
-  unlockedGames.filter(isDefaultUnlockedGame).forEach(id => playable.add(id));
+export const getUnlockTotals = (
+  ownedGames: string[],
+  starter: string | null | undefined
+): AccountTotals => {
+  const playable = new Set(ownedGames.filter(isGameImplemented));
   return {
-    games_unlocked: Array.from(playable).filter(id => !isDefaultUnlockedGame(id)).length,
+    // The free game was not unlocked by playing, so it does not count.
+    games_unlocked: Array.from(playable).filter(id => id !== starter).length,
     all_games_unlocked: playable.size >= PLAYABLE_GAME_CATALOG.length ? 1 : 0,
   };
 };

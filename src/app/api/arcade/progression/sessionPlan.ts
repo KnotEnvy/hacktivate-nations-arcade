@@ -33,7 +33,9 @@ export interface AccountSnapshot {
   totalPlayTime: number;
   stats: unknown;
   settings: unknown;
+  /** Everything the account may play, its free game included. */
   unlockedGames: string[];
+  starter: string | null;
   balance: number;
   lifetimeEarned: number;
   achievementIds: string[];
@@ -147,7 +149,7 @@ export const planSessionCommit = (
       playDays,
     },
     achievements: achievementsFor({
-      ...getUnlockTotals(account.unlockedGames),
+      ...getUnlockTotals(account.unlockedGames, account.starter),
       consecutive_days: playDays.streak,
       total_coins: account.balance + reward + bonusCoins,
       total_coins_earned: Math.max(

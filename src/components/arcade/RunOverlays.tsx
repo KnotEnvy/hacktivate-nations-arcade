@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { getGameDefinition } from '@/games/definitions';
@@ -275,11 +275,14 @@ export function ResultsPanel({
   unlocks,
   onStart,
   onExit,
+  nextGame,
 }: {
   result: RunResult;
   unlocks: string[];
   onStart: () => void;
   onExit?: () => void;
+  /** What to play after this. Never takes focus from Play again. */
+  nextGame?: ReactNode;
 }) {
   // Inert until it has faded in, so a tap meant for the game cannot hit it.
   const [settled, setSettled] = useState(false);
@@ -354,6 +357,7 @@ export function ResultsPanel({
           {unlocks.join(', ')}
         </p>
       )}
+      {nextGame}
     </section>
   );
 }

@@ -6,14 +6,17 @@ import Image from 'next/image';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Tag } from '@/components/ui/Chip';
-import type { GameEntry } from '@/lib/gameLibrary';
+import { totalCost, type GameEntry } from '@/lib/gameLibrary';
 import { cn, formatCoins } from '@/lib/utils';
 import { CardArt } from './CardArt';
 
 interface GameCardProps {
   entry: GameEntry;
+  coins: number;
   onPlay: (gameId: string) => void;
   onUnlock: (gameId: string, cost: number) => void;
+  onUnlockBoth?: (entry: GameEntry) => void;
+  onWarm?: (gameId: string) => void;
 }
 
 function Thumbnail({ entry, dimmed }: { entry: GameEntry; dimmed: boolean }) {
@@ -54,15 +57,28 @@ function Thumbnail({ entry, dimmed }: { entry: GameEntry; dimmed: boolean }) {
   );
 }
 
-export function GameCard({ entry, onPlay, onUnlock }: GameCardProps) {
-  const { game, status, unlockCost } = entry;
+export function GameCard({
+  entry,
+  coins,
+  onPlay,
+  onUnlock,
+  onUnlockBoth,
+  onWarm,
+}: GameCardProps) {
+  const { game, status, unlockCost, tierCost } = entry;
   const dimmed = status === 'tier-locked';
+  const total = totalCost(entry);
+  // Pointing at or focusing a playable card is the sign to fetch its code.
+  const warm = status === 'playable' ? () => onWarm?.(game.id) : undefined;
 
   return (
     <article
       data-testid={`game-card-${game.id}`}
       data-status={status}
       data-card
+      onPointerEnter={warm}
+      onPointerDown={warm}
+      onFocus={warm}
       // Arrow keys can land on a card whose button is disabled.
       tabIndex={-1}
       aria-label={game.title}
@@ -188,10 +204,29 @@ export function GameCard({ entry, onPlay, onUnlock }: GameCardProps) {
             </Button>
           )}
           {status === 'tier-locked' && (
-            <Button block size="sm" variant="secondary" disabled>
-              <Icon name="lock" size={13} />
-              Tier {game.tier} locked
-            </Button>
+            <>
+              <p className="tabular mb-1.5 text-[11px] leading-snug text-ink-muted">
+                Tier {formatCoins(tierCost)} + game {formatCoins(unlockCost)}
+              </p>
+              <Button
+                block
+                size="sm"
+                variant={coins >= total ? 'coin' : 'secondary'}
+                data-testid={`game-unlock-both-${game.id}`}
+                data-primary
+                aria-label={
+                  coins >= total
+                    ? `Unlock tier ${game.tier} and ${game.title} for ${formatCoins(total)} coins`
+                    : undefined
+                }
+                disabled={coins < total || !onUnlockBoth}
+                onClick={() => onUnlockBoth?.(entry)}
+              >
+                <Icon name={coins >= total ? 'coin' : 'lock'} size={13} />
+                {coins >= total ? 'Unlock for ' : 'Need '}
+                {formatCoins(total)}
+              </Button>
+            </>
           )}
           {status === 'coming-soon' && (
             <div className="rounded-lg border border-dashed border-line py-1.5 text-center text-xs font-semibold text-ink-faint">
