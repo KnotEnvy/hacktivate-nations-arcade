@@ -161,7 +161,7 @@ export function drawHangar(
   coinGlyph(ctx, 752 - ctx.measureText(String(w.wallet)).width, 57, 13);
   ctx.font = sansFont(15, 600);
   ctx.fillStyle = FADED;
-  ctx.fillText('to spend', 770, 92);
+  ctx.fillText('salvage to spend', 770, 92);
 
   UPGRADES.forEach((def, i) => {
     const r = hangarRects[i];

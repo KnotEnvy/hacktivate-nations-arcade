@@ -107,7 +107,7 @@ function bossBar(ctx: Ctx, w: World): void {
   }
 }
 
-export function drawHud(ctx: Ctx, w: World): void {
+export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
   const p = w.player;
   scrim(ctx, 0, 84, true);
   scrim(ctx, VIEW.h - 70, 70, false);
@@ -115,14 +115,15 @@ export function drawHud(ctx: Ctx, w: World): void {
 
   ctx.font = monoFont(30, 800);
   left(ctx, String(w.score).padStart(7, '0'), 16, 36, IVORY);
-  ctx.font = monoFont(16, 700);
+  // bigger on phones, where the whole picture is half size
+  ctx.font = monoFont(touch ? 21 : 16, 700);
   left(
     ctx,
     w.phase === 'boss' || w.phase === 'boss-warning'
       ? `STAGE ${w.stage} \u00b7 FLAGSHIP`
       : `STAGE ${w.stage} \u00b7 WAVE ${w.wave + 1}/${WAVES_PER_STAGE}`,
     16,
-    58,
+    touch ? 62 : 58,
     FADED
   );
 
@@ -137,7 +138,12 @@ export function drawHud(ctx: Ctx, w: World): void {
   ctx.textAlign = 'right';
   ctx.fillStyle = UI.coin;
   ctx.fillText(String(w.coins), VIEW.w - 16, 34);
-  coinGlyph(ctx, VIEW.w - 28 - ctx.measureText(String(w.coins)).width, 27, 9);
+  const coinsAt = VIEW.w - 28 - ctx.measureText(String(w.coins)).width;
+  coinGlyph(ctx, coinsAt, 27, 9);
+  // named, so it is not mistaken for the arcade coins in the shell
+  ctx.font = monoFont(touch ? 19 : 14, 700);
+  ctx.fillStyle = UI.coin;
+  ctx.fillText('SALVAGE', coinsAt - 16, 33);
 
   bossBar(ctx, w);
 
@@ -240,10 +246,10 @@ export function drawHint(ctx: Ctx, touch: boolean, alpha: number): void {
   ctx.globalAlpha = Math.min(1, alpha);
   caps(
     ctx,
-    touch ? 'DRAG TO FLY. GUNS FIRE THEMSELVES.' : 'ARROWS FLY. HOLD SPACE.',
+    touch ? 'STICK OR DRAG. GUNS AUTO-FIRE.' : 'ARROWS FLY. HOLD SPACE.',
     400,
-    392,
-    20,
+    398,
+    touch ? 26 : 20,
     IVORY,
     2,
     700
@@ -254,8 +260,8 @@ export function drawHint(ctx: Ctx, touch: boolean, alpha: number): void {
       ? 'ONLY YOUR WHITE CORE CAN BE HIT'
       : 'B DROPS A BOMB. ONLY THE CORE IS HIT.',
     400,
-    420,
-    17,
+    432,
+    touch ? 22 : 17,
     FADED,
     1.5,
     600

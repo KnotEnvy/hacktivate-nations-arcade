@@ -92,6 +92,8 @@ export class SpaceShooterGame extends BaseGame {
 
   private begin(): void {
     this.input.prime(this.services.input);
+    // Touch devices fire on their own: the pad has no fire button.
+    this.input.touch = isCoarse();
     this.card = null;
     this.time = 0;
     this.bombQueued = 0;
@@ -263,13 +265,13 @@ export class SpaceShooterGame extends BaseGame {
     }
     this.effects.drawFlash(ctx);
 
-    const touch = this.input.touch || isCoarse();
+    const touch = this.input.touch;
     if (world.phase === 'debrief') {
       drawDebrief(ctx, world, gradeStage(world.stats), this.screenTime, touch);
     } else if (world.phase === 'hangar') {
       drawHangar(ctx, world, this.selected, touch);
     } else {
-      drawHud(ctx, world);
+      drawHud(ctx, world, touch);
       if (this.card) drawCard(ctx, world, this.card);
       if (world.stage === 1 && world.wave === 0) {
         drawHint(ctx, touch, Math.min(1, HINT_SECONDS - this.time));
