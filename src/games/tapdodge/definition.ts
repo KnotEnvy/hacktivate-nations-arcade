@@ -15,6 +15,7 @@ import type { GameDefinition } from '@/games/shared/definition';
 export const definition: GameDefinition = {
   id: 'tapdodge',
   ownTitle: true,
+  upright: true,
   controls: [
     {
       action: 'Change lane',

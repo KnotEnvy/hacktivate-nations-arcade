@@ -15,6 +15,7 @@
 ## Tap Dodge, Memory and Snake
 
 - Tap Dodge dropped its background effects, obstacle glows, after-images and lane warnings for readability. High and low beams share a color on purpose; tell them apart by shape. It hops on release so a swipe doesn't also hop.
+- Tap Dodge upright keeps every rule on the 800×600 highway and only draws it onto a taller road (`systems/upright.ts`): the road ahead is stretched, so a row still arrives after the same time. Don't move a spawn line or a speed for the tall layout.
 - Memory has no shuffle power-up because it punishes memorizing.
 - Snake's golden apple is undecided: amber means currency, and it would raise payouts.
 

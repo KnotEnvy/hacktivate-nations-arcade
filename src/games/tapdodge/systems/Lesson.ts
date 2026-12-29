@@ -9,7 +9,7 @@ import { displayFont, UI } from '@/games/shared/hud/canvasUi';
 import type { Obstacle } from '../entities/Obstacle';
 import { SHIP_HITBOX } from '../entities/Player';
 import { chevron, platePath } from './icons';
-import { LANES, SHIP_Y, laneCenter } from './layout';
+import { LANES, SHIP_Y, VIEW_W, laneCenter } from './layout';
 import { HAZARD } from './palette';
 
 /**
@@ -94,7 +94,9 @@ export class Lesson {
   render(
     ctx: CanvasRenderingContext2D,
     ship: { x: number; lane: number },
-    view: { compact: boolean; touch: boolean }
+    view: { compact: boolean; touch: boolean },
+    /** The road x range on screen; the note is kept inside it. */
+    seen: readonly [number, number] = [0, VIEW_W]
   ): void {
     const cue = this.cue(ship.lane, view.touch);
     if (!cue) return;
@@ -112,14 +114,15 @@ export class Lesson {
     const h = view.compact ? 32 : 24;
     // Under the ship: the road above belongs to what is coming.
     const y = SHIP_Y + 34;
-    platePath(ctx, ship.x - w / 2, y - h / 2, w, h, 6);
+    const mid = Math.max(seen[0] + w / 2, Math.min(seen[1] - w / 2, ship.x));
+    platePath(ctx, mid - w / 2, y - h / 2, w, h, 6);
     ctx.fillStyle = 'rgba(6, 9, 18, 0.92)';
     ctx.fill();
     ctx.strokeStyle = cue.arrows ? UI.ink : HAZARD.signal;
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = UI.ink;
-    ctx.fillText(cue.text, ship.x, y + 1);
+    ctx.fillText(cue.text, mid, y + 1);
     ctx.restore();
   }
 }

@@ -12,6 +12,7 @@ import type { HudState, Popup } from './HudRenderer';
 import { chevron, chevronPair, icon, plate, wedgePath } from './icons';
 import { DECK_Y, GANTRY_H, VIEW_H, VIEW_W } from './layout';
 import { RUSH_HOT, SHIP } from './palette';
+import { TALL_DECK, TALL_GANTRY } from './upright';
 
 const BAND = 'rgba(5, 7, 15, 0.96)';
 const PLATE_Y = 5;
@@ -150,9 +151,110 @@ function deck(ctx: CanvasRenderingContext2D, s: HudState): void {
   }
 }
 
+/**
+ * Upright: the gantry is two rows (score and fever over the zone sign) and
+ * the deck is at the foot, with every word 28 or more.
+ */
+export function renderTallBands(
+  ctx: CanvasRenderingContext2D,
+  s: HudState,
+  height: number
+): void {
+  const deckY = height - TALL_DECK;
+  ctx.save();
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = BAND;
+  ctx.fillRect(0, 0, VIEW_W, TALL_GANTRY);
+  ctx.fillRect(0, deckY, VIEW_W, TALL_DECK);
+  ctx.fillStyle = s.accent;
+  ctx.fillRect(0, TALL_GANTRY - 3, VIEW_W, 3);
+  ctx.fillRect(0, deckY, VIEW_W, 3);
+
+  plate(ctx, 8, 8, 300, 64, { strip: s.accent });
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(44, 800);
+  ctx.fillStyle = s.score > s.best && s.best > 0 ? s.accent : UI.ink;
+  ctx.fillText(String(Math.max(0, Math.floor(s.score))), 158, 57);
+
+  const fx = VIEW_W - 308;
+  plate(ctx, fx, 8, 300, 64, {
+    strip: s.feverColor,
+    border:
+      s.flashes && s.feverFlash > 0
+        ? `rgba(255, 255, 255, ${(0.2 + s.feverFlash).toFixed(3)})`
+        : undefined,
+  });
+  ctx.textAlign = 'left';
+  ctx.font = sansFont(30, 800);
+  ctx.fillStyle = s.chain > 0 ? UI.ink : s.feverColor;
+  const words = s.chain > 0 ? `CHAIN x${s.chain}` : s.feverName;
+  ctx.fillText(words, fx + 14, 49, 196);
+  ctx.textAlign = 'right';
+  ctx.font = displayFont(30, 800);
+  ctx.fillStyle = s.feverColor;
+  ctx.fillText(`x${s.feverMult.toFixed(1)}`, fx + 286, 50);
+  rail(ctx, fx + 14, 61, 272, s.feverProgress, s.feverColor);
+
+  const rush = s.rushPhase === 'active';
+  const warn = s.rushPhase === 'warning';
+  const tone = rush || warn ? RUSH_HOT : s.accent;
+  plate(ctx, 8, 80, VIEW_W - 16, 62, { strip: tone });
+  let text = `ZONE ${s.zone + 1}  ${s.zoneName}`;
+  let color = s.accent;
+  let progress = s.zoneProgress;
+  if (rush) {
+    text = `RUSH ${Math.max(0, s.rushTimer).toFixed(1)}s`;
+    color = RUSH_HOT;
+    progress = s.rushTimer / s.rushLength;
+  } else if (warn) {
+    text = 'RUSH COMING';
+    color = !s.flashes || Math.floor(s.time * 6) % 2 === 0 ? RUSH_HOT : UI.ink;
+    progress = 0;
+  }
+  ctx.textAlign = 'center';
+  ctx.font = sansFont(30, 800);
+  ctx.fillStyle = color;
+  ctx.fillText(text, VIEW_W / 2, 120, VIEW_W - 60);
+  rail(ctx, 24, 132, VIEW_W - 48, progress, tone);
+
+  let x = 8;
+  for (const p of s.powerUps.slice(0, 4)) {
+    const style = POWERUP_CONFIG[p.type];
+    const w = 154;
+    plate(ctx, x, deckY + 12, w, 60, { cut: 7, strip: null });
+    icon(ctx, style.icon, x + 22, deckY + 38, 28, style.color);
+    ctx.textAlign = 'left';
+    ctx.font = sansFont(28, 800);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText(style.label, x + 42, deckY + 48, w - 48);
+    rail(ctx, x + 12, deckY + 60, w - 24, p.left / p.max, style.color);
+    x += w + 4;
+  }
+  for (let i = 0; i < s.maxLives; i++) {
+    const cx = VIEW_W - 126 + i * 46;
+    const alive = i < s.lives;
+    const last = alive && s.lives === 1;
+    ctx.save();
+    wedgePath(ctx, cx, deckY + 43, 36, 40);
+    if (alive) {
+      ctx.globalAlpha =
+        last && s.flashes ? 0.55 + 0.45 * Math.abs(Math.sin(s.time * 6)) : 1;
+      ctx.fillStyle = last ? UI.bad : SHIP.hull;
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = UI.lineStrong;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function renderCompactPopups(
   ctx: CanvasRenderingContext2D,
-  popups: Popup[]
+  popups: Popup[],
+  size = 24
 ): void {
   ctx.save();
   ctx.textBaseline = 'middle';
@@ -164,19 +266,19 @@ export function renderCompactPopups(
     const k = p.life / p.max;
     const y = p.y - (1 - k) * 34;
     ctx.globalAlpha = Math.min(1, k / 0.4);
-    ctx.font = sansFont(22, 800);
+    ctx.font = sansFont(size - 2, 800);
     const lw = p.label ? ctx.measureText(`${p.label} `).width : 0;
-    ctx.font = monoFont(24, 800);
+    ctx.font = monoFont(size, 800);
     const vw = ctx.measureText(p.value).width;
     const total = lw + vw;
     const x = Math.max(8, Math.min(VIEW_W - 8 - total, p.x - total / 2));
     if (p.label) {
-      ctx.font = sansFont(22, 800);
+      ctx.font = sansFont(size - 2, 800);
       ctx.strokeText(p.label, x, y);
       ctx.fillStyle = p.value ? UI.ink : p.color;
       ctx.fillText(p.label, x, y);
     }
-    ctx.font = monoFont(24, 800);
+    ctx.font = monoFont(size, 800);
     ctx.strokeText(p.value, x + lw, y);
     ctx.fillStyle = p.color;
     ctx.fillText(p.value, x + lw, y);
