@@ -4,8 +4,8 @@ import type { GameManifest } from '@/lib/types';
 
 // `runner` (tier 0, default-unlocked) and `space` (tier 2) are real,
 // implemented/registered game IDs in the game registry, so the library's
-// `isGameImplemented` checks resolve deterministically. `ice-hockey` is a real
-// catalog-only entry, so it always resolves as coming soon.
+// `isGameImplemented` checks resolve deterministically. `unreleased-game` is a
+// never-registered entry, so it always resolves as coming soon.
 const RUNNER: GameManifest = {
   id: 'runner',
   title: 'Endless Runner',
@@ -31,8 +31,8 @@ const SPACE: GameManifest = {
 };
 
 const ICE_HOCKEY: GameManifest = {
-  id: 'ice-hockey',
-  title: 'Ice Hockey',
+  id: 'unreleased-game',
+  title: 'Unreleased Game',
   thumbnail: '/games/coming-soon-thumb.svg',
   inputSchema: ['keyboard'],
   assetBudgetKB: 200,
@@ -65,7 +65,7 @@ describe('GameLibrary', () => {
     expect(screen.getByTestId('game-library')).toBeInTheDocument();
     expect(screen.getByTestId('game-card-runner')).toBeInTheDocument();
     expect(screen.getByTestId('game-card-space')).toBeInTheDocument();
-    expect(screen.getByTestId('game-card-ice-hockey')).toBeInTheDocument();
+    expect(screen.getByTestId('game-card-unreleased-game')).toBeInTheDocument();
   });
 
   it('marks each card with the status the player can act on', () => {
@@ -78,7 +78,7 @@ describe('GameLibrary', () => {
       'data-status',
       'tier-locked'
     );
-    expect(screen.getByTestId('game-card-ice-hockey')).toHaveAttribute(
+    expect(screen.getByTestId('game-card-unreleased-game')).toHaveAttribute(
       'data-status',
       'coming-soon'
     );
@@ -156,7 +156,7 @@ describe('GameLibrary', () => {
 
     expect(screen.getByTestId('game-card-runner')).toBeInTheDocument();
     expect(screen.queryByTestId('game-card-space')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('game-card-ice-hockey')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('game-card-unreleased-game')).not.toBeInTheDocument();
   });
 
   it('offers a way back when a filter matches nothing', () => {

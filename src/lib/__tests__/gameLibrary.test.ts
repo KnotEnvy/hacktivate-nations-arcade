@@ -13,7 +13,7 @@ import type { GameManifest } from '@/lib/types';
 
 // Registry-backed ids so `isGameImplemented` resolves deterministically:
 // runner/snake are registered tier-0 games, space is a registered tier-2 game,
-// and ice-hockey is a catalog-only entry.
+// and unreleased-game is never registered.
 const game = (overrides: Partial<GameManifest> & { id: string }): GameManifest => ({
   title: overrides.id,
   thumbnail: `/games/${overrides.id}/thumb.svg`,
@@ -26,7 +26,7 @@ const game = (overrides: Partial<GameManifest> & { id: string }): GameManifest =
 const RUNNER = game({ id: 'runner', title: 'Endless Runner', tier: 0, category: 'Action' });
 const SNAKE = game({ id: 'snake', title: 'Snake', tier: 0, category: 'Arcade' });
 const SPACE = game({ id: 'space', title: 'Space Shooter', tier: 2, category: 'Shooter' });
-const ICE = game({ id: 'ice-hockey', title: 'Ice Hockey', tier: 3, category: 'Sports' });
+const ICE = game({ id: 'unreleased-game', title: 'Unreleased Game', tier: 3, category: 'Sports' });
 const MINESWEEPER = game({ id: 'minesweeper', title: 'Minesweeper', tier: 0, category: 'Puzzle' });
 
 const CATALOG = [RUNNER, SNAKE, SPACE, ICE];
@@ -45,7 +45,7 @@ describe('buildGameEntries', () => {
   });
 
   it('treats an unregistered catalog entry as coming soon regardless of tier state', () => {
-    expect(statusFor('ice-hockey', { ...base, unlockedTiers: [0, 3] })).toBe(
+    expect(statusFor('unreleased-game', { ...base, unlockedTiers: [0, 3] })).toBe(
       'coming-soon'
     );
   });
@@ -109,8 +109,8 @@ describe('filtering and sorting', () => {
       filterEntries(entries, { ...EMPTY_FILTERS, search: 'shooter' }).map(e => e.game.id)
     ).toEqual(['space']);
     expect(
-      filterEntries(entries, { ...EMPTY_FILTERS, search: 'ice-hockey' }).map(e => e.game.id)
-    ).toEqual(['ice-hockey']);
+      filterEntries(entries, { ...EMPTY_FILTERS, search: 'unreleased-game' }).map(e => e.game.id)
+    ).toEqual(['unreleased-game']);
   });
 
   it('ignores case and surrounding whitespace in the search term', () => {
@@ -138,7 +138,7 @@ describe('filtering and sorting', () => {
       'runner', // playable, "Endless Runner"
       'space', // playable, "Space Shooter"
       'snake', // affordable
-      'ice-hockey', // coming soon
+      'unreleased-game', // coming soon
     ]);
   });
 
@@ -161,7 +161,7 @@ describe('groupByTier', () => {
     expect(tier0.releasedCount).toBe(2); // runner + snake
 
     const tier3 = groups[2];
-    // Ice hockey is catalog-only, so tier 3 has nothing purchasable.
+    // The unreleased game is catalog-only, so tier 3 has nothing purchasable.
     expect(tier3.hasReleasedGames).toBe(false);
     expect(tier3.unlocked).toBe(false);
   });
