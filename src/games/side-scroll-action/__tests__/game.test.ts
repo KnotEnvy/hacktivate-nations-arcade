@@ -1,5 +1,6 @@
 import { TextEncoder } from 'util';
 import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
+import { STAGES } from '../content';
 import { definition } from '../definition';
 import { SideScrollGame } from '../SideScrollGame';
 
@@ -108,5 +109,32 @@ describe('the cabinet', () => {
     game.snapshot().world!.stats.scrap = 25;
     game.finishRun();
     expect(JSON.parse(localStorage.getItem('hna-save:side-scroll-action:guest')!).scrap).toBe(25);
+  });
+
+  it('banks at a checkpoint, and pays each piece of scrap once', () => {
+    const { game, h, press } = setup();
+    const saved = () =>
+      JSON.parse(localStorage.getItem('hna-save:side-scroll-action:guest') ?? '{}').scrap ?? 0;
+    const hud = () => {
+      jest.mocked(h.ctx.fillText).mockClear();
+      step(h, 1);
+      return jest.mocked(h.ctx.fillText).mock.calls.map(c => String(c[0]));
+    };
+    rollOut(press);
+    const world = game.snapshot().world!;
+    world.stats.scrap = 7;
+    expect(hud()).toEqual(expect.arrayContaining(['CARRIED', '7', 'BANKED', '0']));
+    expect(saved()).toBe(0);
+
+    const checkpoint = STAGES.yard.checkpoints[1];
+    Object.assign(world.player, { x: checkpoint.x, y: checkpoint.y });
+    step(h, 1);
+    expect(world.checkpoint).toBe(1);
+    expect(saved()).toBe(7);
+    expect(hud()).toEqual(expect.arrayContaining(['CARRIED', '0', 'BANKED', '7']));
+
+    world.stats.scrap += 3;
+    end(game, h, 'cleared');
+    expect(saved()).toBe(10);
   });
 });

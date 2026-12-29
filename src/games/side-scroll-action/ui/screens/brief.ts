@@ -4,7 +4,7 @@ import { VIEW_H, VIEW_W } from '../../core/constants';
 import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { STAGES } from '../../content';
 import { DIFFICULTIES, RUNNERS } from '../../meta/runners';
-import { ALLY, BONE, INK, SODIUM } from '../../render/palette';
+import { ALLY, AMBER, BONE, INK, SODIUM } from '../../render/palette';
 import type { DifficultyId, RunnerId } from '../../sim/types';
 import { WEAPONS } from '../../sim/weapons';
 import type { Item, Screen } from '../menu';
@@ -26,10 +26,11 @@ function runnerCard(m: UiModel, id: RunnerId, x: number): Item {
       const { y, w, h } = item;
       // Lamp pool behind the runner.
       ctx.fillStyle = chosen ? '#5a2a18' : '#2b1614';
-      ctx.fillRect(x + 8, y + 8, w - 16, 150);
+      ctx.fillRect(x + 8, y + 8, w - 16, 154);
       ctx.fillStyle = SODIUM;
-      ctx.fillRect(x + 8, y + 154, w - 16, 2);
-      portrait(ctx, id, x + w / 2 - 8, y + 154, 2.4, chosen ? m.time : 0, {
+      ctx.fillRect(x + 8, y + 158, w - 16, 2);
+      // Holt and the pack on Holt's back stand taller than Juno.
+      portrait(ctx, id, x + w / 2 - 8, y + 158, id === 'holt' ? 2.15 : 2.35, chosen ? m.time : 0, {
         weapon: m.save.secondary ?? 'rivet',
         running: chosen,
       });
@@ -90,12 +91,14 @@ export function briefScreen(m: UiModel): Screen {
       ctx.font = sansFont(20, 700);
       ctx.fillStyle = MUTED;
       wrap(ctx, DIFFICULTIES[m.save.difficulty].blurb, 526, 262, 252, 24);
-      panel(ctx, 22, 418, 756, 46);
+      panel(ctx, 22, 412, 756, 60);
       ctx.font = sansFont(20, 700);
       ctx.fillStyle = BONE;
       const carry = m.save.secondary ? ` + ${WEAPONS[m.save.secondary].name}` : '';
       ctx.textAlign = 'center';
-      ctx.fillText(`Carrying: Rivet Rifle${carry}`, VIEW_W / 2, 448);
+      ctx.fillText(`Weapons: Rivet Rifle${carry}`, VIEW_W / 2, 437);
+      ctx.fillStyle = AMBER;
+      ctx.fillText('Scrap banks at checkpoints. Closing the page loses what you carry.', VIEW_W / 2, 463);
       footer(
         ctx,
         m.touch ? 'Stick moves and aims. Buttons do the rest.' : 'A D move   SPACE jump   J fire   L dash   K hit'

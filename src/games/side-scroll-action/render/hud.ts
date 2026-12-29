@@ -138,6 +138,24 @@ function dial(ctx: Ctx, world: World, keyHint: string): void {
   }
 }
 
+/** Scrap still in hand, set against what a closed page can no longer take. */
+function scrap(ctx: Ctx, carried: number, banked: number): void {
+  plate(ctx, VIEW_W - 196, 76, 182, 54);
+  ctx.font = monoFont(20, 800);
+  const rows: Array<[string, number, string]> = [
+    ['CARRIED', carried, AMBER],
+    ['BANKED', banked, BONE],
+  ];
+  rows.forEach(([label, value, color], i) => {
+    const y = 98 + i * 24;
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, VIEW_W - 184, y);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(value), VIEW_W - 26, y);
+  });
+}
+
 function score(ctx: Ctx, world: World, shownScore: number): void {
   plate(ctx, VIEW_W - 232, 14, 218, 56);
   // Ticket perforations.
@@ -147,11 +165,7 @@ function score(ctx: Ctx, world: World, shownScore: number): void {
   ctx.font = displayFont(26);
   ctx.fillStyle = BONE;
   ctx.fillText(String(Math.floor(shownScore)).padStart(6, '0'), VIEW_W - 74, 52);
-  gear(ctx, VIEW_W - 39, 30, 10, 0, AMBER);
-  ctx.textAlign = 'center';
-  ctx.font = monoFont(20, 800);
-  ctx.fillStyle = AMBER;
-  ctx.fillText(String(world.stats.scrap), VIEW_W - 39, 62);
+  gear(ctx, VIEW_W - 39, 42, 13, 0, AMBER);
 
   if (world.combo >= 2) {
     const mult = comboMultiplier(world.combo);
@@ -161,9 +175,9 @@ function score(ctx: Ctx, world: World, shownScore: number): void {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4;
     const text = mult > 1 ? `${world.combo} CHAIN  x${mult}` : `${world.combo} CHAIN`;
-    ctx.strokeText(text, VIEW_W - 16, 98);
-    ctx.fillText(text, VIEW_W - 16, 98);
-    ctx.fillRect(VIEW_W - 16 - 120 * (world.comboT / COMBO_WINDOW), 106, 120 * (world.comboT / COMBO_WINDOW), 4);
+    ctx.strokeText(text, VIEW_W - 16, 160);
+    ctx.fillText(text, VIEW_W - 16, 160);
+    ctx.fillRect(VIEW_W - 16 - 120 * (world.comboT / COMBO_WINDOW), 168, 120 * (world.comboT / COMBO_WINDOW), 4);
   }
 }
 
@@ -226,6 +240,8 @@ export interface HudState {
   score: number;
   bossGhost: number;
   swapHint: string;
+  /** Scrap in the save. */
+  banked: number;
   /** Seconds since the stage began, for the title card. */
   intro: number;
 }
@@ -235,6 +251,7 @@ export function drawHud(ctx: Ctx, world: World, hud: HudState): void {
   lives(ctx, world);
   dial(ctx, world, hud.swapHint);
   score(ctx, world, hud.score);
+  scrap(ctx, world.stats.scrap - world.scrapBanked, hud.banked);
   bossBar(ctx, world, hud.bossGhost);
 
   if (world.mode !== 'campaign') {

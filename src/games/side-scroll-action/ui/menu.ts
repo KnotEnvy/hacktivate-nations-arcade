@@ -43,24 +43,34 @@ const DIRECTIONS: Record<string, readonly [number, number]> = {
 const inside = (item: Item, p: { x: number; y: number }): boolean =>
   p.x >= item.x && p.x <= item.x + item.w && p.y >= item.y && p.y <= item.y + item.h;
 
-/** The nearest item in a direction, favouring ones roughly in line. */
+/**
+ * The nearest item in a direction, favouring ones roughly in line. With nothing
+ * further that way, the far end of the same line: menus wrap.
+ */
 function neighbour(items: Item[], from: Item, dx: number, dy: number): Item | undefined {
   let best: Item | undefined;
   let bestCost = Infinity;
+  let round: Item | undefined;
+  let roundCost = Infinity;
   for (const item of items) {
     if (item === from) continue;
     const ox = item.x + item.w / 2 - (from.x + from.w / 2);
     const oy = item.y + item.h / 2 - (from.y + from.h / 2);
     const along = ox * dx + oy * dy;
-    if (along <= 4) continue;
     const across = Math.abs(ox * dy) + Math.abs(oy * dx);
     const cost = along + across * 2.5;
-    if (cost < bestCost) {
-      best = item;
-      bestCost = cost;
+    if (along > 4) {
+      if (cost < bestCost) {
+        best = item;
+        bestCost = cost;
+      }
+    } else if (along < -4 && cost < roundCost) {
+      // Behind, so `along` is negative and the farthest costs least.
+      round = item;
+      roundCost = cost;
     }
   }
-  return best;
+  return best ?? round;
 }
 
 export class Menu {

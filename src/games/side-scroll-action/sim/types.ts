@@ -374,6 +374,8 @@ export interface World {
   lastHit: HitCause;
   /** Score safe from a respawn: what was held at the last checkpoint. */
   banked: number;
+  /** Scrap picked up this stage that is already written to the save. */
+  scrapBanked: number;
   stage: StageId;
   difficulty: DifficultyId;
   mode: ModeId;

@@ -97,6 +97,7 @@ export function createWorld(options: WorldOptions): World {
     bossDamageTaken: 0,
     lastHit: 'body',
     banked: 0,
+    scrapBanked: 0,
     status: 'playing',
     statusT: 0,
     events: [],

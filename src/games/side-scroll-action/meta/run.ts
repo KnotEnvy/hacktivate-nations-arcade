@@ -6,7 +6,7 @@ import { BOSSES } from '../sim/bosses';
 import { maxHealth } from '../sim/player';
 import type { DifficultyId, HitCause, ModeId, RunnerId, StageId, World } from '../sim/types';
 import { createWorld } from '../sim/world';
-import { MEDAL, type RustlineSave } from './save';
+import { MAX_SCRAP, MEDAL, type RustlineSave } from './save';
 import { DIFFICULTIES } from './runners';
 import { loadoutFor } from './workshop';
 
@@ -108,6 +108,15 @@ const percent = (hits: number, shots: number): string =>
 export const clock = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
 
+/** Writes the scrap carried since the last banking into the save. */
+export function bankScrap(save: RustlineSave, world: World): number {
+  const carried = world.stats.scrap - world.scrapBanked;
+  if (carried <= 0) return 0;
+  save.scrap = Math.min(MAX_SCRAP, save.scrap + carried);
+  world.scrapBanked = world.stats.scrap;
+  return carried;
+}
+
 /** Folds a finished (or failed) world into the run and the save. */
 export function settle(run: Run, save: RustlineSave, world: World): { run: Run; save: RustlineSave; tally: Tally } {
   const cleared = world.status === 'cleared';
@@ -137,7 +146,8 @@ export function settle(run: Run, save: RustlineSave, world: World): { run: Run; 
   let medals = 0;
   const saved: RustlineSave = {
     ...save,
-    scrap: Math.min(999999, save.scrap + s.scrap),
+    // Checkpoints have banked some of the stage's scrap already.
+    scrap: Math.min(MAX_SCRAP, save.scrap + s.scrap - world.scrapBanked),
     cleared: [...save.cleared],
     medals: { ...save.medals },
     bestScore: { ...save.bestScore },

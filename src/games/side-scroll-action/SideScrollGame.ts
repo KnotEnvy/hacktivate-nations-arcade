@@ -7,7 +7,7 @@ import { GameSave } from '@/games/shared/save/GameSave';
 import type { GameManifest } from '@/lib/types';
 import { SoundDirector } from './audio/director';
 import { MAX_FRAME, STEP } from './core/constants';
-import { advance, newRun, RUSH, settle, worldFor, type Run, type Tally } from './meta/run';
+import { advance, bankScrap, newRun, RUSH, settle, worldFor, type Run, type Tally } from './meta/run';
 import { parseSave, type RustlineSave, type UpgradeId } from './meta/save';
 import { buyUpgrade, pickMod, pickSecondary } from './meta/workshop';
 import { clearSprites } from './render/cache';
@@ -153,12 +153,8 @@ export class SideScrollGame extends BaseGame {
   }
 
   protected onGameEnd(): void {
-    // Leaving mid-stage keeps the salvage already picked up.
-    if (this.view === 'play' && this.world) {
-      this.save.scrap = Math.min(999999, this.save.scrap + this.world.stats.scrap);
-      this.world.stats.scrap = 0;
-      this.persist();
-    }
+    // Ending a run mid-stage keeps the salvage already picked up.
+    if (this.view === 'play' && this.world && bankScrap(this.save, this.world) > 0) this.persist();
   }
 
   private releaseInput(): void {
@@ -405,6 +401,10 @@ export class SideScrollGame extends BaseGame {
   private react(world: World, event: SimEvent): void {
     this.fx.handle(event);
     this.director.handle(event, world.cam.x);
+    if (event.type === 'checkpoint' && bankScrap(this.save, world) > 0) {
+      this.persist();
+      this.fx.note(event.x, event.y - 138, 'SCRAP BANKED', ALLY);
+    }
     if (event.type !== 'pickup' || event.tag !== 'weapon') return;
     const found = world.player.slots[1]?.id;
     if (found && !this.save.weapons.includes(found)) {
@@ -450,6 +450,7 @@ export class SideScrollGame extends BaseGame {
         score: this.shownScore,
         bossGhost: this.bossGhost,
         swapHint: this.touch ? 'SWAP' : 'Q',
+        banked: this.save.scrap,
         intro: this.world.time,
       });
       return;

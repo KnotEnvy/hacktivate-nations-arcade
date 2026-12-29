@@ -65,7 +65,7 @@ export const freshSave = (): RustlineSave => ({
   rushBest: null,
 });
 
-const MAX_SCRAP = 999999;
+export const MAX_SCRAP = 999999;
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

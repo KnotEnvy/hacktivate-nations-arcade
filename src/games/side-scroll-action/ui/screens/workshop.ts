@@ -117,7 +117,7 @@ function weaponRows(m: UiModel): { items: Item[]; paint: (ctx: Ctx) => void } {
       ctx.textAlign = 'left';
       ctx.font = displayFont(19);
       ctx.fillStyle = found ? BONE : '#a98f84';
-      ctx.fillText(WEAPONS[id].short, 448, y + 29);
+      ctx.fillText(WEAPONS[id].short, 460, y + 29);
       ctx.save();
       ctx.translate(406, y + 22);
       ctx.scale(1.2, 1.2);
@@ -127,7 +127,7 @@ function weaponRows(m: UiModel): { items: Item[]; paint: (ctx: Ctx) => void } {
         lock(ctx, 416, y + 58);
         ctx.font = sansFont(20, 600);
         ctx.fillStyle = MUTED;
-        ctx.fillText('Find one on the line', 448, y + 64);
+        ctx.fillText('Find one on the line', 460, y + 64);
       }
     });
   };
