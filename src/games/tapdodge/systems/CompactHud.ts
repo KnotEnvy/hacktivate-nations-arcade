@@ -220,15 +220,15 @@ export function renderTallBands(
   let x = 8;
   for (const p of s.powerUps.slice(0, 4)) {
     const style = POWERUP_CONFIG[p.type];
-    const w = 154;
+    const w = 159;
     plate(ctx, x, deckY + 12, w, 60, { cut: 7, strip: null });
-    icon(ctx, style.icon, x + 22, deckY + 38, 28, style.color);
+    icon(ctx, style.icon, x + 18, deckY + 38, 24, style.color);
     ctx.textAlign = 'left';
     ctx.font = sansFont(28, 800);
     ctx.fillStyle = UI.ink;
-    ctx.fillText(style.label, x + 42, deckY + 48, w - 48);
+    ctx.fillText(style.label, x + 32, deckY + 48, w - 34);
     rail(ctx, x + 12, deckY + 60, w - 24, p.left / p.max, style.color);
-    x += w + 4;
+    x += w + 2;
   }
   for (let i = 0; i < s.maxLives; i++) {
     const cx = VIEW_W - 126 + i * 46;

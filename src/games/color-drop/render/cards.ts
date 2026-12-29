@@ -146,9 +146,9 @@ export function drawTallSummary(
   });
   ctx.fillStyle = INK;
   ctx.fillRect(40, 546, 720, 64);
-  ctx.font = sansFont(40, 700);
+  ctx.font = sansFont(42, 700);
   ctx.fillStyle = CREAM;
-  ctx.fillText(summary.next, 400, 592, 690);
+  ctx.fillText(summary.next, 400, 592, 700);
   ctx.textAlign = 'left';
 }
 

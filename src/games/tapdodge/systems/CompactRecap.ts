@@ -170,7 +170,7 @@ export function renderTallRecap(
   ctx.textBaseline = 'alphabetic';
 
   ctx.textAlign = 'left';
-  ctx.font = sansFont(36, 800);
+  ctx.font = sansFont(42, 800);
   ctx.fillStyle = UI.inkMuted;
   ctx.fillText('RUN REPORT', x + 36, y + 66);
   const count = Math.floor(s.score * ease.outCubic((time - 0.15) / 0.8));
@@ -217,17 +217,17 @@ export function renderTallRecap(
     ctx.font = displayFont(48, 700);
     ctx.fillStyle = UI.ink;
     ctx.fillText(value, tx + 20, ty + 60, tw - 40);
-    ctx.font = sansFont(34, 700);
+    ctx.font = sansFont(42, 700);
     ctx.fillStyle = UI.inkMuted;
-    ctx.fillText(label, tx + 20, ty + 102, tw - 40);
+    ctx.fillText(label, tx + 20, ty + 102, tw - 28);
   });
 
   ctx.textAlign = 'center';
-  ctx.font = sansFont(34, 600);
+  ctx.font = sansFont(42, 600);
   ctx.fillStyle = UI.ink;
-  wrap(ctx, tip, w - 80)
+  wrap(ctx, tip, w - 56)
     .slice(0, 2)
-    .forEach((line, i) => ctx.fillText(line, x + w / 2, y + 726 + i * 44));
+    .forEach((line, i) => ctx.fillText(line, x + w / 2, y + 724 + i * 50));
 
   if (settled) {
     ctx.restore();

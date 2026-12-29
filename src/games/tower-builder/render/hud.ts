@@ -307,13 +307,13 @@ export function drawTallHud(ctx: Ctx, hud: HudState, tall: Tall): void {
   const shown =
     run.phase === 'toppling' || run.phase === 'done' ? run.placed : run.height;
 
-  torn(ctx, 12, 12, 236, 134, CREAM, 3);
+  torn(ctx, 12, 12, 250, 134, CREAM, 3);
   label(ctx, 'FLOOR', 26, 52, 30, '#6d4d5c', 'left', 900);
-  label(ctx, String(shown), 234, 72, 60, INK, 'right', 900);
+  label(ctx, String(shown), 248, 72, 60, INK, 'right', 900);
   ctx.font = sansFont(30, 900);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#2f6f86';
-  ctx.fillText(BIOMES[biomeIndex(shown)].name, 26, 124, 210);
+  ctx.fillText(BIOMES[biomeIndex(shown)].name, 26, 124, 228);
 
   torn(ctx, 552, 12, 236, 112, CREAM, 5);
   label(ctx, 'SCORE', 566, 50, 30, '#6d4d5c', 'left', 900);
@@ -532,15 +532,15 @@ export function drawTallReport(
     report.newBest ? 'FLOORS · NEW BEST' : `FLOORS · BEST ${report.best}`,
     mid,
     top + 250,
-    40,
+    42,
     report.newBest ? '#b3551f' : '#7b5a6a',
     'center',
     900
   );
   stats(run).forEach(([name, value], i) => {
     const y = top + 330 + i * 62;
-    label(ctx, name, x + 60, y, 40, '#7b5a6a', 'left', 900);
-    label(ctx, value, x + w - 60, y, 40, INK, 'right', 900);
+    label(ctx, name, x + 60, y, 42, '#7b5a6a', 'left', 900);
+    label(ctx, value, x + w - 60, y, 42, INK, 'right', 900);
   });
 
   const crew = standing(report);
@@ -550,9 +550,9 @@ export function drawTallReport(
     box(ctx, x + 60, top + 564, (w - 120) * crew.k, 24, AMBER, 12, 0);
   }
   const lines = (text: string, y: number, color: string) => {
-    ctx.font = sansFont(38, 800);
+    ctx.font = sansFont(42, 800);
     wrap(ctx, text, w - 60).forEach((line, i) =>
-      label(ctx, line, mid, y + i * 46, 38, color, 'center', 800)
+      label(ctx, line, mid, y + i * 48, 42, color, 'center', 800)
     );
   };
   lines(crew.next, top + 642, '#5c4356');

@@ -304,9 +304,7 @@ function drawPower(ctx: Ctx, run: BubbleRun, b: Box): void {
     `${fever ? FEVER_NAMES[fever] : 'FEVER'} ×${FEVER_MULTIPLIERS[fever]}`,
     mid,
     b.y + 40,
-    fever ? '#c2410c' : MUTED,
-    'center',
-    fever === 3 || fever === 4 ? 26 : 28
+    fever ? '#c2410c' : MUTED
   );
   const next = FEVER_STEPS[fever + 1];
   meter(
@@ -378,14 +376,17 @@ export function drawTallReport(
     run.levelIndex < LEVELS.length
       ? `tank ${run.levelIndex + 1}`
       : 'open water';
+  // "tanks" is left out past the last one, where the line would not fit.
+  const cleared =
+    run.levelIndex < LEVELS.length ? `${s.clears} tanks` : `${s.clears}`;
   label(
     ctx,
-    `${s.clears} tanks cleared · stopped in ${tank}`,
+    `${cleared} cleared · stopped in ${tank}`,
     400,
     586,
     NAVY,
     'center',
-    38
+    42
   );
   label(
     ctx,
@@ -394,6 +395,6 @@ export function drawTallReport(
     640,
     '#1557b8',
     'center',
-    38
+    42
   );
 }
