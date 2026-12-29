@@ -26,6 +26,7 @@ import { drawApple, type Food } from '../entities/Food';
 import { drawPowerUpIcon } from '../entities/icons';
 import { POWERUP_CONFIGS, type PowerUp } from '../entities/PowerUp';
 import { boardVignette, tintBoard } from './BoardRenderer';
+import { standUp } from './Layout';
 import type { Cell } from './Respawn';
 import { drawShed, drawSnake, headPixel } from './SnakeRenderer';
 import { DIRS, DIR_VEC, Dir, OPPOSITE } from './TurnQueue';
@@ -70,6 +71,8 @@ export interface PlayfieldView {
   powers: readonly PowerUp['type'][];
   /** The run is over: draw the body as a shed skin under a dim. */
   ended: boolean;
+  /** Drawn on the upright board, a quarter turn round. */
+  turned?: boolean;
 }
 
 export function drawPlayfield(
@@ -80,10 +83,11 @@ export function drawPlayfield(
   if (!v.ended) drawModeTells(ctx, v);
 
   const time = v.time;
-  v.food.render(ctx, BOARD_X, BOARD_Y, time, v.hunger);
-  for (const c of v.coins) c.render(ctx, BOARD_X, BOARD_Y, time);
-  for (const p of v.powerUps) p.render(ctx, BOARD_X, BOARD_Y, time);
-  for (const m of v.morsels) drawMorsel(ctx, m, time);
+  const turned = v.turned === true;
+  v.food.render(ctx, BOARD_X, BOARD_Y, time, v.hunger, turned);
+  for (const c of v.coins) c.render(ctx, BOARD_X, BOARD_Y, time, turned);
+  for (const p of v.powerUps) p.render(ctx, BOARD_X, BOARD_Y, time, turned);
+  for (const m of v.morsels) drawMorsel(ctx, m, time, turned);
 
   if (v.ended) {
     drawShed(ctx, v.snake, 1);
@@ -205,7 +209,8 @@ function easeOut(k: number): number {
 function drawMorsel(
   ctx: CanvasRenderingContext2D,
   m: MorselView,
-  time: number
+  time: number,
+  turned: boolean
 ): void {
   const k = Math.max(0, Math.min(1, 1 - m.left / m.total));
   const slide = 1 - Math.pow(1 - k, 2);
@@ -215,6 +220,8 @@ function drawMorsel(
   const cy = BOARD_Y + (gy + 0.5) * CELL;
   const shrink = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
   if (shrink <= 0.02) return;
+  ctx.save();
+  if (turned) standUp(ctx, cx, cy);
   if (m.kind === 'apple') {
     drawApple(ctx, cx, cy, (CELL / 2 - 3) * shrink);
   } else if (m.kind === 'coin') {
@@ -223,6 +230,7 @@ function drawMorsel(
     const color = POWERUP_CONFIGS[m.type].color;
     drawPowerUpIcon(ctx, m.type, cx, cy, (CELL / 2 - 3) * shrink, color);
   }
+  ctx.restore();
 }
 
 /**

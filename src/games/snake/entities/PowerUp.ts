@@ -6,6 +6,7 @@
 import { withAlpha } from '@/games/shared/hud/canvasUi';
 import { CELL, PAL } from '../constants';
 import { drawPowerUpIcon } from './icons';
+import { standUp } from '../systems/Layout';
 
 export type SnakePowerUpType = 'wrap' | 'slow' | 'double' | 'magnet' | 'ghost';
 
@@ -99,7 +100,8 @@ export class PowerUp {
     ctx: CanvasRenderingContext2D,
     ox: number,
     oy: number,
-    time: number
+    time: number,
+    turned = false
   ): void {
     if (this.isExpired()) return;
     const left = this.lifetime - this.age;
@@ -109,12 +111,14 @@ export class PowerUp {
     const pop = Math.min(1, this.anim / 0.3);
     const scale =
       pop < 1 ? 0.4 + 0.6 * pop + Math.sin(pop * Math.PI) * 0.25 : 1;
-    const cx = ox + this.x * CELL + CELL / 2;
-    const cy =
-      oy + this.y * CELL + CELL / 2 + Math.sin(time * 3 + this.phase) * 1.2;
+    // The bob is up and down the screen, whichever way the board is.
+    const bob = Math.sin(time * 3 + this.phase) * 1.2;
+    const cx = ox + this.x * CELL + CELL / 2 + (turned ? -bob : 0);
+    const cy = oy + this.y * CELL + CELL / 2 + (turned ? 0 : bob);
     const r = (CELL / 2 - 1.5) * scale;
 
     ctx.save();
+    if (turned) standUp(ctx, cx, cy);
     // Soft halo in the power's colour: a cheap radial fill, no shadowBlur.
     const halo = ctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 1.7);
     halo.addColorStop(0, withAlpha(cfg.color, 0.28));

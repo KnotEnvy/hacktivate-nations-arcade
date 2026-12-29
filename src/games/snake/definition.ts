@@ -14,6 +14,7 @@ import type { GameDefinition } from '@/games/shared/definition';
 export const definition: GameDefinition = {
   id: 'snake',
   ownTitle: true,
+  upright: true,
   controls: [{ action: 'Turn', keys: 'Arrows or WASD', touch: 'Swipe' }],
   touch: 'native',
   // Scores are small; the score carries most of the pay.
