@@ -17,7 +17,7 @@ import {
   type,
   W,
 } from '../render/print';
-import { starsFor, tourKey, type Reward } from '../state/progress';
+import { starsFor, type Reward } from '../state/progress';
 import { accuracy, gradeOf, isFullCombo, judged } from '../systems/score';
 import { MenuScreen, type App, type Outcome } from './app';
 import { button, type Control, type Ink } from './ui';
@@ -357,14 +357,19 @@ export class ResultsScreen extends MenuScreen {
     }
     const set = this.setAccuracy;
     const gig = this.gig;
+    // The card is only as tall as its news; a finished set needs a taller head.
+    const done = set !== null;
+    const shown = lines.slice(0, done ? 3 : 4);
+    const height = 60 + (done ? 62 : 30) + shown.length * 22;
+    const top = 512 - height;
     ctx.fillStyle = PAPER_WHITE;
-    ctx.fillRect(424, 340, 340, 172);
+    ctx.fillRect(424, top, 340, height);
     ctx.strokeStyle = palette.over;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.rect(424, 340, 340, 172);
+    ctx.rect(424, top, 340, height);
     ctx.stroke();
-    let y = 366;
+    let y = top + 26;
     if (set !== null && gig) {
       const venue = VENUES.find(v => v.id === gig.venueId) ?? VENUES[0];
       type(ctx, `${venue.name.toUpperCase()}: SET DONE`, 440, y, {
@@ -373,10 +378,6 @@ export class ResultsScreen extends MenuScreen {
         color: palette.over,
         max: 310,
       });
-      const stars =
-        this.app.progress.tour[
-          tourKey(venue.id, this.outcome.spec.difficulty)
-        ] ?? starsFor(set);
       for (let i = 0; i < 3; i++) {
         star(ctx, 456 + i * 36, y + 26, 15, i < starsFor(set), palette.over);
       }
@@ -385,7 +386,7 @@ export class ResultsScreen extends MenuScreen {
         color: palette.over,
         max: 180,
       });
-      if (stars) y += 62;
+      y += 62;
     } else {
       type(
         ctx,
@@ -396,7 +397,7 @@ export class ResultsScreen extends MenuScreen {
       );
       y += 30;
     }
-    for (const line of lines.slice(0, 4)) {
+    for (const line of shown) {
       type(ctx, line, 440, y, { size: 15, color: palette.over, max: 312 });
       y += 22;
     }
