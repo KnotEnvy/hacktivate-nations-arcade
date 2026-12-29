@@ -5,7 +5,7 @@ import { flashAlpha } from '@/games/shared/fx/juice';
 import { bossRule, inkLimit, intentDamage, intentOf, livingFoes, skillReady } from '../battle/engine';
 import { adjacent, COLS, ROWS } from '../battle/path';
 import type { BattleState, Foe, Tile } from '../battle/types';
-import { ELEMENT_INFO } from '../content/elements';
+import { ELEMENT_INFO, type Element } from '../content/elements';
 import { ENEMIES, type IntentKind } from '../content/enemies';
 import { BRUSHES } from '../content/gear';
 import { HEROES } from '../content/heroes';
@@ -22,13 +22,17 @@ import {
   INK,
   paragraph,
   poly,
+  settle,
   sheet,
   still,
   tag,
+  tagSheet,
   text,
   type Ctx,
+  type Job,
   type Light,
   type Point,
+  type TagTone,
 } from '../render/paint';
 import { glyph, runeSheet } from '../render/runes';
 import { battleBackdrop } from '../render/scenery';
@@ -52,6 +56,19 @@ const boardMat = () =>
     grain(g, BOARD_W, BOARD_H, 19, 0.8);
     g.restore();
   });
+
+/** The board and its papers, painted ahead of the first look at them. */
+export function boardJobs(elements: readonly Element[]): Job[] {
+  const contrast = getPlayerSettings().highContrast;
+  const strips: ReadonlyArray<[number, number, TagTone]> = [
+    [200, 124, 'dark'], [192, 34, 'dark'], [384, 68, 'dark'], [384, 96, 'dark'], [88, 44, 'dark'],
+  ];
+  return [
+    () => settle(boardMat()),
+    ...strips.map(([w, h, tone]) => () => settle(tagSheet(w, h, tone))),
+    ...elements.flatMap(e => [56, 62].map(size => () => settle(runeSheet({ e, k: 'plain' }, contrast, size)))),
+  ];
+}
 
 /** One brush segment of the traced path, painted once per direction and colour. */
 function segment(dx: number, dy: number, color: string) {

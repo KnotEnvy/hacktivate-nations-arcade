@@ -86,6 +86,7 @@ export class BattleScreen extends Screen {
   private spared = 0;
   /** The idle stroke last let go; drawn again it passes the turn. */
   private passing = '';
+  private unguided = true;
   private after: (() => Screen) | null = null;
   private lastStep: { dx: number; dy: number } | null = null;
   private downAt = { x: 0, y: 0 };
@@ -94,7 +95,6 @@ export class BattleScreen extends Screen {
     super(host);
     host.save.place = 'battle';
     host.persist();
-    this.guide();
     this.warm();
   }
 
@@ -459,6 +459,11 @@ export class BattleScreen extends Screen {
 
   update(dt: number): void {
     this.age += dt;
+    // Finding a stroke to suggest tries dozens: not on the frame the fight appears.
+    if (this.unguided && this.age > 0.25) {
+      this.unguided = false;
+      this.guide();
+    }
     const { input } = this.host;
     const moving = this.fx.freeze.filter(dt);
     this.fx.update(moving);

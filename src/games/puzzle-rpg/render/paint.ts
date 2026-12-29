@@ -479,16 +479,9 @@ export function grainInto(ctx: Ctx, w: number, h: number, seed: number): void {
 
 export type TagTone = 'dark' | 'light' | 'lit';
 
-/** A torn paper strip: the game's button and caption shape. */
-export function tag(
-  ctx: Ctx,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  tone: TagTone = 'dark'
-): void {
-  const image = sheet(`tag:${w}x${h}:${tone}`, w + 12, h + 12, g => {
+/** The strip itself, painted once for each size and tone. */
+export function tagSheet(w: number, h: number, tone: TagTone): HTMLCanvasElement {
+  return sheet(`tag:${w}x${h}:${tone}`, w + 12, h + 12, g => {
     const rand = createRng(w * 31 + h);
     const edge: Point[] = [];
     const jag = (v: number, amount: number) => v + (rand() - 0.5) * amount;
@@ -537,7 +530,18 @@ export function tag(
       1
     );
   });
-  ctx.drawImage(image, x - 6, y - 6, w + 12, h + 12);
+}
+
+/** A torn paper strip: the game's button and caption shape. */
+export function tag(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tone: TagTone = 'dark'
+): void {
+  ctx.drawImage(tagSheet(w, h, tone), x - 6, y - 6, w + 12, h + 12);
 }
 
 export interface TextStyle {

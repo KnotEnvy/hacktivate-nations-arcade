@@ -3,7 +3,7 @@
 // ahead of it, soonest first.
 
 import type { EnemyLook } from '../content/enemies';
-import type { HeroId } from '../content/heroes';
+import { HEROES, type HeroId } from '../content/heroes';
 import { REGIONS } from '../content/regions';
 import { SCENES, type Speaker } from '../content/story';
 import { nodeStatus } from '../progress/campaign';
@@ -12,6 +12,7 @@ import { foeArt, stageScale } from '../render/foes';
 import { figureJobs, portraitJob, type Mood, type Pose } from '../render/heroes';
 import { settle, type Job } from '../render/paint';
 import { backdropJobs, mapSheetJobs } from '../render/scenery';
+import { boardJobs } from './battle-view';
 
 // The looks the battle stage asks for, the soonest needed first. Each comes with
 // the portrait the party bar shows beside it, if that is a new one.
@@ -45,6 +46,7 @@ export const moodFor = (speaker: Speaker, line: string): Mood => {
 export function fightJobs(region: number, party: readonly HeroId[], foes: readonly EnemyLook[]): Job[] {
   return [
     ...backdropJobs(region),
+    ...boardJobs(party.map(id => HEROES[id].element)),
     ...[...new Set(foes)].map(look => () => settle(foeArt(look, stageScale(look)).image)),
     ...STANCES.flatMap(({ look, face }) =>
       party.flatMap(id => [
