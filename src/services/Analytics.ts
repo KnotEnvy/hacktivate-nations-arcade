@@ -1,3 +1,4 @@
+import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
 export type SessionOutcome = 'completed' | 'abandoned' | 'died';
 
 interface FeatureUsageEntry {
@@ -107,7 +108,7 @@ export class Analytics {
 
   static clearLegacyMetrics(): void {
     if (typeof window === 'undefined') return;
-    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    removeDevice(LEGACY_STORAGE_KEY);
   }
 
   async init(): Promise<void> {
@@ -340,7 +341,7 @@ export class Analytics {
     };
     if (typeof window === 'undefined') return base;
     try {
-      const raw = localStorage.getItem(this.storageKey);
+      const raw = readDevice(this.storageKey);
       if (!raw) return base;
       const parsed = JSON.parse(raw);
       return {
@@ -360,7 +361,7 @@ export class Analytics {
   private persist(): void {
     if (typeof window === 'undefined') return;
     const payload: StoredAnalytics = { ...this.metrics };
-    localStorage.setItem(this.storageKey, JSON.stringify(payload));
+    writeDevice(this.storageKey, JSON.stringify(payload));
   }
 
   private static resolveOwnerId(ownerId?: string | null): string {
@@ -373,7 +374,7 @@ export class Analytics {
       return DEFAULT_OWNER_KEY;
     }
 
-    const storedOwner = localStorage.getItem(SESSION_OWNER_KEY)?.trim();
+    const storedOwner = readDevice(SESSION_OWNER_KEY)?.trim();
     return storedOwner || DEFAULT_OWNER_KEY;
   }
 

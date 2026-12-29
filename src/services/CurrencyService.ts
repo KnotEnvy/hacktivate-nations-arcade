@@ -1,4 +1,5 @@
 // ===== src/services/CurrencyService.ts =====
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import { runCoins, type RunFacts } from '@/lib/payout';
 
 export interface CurrencyTransaction {
@@ -26,7 +27,7 @@ export class CurrencyService {
 
   init(): void {
     // Load from localStorage for now
-    const saved = localStorage.getItem('hacktivate-coins');
+    const saved = readDevice('hacktivate-coins');
     if (saved) {
       this.currentCoins = parseInt(saved, 10) || 0;
     }
@@ -115,7 +116,7 @@ export class CurrencyService {
   }
 
   private saveToStorage(): void {
-    localStorage.setItem('hacktivate-coins', this.currentCoins.toString());
+    writeDevice('hacktivate-coins', this.currentCoins.toString());
   }
 
   private notifyListeners(): void {

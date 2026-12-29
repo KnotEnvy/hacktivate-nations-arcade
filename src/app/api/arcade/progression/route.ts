@@ -10,6 +10,7 @@ import {
   sanitizeUnlockedGameIds,
 } from '@/lib/gameCatalog';
 import {
+  getAchievementDefinition,
   getUnlockTotals,
   isPlainObject,
   TrustedProgressionValidationError,
@@ -23,8 +24,14 @@ import {
   getTierUnlockCost,
   isDefaultUnlockedGame,
 } from '@/lib/unlocks';
+import {
+  addHeldRewards,
+  isEmpty,
+  readHeldRewards,
+  releaseHeldRewards,
+} from './heldRewards';
 import { parseProgressionRequest } from './request';
-import { challengePayout, planSessionCommit } from './sessionPlan';
+import { challengePayout, planSessionCommit, type AccountSnapshot } from './sessionPlan';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +49,20 @@ type DbError = { message: string; code?: string };
 
 const jsonError = (message: string, status: number) =>
   NextResponse.json({ error: message }, { status });
+
+/** For the owner, in the server log. Players are told in plain words. */
+const reportMissingMigration = (what: string) =>
+  console.error(
+    `[progression] ACTION NEEDED: this database lacks migration 005. ${what} ` +
+      'See DOCS/SUPABASE-PRODUCTION-RUNBOOK.md.'
+  );
+
+/** The unlock costs something else now: the player has to agree to that. */
+const priceChanged = (cost: number) =>
+  NextResponse.json(
+    { error: 'The price has changed.', code: 'price_changed', cost },
+    { status: 409 }
+  );
 
 /** A database step failed. The detail is logged, never sent to the browser. */
 const fail = (step: string, error: DbError): never => {
@@ -197,23 +218,39 @@ const loadSnapshot = async (client: Client, userId: string, rows: Rows) => {
 };
 
 /**
- * Before 005: save the run the way the previous release did (no XP, no
- * achievement or challenge coins), so deploying first loses nothing extra.
+ * Before 005: save the run the way the previous release did. That function pays
+ * no XP and no achievement or challenge coins, so they are held in the player's
+ * settings, with this run, for the first run after 005 to pay.
  */
 const commitWithoutMigration = async (
   client: Client,
   userId: string,
   session: TrustedGameSessionInput & { clientMutationId: string },
-  settings: unknown,
+  account: AccountSnapshot,
   plan: ReturnType<typeof planSessionCommit>
 ) => {
+  const { settings } = account;
   const changed = plan.challengeUpdates.filter(update => update.changed);
+  const achievementIds = plan.unpaidAchievementIds();
+  const unpaid = {
+    coins: achievementIds.reduce(
+      (total, id) => total + (getAchievementDefinition(id)?.reward ?? 0),
+      0
+    ),
+    experience: Math.max(0, plan.experience - account.experience),
+    challenges: changed
+      .filter(update => update.completed)
+      .map(({ challengeId }) => ({
+        challengeId,
+        reward: challengePayout(challengeId, account.level),
+      })),
+  };
   const { data, error } = await client.rpc('commit_trusted_game_session', {
     _user_id: userId,
     _game_id: session.gameId,
     _score: session.score,
     _reward_awarded: plan.reward,
-    _achievement_ids: plan.unpaidAchievementIds(),
+    _achievement_ids: achievementIds,
     _next_games_played: plan.state.gamesPlayed,
     _next_total_play_time: plan.state.totalPlayTime,
     _next_stats: plan.state.stats as unknown as Json,
@@ -221,6 +258,7 @@ const commitWithoutMigration = async (
       ...(isPlainObject(settings) ? settings : {}),
       ...plan.settings,
       processedSessionMutationIds: plan.state.settings.processedSessionMutationIds,
+      heldRewards: addHeldRewards(readHeldRewards(settings), unpaid),
     } as unknown as Json,
     _challenge_progress_payload: changed.map(update => ({
       challengeId: update.challengeId,
@@ -238,10 +276,12 @@ const commitWithoutMigration = async (
   if (error) fail('commit session', error);
   const result = firstRow(data);
   if (!result) throw new Error('Session commit returned no result.');
+  reportMissingMigration('XP, achievement and challenge rewards are being held.');
 
   return NextResponse.json({
     balance: result.balance,
     rewardAwarded: result.reward_awarded,
+    ...(!result.duplicate && !isEmpty(unpaid) && { rewardsHeld: true }),
     duplicate: result.duplicate,
     achievementIds: result.achievement_ids ?? [],
     diagnostics: {
@@ -261,7 +301,10 @@ const recordSession = async (
   for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt += 1) {
     if (attempt > 0) current = await ensureUserRows(client, user);
     const snapshot = await loadSnapshot(client, user.id, current);
-    const plan = planSessionCommit(session, snapshot, new Date());
+    const now = new Date();
+    const plan = planSessionCommit(session, snapshot, now);
+    const held = readHeldRewards(snapshot.settings);
+    const pay = releaseHeldRewards(held, plan, now);
 
     const { data, error } = await client.rpc('commit_arcade_session', {
       _user_id: user.id,
@@ -270,12 +313,15 @@ const recordSession = async (
       _game_id: session.gameId,
       _score: session.score,
       _reward: plan.reward,
-      _bonus_coins: plan.bonusCoins,
+      _bonus_coins: pay.bonusCoins,
       _play_seconds: plan.state.totalPlayTime - snapshot.totalPlayTime,
-      _level: plan.level,
-      _experience: plan.experience,
+      _level: pay.level,
+      _experience: pay.experience,
       _stats: plan.state.stats as unknown as Json,
-      _settings: plan.settings as unknown as Json,
+      _settings: {
+        ...plan.settings,
+        ...(!isEmpty(held) && { heldRewards: null }),
+      } as unknown as Json,
       _achievements: plan.achievements,
       _challenges: plan.challengeUpdates.map(update => ({
         challengeId: update.challengeId,
@@ -284,7 +330,7 @@ const recordSession = async (
       })),
     });
     if (isMissingFunction(error)) {
-      return commitWithoutMigration(client, user.id, session, snapshot.settings, plan);
+      return commitWithoutMigration(client, user.id, session, snapshot, plan);
     }
     if (error) fail('commit session', error);
 
@@ -449,7 +495,9 @@ const grantUnlockAchievements = async (
     _achievements: earned.map(({ id, reward }) => ({ id, reward })),
   });
   if (error) {
-    if (!isMissingFunction(error)) {
+    if (isMissingFunction(error)) {
+      reportMissingMigration('An unlock achievement waits for the next run after it.');
+    } else {
       console.error('[progression] grant unlock achievements:', error.message);
     }
     return null;
@@ -480,6 +528,7 @@ const purchase = async (
     // 42702 is the pre-005 function, which can never succeed: answer with a
     // permanent refusal so a queued purchase does not block later saves.
     if (error.code === '42702') {
+      reportMissingMigration('Every unlock is being refused.');
       return jsonError('Unlocks are temporarily unavailable.', 409);
     }
     fail('unlock purchase', error);
@@ -564,6 +613,9 @@ export async function POST(request: Request) {
         }
 
         const cost = getTierUnlockCost(tier);
+        if (action.expectedCost !== undefined && action.expectedCost !== cost) {
+          return priceChanged(cost);
+        }
         if (wallet.balance < cost) {
           return jsonError('Not enough coins to unlock this tier.', 409);
         }
@@ -601,6 +653,9 @@ export async function POST(request: Request) {
           game.tier,
           getPaidUnlockedCountInTier(game.tier, unlockedGames)
         );
+        if (action.expectedCost !== undefined && action.expectedCost !== cost) {
+          return priceChanged(cost);
+        }
         if (wallet.balance < cost) {
           return jsonError('Not enough coins to unlock this game.', 409);
         }

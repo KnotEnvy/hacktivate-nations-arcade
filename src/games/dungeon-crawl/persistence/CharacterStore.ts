@@ -29,11 +29,11 @@ import { asLineageId, LineageId } from '../data/lineages';
 import { averageHpRoll, LEVEL_CAP } from '../data/progression';
 import { ALL_SAGA_IDS, SAGAS, SagaId } from '../data/sagas';
 import { SpellId, spellsForClass } from '../data/spells';
+import { currentSaveOwner } from '@/games/shared/save/GameSave';
+import { openSlot, saveSlot } from '@/games/shared/save/saveSlot';
 import { ALL_STAT_IDS, STAT_BASES, STAT_TUNING, StatScores } from '../data/stats';
 
 const SAVE_PREFIX = 'dungeon-crawl-save';
-const SESSION_OWNER_KEY = 'hacktivate-session-owner';
-const DEFAULT_OWNER = 'guest';
 
 export interface SavedHeroStats {
   expeditions: number;
@@ -91,15 +91,9 @@ export interface SavePayloadV2 {
   characters: Partial<Record<ClassId, SavedHero>>;
 }
 
-/** Resolve the arcade account owner (mirrors Analytics.resolveOwnerId). */
+/** The arcade account this device is playing as. */
 export function resolveOwnerId(): string {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_OWNER;
-    const owner = window.localStorage.getItem(SESSION_OWNER_KEY);
-    return owner && owner.trim().length > 0 ? owner : DEFAULT_OWNER;
-  } catch {
-    return DEFAULT_OWNER;
-  }
+  return currentSaveOwner();
 }
 
 function asFiniteNumber(value: unknown, fallback: number): number {
@@ -231,6 +225,9 @@ function sanitizeHero(raw: unknown, expectedClass: ClassId): SavedHero | null {
 }
 
 export class CharacterStore {
+  /** The slot last loaded. */
+  private slot: string | null = null;
+
   /** Owner is resolved per call so sign-in/out lands on the right key. */
   key(): string {
     return `${SAVE_PREFIX}:${resolveOwnerId()}`;
@@ -242,8 +239,8 @@ export class CharacterStore {
    */
   load(): SavePayloadV2 {
     try {
-      if (typeof window === 'undefined' || !window.localStorage) return emptyPayload();
-      const raw = window.localStorage.getItem(this.key());
+      this.slot = this.key();
+      const raw = openSlot(this.slot);
       if (!raw) return emptyPayload();
       const parsed = JSON.parse(raw) as {
         version?: number;
@@ -280,12 +277,9 @@ export class CharacterStore {
   }
 
   save(payload: SavePayloadV2): void {
-    try {
-      if (typeof window === 'undefined' || !window.localStorage) return;
-      window.localStorage.setItem(this.key(), JSON.stringify(payload));
-    } catch {
-      // Storage full / blocked — the roster simply doesn't persist this time.
-    }
+    // Goes back to the account it was loaded from. A full device is reported by
+    // the shell's sync status.
+    saveSlot(this.slot ?? this.key(), JSON.stringify(payload));
   }
 
   /** Wipe the whole roster (tests / full reset). */

@@ -177,6 +177,9 @@ export interface Database {
           game_id: string;
           payload: Json;
           updated_at: string;
+          /** 006. */
+          revision?: number;
+          write_id?: string | null;
         };
         Insert: {
           user_id: string;
@@ -331,6 +334,17 @@ export interface Database {
           _payload: Json;
         };
         Returns: string;
+      };
+      /** 006. Returns the jsonb described in 006_save_revisions.sql. */
+      save_game: {
+        Args: {
+          _game_id: string;
+          _payload: Json;
+          _base_revision: number;
+          _write_id: string;
+          _keep_replaced?: boolean;
+        };
+        Returns: Json;
       };
       record_leaderboard_score: {
         Args: {

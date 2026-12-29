@@ -31,7 +31,7 @@ describe('SupabaseArcadeService game saves', () => {
     const result = await service.fetchGameSave('user-1', 'dungeon-crawl');
 
     expect(from).toHaveBeenCalledWith('game_saves');
-    expect(select).toHaveBeenCalledWith('payload, updated_at');
+    expect(select).toHaveBeenCalledWith('payload, updated_at, revision, write_id');
     expect(firstEq).toHaveBeenCalledWith('user_id', 'user-1');
     expect(secondEq).toHaveBeenCalledWith('game_id', 'dungeon-crawl');
     expect(result).toEqual(row);

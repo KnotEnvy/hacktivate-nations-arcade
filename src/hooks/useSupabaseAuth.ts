@@ -14,6 +14,8 @@ type AuthRuntime = {
   service: SupabaseArcadeService;
 };
 
+const PROFILE_PROBLEM = 'Your profile could not be loaded. Your progress is not affected.';
+
 interface UseSupabaseAuthState {
   session: Session | null;
   profile: ProfileRow | null;
@@ -90,7 +92,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
 
       // If not found, create a profile with basic defaults
       if (fetchError && fetchError.code !== 'PGRST116') {
-        setError(fetchError.message);
+        console.warn('Profile load failed:', fetchError);
+        setError(PROFILE_PROBLEM);
         return;
       }
 
@@ -110,7 +113,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         setProfile(created);
       } catch (err) {
         if (!isActiveUser()) return;
-        setError(err instanceof Error ? err.message : 'Failed to create profile');
+        console.warn('Profile creation failed:', err);
+        setError(PROFILE_PROBLEM);
       }
     },
     []

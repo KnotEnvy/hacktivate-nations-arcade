@@ -1,3 +1,4 @@
+import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
 // ===== src/services/UserService.ts =====
 export interface UserProfile {
   username: string;
@@ -134,7 +135,7 @@ export class UserService {
     this.loadUserData();
 
     if (typeof window !== 'undefined') {
-      const savedProfile = localStorage.getItem('hacktivate-user-profile');
+      const savedProfile = readDevice('hacktivate-user-profile');
       if (!savedProfile) {
         this.profile.joinedAt = new Date();
         this.profile.lastActiveAt = new Date();
@@ -184,7 +185,7 @@ export class UserService {
 
     // Load profile
     const savedProfile = typeof window !== 'undefined'
-      ? localStorage.getItem('hacktivate-user-profile')
+      ? readDevice('hacktivate-user-profile')
       : null;
     if (savedProfile) {
       try {
@@ -202,7 +203,7 @@ export class UserService {
 
     // Load stats
     const savedStats = typeof window !== 'undefined'
-      ? localStorage.getItem('hacktivate-user-stats')
+      ? readDevice('hacktivate-user-stats')
       : null;
     if (savedStats) {
       try {
@@ -228,8 +229,8 @@ export class UserService {
 
   private saveUserData(): void {
     if (typeof window === 'undefined') return;
-    localStorage.setItem('hacktivate-user-profile', JSON.stringify(this.profile));
-    localStorage.setItem('hacktivate-user-stats', JSON.stringify(this.stats));
+    writeDevice('hacktivate-user-profile', JSON.stringify(this.profile));
+    writeDevice('hacktivate-user-stats', JSON.stringify(this.stats));
   }
 
   resetToDefaults(options?: { persist?: boolean; clearPersistedData?: boolean }): void {
@@ -238,8 +239,8 @@ export class UserService {
 
     if (typeof window !== 'undefined') {
       if (options?.clearPersistedData !== false) {
-        localStorage.removeItem('hacktivate-user-profile');
-        localStorage.removeItem('hacktivate-user-stats');
+        removeDevice('hacktivate-user-profile');
+        removeDevice('hacktivate-user-stats');
       } else if (options?.persist) {
         this.saveUserData();
       }

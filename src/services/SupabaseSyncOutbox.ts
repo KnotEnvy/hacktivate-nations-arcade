@@ -1,3 +1,16 @@
+// What the server has not confirmed yet: finished runs, purchases and small
+// syncs, in the order they happened. Each entry has its own storage key, so tabs
+// never write over each other's, and it stays there, under the account that
+// earned it, until the server answers.
+
+import {
+  deviceKeys,
+  isOnlyInMemory,
+  keepReserve,
+  readDevice,
+  removeDevice,
+  writeDevice,
+} from '@/lib/deviceStorage';
 import type {
   PlayerStateUpsertInput,
   ProfileUpsertInput,
@@ -8,9 +21,13 @@ import type {
 } from '@/services/SupabaseArcadeService';
 import { TrustedProgressionRequestError } from '@/services/SupabaseArcadeService';
 
-const OUTBOX_STORAGE_KEY = 'hacktivate-supabase-sync-outbox-v1';
+const ENTRY_PREFIX = 'hacktivate-sync-op-v2:';
+/** One list for the whole queue, before entries had their own keys. */
+const LEGACY_KEY = 'hacktivate-supabase-sync-outbox-v1';
+/** A run another tab is still finishing is left to that tab for this long. */
+const DRAFT_GRACE_MS = 10_000;
 
-type OutboxOperation =
+export type OutboxOperation =
   | {
       kind: 'profile-sync';
       payload: ProfileUpsertInput;
@@ -51,12 +68,15 @@ type OutboxOperation =
       kind: 'trusted-tier-unlock';
       payload: {
         tier: number;
+        /** The price the player agreed to. */
+        cost?: number;
       };
     }
   | {
       kind: 'trusted-game-unlock';
       payload: {
         gameId: string;
+        cost?: number;
       };
     };
 
@@ -65,9 +85,19 @@ export type StoredOutboxOperation = OutboxOperation & {
   id: string;
   createdAt: string;
   updatedAt: string;
+  /** Order of play. Entries from the old list have none and come first. */
+  seq?: number;
+  /** A run whose results are not final yet. */
+  draft?: boolean;
   retryCount: number;
   lastError?: string;
 };
+
+/** What became of one entry. 'waiting' means it is still queued. */
+export type Delivery =
+  | { status: 'sent'; result: unknown }
+  | { status: 'refused'; error: TrustedProgressionRequestError }
+  | { status: 'waiting' };
 
 export interface SyncOutboxDiagnostics {
   pendingCount: number;
@@ -75,18 +105,40 @@ export interface SyncOutboxDiagnostics {
   highestRetryCount: number;
   lastError: string | null;
   lastErrorAt: string | null;
+  /** Some of it is only in this page: closing it would lose that. */
+  onlyInMemory: boolean;
 }
 
+/** For entries nobody is waiting for: replays of something queued earlier. */
 interface FlushCallbacks {
   onBalanceReconciled?: (balance: number) => void;
   /** A queued run reached the server: rewards may have been paid. */
   onSessionRecorded?: (result: TrustedWalletMutationResult) => void;
   /** A queued run was refused and dropped. */
   onSessionRejected?: (reason: string) => void;
+  /** A queued unlock was refused and dropped. */
+  onUnlockRefused?: (
+    entry: StoredOutboxOperation,
+    error: TrustedProgressionRequestError
+  ) => void;
   /** A queued unlock earned achievements. */
   onAchievementsGranted?: (achievementIds: string[]) => void;
   onUnlockStateReconciled?: (unlockedTiers: number[], unlockedGames: string[]) => void;
 }
+
+const isUnlock = (kind: OutboxOperation['kind']): boolean =>
+  kind === 'trusted-tier-unlock' || kind === 'trusted-game-unlock';
+
+/** Nothing the player would miss: a failure here must not hold up a reward. */
+const isMinor = (kind: OutboxOperation['kind']): boolean =>
+  kind === 'profile-sync' || kind === 'trusted-challenge-sync';
+
+/** The answers that mean "never". A run is only given up when it is invalid. */
+const isRefusal = (kind: OutboxOperation['kind'], error: unknown): boolean =>
+  error instanceof TrustedProgressionRequestError &&
+  (kind === 'trusted-session-record' ? [400, 413, 422] : [400, 404, 409, 413, 422]).includes(
+    error.status
+  );
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -99,57 +151,59 @@ const createOperationId = (): string => {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 };
 
+const entryKey = (entry: { ownerId: string; id: string }): string =>
+  `${ENTRY_PREFIX}${entry.ownerId}:${entry.id}`;
+
+const readEntries = (raw: string | null): StoredOutboxOperation[] => {
+  try {
+    const parsed = JSON.parse(raw ?? '[]') as unknown;
+    return (Array.isArray(parsed) ? parsed : [parsed])
+      .filter(isRecord)
+      .filter(entry => typeof entry.ownerId === 'string' && typeof entry.id === 'string')
+      // Browsers may no longer write player_state, so these old entries can
+      // never succeed.
+      .filter(entry => entry.kind !== 'player-state-sync')
+      .map(entry => entry as StoredOutboxOperation);
+  } catch (error) {
+    console.warn('Failed to load Supabase sync outbox:', error);
+    return [];
+  }
+};
+
+/** Give each entry of the old list its own key. A second time changes nothing. */
+const splitLegacyList = (): void => {
+  const raw = readDevice(LEGACY_KEY);
+  if (raw === null) return;
+  const stored = readEntries(raw).map((entry, index) =>
+    writeDevice(entryKey(entry), JSON.stringify({ ...entry, seq: entry.seq ?? index }))
+  );
+  if (stored.every(Boolean)) removeDevice(LEGACY_KEY);
+};
+
 export class SupabaseSyncOutbox {
-  private queue: StoredOutboxOperation[] = [];
   private listeners: Array<(queue: StoredOutboxOperation[]) => void> = [];
-  private loaded = false;
+  private waiters = new Map<string, Array<(delivery: Delivery) => void>>();
+  private openDrafts = new Set<string>();
+  private flushing = new Map<string, Promise<unknown>>();
 
   constructor(private ownerId: string | null = null) {}
 
   setOwner(ownerId: string | null) {
-    this.ensureLoaded();
+    if (ownerId !== this.ownerId) this.openDrafts.clear();
     this.ownerId = ownerId;
     this.notify();
   }
 
-  private ensureLoaded() {
-    if (this.loaded || typeof window === 'undefined') {
-      return;
-    }
-
-    this.loaded = true;
-    const raw = localStorage.getItem(OUTBOX_STORAGE_KEY);
-    if (!raw) {
-      this.queue = [];
-      return;
-    }
-
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) {
-        this.queue = [];
-        return;
-      }
-
-      this.queue = parsed
-        .filter(isRecord)
-        .filter(entry => typeof entry.ownerId === 'string')
-        // Browsers may no longer write player_state, so these old entries can
-        // never succeed and would block everything queued behind them.
-        .filter(entry => entry.kind !== 'player-state-sync')
-        .map(entry => entry as StoredOutboxOperation);
-    } catch (error) {
-      console.warn('Failed to load Supabase sync outbox:', error);
-      this.queue = [];
-    }
+  private readAll(ownerId: string | null): StoredOutboxOperation[] {
+    if (typeof window === 'undefined' || !ownerId) return [];
+    splitLegacyList();
+    return deviceKeys(`${ENTRY_PREFIX}${ownerId}:`)
+      .flatMap(key => readEntries(readDevice(key)))
+      .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.createdAt.localeCompare(b.createdAt));
   }
 
-  private persist() {
-    if (typeof window === 'undefined') {
-      return;
-    }
-
-    localStorage.setItem(OUTBOX_STORAGE_KEY, JSON.stringify(this.queue));
+  private write(entry: StoredOutboxOperation): void {
+    writeDevice(entryKey(entry), JSON.stringify(entry));
   }
 
   private notify() {
@@ -157,20 +211,20 @@ export class SupabaseSyncOutbox {
     this.listeners.forEach(listener => listener(snapshot));
   }
 
+  /** Another tab changed the queue. */
+  refresh() {
+    this.notify();
+  }
+
   getItems(): StoredOutboxOperation[] {
-    this.ensureLoaded();
-    return this.ownerId
-      ? this.queue.filter(entry => entry.ownerId === this.ownerId)
-      : [];
+    return this.readAll(this.ownerId);
   }
 
   getPendingCount(): number {
-    this.ensureLoaded();
     return this.getItems().length;
   }
 
   getDiagnostics(): SyncOutboxDiagnostics {
-    this.ensureLoaded();
     const ownedQueue = this.getItems();
     const failedEntries = ownedQueue.filter(entry => Boolean(entry.lastError));
     const latestFailedEntry = [...failedEntries].sort((left, right) =>
@@ -186,11 +240,11 @@ export class SupabaseSyncOutbox {
       ),
       lastError: latestFailedEntry?.lastError ?? null,
       lastErrorAt: latestFailedEntry?.updatedAt ?? null,
+      onlyInMemory: ownedQueue.some(entry => isOnlyInMemory(entryKey(entry))),
     };
   }
 
   onChanged(callback: (queue: StoredOutboxOperation[]) => void): () => void {
-    this.ensureLoaded();
     this.listeners.push(callback);
     callback(this.getItems());
 
@@ -202,41 +256,73 @@ export class SupabaseSyncOutbox {
     };
   }
 
-  enqueue(operation: OutboxOperation): StoredOutboxOperation {
-    this.ensureLoaded();
-    if (!this.ownerId) {
+  /**
+   * Keep an operation until the server confirms it. A `draft` is a run whose
+   * game is about to clear what it earned; queue the same run again, without
+   * the option, once its results are final. `ownerId` is who earned it, when
+   * that is no longer who is signed in.
+   */
+  enqueue(
+    operation: OutboxOperation,
+    options: { draft?: boolean; ownerId?: string } = {}
+  ): StoredOutboxOperation {
+    const ownerId = options.ownerId ?? this.ownerId;
+    if (!ownerId) {
       throw new Error('Cannot queue a Supabase sync operation without an account owner.');
     }
     const timestamp = new Date().toISOString();
-    const existingIndex = this.findMergeCandidateIndex(operation);
-
-    if (existingIndex >= 0) {
-      const merged = this.mergeOperations(this.queue[existingIndex], operation, timestamp);
-      this.queue[existingIndex] = merged;
-      this.persist();
-      this.notify();
-      return merged;
-    }
-
-    const entry: StoredOutboxOperation = {
-      ...operation,
-      ownerId: this.ownerId,
-      id: createOperationId(),
-      createdAt: timestamp,
-      updatedAt: timestamp,
-      retryCount: 0,
-    };
-    this.queue.push(entry);
-    this.persist();
+    const queue = this.readAll(ownerId);
+    const existing = this.findMergeCandidate(queue, operation);
+    const entry: StoredOutboxOperation = existing
+      ? this.mergeOperations(existing, operation, timestamp)
+      : {
+          ...operation,
+          ownerId,
+          id: createOperationId(),
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          // Later than everything queued, even if the clock was turned back.
+          seq: Math.max(Date.now(), ...queue.map(item => (item.seq ?? 0) + 1)),
+          retryCount: 0,
+        };
+    const stored: StoredOutboxOperation = { ...entry, draft: options.draft || undefined };
+    if (options.draft) this.openDrafts.add(stored.id);
+    else this.openDrafts.delete(stored.id);
+    this.write(stored);
     this.notify();
-    return entry;
+    return stored;
   }
 
-  private findMergeCandidateIndex(operation: OutboxOperation): number {
-    return this.queue.findIndex(entry => {
-      if (entry.ownerId !== this.ownerId) {
-        return false;
-      }
+  /** Take back something the player no longer wants sent. */
+  cancel(id: string) {
+    this.remove(this.ownerId, id);
+  }
+
+  /** What becomes of an entry at the next flush. */
+  waitFor(id: string): Promise<Delivery> {
+    return new Promise(resolve => {
+      this.waiters.set(id, [...(this.waiters.get(id) ?? []), resolve]);
+    });
+  }
+
+  /** Nothing can be sent now: whoever is waiting goes on without an answer. */
+  releaseWaiters() {
+    [...this.waiters.keys()].forEach(id => this.tell(id, { status: 'waiting' }));
+  }
+
+  /** True when somebody was waiting for this. */
+  private tell(id: string, delivery: Delivery): boolean {
+    const waiting = this.waiters.get(id);
+    this.waiters.delete(id);
+    waiting?.forEach(resolve => resolve(delivery));
+    return Boolean(waiting);
+  }
+
+  private findMergeCandidate(
+    queue: StoredOutboxOperation[],
+    operation: OutboxOperation
+  ): StoredOutboxOperation | undefined {
+    return queue.find(entry => {
       if (entry.kind !== operation.kind) {
         return false;
       }
@@ -351,122 +437,157 @@ export class SupabaseSyncOutbox {
     }
   }
 
-  private remove(id: string) {
-    this.queue = this.queue.filter(entry => entry.id !== id);
-    this.persist();
+  private remove(ownerId: string | null, id: string) {
+    if (!ownerId) return;
+    removeDevice(entryKey({ ownerId, id }));
     this.notify();
   }
 
-  private markFailure(id: string, error: unknown) {
-    const entry = this.queue.find(item => item.id === id);
-    if (!entry) {
-      return;
+  private markFailure(entry: StoredOutboxOperation, error: unknown) {
+    // Read again: the run may have been finished while its first version was sent.
+    const [current] = readEntries(readDevice(entryKey(entry)));
+    if (!current) return;
+    this.write({
+      ...current,
+      retryCount: current.retryCount + 1,
+      updatedAt: new Date().toISOString(),
+      lastError: error instanceof Error ? error.message : String(error),
+    });
+    this.notify();
+  }
+
+  private send(
+    service: SupabaseArcadeService,
+    accessToken: string,
+    entry: StoredOutboxOperation
+  ): Promise<unknown> {
+    const agreed = (cost?: number) => ({
+      accessToken,
+      ...(cost !== undefined && { expectedCost: cost }),
+    });
+    switch (entry.kind) {
+      case 'profile-sync':
+        return service.upsertProfile(entry.payload, { accessToken });
+      case 'player-state-sync':
+        return service.upsertPlayerState(entry.payload, { accessToken });
+      case 'trusted-challenge-sync':
+        return service.syncChallengesTrusted(entry.payload, { accessToken });
+      case 'trusted-session-record':
+        return service.recordTrustedGameSession(entry.payload, { accessToken });
+      case 'trusted-achievement-claim':
+        return service.claimAchievements(entry.payload.achievementIds, { accessToken });
+      case 'trusted-challenge-claim':
+        return service.claimChallenge(entry.payload.challengeId, entry.payload.progress, {
+          accessToken,
+        });
+      case 'trusted-tier-unlock':
+        return service.unlockTierTrusted(entry.payload.tier, agreed(entry.payload.cost));
+      case 'trusted-game-unlock':
+        return service.unlockGameTrusted(entry.payload.gameId, agreed(entry.payload.cost));
     }
-
-    entry.retryCount += 1;
-    entry.updatedAt = new Date().toISOString();
-    entry.lastError = error instanceof Error ? error.message : String(error);
-    this.persist();
-    this.notify();
   }
 
+  private reportReplay(
+    entry: StoredOutboxOperation,
+    result: unknown,
+    callbacks: FlushCallbacks
+  ): void {
+    if (isMinor(entry.kind) || entry.kind === 'player-state-sync') return;
+    const answer = result as TrustedWalletMutationResult & {
+      unlockedTiers: number[];
+      unlockedGames: string[];
+    };
+    callbacks.onBalanceReconciled?.(answer.balance);
+    if (entry.kind === 'trusted-session-record') callbacks.onSessionRecorded?.(answer);
+    if (isUnlock(entry.kind)) {
+      callbacks.onUnlockStateReconciled?.(answer.unlockedTiers, answer.unlockedGames);
+      callbacks.onAchievementsGranted?.(answer.achievementIds ?? []);
+    }
+  }
+
+  /**
+   * Send the signed-in account's queue in order. Stops where the server cannot
+   * be reached, so a purchase never overtakes the run that pays for it.
+   */
   async flush(
     service: SupabaseArcadeService,
     accessToken: string,
-    callbacks?: FlushCallbacks
+    callbacks: FlushCallbacks = {}
+  ): Promise<{ processed: number; remaining: number }> {
+    const owner = this.ownerId;
+    if (!owner) return { processed: 0, remaining: 0 };
+    // Let a flush under way finish, then look for what it did not see.
+    const previous = this.flushing.get(owner) ?? Promise.resolve();
+    const run = previous
+      .catch(() => undefined)
+      .then(() => this.flushOwner(owner, service, accessToken, callbacks));
+    this.flushing.set(owner, run);
+    return run;
+  }
+
+  private async flushOwner(
+    owner: string,
+    service: SupabaseArcadeService,
+    accessToken: string,
+    callbacks: FlushCallbacks
   ) {
-    this.ensureLoaded();
     let processed = 0;
+    let runFailed = false;
+    const tried = new Set<string>();
+    const next = () =>
+      this.readAll(owner).find(
+        entry =>
+          !tried.has(entry.id) &&
+          !this.openDrafts.has(entry.id) &&
+          !(entry.draft && Date.now() - Date.parse(entry.updatedAt) < DRAFT_GRACE_MS) &&
+          !(runFailed && isUnlock(entry.kind))
+      );
 
-    if (!this.ownerId) {
-      return { processed: 0, remaining: 0 };
-    }
-
-    for (const entry of this.queue.filter(item => item.ownerId === this.ownerId)) {
+    // Read afresh each time: other tabs and this one add to the queue meanwhile.
+    for (let entry = next(); entry && this.ownerId === owner; entry = next()) {
+      tried.add(entry.id);
+      // Answers for an account that has since signed out are kept off the screen.
+      const shown = () => this.ownerId === owner;
       try {
-        switch (entry.kind) {
-          case 'profile-sync':
-            await service.upsertProfile(entry.payload, { accessToken });
-            break;
-          case 'player-state-sync':
-            await service.upsertPlayerState(entry.payload, { accessToken });
-            break;
-          case 'trusted-challenge-sync':
-            await service.syncChallengesTrusted(entry.payload, { accessToken });
-            break;
-          case 'trusted-session-record': {
-            const result = await service.recordTrustedGameSession(entry.payload, {
-              accessToken,
-            });
-            callbacks?.onBalanceReconciled?.(result.balance);
-            callbacks?.onSessionRecorded?.(result);
-            break;
-          }
-          case 'trusted-achievement-claim': {
-            const result = await service.claimAchievements(
-              entry.payload.achievementIds,
-              { accessToken }
-            );
-            callbacks?.onBalanceReconciled?.(result.balance);
-            break;
-          }
-          case 'trusted-challenge-claim': {
-            const result = await service.claimChallenge(
-              entry.payload.challengeId,
-              entry.payload.progress,
-              { accessToken }
-            );
-            callbacks?.onBalanceReconciled?.(result.balance);
-            break;
-          }
-          case 'trusted-tier-unlock': {
-            const result = await service.unlockTierTrusted(entry.payload.tier, {
-              accessToken,
-            });
-            callbacks?.onBalanceReconciled?.(result.balance);
-            callbacks?.onUnlockStateReconciled?.(
-              result.unlockedTiers,
-              result.unlockedGames
-            );
-            callbacks?.onAchievementsGranted?.(result.achievementIds ?? []);
-            break;
-          }
-          case 'trusted-game-unlock': {
-            const result = await service.unlockGameTrusted(entry.payload.gameId, {
-              accessToken,
-            });
-            callbacks?.onBalanceReconciled?.(result.balance);
-            callbacks?.onUnlockStateReconciled?.(
-              result.unlockedTiers,
-              result.unlockedGames
-            );
-            callbacks?.onAchievementsGranted?.(result.achievementIds ?? []);
-            break;
-          }
-        }
-
+        const result = await this.send(service, accessToken, entry);
         processed += 1;
-        this.remove(entry.id);
+        this.remove(owner, entry.id);
+        if (!this.tell(entry.id, { status: 'sent', result }) && shown()) {
+          this.reportReplay(entry, result, callbacks);
+        }
       } catch (error) {
-        if (
-          error instanceof TrustedProgressionRequestError &&
-          [400, 404, 409, 413, 422].includes(error.status)
-        ) {
+        if (isRefusal(entry.kind, error)) {
+          const refusal = error as TrustedProgressionRequestError;
           console.warn('Discarding permanently rejected Supabase sync operation:', error);
-          this.remove(entry.id);
+          this.remove(owner, entry.id);
+          if (this.tell(entry.id, { status: 'refused', error: refusal }) || !shown()) continue;
           if (entry.kind === 'trusted-session-record') {
-            callbacks?.onSessionRejected?.(error.message);
+            callbacks.onSessionRejected?.(refusal.message);
+          } else if (isUnlock(entry.kind)) {
+            callbacks.onUnlockRefused?.(entry, refusal);
           }
           continue;
         }
-        this.markFailure(entry.id, error);
+        this.markFailure(entry, error);
+        if (isMinor(entry.kind)) continue;
+        // The server answered but could not record this run. Others may do
+        // better; purchases wait, because they may depend on its coins.
+        if (
+          entry.kind === 'trusted-session-record' &&
+          error instanceof TrustedProgressionRequestError &&
+          error.status >= 500
+        ) {
+          runFailed = true;
+          continue;
+        }
         break;
       }
     }
 
-    return {
-      processed,
-      remaining: this.getPendingCount(),
-    };
+    const left = this.readAll(owner);
+    left.forEach(entry => this.tell(entry.id, { status: 'waiting' }));
+    const remaining = left.length;
+    if (remaining === 0) keepReserve();
+    return { processed, remaining };
   }
 }

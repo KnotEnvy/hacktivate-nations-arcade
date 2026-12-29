@@ -356,6 +356,21 @@ html:has(.run-shell.is-immersive) {
   animation: rise-in 0.22s var(--ease-out-soft) both;
 }
 
+/* For work that is usually over before it needs explaining. */
+.appear-late {
+  animation: appear 0.15s linear 0.35s both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes slide-in-right {
   from {
     opacity: 0;
