@@ -251,13 +251,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'ice-hockey',
     title: 'Ice Hockey',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['keyboard'],
+    thumbnail: '/games/ice-hockey/ice-hockey-thumb.svg',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 200,
     tier: 3,
     category: 'Sports',
     tagline: 'Fast breaks on thin ice',
-    description: 'Coming soon!',
+    description:
+      'Eight harbour clubs, one cup. Skate hard, thread the pass and bury the one-timer under the lights.',
   },
   {
     id: 'block-defense',
