@@ -28,9 +28,11 @@ interface RunnerCaptureControl {
   bossFight(settleFrames?: number): void;
   hurtBoss(fraction: number): void;
   killBoss(): void;
+  waitForBossWindow(open: boolean, limit?: number): void;
   addCombo(n: number): void;
   activatePowerUp(type: string): void;
   setEvent(event: string): void;
+  spawnFeature(kind: string, settleFrames?: number): void;
   loupe(x: number, y: number, w: number, h: number): void;
   loupePlayer(w?: number, h?: number): void;
   loupeBoss(w?: number, h?: number): void;
@@ -127,16 +129,46 @@ test.describe('runner capture', () => {
       await page.evaluate(() => window.__rc!.bossFight(320));
       await shot(`20-boss-${i}-${THEMES[i]}`);
 
+      // The two faces of a fight: shut, then open.
+      await page.evaluate(() => window.__rc!.waitForBossWindow(false));
+      await shot(`21-boss-${i}-${THEMES[i]}-guarded`);
+      await page.evaluate(() => window.__rc!.waitForBossWindow(true));
+      await shot(`22-boss-${i}-${THEMES[i]}-opening`);
+
       // Rage phase: below 30% health the fight changes character.
       await page.evaluate(() => {
         window.__rc!.hurtBoss(0.25);
         window.__rc!.step(120);
       });
-      await shot(`21-boss-${i}-${THEMES[i]}-rage`);
+      await shot(`23-boss-${i}-${THEMES[i]}-rage`);
       await page.evaluate(() => window.__rc!.loupeBoss());
       await loupe.screenshot({
         path: path.join(OUT, `22z-boss-${i}-${THEMES[i]}.png`),
       });
+    }
+
+    // 3a. Each stage's signature feature, on the stage it belongs to.
+    // Settle frames are tuned so each feature is still mid-screen when the
+    // shutter opens; they scroll at the world speed.
+    const FEATURES: [number, string, number][] = [
+      [1, 'geyser', 52],
+      [2, 'updraft', 50],
+      [3, 'gust', 78],
+      [4, 'bounce', 48],
+    ];
+    for (const [themeIndex, kind, settle] of FEATURES) {
+      await page.evaluate(
+        ([idx]) => window.__rc!.setTheme(idx as number, 60),
+        [themeIndex]
+      );
+      await page.evaluate(
+        ([k, frames]) => window.__rc!.spawnFeature(k as string, frames as number),
+        [kind, settle]
+      );
+      await shot(`15-feature-${kind}`);
+      // The hint card is up for the first few seconds of a feature's first
+      // appearance, so grab it before it fades.
+      if (kind === 'gust') await shot('16-feature-hint');
     }
 
     // 3b. The stage-clear screen, by finishing a boss off.

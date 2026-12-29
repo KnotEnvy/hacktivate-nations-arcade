@@ -52,7 +52,7 @@ function resolveFamily(variable: string, fallback: string): string {
 }
 
 let displayFamily: string | null = null;
-let sansFamily: string | null = null;
+let sansFamily_: string | null = null;
 let monoFamily: string | null = null;
 
 /** Orbitron: the wordmark and big numerals only. */
@@ -65,10 +65,16 @@ export function displayFont(size: number, weight = 700): string {
 
 /** Inter: everything the player reads as prose. */
 export function sansFont(size: number, weight = 600): string {
-  if (sansFamily === null) {
-    sansFamily = resolveFamily('--font-inter', 'system-ui, sans-serif');
+  return `${weight} ${size}px ${sansFamily()}`;
+}
+
+/** The resolved Inter family on its own, for callers that build their own
+ *  font strings (the score popups draw in the game layer, not the HUD). */
+export function sansFamily(): string {
+  if (sansFamily_ === null) {
+    sansFamily_ = resolveFamily('--font-inter', 'system-ui, sans-serif');
   }
-  return `${weight} ${size}px ${sansFamily}`;
+  return sansFamily_;
 }
 
 /** JetBrains Mono: anything the player reads as a value. */
@@ -85,6 +91,8 @@ export interface BossHudState {
   health: number;
   maxHealth: number;
   phase: string;
+  /** True during the post-attack window when it can be stomped. */
+  exposed: boolean;
   glowColor: string;
   primaryColor: string;
   secondaryColor: string;
@@ -117,6 +125,15 @@ export interface HudState {
   boss: BossHudState | null;
   /** Metres until the boss arrives, or null when that is not imminent. */
   bossIn: number | null;
+  /** Live near-miss chain, and how much of its window is left. */
+  grazeStreak: number;
+  grazeWindowLeft: number;
+  /** Progress through the stage toward its boss, 0-1. */
+  stageProgress: number;
+  /** Metres run since the last hit, for the clean-run readout. */
+  cleanDistance: number;
+  /** A first-encounter card for a stage feature, or null. */
+  hint: { title: string; body: string; alpha: number } | null;
   stageName: string;
   stageNumber: number;
   accent: string;
@@ -149,6 +166,7 @@ export class HudRenderer {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
 
+    this.renderStageTrack(ctx, s);
     this.renderScoreCluster(ctx, s);
     this.renderRunStats(ctx, s);
     if (s.combo > 1) this.renderCombo(ctx, s);
@@ -160,7 +178,67 @@ export class HudRenderer {
     else if (s.bossIn !== null) this.renderBossWarning(ctx, s);
     this.renderStageChip(ctx, s);
     if (s.stageBanner > 0) this.renderStageBanner(ctx, s);
+    if (s.hint) this.renderFeatureHint(ctx, s);
 
+    ctx.restore();
+  }
+
+  /**
+   * A hairline across the very top: how far through the stage the run is, and
+   * therefore how close the boss is. An endless runner with no visible
+   * structure feels like it is going nowhere; this is the cheapest possible
+   * way to give every stage a beginning, a middle and an end.
+   */
+  private renderStageTrack(ctx: CanvasRenderingContext2D, s: HudState): void {
+    const h = 3;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.fillRect(0, 0, this.width, h);
+
+    if (s.boss) {
+      // In the fight: the whole track burns, so the bar reads as "this is the
+      // end of the stage" rather than as stalled progress.
+      const pulse = 0.55 + Math.abs(Math.sin(this.time * 6)) * 0.45;
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = UI.bad;
+      ctx.fillRect(0, 0, this.width, h);
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    const t = Math.max(0, Math.min(1, s.stageProgress));
+    ctx.fillStyle = s.accent;
+    ctx.fillRect(0, 0, this.width * t, h);
+
+    // A marker at the head of the fill, so slow progress is still visible.
+    ctx.fillStyle = '#FFFFFF';
+    ctx.globalAlpha = 0.8;
+    ctx.fillRect(Math.max(0, this.width * t - 2), 0, 2, h);
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * The first time a run meets a stage feature, say what it is for. These
+   * mechanics are only readable if the player is told once — after that the
+   * shape of the thing is the instruction.
+   */
+  private renderFeatureHint(ctx: CanvasRenderingContext2D, s: HudState): void {
+    if (!s.hint) return;
+    const cx = this.width / 2;
+    const y = 158;
+    const w = 300;
+
+    ctx.save();
+    ctx.globalAlpha = s.hint.alpha;
+    this.panel(ctx, cx - w / 2, y, w, 58, 10, 0.92);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = s.accent;
+    ctx.font = displayFont(15);
+    ctx.fillText(s.hint.title, cx, y + 24);
+
+    ctx.fillStyle = UI.ink;
+    ctx.font = sansFont(12, 500);
+    ctx.fillText(s.hint.body, cx, y + 44);
     ctx.restore();
   }
 
@@ -170,7 +248,9 @@ export class HudRenderer {
     const y = 16;
     const w = 186;
 
-    this.panel(ctx, x, y, w, 80);
+    // Tall enough to hold the clean-run line: at h = 80 it spilled out of the
+    // panel and landed behind the event meter below.
+    this.panel(ctx, x, y, w, 98);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.inkFaint;
@@ -183,6 +263,15 @@ export class HudRenderer {
 
     // Lives on the left of the footer row, coins on the right.
     this.renderLives(ctx, x + 18, y + 66, s);
+
+    // Distance since the last hit. Only shown once it is worth protecting,
+    // so it arrives as a reward rather than as another number to ignore.
+    if (s.cleanDistance >= 250) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = UI.good;
+      ctx.font = monoFont(10, 700);
+      ctx.fillText(`CLEAN ${Math.floor(s.cleanDistance)}m`, x + 12, y + 88);
+    }
 
     ctx.textAlign = 'right';
     ctx.fillStyle = UI.coin;
@@ -342,7 +431,7 @@ export class HudRenderer {
     // Top left under the score block: the bottom-left corner is where the
     // runner actually stands, and a panel there covers them.
     const x = 30;
-    const y = 126;
+    const y = 144;
     const barW = 168;
 
     this.panel(ctx, 18, y - 22, 186, 46, 8);
@@ -362,11 +451,18 @@ export class HudRenderer {
       ctx.fillStyle = fill;
       ctx.fillRect(x, y + 6, barW * t, 5);
 
-      // Nearly full: say so, because it is the player's cue to keep the chain.
-      if (t > 0.75) {
+      // A live near-miss chain shares this panel, because grazing is the
+      // other way to charge it. When one is running it is the more urgent
+      // number, so it takes the slot.
+      ctx.textAlign = 'right';
+      if (s.grazeStreak > 1) {
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = monoFont(10, 700);
+        ctx.fillText(`NEAR MISS x${s.grazeStreak}`, x + barW, y);
+      } else if (t > 0.75) {
+        // Nearly full: the player's cue to keep the chain going.
         ctx.fillStyle = UI.coin;
         ctx.font = monoFont(10, 700);
-        ctx.textAlign = 'right';
         ctx.fillText('READY SOON', x + barW, y);
       }
       return;
@@ -505,7 +601,15 @@ export class HudRenderer {
     ctx.font = monoFont(11, 700);
     ctx.fillText(`${boss.health} / ${boss.maxHealth}`, cx, y + barH + 14);
 
-    if (raging) {
+    if (boss.exposed) {
+      // The opening is the most urgent thing on screen while it lasts.
+      const pulse = 0.6 + Math.abs(Math.sin(this.time * 10)) * 0.4;
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = UI.good;
+      ctx.font = displayFont(12);
+      this.trackedCenter(ctx, 'OPENING — STRIKE NOW', cx, y + barH + 28, 2.5);
+      ctx.globalAlpha = 1;
+    } else if (raging) {
       ctx.fillStyle = UI.bad;
       ctx.font = displayFont(11);
       this.trackedCenter(ctx, 'ENRAGED', cx, y + barH + 28, 3);
@@ -517,7 +621,7 @@ export class HudRenderer {
       // The one instruction that matters, for anyone meeting a boss cold.
       ctx.fillStyle = UI.inkFaint;
       ctx.font = sansFont(11, 600);
-      ctx.fillText('Land on it from above to damage it', cx, y + barH + 28);
+      ctx.fillText('Dodge its attack, then land on it from above', cx, y + barH + 28);
     }
   }
 

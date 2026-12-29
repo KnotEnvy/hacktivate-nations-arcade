@@ -94,6 +94,8 @@ interface GameInternals {
     maxHealth: number;
     position: { x: number; y: number };
     takeDamage(n: number): void;
+    isExposed(): boolean;
+    update(dt: number, speed: number): void;
   } | null;
   bossProjectiles: unknown[];
   groundPounds: unknown[];
@@ -104,6 +106,8 @@ interface GameInternals {
   spawnPowerUp(): void;
   activeEvent: string;
   eventTimer: number;
+  stageFeatures: unknown[];
+  spawnStageFeature(kind: string): void;
   comboSystem: { addCoin(): number };
   player: { position: { x: number; y: number } };
 }
@@ -128,10 +132,14 @@ export interface RunnerCaptureControl {
   hurtBoss(fraction: number): void;
   /** Finish the live boss off, to reach the stage-clear screen. */
   killBoss(): void;
+  /** Step until the live boss is open (or shut), for the fight's two faces. */
+  waitForBossWindow(open: boolean, limit?: number): void;
   /** Push the combo counter up without having to catch coins. */
   addCombo(n: number): void;
   activatePowerUp(type: string): void;
   setEvent(event: string): void;
+  /** Put the current stage's signature feature on screen right now. */
+  spawnFeature(kind: string, settleFrames?: number): void;
   /** Blit a magnified crop of the last frame into the loupe canvas. */
   loupe(x: number, y: number, w: number, h: number): void;
   /** Blit a magnified crop centred on the runner, wherever they are. */
@@ -283,6 +291,14 @@ export default function RunnerCapture() {
         }
         step(4);
       },
+      waitForBossWindow: (open: boolean, limit = 900) => {
+        for (let i = 0; i < limit; i++) {
+          const boss = internals().boss;
+          if (!boss) return;
+          if (boss.isExposed() === open) return;
+          step(1);
+        }
+      },
       killBoss: () => {
         const boss = internals().boss;
         if (!boss) return;
@@ -296,6 +312,10 @@ export default function RunnerCapture() {
       activatePowerUp: (type: string) => {
         internals().activatePowerUp(type);
         step(2);
+      },
+      spawnFeature: (kind: string, settleFrames = 60) => {
+        internals().spawnStageFeature(kind);
+        step(settleFrames);
       },
       setEvent: (event: string) => {
         internals().activeEvent = event;
