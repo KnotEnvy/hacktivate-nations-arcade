@@ -51,7 +51,7 @@ export interface DifficultyDef {
 export const DIFFICULTIES: readonly DifficultyDef[] = [
   { name: 'Apprentice', hp: 0.7, keep: 25, cogs: 40, score: 1 },
   { name: 'Joiner', hp: 1, keep: 20, cogs: 0, score: 1.5 },
-  { name: 'Master', hp: 1.25, keep: 15, cogs: 0, score: 2.2 },
+  { name: 'Master', hp: 1.25, keep: 15, cogs: 30, score: 2.2 },
 ];
 
 export const START_COGS = 140;

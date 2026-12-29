@@ -221,8 +221,8 @@ function mug(ctx: Ctx, layout: Layout): void {
     w + CELL * 2 - 6,
     h + CELL * 2 - 6,
     26,
-    'rgba(255,150,100,0.5)',
-    2
+    'rgba(255,150,100,0.85)',
+    3
   );
   box(
     ctx,
@@ -231,7 +231,7 @@ function mug(ctx: Ctx, layout: Layout): void {
     w + CELL * 2 - 6,
     h + CELL * 2 - 6,
     26,
-    'rgba(255,120,70,0.09)'
+    'rgba(255,110,60,0.2)'
   );
   disc(ctx, cx + 5, cy + 8, r, 'rgba(6,14,32,0.45)');
   ring(ctx, cx + r - 2, cy, 15, '#e9e2d0', 9);

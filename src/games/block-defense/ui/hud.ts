@@ -91,11 +91,23 @@ function topBar(env: HudEnv): Widget[] {
         max: 230,
       });
       const last = map.waves.length;
-      const wave =
-        world.wave < last
-          ? `Wave ${world.wave + 1}/${last}`
-          : `Endless +${world.wave - last + 1}`;
-      text(ctx, wave, 256, 27, { size: 21 });
+      const boss = world.enemies.find(e => e.alive && ENEMIES[e.kind].boss);
+      if (boss) {
+        text(ctx, ENEMIES[boss.kind].name, 312, 16, {
+          size: 17,
+          align: 'center',
+          max: 150,
+        });
+        box(ctx, 236, 29, 152, 13, 4, 'rgba(10,6,4,0.85)');
+        const share = Math.max(0, boss.hp / boss.maxHp);
+        box(ctx, 238, 31, 148 * share, 9, 3, C.bad);
+      } else {
+        const wave =
+          world.wave < last
+            ? `Wave ${world.wave + 1}/${last}`
+            : `Endless +${world.wave - last + 1}`;
+        text(ctx, wave, 256, 27, { size: 21 });
+      }
       icon(ctx, 'heart', 408, 26, 13, C.bad);
       text(ctx, `${world.keepHp}`, 427, 27, {
         size: 24,
@@ -394,7 +406,7 @@ function shop(env: HudEnv, cell: number): Widget[] {
         ctx.globalAlpha = unlocked && world.cogs >= cost ? 1 : 0.4;
         art.towers.portrait(ctx, kind, 1, null, x + 36, y + 36, 1.05);
         text(ctx, def.name, x + 35, y + 68, {
-          size: 15,
+          size: 14,
           align: 'center',
           max: 66,
         });
@@ -616,25 +628,21 @@ function outlook(env: HudEnv): Widget[] {
         box(ctx, X, y, W, 45, 8, hot ? '#5c4230' : '#2f1e12');
         if (ENEMIES[kind].boss) frame(ctx, X + 1, y + 1, W - 2, 43, 7, C.bad, 2);
         const radius = ENEMIES[kind].boss ? 17 : 13;
-        art.toys.portrait(ctx, kind, X + 28, y + 24, radius, env.time);
-        text(ctx, `x${n}`, X + 56, y + 23, { size: 22, weight: 800 });
-        if (ENEMIES[kind].flying) {
-          text(ctx, 'flies', X + W - 8, y + 23, {
-            size: 14,
+        art.toys.portrait(ctx, kind, X + 24, y + 24, radius, env.time);
+        text(ctx, `x${n}`, X + 46, y + 23, { size: 22, weight: 800 });
+        const def = ENEMIES[kind];
+        const tag = def.flying
+          ? 'flies'
+          : def.armour
+            ? 'tin'
+            : def.shield
+              ? 'lid'
+              : '';
+        if (tag) {
+          text(ctx, tag, X + W - 7, y + 23, {
+            size: 15,
             align: 'right',
-            color: C.pencil,
-          });
-        } else if (ENEMIES[kind].armour) {
-          text(ctx, 'armour', X + W - 8, y + 23, {
-            size: 14,
-            align: 'right',
-            color: C.creamDim,
-          });
-        } else if (ENEMIES[kind].shield) {
-          text(ctx, 'lid', X + W - 8, y + 23, {
-            size: 14,
-            align: 'right',
-            color: C.creamDim,
+            color: def.flying ? C.pencil : C.creamDim,
           });
         }
       },

@@ -87,6 +87,40 @@ export function drawRulers(ctx: Ctx, layout: Layout, phase: 0 | 1): void {
   });
 }
 
+/** Steam off the hot mug: this ground scalds. */
+export function drawSteam(ctx: Ctx, layout: Layout, time: number): void {
+  let minC = 99;
+  let minR = 99;
+  let maxC = -1;
+  let maxR = -1;
+  layout.terrain.forEach((t, cell) => {
+    if (t !== 'mug') return;
+    minC = Math.min(minC, colOf(cell));
+    maxC = Math.max(maxC, colOf(cell));
+    minR = Math.min(minR, rowOf(cell));
+    maxR = Math.max(maxR, rowOf(cell));
+  });
+  if (maxC < 0) return;
+  const cx = cellX((minC + maxC + 1) / 2);
+  const cy = cellY((minR + maxR + 1) / 2);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const k = (time * 0.45 + i / 3) % 1;
+    const x = cx + (i - 1) * 18;
+    const y = cy - 6 - k * CELL * 1.5;
+    ctx.globalAlpha = 0.5 * Math.sin(k * Math.PI);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 9, y - 9, x, y - 17);
+    ctx.quadraticCurveTo(x - 9, y - 25, x, y - 32);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineCap = 'butt';
+}
+
 /** The box of finished toys the raiders are after. */
 export function drawKeep(
   ctx: Ctx,

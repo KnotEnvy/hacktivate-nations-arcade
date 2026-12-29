@@ -19,7 +19,8 @@ export const TOWER_COLOR: Record<TowerKind, string> = {
 };
 
 function base(ctx: Ctx, level: number, branch: Branch | null): void {
-  disc(ctx, 2, 4, 15.5, 'rgba(30,12,2,0.45)');
+  disc(ctx, 2, 4, 18, 'rgba(30,12,2,0.45)');
+  disc(ctx, 0, -1, 17.5, '#2a1b10');
   disc(ctx, 0, 0, 15.5, '#8a5a30');
   disc(ctx, 0, -1.5, 15, '#e4bf88');
   ring(ctx, 0, -1.5, 11.5, 'rgba(120,70,30,0.45)', 1.2);

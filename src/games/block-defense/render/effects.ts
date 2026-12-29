@@ -4,7 +4,7 @@
 import { Shake, ParticlePool, createRng } from '@/games/shared/fx/juice';
 import { ENEMIES } from '../content/enemies';
 import type { Shot, SimEvent } from '../sim/types';
-import { C, CELL, cog, disc, px, py, ring, text } from './kit';
+import { BOARD, C, CELL, cog, disc, px, py, ring, text } from './kit';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -98,7 +98,16 @@ export class Effects {
     withCog = false
   ): void {
     if (this.floats.length >= MAX_FLOATS) this.floats.shift();
-    this.floats.push({ x, y, t: 0, value, color, size, cog: withCog });
+    const top = BOARD.y + 36;
+    this.floats.push({
+      x,
+      y: Math.max(top, y),
+      t: 0,
+      value,
+      color,
+      size,
+      cog: withCog,
+    });
   }
 
   private line(

@@ -164,41 +164,54 @@ function joinsOf(world: World, cell: number): Joins {
   return { l: same(-1, 0), r: same(1, 0), u: same(0, -1), d: same(0, 1) };
 }
 
-function iron(ctx: Ctx, x: number, y: number, across: boolean): void {
+/** A brass edge along the run, shod with iron where it begins and ends. */
+function iron(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  across: boolean,
+  first: boolean,
+  last: boolean
+): void {
   const top = y - LIFT;
-  ctx.fillStyle = '#59636f';
+  ctx.fillStyle = 'rgba(255,214,120,0.92)';
   if (across) {
-    ctx.fillRect(x, top + 5, CELL, 5);
-    ctx.fillRect(x, top + CELL - 11, CELL, 5);
+    ctx.fillRect(x, top + 3, CELL, 2);
+    ctx.fillRect(x, top + CELL - 6, CELL, 2);
   } else {
-    ctx.fillRect(x + 5, top, 5, CELL);
-    ctx.fillRect(x + CELL - 10, top, 5, CELL);
+    ctx.fillRect(x + 3, top, 2, CELL);
+    ctx.fillRect(x + CELL - 5, top, 2, CELL);
   }
-  ctx.fillStyle = '#a9b4c0';
-  if (across) {
-    ctx.fillRect(x, top + 5, CELL, 1.5);
-    ctx.fillRect(x, top + CELL - 11, CELL, 1.5);
-  } else {
-    ctx.fillRect(x + 5, top, 1.5, CELL);
-    ctx.fillRect(x + CELL - 10, top, 1.5, CELL);
+  const corners: Array<[number, number, number, number, boolean]> = [
+    [3, 3, 1, 1, first],
+    [CELL - 3, 3, -1, 1, across ? last : first],
+    [3, CELL - 4, 1, -1, across ? first : last],
+    [CELL - 3, CELL - 4, -1, -1, last],
+  ];
+  for (const [cx, cy, dx, dy, shod] of corners) {
+    if (!shod) continue;
+    ctx.fillStyle = '#4b535f';
+    ctx.beginPath();
+    ctx.moveTo(x + cx, top + cy);
+    ctx.lineTo(x + cx + dx * 12, top + cy);
+    ctx.lineTo(x + cx, top + cy + dy * 12);
+    ctx.closePath();
+    ctx.fill();
+    disc(ctx, x + cx + dx * 4, top + cy + dy * 4, 1.4, '#dfe6ee');
   }
-  const at = across
-    ? [
-        [11, 7.5],
-        [CELL - 11, 7.5],
-        [11, CELL - 8.5],
-        [CELL - 11, CELL - 8.5],
-      ]
-    : [
-        [7.5, 11],
-        [7.5, CELL - 11],
-        [CELL - 7.5, 11],
-        [CELL - 7.5, CELL - 11],
-      ];
-  for (const [dx, dy] of at) {
-    disc(ctx, x + dx, top + dy, 1.8, '#242a33');
-    disc(ctx, x + dx - 0.5, top + dy - 0.5, 0.7, '#dfe6ee');
-  }
+}
+
+/** Does the bastion through this square go on in that direction? */
+function runsOn(
+  world: World,
+  cell: number,
+  side: 'h' | 'v',
+  step: 1 | -1
+): boolean {
+  const c = colOf(cell) + (side === 'h' ? step : 0);
+  const r = rowOf(cell) + (side === 'v' ? step : 0);
+  if (!inside(c, r)) return false;
+  return world.blocks[cellAt(c, r)]?.[side] === world.blocks[cell]?.[side];
 }
 
 /** The small emblem that names a bastion's power. */
@@ -228,12 +241,14 @@ export function crestMark(
     ctx.lineTo(s * 0.05, s * 0.6);
     ctx.stroke();
   } else if (crest === 'tacks') {
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2 + Math.PI / 4;
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s);
+    // Three points sticking up from a bar.
+    for (const dx of [-0.72, 0, 0.72]) {
+      ctx.moveTo(dx * s - s * 0.34, s * 0.45);
+      ctx.lineTo(dx * s, -s * (dx ? 0.55 : 0.95));
+      ctx.lineTo(dx * s + s * 0.34, s * 0.45);
     }
-    ctx.stroke();
+    ctx.fill();
+    ctx.fillRect(-s, s * 0.4, s * 2, s * 0.35);
   } else if (crest === 'bell') {
     ctx.moveTo(-s * 0.8, s * 0.45);
     ctx.quadraticCurveTo(-s * 0.55, -s, 0, -s * 0.85);
@@ -313,8 +328,17 @@ export class BlockLayer {
         joinsOf(world, cell),
         block.piece * 31 + cell
       );
-      if (block.h) iron(ctx, x, y, true);
-      if (block.v) iron(ctx, x, y, false);
+      for (const side of ['h', 'v'] as const) {
+        if (!block[side]) continue;
+        iron(
+          ctx,
+          x,
+          y,
+          side === 'h',
+          !runsOn(world, cell, side, -1),
+          !runsOn(world, cell, side, 1)
+        );
+      }
     });
     for (const bastion of world.bastions) {
       const cell = world.blocks.findIndex(

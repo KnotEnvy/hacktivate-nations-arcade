@@ -17,7 +17,6 @@ import {
   C,
   CELL,
   blit,
-  box,
   cellX,
   cellY,
   disc,
@@ -26,11 +25,16 @@ import {
   px,
   py,
   ring,
-  text,
   type Layer,
 } from './kit';
 import { paintSheet } from './paper';
-import { drawBelts, drawFans, drawKeep, drawRulers } from './terrain';
+import {
+  drawBelts,
+  drawFans,
+  drawKeep,
+  drawRulers,
+  drawSteam,
+} from './terrain';
 import { TowerArt } from './towers';
 import { ToyArt } from './toys';
 
@@ -90,6 +94,7 @@ export class BoardArt {
     if (view.selected !== null) this.drawSelection(ctx, view);
     for (const tower of world.towers) this.drawTower(ctx, tower, time);
     this.drawToys(ctx, world, view);
+    drawSteam(ctx, world.layout, time);
     effects.drawShots(ctx, world.shots);
     effects.draw(ctx);
     if (view.ghost) this.drawGhost(ctx, view.ghost);
@@ -272,44 +277,15 @@ export class BoardArt {
       }
       ctx.stroke();
     }
-    if (def.boss) return;
-    if (e.hp >= e.maxHp) return;
-    const w = Math.max(20, r * 2);
-    const top = y - r - 9;
+    if (e.hp >= e.maxHp && !def.boss) return;
+    const w = def.boss ? 62 : Math.max(20, r * 2);
+    const top = Math.max(BOARD.y + 2, y - r - 9);
     ctx.fillStyle = 'rgba(8,12,24,0.8)';
-    ctx.fillRect(x - w / 2 - 1, top - 1, w + 2, 6);
+    const thick = def.boss ? 9 : 6;
+    ctx.fillRect(x - w / 2 - 1, top - 1, w + 2, thick);
     const share = Math.max(0, e.hp / e.maxHp);
     ctx.fillStyle = share > 0.5 ? C.good : share > 0.25 ? C.brass : C.bad;
-    ctx.fillRect(x - w / 2, top, w * share, 4);
-  }
-
-  /** A wide bar along the top for whichever bosses are on the sheet. */
-  drawBossBar(ctx: Ctx, world: World, time: number): void {
-    let row = 0;
-    for (const e of world.enemies) {
-      const def = ENEMIES[e.kind];
-      if (!e.alive || !def.boss) continue;
-      const y = BOARD.y + 8 + row * 30;
-      box(ctx, BOARD.x + 130, y, BOARD.w - 260, 26, 6, 'rgba(20,10,6,0.82)');
-      const share = Math.max(0, e.hp / e.maxHp);
-      box(
-        ctx,
-        BOARD.x + 133,
-        y + 3,
-        (BOARD.w - 266) * share,
-        20,
-        4,
-        '#b8473a'
-      );
-      text(ctx, def.name, BOARD.x + BOARD.w / 2, y + 14, {
-        size: 16,
-        color: C.cream,
-        align: 'center',
-        shadow: true,
-      });
-      cogMarks(ctx, BOARD.x + 143, y + 13, time);
-      row++;
-    }
+    ctx.fillRect(x - w / 2, top, w * share, thick - 2);
   }
 
   private drawGhost(ctx: Ctx, ghost: NonNullable<BoardView['ghost']>): void {
@@ -365,9 +341,4 @@ export class BoardArt {
     frame(ctx, BOARD.x - 2, BOARD.y - 2, BOARD.w + 4, BOARD.h + 4, 4, C.bad, 8);
     ctx.globalAlpha = 1;
   }
-}
-
-function cogMarks(ctx: Ctx, x: number, y: number, time: number): void {
-  disc(ctx, x, y, 7, '#f0b429');
-  disc(ctx, x + Math.cos(time * 3) * 3, y + Math.sin(time * 3) * 3, 2, '#5a3a08');
 }

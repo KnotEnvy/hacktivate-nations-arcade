@@ -20,6 +20,8 @@ import {
   box,
   frame,
   makeLayer,
+  px,
+  py,
   star,
   text,
   blit,
@@ -40,7 +42,7 @@ import {
 import { towerAt, type World } from './sim/world';
 import { Battle, type BattleHooks } from './ui/battle';
 import { infoCard, panel } from './ui/common';
-import { battleWidgets } from './ui/hud';
+import { battleWidgets, enemyInfo } from './ui/hud';
 import { shopWidgets, tableWidgets, type TableState } from './ui/table';
 import {
   button,
@@ -827,7 +829,6 @@ export class BlockDefenseGame extends BaseGame {
       ctx.save();
       this.fx.shake.apply(ctx);
       this.art.draw(ctx, battle.world, view, this.fx);
-      this.art.drawBossBar(ctx, battle.world, this.time);
       ctx.restore();
     } else {
       blit(ctx, this.deskLayer(), 0, 0);
@@ -856,27 +857,20 @@ export class BlockDefenseGame extends BaseGame {
     const widget = this.widgets.find(w => w.id === id);
     const patient = this.keyboard || this.longInfo || this.dwell > 0.3;
     if (widget?.info && patient && !(this.touch && !this.longInfo)) {
-      const low = widget.y + widget.h / 2 < 330;
-      infoCard(ctx, widget.info, widget.x + widget.w / 2, low);
+      infoCard(ctx, widget.info, widget);
       return;
     }
     const battle = this.battle;
-    if (!toy || !battle || (widget && contains(widget, this.pointer.x, this.pointer.y) && widget.press)) {
-      return;
-    }
-    const def = ENEMIES[toy.kind];
-    const health =
-      `Health ${Math.max(1, Math.ceil(toy.hp))} of ${toy.maxHp}` +
-      (toy.shield > 0 ? `, lid ${toy.shield}` : '');
-    infoCard(
-      ctx,
-      {
-        title: def.name,
-        lines: [def.trait, `Beat with: ${def.counter}`, health],
-      },
-      this.pointer.x,
-      toy.y < ROWS / 2
-    );
+    const onButton =
+      !!widget?.press && contains(widget, this.pointer.x, this.pointer.y);
+    if (!toy || !battle || onButton) return;
+    const r = ENEMIES[toy.kind].size * CELL + 6;
+    infoCard(ctx, enemyInfo(toy.kind, toy), {
+      x: px(toy.x) - r,
+      y: py(toy.y) - r,
+      w: r * 2,
+      h: r * 2,
+    });
   }
 
   /** The first sheet teaches by pointing at the next thing to do. */
@@ -884,8 +878,11 @@ export class BlockDefenseGame extends BaseGame {
     const world = battle.world;
     if (this.campaign.save.taught || world.wave > 0 || this.helpOpen) return null;
     if (world.phase !== 'build' || world.pending) return null;
+    const busy = battle.selection.kind !== 'none';
     const used = world.blocks.filter(b => b && b.piece > 0).length;
     if (world.towers.length === 0) {
+      // Mid-placement the block itself is the lesson.
+      if (used > 0 && battle.selection.kind === 'piece') return null;
       if (used === 0) {
         return battle.selection.kind === 'piece'
           ? { say: 'Lay it across the dotted way', x: 240, y: 190, up: false }
@@ -900,7 +897,8 @@ export class BlockDefenseGame extends BaseGame {
             up: true,
           };
     }
-    return { say: 'Now let them march!', x: 660, y: 505, up: false };
+    // Not while the bench is open: it would cover its buttons.
+    return busy ? null : { say: 'Now let them march!', x: 690, y: 505, up: false };
   }
 
   private drawCoach(ctx: CanvasRenderingContext2D, battle: Battle): void {

@@ -307,7 +307,7 @@ export const MAPS: readonly MapDef[] = [
   },
   {
     id: 'band',
-    name: 'The Marching Band',
+    name: 'Marching Band',
     rule: 'band',
     note: 'Three doors. Drummers hurry the march',
     layout: [
@@ -342,7 +342,7 @@ export const MAPS: readonly MapDef[] = [
   },
   {
     id: 'bench',
-    name: "The Clockmaker's Bench",
+    name: 'The Bench',
     rule: 'rulers',
     note: 'The rulers slide every third wave',
     layout: [

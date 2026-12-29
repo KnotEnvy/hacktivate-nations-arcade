@@ -2,7 +2,7 @@
 
 import { orient } from '../content/pieces';
 import { blockSquare, NO_JOINS } from '../render/blocks';
-import { C, box, font, frame, text, wrap } from '../render/kit';
+import { C, FOOT, SIDE, box, font, frame, text, wrap } from '../render/kit';
 import type { Paint } from '../sim/types';
 import type { Info } from './widgets';
 
@@ -53,23 +53,33 @@ export function miniPiece(
 
 const CARD_W = 400;
 
+export interface Anchor {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /**
  * What the pointer, finger or focus is on, in letters big enough for a phone.
- * Sits along the bottom of the sheet, or the top when that would hide it.
+ * It sits next to the thing, never over it, and never over the bench.
  */
-export function infoCard(
-  ctx: Ctx,
-  info: Info,
-  centreX: number,
-  low: boolean
-): void {
+export function infoCard(ctx: Ctx, info: Info, anchor: Anchor): void {
   ctx.font = font.sans(18, 600);
   const lines = info.lines.flatMap(line =>
     wrap(ctx, line, CARD_W - 32, 18)
   );
   const h = 46 + lines.length * 23;
-  const x = Math.max(12, Math.min(800 - CARD_W - 12, centreX - CARD_W / 2));
-  const y = low ? 538 - h : 62;
+  const clamp = (v: number, max: number) => Math.max(8, Math.min(max, v));
+  const beside = anchor.x >= SIDE.x - 4 && anchor.y < FOOT.y - 4;
+  const x = beside
+    ? SIDE.x - CARD_W - 8
+    : clamp(anchor.x + anchor.w / 2 - CARD_W / 2, 792 - CARD_W);
+  const above = anchor.y + anchor.h / 2 > 300;
+  const y = clamp(
+    beside ? anchor.y : above ? anchor.y - h - 10 : anchor.y + anchor.h + 10,
+    (beside ? FOOT.y - 10 : 592) - h
+  );
   box(ctx, x + 3, y + 5, CARD_W, h, 10, 'rgba(0,0,0,0.4)');
   box(ctx, x, y, CARD_W, h, 10, C.cream);
   frame(ctx, x + 1.5, y + 1.5, CARD_W - 3, h - 3, 10, C.woodDark, 2);
