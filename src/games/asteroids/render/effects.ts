@@ -28,10 +28,10 @@ interface Popup {
 }
 
 const TONES: Record<Tone, [string, number]> = {
-  score: [INK.text, 13],
-  good: [INK.text, 22],
-  bad: [INK.foe, 20],
-  power: [INK.power, 17],
+  score: [INK.text, 20],
+  good: [INK.text, 24],
+  bad: [INK.foe, 22],
+  power: [INK.power, 20],
 };
 
 export class Effects {
@@ -214,7 +214,7 @@ export class Effects {
         break;
       case 'deflect':
         this.shock(event.x, event.y, 70, INK.crystal);
-        this.popup(event.x, event.y - 30, 'DEFLECTED', 'power');
+        this.popup(event.x, event.y - 30, 'DEFLECTED: CHAIN LOST', 'power');
         this.shake.add(0.4);
         this.hitStop.trigger(0.08);
         break;
@@ -231,6 +231,9 @@ export class Effects {
         break;
       case 'collect':
         this.sparks(event.x, event.y, 12, 140, INK.power);
+        break;
+      case 'camper':
+        this.popup(event.x, event.y - 44, 'THEY FOUND YOU', 'bad');
         break;
       case 'stolen':
         this.popup(event.x, event.y - 24, 'STOLEN!', 'bad');

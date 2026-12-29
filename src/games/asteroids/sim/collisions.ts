@@ -67,9 +67,8 @@ function shipCollides(w: World): void {
   }
   for (let i = w.rocks.length - 1; i >= 0; i--) {
     const rock = w.rocks[i];
-    if (!rock || !near(p.x, p.y, rock.x, rock.y, SHIP.radius + rock.r * 0.85)) {
-      continue;
-    }
+    if (!rock || rock.birth > 0) continue;
+    if (!near(p.x, p.y, rock.x, rock.y, SHIP.radius + rock.r * 0.85)) continue;
     if (p.shield > 0) {
       // the shield rams: the rock breaks and the ship bounces off it
       const a = Math.atan2(p.y - rock.y, p.x - rock.x);

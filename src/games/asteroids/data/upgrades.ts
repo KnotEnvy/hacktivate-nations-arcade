@@ -19,7 +19,8 @@ export type UpgradeId =
 export interface UpgradeDef {
   id: UpgradeId;
   name: string;
-  lines: [string, string];
+  /** At most eleven characters each, so they stay large on a phone. */
+  lines: string[];
   max: number;
 }
 
@@ -36,35 +37,45 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'slugs',
     name: 'HEAVY SLUGS',
-    lines: ['EACH HIT', 'BITES DEEPER'],
+    lines: ['EACH HIT', 'BITES', 'DEEPER'],
     max: 2,
   },
   {
     id: 'deflector',
     name: 'DEFLECTOR',
-    lines: ['SOAKS A HIT,', 'RECHARGES'],
+    lines: ['SOAKS A HIT', 'COSTS YOUR', 'CHAIN'],
     max: 2,
   },
   {
     id: 'burner',
     name: 'AFTERBURNER',
-    lines: ['HARDER THRUST', 'AND TURN'],
+    lines: ['HARDER', 'THRUST AND', 'TURN'],
     max: 2,
   },
   { id: 'retro', name: 'RETRO JETS', lines: ['HOLD DOWN', 'TO BRAKE'], max: 1 },
-  { id: 'magnet', name: 'MAGNET', lines: ['PICKUPS DRIFT', 'TO YOU'], max: 2 },
-  { id: 'tail', name: 'TAIL GUN', lines: ['FIRES ASTERN', 'AS WELL'], max: 1 },
+  {
+    id: 'magnet',
+    name: 'MAGNET',
+    lines: ['PICKUPS', 'DRIFT TO', 'YOU'],
+    max: 2,
+  },
+  {
+    id: 'tail',
+    name: 'TAIL GUN',
+    lines: ['FIRES', 'ASTERN', 'AS WELL'],
+    max: 1,
+  },
   {
     id: 'cooler',
     name: 'WARP COOLER',
     lines: ['WARP READY', 'SOONER'],
     max: 2,
   },
-  { id: 'hull', name: 'SPARE HULL', lines: ['ONE MORE', 'SHIP'], max: 99 },
+  { id: 'hull', name: 'SPARE HULL', lines: ['ONE MORE', 'SHIP'], max: 1 },
   {
     id: 'chain',
     name: 'CHAIN SPARK',
-    lines: ['KILLS ARC TO', 'NEIGHBOURS'],
+    lines: ['KILLS ARC', 'TO', 'NEIGHBOURS'],
     max: 2,
   },
   { id: 'seeker', name: 'SEEKER', lines: ['SHOTS BEND', 'TO TARGETS'], max: 1 },

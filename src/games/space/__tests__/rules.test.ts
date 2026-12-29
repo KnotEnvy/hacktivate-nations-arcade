@@ -52,6 +52,14 @@ describe('space rules', () => {
     expect(player.maxHull).toBe(SHIP.startHull);
   });
 
+  test('a stage opens on its title before the first squadron arrives', () => {
+    const world = newWorld();
+    fly(world, () => false, 2.4);
+    expect(world.enemies).toHaveLength(0);
+    fly(world, () => false, 0.6);
+    expect(world.enemies.length).toBeGreaterThan(0);
+  });
+
   test('a wave is not cleared before every squadron has arrived', () => {
     const world = newWorld();
     const squads = STAGES[0].waves[0].squads.length;

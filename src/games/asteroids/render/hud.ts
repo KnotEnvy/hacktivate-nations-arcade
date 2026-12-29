@@ -1,7 +1,9 @@
 // Readouts in the monitor's own lettering, drawn sharp over the tube.
 import { VIEW } from '../data/constants';
 import { UPGRADES } from '../data/upgrades';
-import { loopOf, waveDef } from '../data/waves';
+import { mixFor, type Extra } from '../data/threat';
+import { CYCLE, loopOf, waveDef } from '../data/waves';
+import { WARN_AT } from '../sim/camper';
 import { warpCooldown } from '../sim/ship';
 import type { World } from '../sim/world';
 import type { Beam, Point } from './beam';
@@ -9,7 +11,7 @@ import { ICONS } from './icons';
 import { INK } from './palette';
 import { SHIP_LINES } from './scene';
 
-const BANNER_SECONDS = 2.6;
+const FIRST_ELITE_WAVE = CYCLE.length + 1;
 
 function lives(beam: Beam, count: number): void {
   const shown = Math.min(count, 6);
@@ -26,7 +28,7 @@ function lives(beam: Beam, count: number): void {
     );
   }
   if (count > shown)
-    beam.text(`+${count - shown}`, 26 + shown * 24, 66, 14, INK.ship, 'left');
+    beam.text(`+${count - shown}`, 26 + shown * 24, 66, 20, INK.ship, 'left');
 }
 
 function gauge(
@@ -60,29 +62,15 @@ export function drawHud(beam: Beam, w: World, touch: boolean): void {
   const p = w.ship;
   beam.text(String(w.score), 16, 28, touch ? 28 : 24, INK.text, 'left');
   lives(beam, w.lives);
-  beam.text(
-    `SECTOR ${w.wave}`,
-    VIEW.w - 16,
-    28,
-    touch ? 22 : 17,
-    INK.text,
-    'right'
-  );
-  beam.text(
-    waveDef(w.wave).title,
-    VIEW.w - 16,
-    touch ? 58 : 52,
-    touch ? 17 : 13,
-    INK.dim,
-    'right'
-  );
+  beam.text(`SECTOR ${w.wave}`, VIEW.w - 16, 28, 22, INK.text, 'right');
+  beam.text(waveDef(w.wave).title, VIEW.w - 16, 58, 20, INK.dim, 'right');
 
   if (w.combo > 1) {
-    beam.text(`CHAIN X${w.combo}`, 16, 98, 17, INK.power, 'left');
+    beam.text(`CHAIN X${w.combo}`, 16, 100, 20, INK.power, 'left');
     beam.line(
       [
-        [16, 112],
-        [16 + 110 * Math.max(0, w.comboClock / 2), 112],
+        [16, 116],
+        [16 + 110 * Math.max(0, w.comboClock / 2), 116],
       ],
       INK.power,
       false,
@@ -90,12 +78,21 @@ export function drawHud(beam: Beam, w: World, touch: boolean): void {
     );
   }
 
+  // the closing ring says where; this says what to do about it
+  const blink = Math.floor(w.waveClock * 4) % 2 === 0;
+  if (w.jammed) {
+    beam.text('GUNS JAMMED', 400, 32, 24, INK.foe);
+  } else if (w.loitering >= WARN_AT && blink) {
+    const order = w.spinning ? 'STOP SPINNING' : 'KEEP MOVING';
+    beam.text(order, 400, 32, 24, INK.foe);
+  }
+
   const ready = p.warpClock <= 0;
   beam.text(
     ready ? 'WARP READY' : 'WARP',
     16,
     VIEW.h - 40,
-    touch ? 19 : 14,
+    20,
     ready ? INK.ship : INK.dim,
     'left'
   );
@@ -120,11 +117,11 @@ export function drawHud(beam: Beam, w: World, touch: boolean): void {
       `${name} ${Math.ceil(left)}`,
       VIEW.w - 16,
       y,
-      16,
+      20,
       INK.power,
       'right'
     );
-    y -= 24;
+    y -= 28;
   }
 
   // the refits fitted so far, as their icons
@@ -137,31 +134,56 @@ export function drawHud(beam: Beam, w: World, touch: boolean): void {
   });
 }
 
-/** The sector's name as it opens, and the verdict as it closes. */
+const MIXED: Record<Extra, string> = {
+  mines: 'MINES',
+  saucers: 'SAUCERS',
+  meteors: 'METEORS',
+  well: 'A WELL',
+};
+
+/**
+ * The sector's name while the field is still empty, and the verdict as it
+ * closes. Nothing that can hurt is ever on screen behind the announcement.
+ */
 export function drawBanner(beam: Beam, w: World): void {
   if (w.phase === 'clear') {
     beam.text('SECTOR CLEAR', 400, 226, 36, INK.text);
-    beam.text(`BONUS ${w.wave * 500}`, 400, 272, 20, INK.dim);
+    beam.text(`BONUS ${w.wave * 500}`, 400, 272, 22, INK.dim);
     return;
   }
-  if (w.phase !== 'wave' || w.waveClock > BANNER_SECONDS) return;
+  if (w.phase !== 'wave' || w.briefing <= 0) return;
   const def = waveDef(w.wave);
-  const alpha = Math.min(1, (BANNER_SECONDS - w.waveClock) * 2);
+  const alpha = Math.min(1, w.briefing * 3);
   const loop = loopOf(w.wave);
   beam.text(
     loop ? `SECTOR ${w.wave} - LAP ${loop + 1}` : `SECTOR ${w.wave}`,
     400,
-    170,
-    18,
+    120,
+    22,
     INK.dim,
     'center',
     alpha
   );
-  beam.text(def.title, 400, 214, 38, INK.text, 'center', alpha);
-  beam.text(def.brief, 400, 258, 19, INK.dim, 'center', alpha);
+  beam.text(def.title, 400, 166, 40, INK.text, 'center', alpha);
+  beam.text(def.brief, 400, 210, 22, INK.dim, 'center', alpha);
+  const mixed = mixFor(def.kind, loop).map(e => MIXED[e]);
+  if (mixed.length) {
+    beam.text(
+      `PLUS ${mixed.join(' AND ')}`,
+      400,
+      244,
+      22,
+      INK.foe,
+      'center',
+      alpha
+    );
+  }
+  if (w.wave === FIRST_ELITE_WAVE) {
+    beam.text('ELITE ROCKS FROM HERE ON', 400, 376, 22, INK.foe);
+  }
 }
 
-/** Teaching by doing: two quiet lines while the first field drifts in. */
+/** Teaching by doing: two quiet lines before the first field fades in. */
 export function drawHint(beam: Beam, touch: boolean, alpha: number): void {
   if (alpha <= 0) return;
   const lines = touch
@@ -172,7 +194,7 @@ export function drawHint(beam: Beam, touch: boolean, alpha: number): void {
       line,
       400,
       406 + i * 42,
-      touch ? 24 : 18,
+      touch ? 24 : 20,
       INK.text,
       'center',
       alpha

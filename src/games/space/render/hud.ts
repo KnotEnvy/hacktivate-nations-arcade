@@ -86,7 +86,7 @@ function bossBar(ctx: Ctx, w: World): void {
   if (!b || w.phase !== 'boss') return;
   const x = 210;
   const y = 62;
-  caps(ctx, b.name, 400, y - 7, 17, IVORY, 5);
+  caps(ctx, b.name, 400, y - 7, 20, IVORY, 4);
   ctx.fillStyle = 'rgba(6, 4, 10, 0.75)';
   ctx.fillRect(x - 3, y - 1, 386, 14);
   ctx.fillStyle = '#ff7b86';
@@ -141,7 +141,7 @@ export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
   const coinsAt = VIEW.w - 28 - ctx.measureText(String(w.coins)).width;
   coinGlyph(ctx, coinsAt, 27, 9);
   // named, so it is not mistaken for the arcade coins in the shell
-  ctx.font = monoFont(touch ? 19 : 14, 700);
+  ctx.font = monoFont(touch ? 20 : 14, 700);
   ctx.fillStyle = UI.coin;
   ctx.fillText('SALVAGE', coinsAt - 16, 33);
 
@@ -156,7 +156,7 @@ export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
   }
 
   ctx.textAlign = 'right';
-  ctx.font = monoFont(17, 800);
+  ctx.font = monoFont(touch ? 20 : 17, 800);
   ctx.fillStyle = IVORY;
   ctx.fillText(p.path.toUpperCase(), VIEW.w - 16 - 5 * 15 - 8, VIEW.h - 18);
   for (let i = 0; i < GUNS.maxLevel; i++) {
@@ -177,12 +177,12 @@ export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
     ['RAPID', p.rapid, '#fff6a0'],
     ['BOOST', p.speed, '#9fe6ff'],
   ];
-  ctx.font = monoFont(14, 800);
+  ctx.font = monoFont(touch ? 20 : 14, 800);
   for (const [name, left_, color] of timers) {
     if (left_ <= 0) continue;
     ctx.fillStyle = color;
     ctx.fillText(`${name} ${Math.ceil(left_)}`, VIEW.w - 16, y);
-    y -= 19;
+    y -= touch ? 25 : 19;
   }
 }
 
@@ -202,8 +202,8 @@ export function drawCard(ctx: Ctx, w: World, card: Card): void {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   if (card.kind === 'wave') {
-    caps(ctx, `WAVE ${w.wave + 1}`, 400, 132, 17, FADED, 6, 700);
-    caps(ctx, stage.waves[w.wave].title.toUpperCase(), 400, 162, 26);
+    caps(ctx, `WAVE ${w.wave + 1}`, 400, 130, 20, FADED, 6, 700);
+    caps(ctx, stage.waves[w.wave].title.toUpperCase(), 400, 164, 28);
   } else if (card.kind === 'boss') {
     // hazard bands frame the warning, so it reads without colour
     for (const y of [186, 326]) {

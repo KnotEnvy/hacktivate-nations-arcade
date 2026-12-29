@@ -3,12 +3,13 @@ import { initGame, step } from '@/games/shared/gameTestHarness';
 import { AsteroidsGame } from '../AsteroidsGame';
 import { ROCKS, SHIP } from '../data/constants';
 import { UPGRADES } from '../data/upgrades';
+import { threatFor } from '../data/threat';
 import { CYCLE } from '../data/waves';
 import { definition } from '../definition';
 import { damageRock, makeRock } from '../sim/rocks';
 import type { Controls } from '../sim/types';
 import { World } from '../sim/world';
-import { planAsteroids, pickRefit } from '../testing/bot';
+import { createPilot, pickRefit, SKILLS } from '../testing/bot';
 
 const IDLE: Controls = {
   left: false,
@@ -19,11 +20,38 @@ const IDLE: Controls = {
   warp: false,
 };
 
+/** A run with the first field already on screen. */
 function newWorld(seed = 1337): World {
   const world = new World(createRng(seed));
   world.reset();
+  world.deploy();
   world.events.length = 0;
   return world;
+}
+
+/** Flies the world with the pilot's keys, a warp only on a fresh press. */
+function fly(
+  world: World,
+  pilot: ReturnType<typeof createPilot>,
+  seconds: number,
+  each: () => boolean
+): void {
+  let warped = false;
+  for (let frame = 0; frame < seconds * 60 && each(); frame++) {
+    if (world.phase === 'upgrade') world.chooseUpgrade(pickRefit(world));
+    const keys = pilot(world, 1 / 60);
+    const warp = keys.includes('ShiftLeft');
+    world.step(1 / 60, {
+      left: keys.includes('ArrowLeft'),
+      right: keys.includes('ArrowRight'),
+      thrust: keys.includes('ArrowUp'),
+      brake: keys.includes('ArrowDown'),
+      fire: keys.includes('Space'),
+      warp: warp && !warped,
+    });
+    warped = warp;
+    world.events.length = 0;
+  }
 }
 
 const run = (
@@ -97,6 +125,8 @@ describe('asteroids rules', () => {
     expect(world.chooseUpgrade(2)).toBe(true);
     expect(world.upgrades[id]).toBe(1);
     expect(world.wave).toBe(2);
+    expect(world.rocks).toHaveLength(0);
+    run(world, 2);
     expect(world.rocks.length).toBeGreaterThan(0);
   });
 
@@ -112,29 +142,120 @@ describe('asteroids rules', () => {
 
   test('every kind of sector can be finished', () => {
     const world = newWorld();
-    let keys: string[] = [];
-    let warped = false;
     const last = CYCLE.length + 1;
-    for (let frame = 0; frame < 60 * 900 && world.wave < last; frame++) {
-      if (world.phase === 'upgrade') world.chooseUpgrade(pickRefit(world));
-      if (frame % 6 === 0) keys = planAsteroids(world);
+    fly(world, createPilot(SKILLS.strong), 900, () => {
       // spares are topped up so tuning cannot strand the test
       world.lives = 3;
-      const warp = keys.includes('ShiftLeft');
-      world.step(1 / 60, {
-        left: keys.includes('ArrowLeft'),
-        right: keys.includes('ArrowRight'),
-        thrust: keys.includes('ArrowUp'),
-        brake: keys.includes('ArrowDown'),
-        fire: keys.includes('Space'),
-        warp: warp && !warped,
-      });
-      warped = warp;
-      world.events.length = 0;
-    }
+      return world.wave < last;
+    });
     expect(world.wave).toBe(last);
     expect(world.totals.monoliths).toBe(1);
     expect(world.totals.motherships).toBe(1);
+  });
+});
+
+describe('asteroids pressure', () => {
+  test('nothing hostile is on the field while a sector is announced', () => {
+    const world = new World(createRng(3));
+    world.reset();
+    for (const wave of [1, 7, 8, 10, 27]) {
+      world.startWave(wave);
+      run(world, world.briefing - 0.1);
+      expect([
+        world.rocks.length,
+        world.saucers.length,
+        world.mines.length,
+        world.mothership,
+        world.well,
+      ]).toEqual([0, 0, 0, null, null]);
+      run(world, 0.2);
+      expect(
+        world.rocks.length + world.mines.length + Number(!!world.mothership)
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  test('a loitering ship is found, but never in the first three sectors', () => {
+    const stalked = (wave: number) => {
+      const world = newWorld();
+      world.startWave(wave);
+      world.deploy();
+      world.rocks.length = 0;
+      makeRock(world, 'large', 40, 40).vx = 0;
+      world.rocks[0].vy = 0;
+      let found = false;
+      for (let i = 0; i < 60 * 12; i++) {
+        world.ship.invulnerable = 1;
+        world.step(1 / 60, IDLE);
+        found ||= world.events.some(e => e.type === 'camper');
+        world.events.length = 0;
+      }
+      return found;
+    };
+    expect(stalked(3)).toBe(false);
+    expect(stalked(5)).toBe(true);
+  });
+
+  test('circling with a turn key held is noticed and jams the guns', () => {
+    const world = newWorld();
+    world.startWave(5);
+    world.deploy();
+    world.rocks.length = 0;
+    const rock = makeRock(world, 'large', 40, 40);
+    rock.vx = rock.vy = 0;
+    let found = false;
+    const fly = (seconds: number, right: boolean, fire: boolean) => {
+      for (let i = 0; i < 60 * seconds; i++) {
+        world.ship.invulnerable = 1;
+        world.step(1 / 60, { ...IDLE, right, fire, thrust: true });
+        found ||= world.events.some(e => e.type === 'camper');
+        world.events.length = 0;
+      }
+    };
+    fly(3, true, false);
+    // a short tap off the key does not unwind the spin
+    fly(0.1, false, false);
+    fly(2, true, false);
+    expect([found, world.jammed]).toEqual([true, true]);
+    world.shots.length = 0;
+    fly(1, true, true);
+    expect(world.shots).toHaveLength(0);
+    fly(2.5, false, false);
+    expect(world.jammed).toBe(false);
+    fly(0.5, false, true);
+    expect(world.shots.length).toBeGreaterThan(0);
+    // swapping direction is still spinning
+    fly(2, false, false);
+    for (let i = 0; i < 60 * 6; i++) {
+      const right = i % 120 < 60;
+      world.ship.invulnerable = 1;
+      world.step(1 / 60, { ...IDLE, right, left: !right });
+    }
+    expect(world.jammed).toBe(true);
+  });
+
+  test('a deflector save costs the chain and recharges slower later', () => {
+    const recharge = (wave: number) => {
+      const world = newWorld();
+      world.wave = wave;
+      world.upgrades.deflector = 1;
+      world.combo = 9;
+      world.ship.invulnerable = 0;
+      world.hit('ROCK');
+      expect([world.lives, world.combo]).toEqual([SHIP.lives, 0]);
+      return world.ship.deflectorClock;
+    };
+    expect(recharge(1)).toBe(threatFor(1).deflector[0]);
+    expect(recharge(31)).toBeGreaterThan(recharge(1) * 1.5);
+  });
+
+  test('a run must end, even fully fitted and flown well', () => {
+    const world = newWorld();
+    for (const u of UPGRADES) world.upgrades[u.id] = u.max;
+    world.lives = SHIP.maxLives;
+    world.startWave(91);
+    fly(world, createPilot(SKILLS.strong), 300, () => world.phase !== 'over');
+    expect(world.phase).toBe('over');
   });
 });
 
@@ -178,8 +299,10 @@ describe('asteroids in the shell', () => {
       (code: string) => down.has(code)
     );
     const world = (game as unknown as { world: World }).world;
+    // past the announcement, so there is a field to clear
+    step(h, 300);
     world.rocks.length = 0;
-    step(h, 240);
+    step(h, 200);
     expect(world.phase).toBe('upgrade');
     down.clear();
     step(h, 2);
