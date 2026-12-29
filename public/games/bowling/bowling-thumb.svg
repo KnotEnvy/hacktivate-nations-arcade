@@ -1,83 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="laneGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" style="stop-color:#C4A35A"/>
-      <stop offset="50%" style="stop-color:#DFC07A"/>
-      <stop offset="100%" style="stop-color:#C4A35A"/>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d79b52"/><stop offset="1" stop-color="#f0c585"/>
     </linearGradient>
-    <linearGradient id="ballGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#8B0000"/>
-      <stop offset="50%" style="stop-color:#600000"/>
-      <stop offset="100%" style="stop-color:#300000"/>
+    <linearGradient id="pit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a2a1a"/><stop offset="1" stop-color="#0c0503"/>
     </linearGradient>
-    <linearGradient id="pinGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#FFFFFF"/>
-      <stop offset="70%" style="stop-color:#E8E8E8"/>
-      <stop offset="100%" style="stop-color:#CCCCCC"/>
-    </linearGradient>
+    <radialGradient id="ball" cx="0.36" cy="0.3" r="0.72">
+      <stop offset="0" stop-color="#ffd9a0"/><stop offset="0.35" stop-color="#c8702d"/><stop offset="1" stop-color="#56200a"/>
+    </radialGradient>
+    <radialGradient id="pool" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff0c4" stop-opacity="0.7"/><stop offset="1" stop-color="#fff0c4" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="sign"><rect width="512" height="190"/></clipPath>
+    <g id="pin">
+      <ellipse cx="0" cy="2" rx="20" ry="6" fill="#2a1005" opacity="0.35"/>
+      <path d="M-10 0 C-25 -26 -23 -50 -8 -68 C-4 -76 -7 -82 -9 -92 C-12 -117 12 -117 9 -92 C7 -82 4 -76 8 -68 C23 -50 25 -26 10 0 Z" fill="#fdf7ea" stroke="#8d7a64" stroke-width="2"/>
+      <path d="M-7 -82 h14 v5 h-14 z M-7 -73 h14 v5 h-14 z" fill="#d0342c"/>
+      <path d="M-14 -46 C-17 -30 -13 -16 -8 -8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+    </g>
   </defs>
-
-  <!-- Background -->
-  <rect width="200" height="200" fill="#1a1a2e"/>
-
-  <!-- Lane -->
-  <rect x="50" y="20" width="100" height="160" fill="url(#laneGrad)" rx="3"/>
-
-  <!-- Lane gutters -->
-  <rect x="50" y="20" width="15" height="160" fill="#2a2a2a"/>
-  <rect x="135" y="20" width="15" height="160" fill="#2a2a2a"/>
-
-  <!-- Lane lines -->
-  <line x1="75" y1="20" x2="75" y2="180" stroke="#8B4513" stroke-width="0.5" opacity="0.3"/>
-  <line x1="85" y1="20" x2="85" y2="180" stroke="#8B4513" stroke-width="0.5" opacity="0.3"/>
-  <line x1="95" y1="20" x2="95" y2="180" stroke="#8B4513" stroke-width="0.5" opacity="0.3"/>
-  <line x1="105" y1="20" x2="105" y2="180" stroke="#8B4513" stroke-width="0.5" opacity="0.3"/>
-  <line x1="115" y1="20" x2="115" y2="180" stroke="#8B4513" stroke-width="0.5" opacity="0.3"/>
-  <line x1="125" y1="20" x2="125" y2="180" stroke="#8B4513" stroke-width="0.5" opacity="0.3"/>
-
-  <!-- Pins - Row 1 (1 pin) -->
-  <ellipse cx="100" cy="40" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="100" cy="37" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-
-  <!-- Pins - Row 2 (2 pins) -->
-  <ellipse cx="90" cy="55" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="90" cy="52" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-  <ellipse cx="110" cy="55" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="110" cy="52" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-
-  <!-- Pins - Row 3 (3 pins) -->
-  <ellipse cx="80" cy="70" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="80" cy="67" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-  <ellipse cx="100" cy="70" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="100" cy="67" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-  <ellipse cx="120" cy="70" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="120" cy="67" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-
-  <!-- Pins - Row 4 (4 pins) -->
-  <ellipse cx="70" cy="85" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="70" cy="82" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-  <ellipse cx="90" cy="85" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="90" cy="82" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-  <ellipse cx="110" cy="85" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="110" cy="82" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-  <ellipse cx="130" cy="85" rx="6" ry="8" fill="url(#pinGrad)" stroke="#999" stroke-width="0.5"/>
-  <ellipse cx="130" cy="82" rx="4" ry="2" fill="none" stroke="#CC0000" stroke-width="1.5"/>
-
-  <!-- Arrow markers -->
-  <polygon points="85,120 82,128 85,126 88,128" fill="#8B0000"/>
-  <polygon points="100,120 97,128 100,126 103,128" fill="#8B0000"/>
-  <polygon points="115,120 112,128 115,126 118,128" fill="#8B0000"/>
-
-  <!-- Bowling ball -->
-  <circle cx="100" cy="155" r="14" fill="url(#ballGrad)"/>
-  <circle cx="100" cy="155" r="14" fill="none" stroke="#200000" stroke-width="1"/>
-  <!-- Ball finger holes -->
-  <circle cx="98" cy="150" r="2" fill="#1a0000"/>
-  <circle cx="104" cy="152" r="2" fill="#1a0000"/>
-  <circle cx="100" cy="158" r="2" fill="#1a0000"/>
-  <!-- Ball shine -->
-  <circle cx="94" cy="149" r="3" fill="rgba(255,255,255,0.3)"/>
-
-  <!-- Strike text -->
-  <text x="100" y="195" font-family="Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFD700" text-anchor="middle">STRIKE!</text>
+  <rect width="512" height="512" fill="#2a140c"/>
+  <g clip-path="url(#sign)">
+    <g fill="#ee7b25">
+      <path d="M256 200 L-60 200 L-55 146 Z M256 200 L-30 62 L10 6 Z M256 200 L86 -60 L150 -92 Z M256 200 L232 -110 L300 -108 Z M256 200 L386 -80 L444 -40 Z M256 200 L516 18 L552 76 Z M256 200 L580 156 L582 206 Z"/>
+    </g>
+    <g fill="#f4b63b">
+      <path d="M256 200 L-52 116 L-38 82 Z M256 200 L32 -22 L62 -46 Z M256 200 L180 -100 L204 -106 Z M256 200 L334 -100 L360 -92 Z M256 200 L468 -18 L492 0 Z M256 200 L564 108 L574 130 Z"/>
+    </g>
+    <circle cx="256" cy="200" r="104" fill="#8a2f22"/>
+    <circle cx="256" cy="200" r="76" fill="#d2442c"/>
+    <circle cx="256" cy="200" r="48" fill="#f6e6c4"/>
+  </g>
+  <rect y="186" width="512" height="9" fill="#d9dde2"/>
+  <rect y="195" width="512" height="5" fill="#6c737c"/>
+  <rect y="200" width="512" height="90" fill="url(#pit)"/>
+  <path d="M110 286 L402 286 L512 512 L0 512 Z" fill="url(#wood)"/>
+  <path d="M110 286 L82 286 L-92 512 L0 512 Z M402 286 L430 286 L604 512 L512 512 Z" fill="#1c0f09"/>
+  <path d="M82 286 L52 286 L-200 512 L-92 512 Z M430 286 L460 286 L712 512 L604 512 Z" fill="#d2442c"/>
+  <g stroke="#a86a30" stroke-width="2" opacity="0.55">
+    <path d="M147 286 L64 512 M183 286 L128 512 M220 286 L192 512 M256 286 L256 512 M292 286 L320 512 M329 286 L384 512 M366 286 L448 512"/>
+  </g>
+  <ellipse cx="256" cy="300" rx="180" ry="56" fill="url(#pool)"/>
+  <g fill="#6b3414">
+    <path d="M256 356 l9 30 -9 -7 -9 7 z M186 376 l7 30 -10 -8 -9 6 z M326 376 l12 28 -9 -6 -10 8 z"/>
+  </g>
+  <g>
+    <use href="#pin" transform="translate(150 286) scale(0.84)"/>
+    <use href="#pin" transform="translate(220 286) scale(0.84)"/>
+    <use href="#pin" transform="translate(292 286) scale(0.84)"/>
+    <use href="#pin" transform="translate(362 286) scale(0.84)"/>
+    <use href="#pin" transform="translate(186 298) scale(0.92) rotate(-28)"/>
+    <use href="#pin" transform="translate(330 300) scale(0.92) rotate(34)"/>
+    <use href="#pin" transform="translate(256 302) scale(0.95) rotate(9)"/>
+    <use href="#pin" transform="translate(112 246) rotate(-74)"/>
+    <use href="#pin" transform="translate(404 226) rotate(58)"/>
+  </g>
+  <ellipse cx="270" cy="458" rx="92" ry="20" fill="#2a1005" opacity="0.4"/>
+  <circle cx="262" cy="384" r="82" fill="url(#ball)"/>
+  <g fill="#1d0c05">
+    <ellipse cx="248" cy="338" rx="11" ry="9"/>
+    <ellipse cx="282" cy="342" rx="11" ry="9"/>
+    <ellipse cx="262" cy="368" rx="12" ry="10"/>
+  </g>
+  <path d="M206 372 C212 344 226 326 246 316" fill="none" stroke="#fff3dc" stroke-width="9" stroke-linecap="round" opacity="0.7"/>
+  <rect x="44" y="30" width="424" height="92" rx="46" fill="#7a2416" stroke="#fdf1d4" stroke-width="6"/>
+  <text x="256" y="92" font-family="Verdana, sans-serif" font-size="44" font-weight="bold" letter-spacing="2" text-anchor="middle" textLength="360" lengthAdjust="spacingAndGlyphs" fill="#fdf1d4">RETRO STRIKE</text>
+  <path d="M0 496 h512 v6 h-512 z" fill="#f4b63b"/>
+  <path d="M0 502 h512 v5 h-512 z" fill="#ee7b25"/>
+  <path d="M0 507 h512 v5 h-512 z" fill="#d2442c"/>
 </svg>

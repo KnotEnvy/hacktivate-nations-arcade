@@ -1,0 +1,257 @@
+// The bowler's controls in the two bottom corners, the aim guide on the lane
+// and the call-outs.
+
+import { monoFont } from '@/games/shared/hud/canvasUi';
+import { BALLS, type BallId } from '../content/balls';
+import { LANE_HALF } from '../logic/oil';
+import { ARROW_Z, BALL_R, mph, releaseSpeed } from '../logic/physics';
+import type { Button } from '../ui/buttons';
+import { arrow, heading, INK, INK_DIM, plate, star, text } from '../ui/paint';
+import { boardOf } from './alley';
+import { paintBall } from './ball';
+import { project, type Ctx } from './camera';
+
+export type Setting = 'stand' | 'aim' | 'spin';
+
+export interface SetupView {
+  buttons: Button[];
+  stance: number;
+  target: number;
+  hook: number;
+  ball: BallId;
+  selected: Setting;
+  /** Meter reading while the swing is on, else null. */
+  meter: number | null;
+  lastPower: number | null;
+  touch: boolean;
+  time: number;
+}
+
+export const hookLabel = (hook: number): string => (hook === 0 ? 'NONE' : `${hook > 0 ? 'LEFT' : 'RIGHT'} ${Math.abs(hook)}`);
+
+export const SWEET: [number, number] = [0.5, 0.82];
+export const WILD = 0.88;
+
+export function drawSetup(ctx: Ctx, view: SetupView): void {
+  const rows: Array<[Setting, string, string]> = [
+    ['stand', 'STAND', `board ${boardOf(view.stance)}`],
+    ['aim', 'AIM', `board ${boardOf(view.target)}`],
+    ['spin', 'HOOK', hookLabel(view.hook)],
+  ];
+  plate(ctx, 4, 402, 202, 196, 'rgba(36,17,9,0.94)');
+  rows.forEach(([id, label, value], i) => {
+    const y = 410 + i * 64;
+    if (view.selected === id && !view.touch) {
+      ctx.fillStyle = 'rgba(232,169,60,0.24)';
+      ctx.fillRect(8, y - 3, 194, 60);
+    }
+    for (const [suffix, dir] of [['-', -1], ['+', 1]] as const) {
+      const b = view.buttons.find(x => x.id === `${id}${suffix}`)!;
+      plate(ctx, b.x, b.y, b.w, b.h, '#7a2a17', '#e8a93c', 10);
+      arrow(ctx, b.x + b.w / 2, b.y + b.h / 2, dir);
+    }
+    text(ctx, label, 105, y + 15, 17, INK_DIM);
+    text(ctx, value, 105, y + 39, 20, INK, 'center', 78);
+  });
+
+  const ball = view.buttons.find(b => b.id === 'ball')!;
+  plate(ctx, ball.x, ball.y, ball.w, ball.h, 'rgba(36,17,9,0.94)');
+  paintBall(ctx, view.ball, ball.x + 34, ball.y + 44, 26, 0.5, [0.8, 0.5, 0.33]);
+  text(ctx, BALLS[view.ball].name, ball.x + 66, ball.y + 34, 17, INK, 'left', ball.w - 74);
+  text(ctx, view.touch ? 'Tap to swap' : 'B to swap', ball.x + 66, ball.y + 60, 15, INK_DIM, 'left', ball.w - 74);
+
+  drawMeter(ctx, view);
+  const bowl = view.buttons.find(b => b.id === 'bowl')!;
+  const live = view.meter !== null;
+  plate(ctx, bowl.x, bowl.y, bowl.w, bowl.h, live ? '#e0662a' : '#b8361f', INK, 22);
+  heading(ctx, live ? 'THROW' : 'BOWL', bowl.x + bowl.w / 2, bowl.y + 50, 28);
+  const hint = view.touch ? (live ? 'tap or lift' : 'press') : live ? 'Space' : 'press Space';
+  text(ctx, hint, bowl.x + bowl.w / 2, bowl.y + 92, 17, INK);
+}
+
+function drawMeter(ctx: Ctx, view: SetupView): void {
+  const x = 610;
+  const top = 406;
+  const height = 180;
+  const at = (p: number) => top + height * (1 - p);
+  plate(ctx, x - 6, top - 6, 40, height + 12, 'rgba(36,17,9,0.94)', '#e8a93c', 10);
+  ctx.fillStyle = '#4a2413';
+  ctx.fillRect(x, top, 28, height);
+  ctx.fillStyle = 'rgba(127,224,201,0.35)';
+  ctx.fillRect(x, at(SWEET[1]), 28, at(SWEET[0]) - at(SWEET[1]));
+  // The wild zone is striped as well as red.
+  ctx.fillStyle = 'rgba(248,113,113,0.55)';
+  ctx.fillRect(x, top, 28, at(WILD) - top);
+  ctx.fillStyle = 'rgba(30,8,4,0.6)';
+  for (let y = top + 3; y < at(WILD); y += 8) ctx.fillRect(x, y, 28, 3);
+  if (view.meter !== null) {
+    ctx.fillStyle = '#ffd27a';
+    ctx.fillRect(x + 7, at(view.meter), 14, height * view.meter);
+    ctx.fillStyle = INK;
+    ctx.fillRect(x - 4, at(view.meter) - 3, 36, 6);
+  } else if (view.lastPower !== null) {
+    ctx.fillStyle = 'rgba(253,241,212,0.7)';
+    ctx.fillRect(x - 4, at(view.lastPower) - 1, 36, 3);
+  }
+  const power = view.meter ?? view.lastPower;
+  if (power !== null) {
+    plate(ctx, 650, 406, 140, 46, 'rgba(36,17,9,0.94)');
+    ctx.font = monoFont(22, 800);
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${mph(releaseSpeed(power, view.ball)).toFixed(1)} mph`, 720, 430);
+    ctx.textBaseline = 'alphabetic';
+  }
+}
+
+/** Where the ball will start out, as far as the arrows. The bend is yours to learn. */
+export function drawAim(ctx: Ctx, stance: number, target: number, hook: number, time: number): void {
+  const along = (z: number) => {
+    const x = stance + ((target - stance) * z) / ARROW_Z;
+    return project(Math.max(-LANE_HALF, Math.min(LANE_HALF, x)), 0, z);
+  };
+  ctx.strokeStyle = 'rgba(255,250,235,0.9)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([10, 9]);
+  ctx.lineDashOffset = -time * 40;
+  ctx.beginPath();
+  const from = along(40);
+  ctx.moveTo(from.x, from.y);
+  const to = along(ARROW_Z);
+  ctx.lineTo(to.x, to.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+  ctx.strokeStyle = '#7a1f12';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.ellipse(to.x, to.y, 12, 6, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#fff6dc';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  if (hook !== 0) {
+    // Which way it will turn, and roughly how much spin is on it.
+    const bend = -hook * 9;
+    const rise = 58;
+    ctx.strokeStyle = 'rgba(255,190,90,0.95)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(to.x, to.y - 12);
+    ctx.quadraticCurveTo(to.x, to.y - rise * 0.7, to.x + bend, to.y - rise);
+    ctx.stroke();
+    const dir = hook > 0 ? -1 : 1;
+    arrow(ctx, to.x + bend + dir * 5, to.y - rise - 3, dir, 8, '#ffbe5a');
+  }
+}
+
+/** The line the last ball took. Reading it is how the hook is learned. */
+export function drawTrace(ctx: Ctx, path: ReadonlyArray<{ x: number; z: number }>): void {
+  if (path.length < 2) return;
+  ctx.strokeStyle = 'rgba(120,30,16,0.4)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  path.forEach((p, i) => {
+    const at = project(p.x, 0, p.z);
+    if (i === 0) ctx.moveTo(at.x, at.y);
+    else ctx.lineTo(at.x, at.y);
+  });
+  ctx.stroke();
+}
+
+/** The ball in hand, waiting at the foul line. */
+export function drawHeldBall(ctx: Ctx, id: BallId, stance: number, lift: number, time: number): void {
+  const at = project(stance, BALL_R + lift, 0);
+  const floor = project(stance, 0, 0);
+  ctx.fillStyle = 'rgba(40,18,5,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(floor.x, floor.y, BALL_R * floor.s, BALL_R * floor.s * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  paintBall(ctx, id, at.x, at.y + Math.sin(time * 2.4) * 1.5, BALL_R * at.s);
+}
+
+export interface CallView {
+  title: string;
+  detail: string;
+  coins: number;
+  /** Seconds since it appeared. */
+  age: number;
+  big: boolean;
+}
+
+export function drawCall(ctx: Ctx, call: CallView): void {
+  const pop = Math.min(1, call.age / 0.16);
+  const scale = call.big ? 0.6 + pop * 0.4 + Math.sin(Math.min(1, call.age / 0.3) * Math.PI) * 0.14 : 0.8 + pop * 0.2;
+  ctx.save();
+  ctx.translate(400, 500);
+  ctx.scale(scale, scale);
+  ctx.globalAlpha = pop;
+  if (call.big) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + call.age * 0.5;
+      ctx.fillStyle = i % 2 ? '#ee7b25' : '#f4b63b';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * 250, Math.sin(a) * 120);
+      ctx.lineTo(Math.cos(a + 0.2) * 250, Math.sin(a + 0.2) * 120);
+      ctx.closePath();
+      ctx.fill();
+    }
+    star(ctx, -250, -30, 24, '#fff0b3');
+    star(ctx, 250, -30, 24, '#fff0b3');
+  }
+  const size = call.big ? 66 : 40;
+  const width = call.big ? 470 : 340;
+  plate(ctx, -width / 2, -size * 0.8, width, size * 1.6, '#8a2414', INK, size * 0.7);
+  heading(ctx, call.title, 0, 3, size, INK, 'center', width - 40);
+  if (call.detail) {
+    plate(ctx, -170, size * 0.95, 340, 38, '#2a140c', '#e8a93c', 18);
+    text(ctx, call.detail, 0, size * 0.95 + 20, 21, '#ffd27a', 'center', 320);
+  }
+  if (call.coins) text(ctx, `+${call.coins * 10} coins`, 0, -size * 0.8 - 18, 22, '#f0b429');
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+export function drawBanner(ctx: Ctx, value: string, y = 130): void {
+  plate(ctx, 236, y - 20, 328, 40, 'rgba(36,17,9,0.92)', '#e8a93c', 20);
+  text(ctx, value, 400, y + 1, 20, INK, 'center', 308);
+}
+
+/** Three strikes running earns a visit from the house turkey. */
+export function drawTurkey(ctx: Ctx, age: number): void {
+  const x = -70 + age * 470;
+  const y = 372 + Math.abs(Math.sin(age * 13)) * -16;
+  const disc = (dx: number, dy: number, r: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  ['#8a2414', '#d2442c', '#ee7b25', '#f4b63b', '#ee7b25', '#d2442c', '#8a2414'].forEach((color, i) => {
+    const a = Math.PI + 0.25 + i * 0.44;
+    disc(Math.cos(a) * 40 - 8, Math.sin(a) * 40, 17, color);
+  });
+  disc(0, 6, 34, '#7a4320');
+  disc(-6, 8, 20, '#9a5c2e');
+  disc(32, -20, 17, '#8a4f27');
+  ctx.fillStyle = '#f4b63b';
+  ctx.beginPath();
+  ctx.moveTo(x + 46, y - 24);
+  ctx.lineTo(x + 62, y - 17);
+  ctx.lineTo(x + 45, y - 14);
+  ctx.fill();
+  disc(44, -10, 5, '#d0342c');
+  disc(37, -25, 4.5, '#fdf1d4');
+  disc(39, -25, 2.2, '#1a0a05');
+  ctx.strokeStyle = '#e8a93c';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  for (const [dx, phase] of [[-8, 0], [12, Math.PI]]) {
+    ctx.beginPath();
+    ctx.moveTo(x + dx, y + 38);
+    ctx.lineTo(x + dx + Math.sin(age * 13 + phase) * 9, y + 56);
+    ctx.stroke();
+  }
+}
