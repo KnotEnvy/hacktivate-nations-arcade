@@ -62,6 +62,8 @@
 }
 
 :root {
+  /* Native sliders, checkboxes, selects and scrollbars follow the theme. */
+  color-scheme: dark;
   --background: var(--color-canvas);
   --foreground: var(--color-ink);
 
@@ -422,4 +424,22 @@ html:has(.run-shell.is-immersive) {
   .arcade-button:active {
     transform: none !important;
   }
+
+  .run-results {
+    animation-delay: 0ms !important;
+  }
+}
+
+/* The same, for players who asked in the arcade and not in their system. */
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+:root[data-reduce-motion] .run-results {
+  animation-delay: 0ms !important;
 }

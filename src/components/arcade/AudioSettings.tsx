@@ -6,6 +6,19 @@ import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
 import { AudioManager } from '@/services/AudioManager';
 import { AchievementService } from '@/services/AchievementService';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { VolumePanel } from '@/components/arcade/VolumePanel';
+import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
+import {
+  countGeneratedTrack,
+  loadFavorites,
+  loadGameMusicPrefs,
+  MAX_FAVORITES,
+  saveFavorites,
+  saveGameMusicPrefs,
+  type GameMusicPreference,
+  type MusicFavorite,
+} from '@/services/musicPrefs';
 
 interface AudioSettingsProps {
   audioManager: AudioManager;
@@ -80,85 +93,9 @@ const ROOT_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 
 
 // ============= FAVORITES SYSTEM =============
 
-interface MusicFavorite {
-  id: string;
-  name: string;
-  seed: number;
-  bpm: number;
-  intensity: number;
-  mood: string;
-  scale: string;
-  rootNote: string;
-  createdAt: number;
-}
-
-const FAVORITES_STORAGE_KEY = 'hacktivate_music_lab_favorites';
-const MAX_FAVORITES = 20;
-
-// Load favorites from localStorage
-const loadFavorites = (): MusicFavorite[] => {
-  if (typeof window === 'undefined') return [];
-  try {
-    const stored = localStorage.getItem(FAVORITES_STORAGE_KEY);
-    return stored ? JSON.parse(stored) : [];
-  } catch {
-    return [];
-  }
-};
-
-// Save favorites to localStorage
-const saveFavoritesToStorage = (favorites: MusicFavorite[]): void => {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites.slice(0, MAX_FAVORITES)));
-  } catch {
-    // Storage full or unavailable
-  }
-};
-
 // Generate a unique ID
 const generateFavoriteId = (): string => {
   return `fav_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-};
-
-// ============= PER-GAME MUSIC CUSTOMIZATION =============
-
-interface GameMusicPreference {
-  gameId: string;
-  type: 'track' | 'favorite' | 'custom';
-  trackName?: string;       // For type 'track'
-  favoriteId?: string;      // For type 'favorite'
-  customConfig?: {          // For type 'custom'
-    seed: number;
-    bpm: number;
-    mood: string;
-    scale: string;
-    rootNote: string;
-    intensity: number;
-  };
-}
-
-const GAME_MUSIC_PREFS_KEY = 'hacktivate_game_music_prefs';
-
-// Load game music preferences
-const loadGameMusicPrefs = (): Record<string, GameMusicPreference> => {
-  if (typeof window === 'undefined') return {};
-  try {
-    const stored = localStorage.getItem(GAME_MUSIC_PREFS_KEY);
-    return stored ? JSON.parse(stored) : {};
-  } catch {
-    return {};
-  }
-};
-
-// Save game music preferences
-const saveGameMusicPrefs = (prefs: Record<string, GameMusicPreference>): void => {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(GAME_MUSIC_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // Storage full or unavailable
-  }
 };
 
 // Game selector is derived from the live shipped catalog to avoid stale ids.
@@ -300,7 +237,8 @@ const CATEGORY_ICONS: Record<string, string> = {
   'Legacy': '📼',
 };
 
-export function AudioSettings({ audioManager, isOpen, onClose, achievementService }: AudioSettingsProps) {
+export function AudioSettings({ audioManager, isOpen, onClose, achievementService: provided }: AudioSettingsProps) {
+  const achievementService = provided ?? AchievementService.current ?? undefined;
   // Volume state
   const [masterVolume, setMasterVolume] = useState(0.7);
   const [sfxVolume, setSfxVolume] = useState(1.0);
@@ -583,7 +521,7 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
 
     const updatedFavorites = [newFavorite, ...favorites].slice(0, MAX_FAVORITES);
     setFavorites(updatedFavorites);
-    saveFavoritesToStorage(updatedFavorites);
+    saveFavorites(updatedFavorites);
 
     // Track achievement: Music Collector (favorites saved)
     if (achievementService) {
@@ -625,7 +563,7 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
   const handleDeleteFavorite = (id: string) => {
     const updatedFavorites = favorites.filter(f => f.id !== id);
     setFavorites(updatedFavorites);
-    saveFavoritesToStorage(updatedFavorites);
+    saveFavorites(updatedFavorites);
     audioManager?.playSound('click');
   };
 
@@ -837,9 +775,10 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
       setGeneratedSeeds(prev => [seed, ...prev.slice(0, 4)]);
     }
 
-    // Track achievement: Music Creator (tracks generated)
+    // Track achievement: Music Creator (tracks generated). The history above
+    // is short, so the total is counted separately.
+    const tracksGenerated = countGeneratedTrack();
     if (achievementService) {
-      const tracksGenerated = (generatedSeeds.length + 1);
       achievementService.checkAchievement('music_lab_tracks_generated', tracksGenerated);
     }
 
@@ -865,30 +804,32 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
 
   return (
     <AccessibleDialog titleId="audio-settings-title" onClose={onClose} overlayClassName="backdrop-blur-sm" testId="audio-settings-modal">
-      <div className="bg-gradient-to-b from-gray-800 to-gray-900 rounded-xl p-6 max-w-lg w-full mx-4 border border-purple-500/50 shadow-2xl shadow-purple-500/20 max-h-[90vh] overflow-hidden flex flex-col">
+      <div className="bg-surface rounded-panel p-4 sm:p-5 max-w-lg w-full border border-line-strong shadow-pop max-h-[94dvh] overflow-hidden flex flex-col">
 
         {/* Header */}
-        <div className="flex justify-between items-center mb-4">
+        <div className="flex justify-between items-center mb-3">
           <h3
             id="audio-settings-title"
-            className="text-xl font-bold text-white cursor-pointer select-none hover:text-purple-300 transition-colors"
+            className="font-display text-lg font-bold text-ink cursor-pointer select-none"
             onClick={handleTitleClick}
             title={labUnlocked ? "Music Laboratory Unlocked!" : undefined}
           >
-            {labUnlocked ? '🎛️ Audio Studio' : '🔊 Audio Settings'}
+            {labUnlocked ? 'Audio Studio' : 'Sound & comfort'}
             {titleClickCount > 0 && titleClickCount < 5 && (
-              <span className="ml-2 text-xs text-purple-400 animate-pulse">
-                {'🎵'.repeat(titleClickCount)}
+              <span className="ml-2 text-xs text-brand-bright animate-pulse">
+                {'•'.repeat(titleClickCount)}
               </span>
             )}
           </h3>
-          <button
+          <Button
+            size="sm"
+            variant="ghost"
+            className="w-9 px-0"
             onClick={onClose}
             aria-label="Close audio settings"
-            className="text-gray-400 hover:text-white text-xl transition-colors"
           >
-            ✕
-          </button>
+            <Icon name="close" size={16} />
+          </Button>
         </div>
 
         {/* Lab Unlock Animation */}
@@ -903,108 +844,51 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
         )}
 
         {/* Tab Navigation */}
-        <div className="flex gap-2 mb-4 border-b border-gray-700 pb-2 overflow-x-auto" role="tablist" aria-label="Audio settings sections">
-          <button
-            onClick={() => setActiveTab('volume')}
-            role="tab"
-            aria-selected={activeTab === 'volume'}
-            className={`px-4 py-2 rounded-t-lg font-medium transition-all ${
-              activeTab === 'volume'
-                ? 'bg-purple-600 text-white'
-                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-            }`}
-          >
-            🔊 Volume
-          </button>
-          <button
-            onClick={() => setActiveTab('tracks')}
-            role="tab"
-            aria-selected={activeTab === 'tracks'}
-            className={`px-4 py-2 rounded-t-lg font-medium transition-all ${
-              activeTab === 'tracks'
-                ? 'bg-purple-600 text-white'
-                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-            }`}
-          >
-            🎵 Tracks
-          </button>
-          {labUnlocked && (
-            <button
-              onClick={() => setActiveTab('lab')}
-              role="tab"
-              aria-selected={activeTab === 'lab'}
-              className={`px-4 py-2 rounded-t-lg font-medium transition-all ${
-                activeTab === 'lab'
-                  ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-700'
-              }`}
-            >
-              🔬 Lab
-            </button>
-          )}
+        <div className="flex gap-1 mb-3 rounded-control bg-surface-2 p-1" role="tablist" aria-label="Audio settings sections">
+          {(['volume', 'tracks', 'lab'] as const)
+            .filter(tab => tab !== 'lab' || labUnlocked)
+            .map(tab => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                role="tab"
+                aria-selected={activeTab === tab}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition-colors ${
+                  activeTab === tab
+                    ? 'bg-surface-3 text-ink shadow-panel'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {{ volume: 'Volume', tracks: 'Tracks', lab: 'Lab' }[tab]}
+              </button>
+            ))}
         </div>
 
         {/* Now Playing Banner - Simple version for all tabs */}
         {currentTrack && currentTrackInfo && (
-          <div className="mb-4 p-3 bg-gradient-to-r from-purple-900/50 to-pink-900/50 rounded-lg border border-purple-500/30">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                {/* Pause/Play Button */}
-                <button
-                  onClick={handlePauseToggle}
-                  aria-label={isPaused ? 'Resume music' : 'Pause music'}
-                  className={`w-10 h-10 rounded-lg flex items-center justify-center transition-all transform hover:scale-105 ${
-                    isPaused
-                      ? 'bg-green-600 hover:bg-green-500'
-                      : 'bg-purple-600 hover:bg-purple-500'
-                  }`}
-                  title={isPaused ? 'Resume music' : 'Pause music'}
-                >
-                  {isPaused ? (
-                    <span className="text-xl">▶</span>
-                  ) : (
-                    <span className="text-xl">⏸</span>
-                  )}
-                </button>
-                <div>
-                  <div className="text-white font-medium flex items-center gap-2">
-                    {currentTrackInfo.name}
-                    {isPaused && (
-                      <span className="text-xs text-yellow-400 bg-yellow-400/20 px-2 py-0.5 rounded">
-                        PAUSED
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-gray-400">
-                    <span className={liveBpmOverride ? 'text-cyan-400 font-medium' : ''}>
-                      {liveBpmOverride || currentTrackInfo.bpm} BPM
-                    </span>
-                    {liveBpmOverride && <span className="text-cyan-400"> (live)</span>}
-                    {' • '}{currentTrackInfo.scale} • {currentTrackInfo.mood}
-                  </div>
-                </div>
+          <div className="mb-3 flex items-center gap-3 rounded-control border border-line bg-surface-2 p-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              className="w-9 px-0"
+              onClick={handlePauseToggle}
+              aria-label={isPaused ? 'Resume music' : 'Pause music'}
+              title={isPaused ? 'Resume music' : 'Pause music'}
+            >
+              <Icon name={isPaused ? 'play' : 'pause'} size={14} />
+            </Button>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold text-ink">
+                {currentTrackInfo.name}
+                {isPaused && <span className="ml-2 text-xs text-warn">Paused</span>}
               </div>
-              {/* Equalizer Bars - only animate when playing */}
-              <div className="flex items-center gap-1">
-                {[
-                  { delay: 0, height: 16, color: 'bg-purple-500' },
-                  { delay: 150, height: 24, color: 'bg-purple-400' },
-                  { delay: 300, height: 12, color: 'bg-purple-500' },
-                  { delay: 450, height: 20, color: 'bg-purple-400' },
-                ].map((bar, i) => (
-                  <div
-                    key={i}
-                    className={`w-1 rounded transition-all ${
-                      isPaused
-                        ? 'bg-gray-600'
-                        : `${bar.color} animate-pulse`
-                    }`}
-                    style={{
-                      height: isPaused ? '8px' : `${bar.height}px`,
-                      animationDelay: isPaused ? '0ms' : `${bar.delay}ms`
-                    }}
-                  />
-                ))}
+              <div className="truncate text-xs text-ink-faint">
+                <span className={liveBpmOverride ? 'text-brand-bright' : ''}>
+                  {liveBpmOverride || currentTrackInfo.bpm} BPM
+                </span>
+                {liveBpmOverride && <span className="text-brand-bright"> (live)</span>}
+                {' • '}{currentTrackInfo.scale} • {currentTrackInfo.mood}
               </div>
             </div>
           </div>
@@ -1015,119 +899,17 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
 
           {/* Volume Tab */}
           {activeTab === 'volume' && (
-            <div className="space-y-5">
-              {/* Master Volume */}
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="text-white font-medium">🔊 Master Volume</label>
-                  <span className="text-purple-400 font-mono">{Math.round(masterVolume * 100)}%</span>
-                </div>
-                <input
-                  data-testid="master-volume-slider"
-                  aria-label="Master volume"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={masterVolume}
-                  onChange={(e) => handleMasterVolumeChange(parseFloat(e.target.value))}
-                  className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider"
-                />
-              </div>
-
-              {/* SFX Volume */}
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="text-white font-medium">💥 Sound Effects</label>
-                  <span className="text-purple-400 font-mono">{Math.round(sfxVolume * 100)}%</span>
-                </div>
-                <input
-                  data-testid="sfx-volume-slider"
-                  aria-label="Sound effects volume"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={sfxVolume}
-                  onChange={(e) => handleSfxVolumeChange(parseFloat(e.target.value))}
-                  className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider"
-                />
-              </div>
-
-              {/* Music Volume */}
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="text-white font-medium">🎵 Background Music</label>
-                  <span className="text-purple-400 font-mono">{Math.round(musicVolume * 100)}%</span>
-                </div>
-                <input
-                  data-testid="music-volume-slider"
-                  aria-label="Background music volume"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={musicVolume}
-                  onChange={(e) => handleMusicVolumeChange(parseFloat(e.target.value))}
-                  className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer slider"
-                />
-              </div>
-
-              {/* Mute Toggle */}
-              <div className="flex items-center justify-between py-2 px-3 bg-gray-800/50 rounded-lg">
-                <span className="text-white font-medium">🔇 Mute All Audio</span>
-                <button
-                  data-testid="mute-toggle"
-                  onClick={handleMuteToggle}
-                  className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
-                    isMuted ? 'bg-gray-600' : 'bg-purple-600'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform shadow-lg ${
-                      isMuted ? 'translate-x-1' : 'translate-x-6'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {/* Test Sounds */}
-              <div className="border-t border-gray-700 pt-4">
-                <p className="text-sm text-gray-400 mb-3">Test Sound Effects:</p>
-                <div className="flex gap-2 flex-wrap">
-                  <button
-                    onClick={() => audioManager?.playSound('coin')}
-                    className="px-3 py-1.5 bg-yellow-600 hover:bg-yellow-500 text-white text-sm rounded-lg transition-colors"
-                  >
-                    💰 Coin
-                  </button>
-                  <button
-                    onClick={() => audioManager?.playSound('jump')}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors"
-                  >
-                    🦘 Jump
-                  </button>
-                  <button
-                    onClick={() => audioManager?.playSound('powerup')}
-                    className="px-3 py-1.5 bg-green-600 hover:bg-green-500 text-white text-sm rounded-lg transition-colors"
-                  >
-                    ⬆️ Power-up
-                  </button>
-                  <button
-                    onClick={() => audioManager?.playSound('explosion')}
-                    className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white text-sm rounded-lg transition-colors"
-                  >
-                    💥 Boom
-                  </button>
-                  <button
-                    onClick={() => audioManager?.playSound('success')}
-                    className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white text-sm rounded-lg transition-colors"
-                  >
-                    ✨ Success
-                  </button>
-                </div>
-              </div>
-            </div>
+            <VolumePanel
+              master={masterVolume}
+              effects={sfxVolume}
+              music={musicVolume}
+              muted={isMuted}
+              onMaster={handleMasterVolumeChange}
+              onEffects={handleSfxVolumeChange}
+              onMusic={handleMusicVolumeChange}
+              onToggleMute={handleMuteToggle}
+              onTest={sound => audioManager?.playSound(sound)}
+            />
           )}
 
           {/* Tracks Tab */}
@@ -1997,14 +1779,10 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
         </div>
 
         {/* Footer */}
-        <div className="flex gap-3 mt-4 pt-4 border-t border-gray-700">
-          <button
-            onClick={onClose}
-            data-testid="audio-settings-close"
-            className="flex-1 px-4 py-2.5 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition-colors font-medium"
-          >
+        <div className="mt-3 border-t border-line pt-3">
+          <Button block variant="secondary" onClick={onClose} data-testid="audio-settings-close">
             Close
-          </button>
+          </Button>
         </div>
       </div>
 

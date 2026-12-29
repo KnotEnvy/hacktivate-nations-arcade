@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/Menu';
 import { cn } from '@/lib/utils';
+import { useMotionPreference } from './useMotionPreference';
 
 export type ArcadeTab =
   | 'games'
@@ -98,6 +99,7 @@ export function HubHeader({
   syncSlot,
   devMenuItems,
 }: HubHeaderProps) {
+  useMotionPreference();
   return (
     <header className="sticky top-0 z-40 -mx-4 mb-6 border-b border-line bg-canvas/85 px-4 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3">
@@ -176,7 +178,7 @@ export function HubHeader({
                     onOpenAudio();
                   }}
                 >
-                  Audio settings
+                  Sound &amp; comfort
                 </MenuItem>
                 <MenuItem icon={<Icon name="sliders" size={16} />} href="/instructions">
                   Full instructions
