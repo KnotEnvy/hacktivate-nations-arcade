@@ -1,8 +1,6 @@
 // One game of bowling: your balls, the rival's, the running stats and what each
 // ball earns.
 
-import type { Skill } from './rival';
-import { rivalRoll } from './rival';
 import {
   applyRoll,
   isSplit,
@@ -128,19 +126,13 @@ export function bowl(match: Match, standing: readonly number[], gutter: boolean)
   return { kind, title, detail, coins, outcome };
 }
 
-/** The rival bowls one whole frame; returns the pins of each ball. */
-export function rivalFrame(match: Match, skill: Skill, rng: () => number): number[] {
-  const thrown: number[] = [];
-  let over = false;
-  while (!over && match.rivalState.frame < 10) {
-    const pins = rivalRoll(skill, match.rivalState, rng);
-    const outcome = applyRoll(match.rivalState, pins);
-    match.rivalRolls.push(pins);
-    match.rivalState = outcome.state;
-    thrown.push(pins);
-    over = outcome.frameOver;
-  }
-  return thrown;
+/** Records a rival ball that left `standing` pins up. */
+export function rivalBowl(match: Match, standing: number): RollOutcome {
+  const felled = match.rivalState.standing - standing;
+  const outcome = applyRoll(match.rivalState, felled);
+  match.rivalRolls.push(felled);
+  match.rivalState = outcome.state;
+  return outcome;
 }
 
 export const finalScore = (rolls: readonly number[]): number => postedScore(scoreSheet(rolls));

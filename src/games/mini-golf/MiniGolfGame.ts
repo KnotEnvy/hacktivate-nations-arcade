@@ -64,7 +64,6 @@ import {
 
 export type GolfState = 'title' | 'aim' | 'roll' | 'water' | 'holed' | 'card' | 'end';
 
-const PARS = HOLES.map(h => h.par);
 const CODES = [
   'ArrowLeft',
   'ArrowRight',
@@ -145,6 +144,7 @@ export class MiniGolfGame extends BaseGame {
   private bestLabel = false;
   private newBestRound = false;
   private unlocked: string | null = null;
+  private pointsAtStart = 0;
 
   protected onInit(): void {
     this.endGameSound = null;
@@ -206,7 +206,7 @@ export class MiniGolfGame extends BaseGame {
     this.dragAnchor = null;
     this.dragPointer = null;
     this.bufferedPutt = -1;
-    this.message = { title: `Hole ${index + 1}: ${hole.name}`, sub: `Par ${hole.par}. ${hole.tip}`, time: 3.2 };
+    this.message = { title: `Hole ${index + 1}: ${hole.name}`, sub: `Par ${hole.par}, ${hole.gold === 1 ? 'ace for gold' : `gold in ${hole.gold}`}. ${hole.tip}`, time: 3.2 };
   }
 
   private sound(name: SfxName, volume = 1, x = 400): void {
@@ -309,6 +309,7 @@ export class MiniGolfGame extends BaseGame {
   }
 
   private teeOff(): void {
+    this.pointsAtStart = savedMedalPoints(this.save);
     this.sound('great', 0.8);
     this.loadHole(0);
     this.setState('aim');
@@ -545,7 +546,7 @@ export class MiniGolfGame extends BaseGame {
     golfSave.store(this.save);
     this.bestLabel = better;
     this.sink = pickedUp ? 1 : 0;
-    this.score = roundScore(this.card, PARS, this.pickups);
+    this.score = roundScore(this.card, HOLES, this.pickups);
     this.report(false);
     this.setState('holed');
     const title = pickedUp ? 'Picked up' : holeName(strokes, par);
@@ -598,14 +599,13 @@ export class MiniGolfGame extends BaseGame {
   }
 
   private finishRound(): void {
-    const t = totals(this.card, PARS);
-    const before = savedMedalPoints({ ...this.save, best: this.save.best.map((b, i) => (b === this.card[i] ? 0 : b)) });
+    const t = totals(this.card, HOLES);
     this.pickups += underParPickups(t.strokes, TOTAL_PAR);
-    this.score = roundScore(this.card, PARS, this.pickups);
+    this.score = roundScore(this.card, HOLES, this.pickups);
     this.newBestRound = recordRound(this.save, t.strokes);
     golfSave.store(this.save);
     const after = savedMedalPoints(this.save);
-    this.unlocked = [...BALL_SKINS].reverse().find(s => s.needs > before && s.needs <= after)?.name ?? null;
+    this.unlocked = [...BALL_SKINS].reverse().find(s => s.needs > this.pointsAtStart && s.needs <= after)?.name ?? null;
     this.report(true);
     this.setState('end');
     this.sound(t.strokes <= t.par ? 'ace' : 'great');
@@ -614,7 +614,7 @@ export class MiniGolfGame extends BaseGame {
 
   /** Metrics for achievements; kept current so an early exit still counts. */
   private report(complete: boolean): void {
-    const t = totals(this.card, PARS);
+    const t = totals(this.card, HOLES);
     this.extendedGameData = {
       holesCompleted: t.holes,
       totalStrokes: t.strokes,
@@ -711,12 +711,12 @@ export class MiniGolfGame extends BaseGame {
       return;
     }
     if (this.state === 'end') {
-      drawRoundEnd(ctx, this.card, this.save.best, paidCoins(this.pickups, this.score), this.newBestRound, this.unlocked, this.stateTime);
+      drawRoundEnd(ctx, this.card, this.save.best, savedMedalPoints(this.save), paidCoins(this.pickups, this.score), this.newBestRound, this.unlocked, this.stateTime);
       this.drawParticles(ctx);
       return;
     }
 
-    const played = totals(this.card, PARS);
+    const played = totals(this.card, HOLES);
     drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, paidCoins(this.pickups));
 
     if (this.flash > 0) {
@@ -773,20 +773,20 @@ export class MiniGolfGame extends BaseGame {
     paper(ctx, { x: 24, y: 80, w: 752, h: done ? 490 : 390 });
     const last = this.card[this.hole];
     const title = done ? (last >= STROKE_LIMIT ? 'Picked up' : holeName(last, this.geometry.par)) : 'Scorecard';
-    text(ctx, title, 400, 126, 36, '#3a2716', 'center', 900);
+    text(ctx, title, 400, 118, 36, '#3a2716', 'center', 900);
     text(
       ctx,
-      done ? `${this.geometry.name}${this.bestLabel ? ' (new best)' : ''}` : `Round ${relative(totals(this.card, PARS).strokes - totals(this.card, PARS).par)}`,
+      done ? `${this.geometry.name}${this.bestLabel ? ' (new best)' : ''}` : `Round ${relative(totals(this.card, HOLES).strokes - totals(this.card, HOLES).par)}`,
       400,
-      166,
+      154,
       22,
       '#7d5a35'
     );
-    scoreTable(ctx, 196, this.card, this.save.best, done ? this.hole : -1, done ? Math.min(1, this.stateTime * 3) : 1);
+    scoreTable(ctx, 180, this.card, this.save.best, done ? this.hole : -1, done ? Math.min(1, this.stateTime * 3) : 1);
     if (done) {
-      medal(ctx, 250, 445, 16, medalFor(last, this.geometry.par));
+      medal(ctx, 250, 451, 16, medalFor(last, HOLES[this.hole]));
       const points = savedMedalPoints(this.save);
-      text(ctx, `${points} of 27 medal points`, 284, 446, 22, '#3a2716', 'left');
+      text(ctx, `${points} of 27 medal points`, 284, 452, 22, '#3a2716', 'left');
       button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
     } else {
       text(ctx, this.touchUi ? 'Tap to close' : 'Tap or Space to close', 400, 434, 21, '#7d5a35');

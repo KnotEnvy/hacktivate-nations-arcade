@@ -4,6 +4,7 @@
 import { createRng } from '@/games/shared/fx/juice';
 import { displayFont } from '@/games/shared/hud/canvasUi';
 import { VENUES, type Venue, type VenueId } from '../content/venues';
+import { BOARD, boardX } from '../logic/boards';
 import { rack, ALL_PINS } from '../logic/physics';
 import { HEAD_Z, LANE_HALF } from '../logic/oil';
 import { lanePath, makeLayer, project, strip, type Ctx } from './camera';
@@ -14,11 +15,6 @@ const NEAR = -130;
 const END = 767;
 const MASK_TOP = 104;
 export const MASK_BOTTOM = 192;
-
-export const BOARD = (LANE_HALF * 2) / 39;
-/** Centre of board n, counted from the right as bowlers do. */
-export const boardX = (n: number): number => LANE_HALF - (n - 0.5) * BOARD;
-export const boardOf = (x: number): number => Math.round((LANE_HALF - x) / BOARD + 0.5);
 
 function paintLane(ctx: Ctx, v: Venue, cx: number, seed: number): void {
   const rng = createRng(seed);

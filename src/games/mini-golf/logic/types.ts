@@ -137,6 +137,9 @@ export interface Hole {
   name: string;
   theme: ThemeId;
   par: number;
+  /** Strokes or fewer for each medal; bronze is always one over par. */
+  gold: number;
+  silver: number;
   /** One short line about the hole, shown as it opens. */
   tip: string;
   /** The intro tag goes at the bottom, where it hides less of the hole. */

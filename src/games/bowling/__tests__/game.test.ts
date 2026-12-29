@@ -95,6 +95,28 @@ describe('Retro Strike through its own loop', () => {
     expect(payload(game).strikes).toBeUndefined();
   }, 120_000);
 
+  it('lets one press skip a rival frame, then waits for your ball', () => {
+    const { h, game, keys } = start();
+    tap(h, keys, 'ArrowDown');
+    tap(h, keys, 'Space');
+    tap(h, keys, 'Space');
+    tap(h, keys, 'Space');
+    // Your frame: one ball for a strike, two otherwise.
+    for (let ball = 0; ball < 2 && game.view.phase === 'setup'; ball++) {
+      tap(h, keys, 'Space');
+      step(h, 40);
+      tap(h, keys, 'Space');
+      until(h, () => game.view.phase === 'setup' || game.view.phase === 'rival');
+    }
+    expect(game.view.phase).toBe('rival');
+    step(h, 30);
+    tap(h, keys, 'Space');
+    expect(game.view.phase).toBe('setup');
+    step(h, 120);
+    // The press that skipped does not also start your swing.
+    expect(game.view.phase).toBe('setup');
+  });
+
   it('counts a trick shot star and cashes out', () => {
     const { h, game, keys } = start();
     tap(h, keys, 'ArrowDown');

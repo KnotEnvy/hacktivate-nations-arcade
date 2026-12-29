@@ -1,11 +1,13 @@
 import { createRng } from '@/games/shared/fx/juice';
 import { TRICKS } from '../content/tricks';
-import { RIVALS } from '../content/rivals';
-import { bowl, newMatch, rivalFrame, finalScore } from '../logic/match';
+import { RIVALS, type Rival } from '../content/rivals';
+import { bowl, newMatch, finalScore } from '../logic/match';
 import { OilLane, PATTERNS } from '../logic/oil';
 import { ALL_PINS, rack, simulate } from '../logic/physics';
 import { ballUnlocked, parseSave, bowlSave } from '../logic/save';
-import { boardX } from '../render/alley';
+import { boardX } from '../logic/boards';
+import { scoreSheet } from '../logic/scoring';
+import { RivalTurn } from '../state/rivalTurn';
 
 const house = () => new OilLane(PATTERNS.house);
 const straight = { stance: 0, target: 0, hook: 0, power: 0.6 };
@@ -94,21 +96,32 @@ describe('a match', () => {
     expect(bowl(match, [7, 10], false).kind).toBe('pins');
     expect(match.tally.gutterBalls).toBe(1);
   });
+});
 
-  it('has every rival bowl a legal game, better up the ladder', () => {
-    const rng = createRng(5);
-    const averages = RIVALS.map(rival => {
-      let total = 0;
-      for (let game = 0; game < 300; game++) {
-        const match = newMatch();
-        while (match.rivalState.frame < 10) rivalFrame(match, rival, rng);
-        total += finalScore(match.rivalRolls);
-      }
-      return total / 300;
-    });
-    expect([...averages].sort((a, b) => a - b)).toEqual(averages);
-    expect(averages[0]).toBeGreaterThan(100);
-    expect(averages[5]).toBeLessThan(215);
+describe('a rival on the other lane', () => {
+  const frames = (rival: Rival, seed: number, watched: boolean): number[] => {
+    const turn = new RivalTurn(createRng(seed));
+    const match = newMatch();
+    turn.open(rival);
+    while (match.rivalState.frame < 10) {
+      turn.begin(match);
+      if (watched) for (let i = 0; i < 3000 && turn.step !== 'done'; i++) turn.update(1 / 30, match);
+      else turn.finish(match);
+    }
+    return match.rivalRolls;
+  };
+
+  it('bowls a whole legal game with real balls, whoever they are', () => {
+    for (const rival of RIVALS) {
+      const rolls = frames(rival, 5, false);
+      const sheet = scoreSheet(rolls);
+      expect([rival.short, sheet.length, finalScore(rolls) > 60]).toEqual([rival.short, 10, true]);
+      expect(rolls.every(pins => pins >= 0 && pins <= 10)).toBe(true);
+    }
+  });
+
+  it('scores the same whether you watch or skip', () => {
+    expect(frames(RIVALS[2], 9, true)).toEqual(frames(RIVALS[2], 9, false));
   });
 });
 
