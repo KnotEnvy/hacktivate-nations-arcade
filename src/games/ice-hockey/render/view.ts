@@ -12,6 +12,7 @@ export interface View {
 export const FULL_VIEW: View = { zoom: 1, tx: 30, ty: 112 };
 export const CLOSE_ZOOM = 1.28;
 const CLOSE_TY = 56;
+const REPLAY_ZOOM = 1.55;
 
 /** The picture's size and the rink point at its full-view top-left corner. */
 export const WORLD = { x: -30, y: -112, w: 800, h: 600 };
@@ -19,10 +20,33 @@ export const WORLD = { x: -30, y: -112, w: 800, h: 600 };
 export class Camera {
   private x = 370;
   private closeNow = false;
+  private shot: { x: number; y: number } | null = null;
   readonly view: View = { ...FULL_VIEW };
 
-  update(dt: number, close: boolean, focusX: number): View {
+  /** `replay` is the point a slow-motion clip stays tight on. */
+  update(
+    dt: number,
+    close: boolean,
+    focusX: number,
+    replay: { x: number; y: number } | null = null
+  ): View {
     const v = this.view;
+    if (replay) {
+      const halfX = 400 / REPLAY_ZOOM;
+      const halfY = 300 / REPLAY_ZOOM;
+      const x = clamp(replay.x, WORLD.x + halfX, WORLD.x + WORLD.w - halfX);
+      const y = clamp(replay.y, WORLD.y + halfY, WORLD.y + WORLD.h - halfY);
+      const k = this.shot ? 1 - Math.exp(-6 * dt) : 1;
+      const at = this.shot ?? { x, y };
+      at.x += (x - at.x) * k;
+      at.y += (y - at.y) * k;
+      this.shot = at;
+      v.zoom = REPLAY_ZOOM;
+      v.tx = 400 - at.x * REPLAY_ZOOM;
+      v.ty = 300 - at.y * REPLAY_ZOOM;
+      return v;
+    }
+    this.shot = null;
     if (!close) {
       v.zoom = 1;
       v.tx = FULL_VIEW.tx;

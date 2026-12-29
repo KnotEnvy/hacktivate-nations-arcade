@@ -222,6 +222,6 @@ export function drawCrest(
   ctx.strokeStyle = ink;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  MOTIFS[team.crest](ctx, ink, plate ? field : 'rgba(255,255,255,0.6)');
+  MOTIFS[team.crest](ctx, ink, field);
   ctx.restore();
 }

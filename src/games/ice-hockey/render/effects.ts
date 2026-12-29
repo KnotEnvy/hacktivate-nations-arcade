@@ -133,15 +133,22 @@ export class Effects {
         ctx.globalAlpha = Math.min(1, (1 - t) * 6) * t * 0.85;
         ctx.drawImage(this.puff, p.x - r, p.y - r, r * 2, r * 2);
       } else if (p.kind === Kind.Confetti) {
+        // Streamers: long, turning and catching the light edge-on.
+        const flip = 0.25 + 0.75 * Math.abs(Math.cos(p.rotation * 1.7));
+        ctx.save();
         ctx.globalAlpha = Math.min(1, t * 2.4);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation * 0.35);
+        ctx.fillStyle = 'rgba(8, 17, 34, 0.45)';
+        ctx.fillRect(-p.size * 1.3, 1, p.size * 2.6, p.size * flip);
         ctx.fillStyle = p.color;
-        const flip = Math.abs(Math.cos(p.rotation));
         ctx.fillRect(
-          p.x - p.size / 2,
-          p.y - (p.size * flip) / 2,
-          p.size,
-          p.size * flip + 1
+          -p.size * 1.3,
+          -p.size * flip * 0.5,
+          p.size * 2.6,
+          p.size * flip
         );
+        ctx.restore();
       } else {
         ctx.globalAlpha = Math.min(1, t * 1.6);
         ctx.fillStyle = p.color;
@@ -166,6 +173,18 @@ export class Effects {
         g.addColorStop(1, 'rgba(255, 40, 40, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(x - 150, CY - 150, 300, 300);
+        // Two beams sweeping round the lamp.
+        if (!getPlayerSettings().reducedMotion) {
+          ctx.fillStyle = `rgba(255, 60, 50, ${flashAlpha(0.28)})`;
+          for (const turn of [0, Math.PI]) {
+            const a = this.time * 5.5 + turn;
+            ctx.beginPath();
+            ctx.moveTo(x, CY);
+            ctx.arc(x, CY, 260, a - 0.17, a + 0.17);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
       }
       ctx.fillStyle = INK.outline;
       ctx.beginPath();

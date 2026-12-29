@@ -63,7 +63,7 @@ export class Driver {
     return s.list?.() ?? s.buttons ?? [];
   }
 
-  click(id: string): void {
+  click(id: string, held = 1): void {
     const b = this.buttons().find(x => x.id === id);
     if (!b) {
       throw new Error(`No button "${id}" on ${this.screenName}`);
@@ -71,7 +71,7 @@ export class Driver {
     this.mouse = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     this.frames(1);
     this.pressed = true;
-    this.frames(1);
+    this.frames(held);
     this.pressed = false;
     this.frames(1);
   }

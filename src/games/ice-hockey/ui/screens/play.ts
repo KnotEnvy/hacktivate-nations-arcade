@@ -286,7 +286,8 @@ export class PlayScreen implements Screen {
       this.scene.update(
         dt * REPLAY_SPEED,
         this.replay.at(m, this.replayAt),
-        this.app.small
+        this.app.small,
+        true
       );
       return;
     }

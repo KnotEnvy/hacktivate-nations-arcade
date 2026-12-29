@@ -81,6 +81,9 @@ export class Scene {
         fx.spray(e.x, e.y, 0, 0, 6);
         if (e.power > 0.8) fx.shake.add(0.14);
         break;
+      case 'periodEnd':
+        this.scratches.flood();
+        break;
       case 'save':
         fx.spray(e.x, e.y, 0, 0, 12);
         fx.shake.add(0.2);
@@ -109,7 +112,7 @@ export class Scene {
     }
   }
 
-  update(dt: number, m: Match, close: boolean): void {
+  update(dt: number, m: Match, close: boolean, replay = false): void {
     this.time += dt;
     this.effects.update(dt);
     this.roar = Math.max(0, this.roar - dt);
@@ -120,7 +123,7 @@ export class Scene {
     this.excitement += (target - this.excitement) * Math.min(1, dt * 2);
 
     const focus = m.phase === 'faceoff' ? m.faceoff.x : m.puck.x;
-    this.view = this.camera.update(dt, close, focus);
+    this.view = this.camera.update(dt, close, focus, replay ? m.puck : null);
 
     for (const s of m.skaters) this.trail(s, dt, m);
   }

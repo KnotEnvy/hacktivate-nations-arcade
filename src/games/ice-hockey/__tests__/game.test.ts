@@ -153,6 +153,15 @@ it('ignores a key already held when a screen opens', () => {
   expect(d.screenName).toBe('TitleScreen');
 });
 
+it('acts once on a click that is held across a screen change', () => {
+  const d = fresh();
+  startSeason(d);
+  d.click('tactics');
+  // Back sits in the same place on both screens.
+  d.click('back', 6);
+  expect(d.screenName).toBe('HubScreen');
+});
+
 it('draws every screen without throwing', () => {
   const canvas = makeCanvas();
   const ctx = makeCtx(canvas);

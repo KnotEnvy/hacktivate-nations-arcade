@@ -68,9 +68,17 @@ function markings(ctx: Ctx, home: Team): void {
   const red = 'rgba(206, 58, 74, 0.8)';
   const blue = 'rgba(36, 104, 180, 0.8)';
 
+  // The home badge, frozen under the surface in the club's colour.
   ctx.save();
-  ctx.globalAlpha = 0.2;
-  drawCrest(ctx, home, CX, CY, 50);
+  ctx.globalAlpha = 0.28;
+  drawCrest(
+    ctx,
+    { crest: home.crest, primary: '#dcecf8', secondary: home.primary },
+    CX,
+    CY,
+    54,
+    false
+  );
   ctx.restore();
 
   line(ctx, BLUE_LINE, 0, BLUE_LINE, RINK_H, blue, 6);
@@ -133,49 +141,39 @@ function markings(ctx: Ctx, home: Team): void {
 }
 
 function nets(ctx: Ctx): void {
+  const top = CY - GOAL_HALF;
+  const bottom = CY + GOAL_HALF;
   for (const [gx, back] of [
     [GOAL_LINE, -1],
     [RINK_W - GOAL_LINE, 1],
   ]) {
     const bx = gx + back * GOAL_DEPTH;
-    const top = CY - GOAL_HALF;
-    const bottom = CY + GOAL_HALF;
+    const left = Math.min(gx, bx);
+    const frame = () => {
+      ctx.beginPath();
+      ctx.moveTo(gx, top);
+      ctx.lineTo(bx - back * 7, top);
+      ctx.quadraticCurveTo(bx, top, bx, top + 9);
+      ctx.lineTo(bx, bottom - 9);
+      ctx.quadraticCurveTo(bx, bottom, bx - back * 7, bottom);
+      ctx.lineTo(gx, bottom);
+    };
     ctx.fillStyle = 'rgba(8, 20, 44, 0.16)';
-    ctx.fillRect(Math.min(gx, bx), top + 3, GOAL_DEPTH, GOAL_HALF * 2);
-    ctx.beginPath();
-    ctx.moveTo(gx, top);
-    ctx.lineTo(bx - back * 7, top);
-    ctx.quadraticCurveTo(bx, top, bx, top + 9);
-    ctx.lineTo(bx, bottom - 9);
-    ctx.quadraticCurveTo(bx, bottom, bx - back * 7, bottom);
-    ctx.lineTo(gx, bottom);
+    ctx.fillRect(left, top + 3, GOAL_DEPTH, GOAL_HALF * 2);
+    frame();
     ctx.fillStyle = 'rgba(240, 246, 252, 0.72)';
     ctx.fill();
     ctx.save();
     ctx.clip();
-    ctx.strokeStyle = 'rgba(70, 92, 128, 0.55)';
-    ctx.lineWidth = 0.8;
+    const mesh = 'rgba(70, 92, 128, 0.55)';
     for (let d = -GOAL_HALF * 2; d < GOAL_HALF * 2 + GOAL_DEPTH; d += 7) {
-      line(
-        ctx,
-        Math.min(gx, bx) + d,
-        top,
-        Math.min(gx, bx) + d + GOAL_HALF * 2,
-        bottom,
-        ctx.strokeStyle,
-        0.8
-      );
-      line(
-        ctx,
-        Math.min(gx, bx) + d,
-        bottom,
-        Math.min(gx, bx) + d + GOAL_HALF * 2,
-        top,
-        ctx.strokeStyle,
-        0.8
-      );
+      const x = left + d;
+      line(ctx, x, top, x + GOAL_HALF * 2, bottom, mesh, 0.8);
+      line(ctx, x, bottom, x + GOAL_HALF * 2, top, mesh, 0.8);
     }
     ctx.restore();
+    // The mesh used the path, so the pipe is traced again.
+    frame();
     ctx.strokeStyle = '#b6202f';
     ctx.lineWidth = 3;
     ctx.stroke();
@@ -313,9 +311,9 @@ export class Scratches {
     const off = hard ? 6 : 4.5 * foot;
     ctx.lineCap = 'round';
     ctx.strokeStyle = hard
-      ? 'rgba(74, 122, 172, 0.2)'
-      : 'rgba(64, 112, 164, 0.17)';
-    ctx.lineWidth = hard ? 2.6 : 1;
+      ? 'rgba(74, 122, 172, 0.14)'
+      : 'rgba(64, 112, 164, 0.085)';
+    ctx.lineWidth = hard ? 2.4 : 0.9;
     ctx.beginPath();
     ctx.moveTo(x0 + nx * off, y0 + ny * off);
     ctx.lineTo(x1 + nx * off, y1 + ny * off);
@@ -324,7 +322,7 @@ export class Scratches {
       ctx.lineTo(x1 - nx * off, y1 - ny * off);
     }
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
     ctx.lineWidth = 0.7;
     ctx.beginPath();
     ctx.moveTo(x0 + nx * (off + 1.2), y0 + ny * (off + 1.2));
@@ -334,6 +332,17 @@ export class Scratches {
 
   clear(): void {
     this.ctx?.clearRect(0, 0, RINK_W, RINK_H);
+  }
+
+  /** The flood between periods: old cuts sink in but never quite go. */
+  flood(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+    ctx.fillRect(0, 0, RINK_W, RINK_H);
+    ctx.restore();
   }
 
   draw(ctx: Ctx): void {

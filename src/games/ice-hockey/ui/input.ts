@@ -57,6 +57,8 @@ export class Controls {
   private lastMouse: Point = { x: -1, y: -1 };
   private skip = true;
   private readonly stale = new Set<string>();
+  /** A finger or button still down from the last screen. */
+  private staleTap = false;
 
   /** Ignore whatever is already held: it is not a press on the new screen. */
   prime(): void {
@@ -71,7 +73,9 @@ export class Controls {
       this.skip = false;
       this.stale.clear();
       for (const code of ALL) if (t.isDown(code)) this.stale.add(code);
+      this.staleTap = t.pointerDown();
     }
+    if (!t.pointerDown()) this.staleTap = false;
     for (const code of this.stale) if (!t.isDown(code)) this.stale.delete(code);
 
     const down = (codes: readonly string[]) =>
@@ -86,7 +90,8 @@ export class Controls {
     i.right = hit(KEYS.right);
     i.confirm = hit(KEYS.confirm);
     i.back = hit(KEYS.back);
-    i.tap = t.pointerJustPressed() ? t.pointerPosition() : null;
+    i.tap =
+      t.pointerJustPressed() && !this.staleTap ? t.pointerPosition() : null;
 
     i.hover = null;
     if (!t.isTouch()) {

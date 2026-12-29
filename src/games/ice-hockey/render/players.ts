@@ -6,6 +6,8 @@ import type { Goalie, Skater } from '../sim/types';
 import { INK, roundRect, shade, type Ctx, type Jersey } from './kit';
 
 const TAU = Math.PI * 2;
+/** Skaters are drawn a little over their footprint so they read on a phone. */
+const SPRITE = 1.14;
 
 const oval = (
   ctx: Ctx,
@@ -55,6 +57,7 @@ export function drawSkater(ctx: Ctx, s: Skater, jersey: Jersey): void {
   ctx.save();
   ctx.translate(s.x, s.y);
   ctx.rotate(s.stun > 0 ? s.heading + Math.sin(s.stun * 22) * 0.5 : s.heading);
+  ctx.scale(SPRITE, SPRITE);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -174,7 +177,8 @@ export function drawGoalie(ctx: Ctx, g: Goalie, jersey: Jersey): void {
   drawShadow(ctx, g.x, g.y, 16);
   ctx.save();
   ctx.translate(g.x, g.y);
-  ctx.scale(out, 1);
+  // Deeper than life to be readable, but no wider than the save it can make.
+  ctx.scale(out * 1.2, 1.04);
   ctx.lineCap = 'round';
 
   // Leg pads stretch to the side the save goes.

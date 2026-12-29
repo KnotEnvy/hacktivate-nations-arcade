@@ -63,7 +63,7 @@ export class TitleScreen extends MenuScreen {
 
   protected paint(ctx: Ctx): void {
     // The name on a dockside board.
-    ctx.fillStyle = 'rgba(5, 11, 26, 0.86)';
+    ctx.fillStyle = 'rgba(5, 11, 26, 0.96)';
     ctx.fillRect(0, 92, 800, 122);
     ctx.fillStyle = INK.you;
     ctx.fillRect(0, 92, 800, 3);
@@ -78,6 +78,8 @@ export class TitleScreen extends MenuScreen {
     });
     const { career } = this.app.profile;
     const record = career.wins + career.losses + career.ties;
+    ctx.fillStyle = 'rgba(5, 11, 26, 0.92)';
+    ctx.fillRect(0, 534, 800, 44);
     text(
       ctx,
       record

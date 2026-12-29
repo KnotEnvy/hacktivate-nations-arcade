@@ -216,7 +216,7 @@ export class HubScreen extends MenuScreen {
         ctx.fillStyle = INK.you;
         ctx.fillRect(16, y - 23, 5, 46);
       }
-      text(ctx, String(i + 1), 36, y, { font: displayFont(16, 700) });
+      text(ctx, String(i + 1), 36, y, { font: sansFont(17, 800) });
       drawCrest(ctx, team, 74, y, 19);
       text(ctx, team.name.split(' ').slice(-1)[0], 102, y, {
         font: sansFont(19, 800),
@@ -228,7 +228,10 @@ export class HubScreen extends MenuScreen {
           font: sansFont(18, 700),
         });
       });
-      text(ctx, String(row.points), 390, y, { font: displayFont(19, 800) });
+      text(ctx, String(row.points), 390, y, {
+        font: sansFont(20, 800),
+        color: INK.you,
+      });
     });
     // The playoff line.
     ctx.strokeStyle = INK.cream;
