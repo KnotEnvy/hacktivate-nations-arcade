@@ -65,4 +65,9 @@ export interface GameDefinition {
   upright?: boolean;
   /** True when the game stores progress through GameSave. */
   save?: boolean;
+  /**
+   * True when the game queues DOM events itself and reads InputManager as
+   * well, so a short press must not be held over for it: it would act twice.
+   */
+  ownEvents?: boolean;
 }

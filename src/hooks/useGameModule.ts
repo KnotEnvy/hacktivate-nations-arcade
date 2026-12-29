@@ -58,10 +58,12 @@ export function useGameModule(
   useEffect(() => {
     if (!isInitialized || !game) return;
 
+    const definition = getGameDefinition(game.manifest.id);
     const gamepad = new GamepadKeys({
       ...DEFAULT_GAMEPAD,
-      ...getGameDefinition(game.manifest.id)?.gamepad,
+      ...definition?.gamepad,
     });
+    input.setLatching(!definition?.ownEvents);
     input.setActive(isRunning);
 
     const gameLoop = (currentTime: number) => {
@@ -78,6 +80,7 @@ export function useGameModule(
       if (ctx) {
         game.render(ctx);
       }
+      input.endFrame();
 
       if (isRunning) {
         animationFrameRef.current = requestAnimationFrame(gameLoop);
