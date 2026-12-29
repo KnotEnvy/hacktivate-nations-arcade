@@ -217,10 +217,10 @@ export class ShootoutScreen implements Screen {
       ours
         ? touch
           ? 'Skate in. Hold Shoot, let go. Poke to deke'
-          : 'Skate in. Hold SPACE, let go. Z to deke'
+          : 'Skate in. Hold Space, let go. Z to deke'
         : touch
           ? 'Stick moves you. Shoot throws the pads'
-          : 'Arrows move and step out. SPACE dives',
+          : 'Arrows move and step out. Space dives',
       view.zoom > 1
     );
   }

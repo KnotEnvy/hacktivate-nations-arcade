@@ -19,7 +19,6 @@ import {
   CX,
   CY,
   GOAL_HALF,
-  GOAL_LINE,
   other,
   ownGoalX,
   PUCK_R,
@@ -32,6 +31,13 @@ import { idleCommand, type Command, type Match } from './types';
 
 export const ATTEMPT_SECONDS = 7;
 const MAX_HOLD = 1.2;
+const KEEP_SPEED = 160;
+/** How the computer shooter's aim wanders, and how often it reads the keeper. */
+const AIM: Record<DifficultyId, { spread: number; reads: number }> = {
+  rookie: { spread: 0.24, reads: 0.2 },
+  pro: { spread: 0.17, reads: 0.45 },
+  elite: { spread: 0.11, reads: 0.7 },
+};
 
 export interface Attempt {
   match: Match;
@@ -128,12 +134,16 @@ function shooterAi(a: Attempt): Command {
   command.my = clamp(sway + (CY - s.y) / 130, -1, 1);
   if (ahead < a.plan.depth && s.charge < 0 && a.age > 0.6) s.charge = 0;
   if (s.charge >= 0 && (s.charge >= a.plan.fire || ahead < 70)) {
-    const read = DIFFICULTIES[m.config.difficulty.id].aggression;
+    const aim = AIM[m.config.difficulty.id];
     const goalie = m.goalies[other(s.side)];
     // Better shooters find the side the keeper has left.
     const open = goalie.y > CY ? -1 : 1;
-    const pick = m.rng() < 0.45 + read * 0.3 ? open : a.plan.side;
+    const pick = m.rng() < aim.reads ? open : a.plan.side;
     shoot(m, s, chargePower(m, s, s.charge), 0, pick);
+    const off = (m.rng() - 0.5) * aim.spread;
+    const { vx, vy } = m.puck;
+    m.puck.vx = vx * Math.cos(off) - vy * Math.sin(off);
+    m.puck.vy = vx * Math.sin(off) + vy * Math.cos(off);
     a.shotTaken = true;
   }
   return command;
@@ -147,13 +157,21 @@ function keep(a: Attempt, cmd: Command, dt: number): void {
   const out = attackDir(g.side);
   const depth = clamp((g.x - home) * out + cmd.mx * out * 70 * dt, 10, 54);
   g.x = home + out * depth;
-  g.y = clamp(g.y + cmd.my * 138 * dt, CY - GOAL_HALF + 6, CY + GOAL_HALF - 6);
+  // Left alone, the keeper squares up to the puck; you only have to beat that.
+  const rel = Math.max(depth, (m.puck.x - home) * out);
+  const square = CY + ((m.puck.y - CY) * depth * 1.15) / rel;
+  const step = cmd.my
+    ? cmd.my * KEEP_SPEED * dt
+    : a.shotTaken
+      ? 0
+      : clamp(square - g.y, -80 * dt, 80 * dt);
+  g.y = clamp(g.y + step, CY - GOAL_HALF + 6, CY + GOAL_HALF - 6);
   a.diveCooldown = Math.max(0, a.diveCooldown - dt);
   if (cmd.shootPressed && a.diveCooldown <= 0) {
     a.dive = cmd.my || Math.sign(m.puck.y - g.y) || 1;
     a.diveCooldown = 0.9;
   }
-  const want = a.diveCooldown > 0.35 ? a.dive * 1.35 : 0;
+  const want = a.diveCooldown > 0.35 ? a.dive * 1.6 : 0;
   g.reach += clamp(want - g.reach, -10 * dt, 10 * dt);
   if (a.diveCooldown > 0.55) {
     g.y = clamp(g.y + a.dive * 90 * dt, CY - GOAL_HALF + 4, CY + GOAL_HALF - 4);
@@ -283,5 +301,3 @@ export function shootoutWinner(
   }
   return null;
 }
-
-export { GOAL_LINE };
