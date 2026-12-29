@@ -104,6 +104,8 @@ export class PlatformGame extends BaseGame {
     private track: Track | null = null;
     private queued = nothingQueued();
     private stepTimer = 0;
+    /** The crystal Kael is standing by, so it sounds once per visit. */
+    private hummed = -1;
     private voiceAt = 0;
     private backdrop: Scene | null = null;
     private lastHurtBy: 'guard' | 'trap' = 'guard';
@@ -192,6 +194,7 @@ export class PlatformGame extends BaseGame {
         this.session = session;
         this.reached = index;
         this.scene.build(session);
+        this.hummed = -1;
         this.effects.clear();
         this.hitStop.reset();
         this.hud = freshHud();
@@ -481,6 +484,7 @@ export class PlatformGame extends BaseGame {
         this.camera.update(dt, player);
         this.scene.update(dt * session.timeScale, session, this.clock);
         this.sound.ambience(dt);
+        this.hum(session);
         const view = this.camera.getOffset();
         this.effects.ambience(dt, view.x, view.y, this.scene.theme.crystal);
 
@@ -519,6 +523,15 @@ export class PlatformGame extends BaseGame {
         if (index !== 0 || player.x > 900) return null;
         if (player.x < 330) return touch ? 'Move with the stick' : 'Arrows: move';
         return touch ? 'Push up or JUMP to climb' : 'Up: jump and climb';
+    }
+
+    /** Each crystal answers in its own note as Kael comes close. */
+    private hum(session: LevelSession): void {
+        const { player, world } = session;
+        const near = [...world.crystals, ...world.torches].findIndex(c =>
+            Math.abs(c.x - player.centerX) < 60 && Math.abs(c.y - player.centerY) < 100);
+        if (near >= 0 && near !== this.hummed) this.sound.play('hum', { rate: 0.8 + (near % 6) * 0.12, volume: 0.6 });
+        this.hummed = near;
     }
 
     private converse(session: LevelSession, controls: Controls, dt: number): void {
