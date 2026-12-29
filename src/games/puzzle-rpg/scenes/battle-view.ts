@@ -9,7 +9,7 @@ import { ELEMENT_INFO } from '../content/elements';
 import { ENEMIES, type IntentKind } from '../content/enemies';
 import { BRUSHES } from '../content/gear';
 import { HEROES } from '../content/heroes';
-import { EYE_COLOR, EYES, foeArt } from '../render/foes';
+import { EYE_COLOR, EYES, foeArt, stageScale } from '../render/foes';
 import { drawFigure, drawPortrait, paperLantern, type Pose } from '../render/heroes';
 import {
   alpha,
@@ -277,7 +277,7 @@ function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: number)
 
 // --- the stage ---------------------------------------------------------------
 
-const foeScale = (foe: Foe): number => (ENEMIES[foe.id].boss ? 0.92 : Math.min(1.5, ENEMIES[foe.id].size * 1.18));
+const foeScale = (foe: Foe): number => stageScale(foe.id);
 
 /** Height of a creature's head above its feet, for markers over it. */
 const foeTall = (foe: Foe): number => (ENEMIES[foe.id].boss ? 190 : 92 * foeScale(foe));
@@ -543,8 +543,9 @@ function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
     tag(ctx, 10, 8, 384, 68, 'dark');
     const woken = reading.lines.filter(l => l.wakes).length;
     const shaped = reading.shapes.length ? reading.shapes.join(' + ') : 'Stroke';
-    const title = !woken ? 'No one wakes' : reading.glances ? `${shaped}: glances off` : shaped;
-    text(ctx, title, 22, 36, { size: 23, weight: 800, color: !woken || reading.glances ? INK.danger : reading.shapes.length ? INK.lampHot : INK.paper });
+    const title = !woken ? 'No one wakes' : reading.glances ? `${shaped}: glances off` : reading.blunted ? `${shaped}: warded` : shaped;
+    const bad = !woken || reading.glances || reading.blunted;
+    text(ctx, title, 22, 36, { size: 23, weight: 800, color: bad ? INK.danger : reading.shapes.length ? INK.lampHot : INK.paper });
     const bits: string[] = [];
     if (reading.damage) bits.push(`${reading.damage} damage`);
     if (reading.falls) bits.push(`${reading.falls} down`);
@@ -565,11 +566,13 @@ function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
   if (foe) {
     const def = ENEMIES[foe.id];
     text(ctx, def.name, 16, 60, { size: 21, weight: 700, color: INK.lampHot });
-    if (def.weak) {
-      ctx.font = ctx.font.trim();
-      const after = 16 + ctx.measureText(def.name).width + 14;
-      text(ctx, 'fears', after, 60, { size: 20, weight: 500, color: INK.paperDim });
-      glyph(ctx, def.weak, after + 62, 53, 10);
+    let after = 16 + ctx.measureText(def.name).width + 14;
+    for (const [word, element] of [['fears', def.weak], ['wards', def.resist]] as const) {
+      if (!element) continue;
+      text(ctx, word, after, 60, { size: 20, weight: 500, color: INK.paperDim });
+      const rune = after + ctx.measureText(word).width + 15;
+      glyph(ctx, element, rune, 53, 10);
+      after = rune + 26;
     }
   }
 }

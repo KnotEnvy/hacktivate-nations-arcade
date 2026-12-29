@@ -2,7 +2,7 @@
 // Heights differ on purpose: a grown traveller stands about 130 units.
 
 import type { Speaker } from '../content/story';
-import { blot, brush, circle, sheet, type Ctx, type Point, sheetDensity, trimmed } from './paint';
+import { blot, brush, circle, settle, sheet, type Ctx, type Job, type Point, sheetDensity, trimmed } from './paint';
 import {
   arm,
   ear,
@@ -685,6 +685,20 @@ export interface Stance {
   breath?: number;
 }
 
+// Painted at the size they will be shown, so each copy is pixel for pixel. The
+// cap keeps a close-up on a dense screen from stalling while it is painted.
+const figureRes = (scale: number): number =>
+  Math.min(3, Math.round(sheetDensity() * scale * 20) / 20);
+
+/** The sheets a figure will need to take these looks, one painting to a job. */
+export function figureJobs(who: Figure, scale: number, looks: ReadonlyArray<readonly [Mood, Pose]>): Job[] {
+  return looks.flatMap(([mood, pose]) =>
+    (['under', 'over'] as const).map(which => () => {
+      trimmed(layer(who, mood, pose, which, figureRes(scale)));
+    })
+  );
+}
+
 /** Stand a figure with its feet at (x, y). At scale 1 an adult is about 130 tall. */
 export function drawFigure(
   ctx: Ctx,
@@ -696,9 +710,7 @@ export function drawFigure(
   stance: Stance = {}
 ): void {
   const { pose = 'idle', breath = 0 } = stance;
-  // Painted at the size they will be shown, so each copy is pixel for pixel. The
-  // cap keeps a close-up on a dense screen from stalling while it is painted.
-  const res = Math.min(3, Math.round(sheetDensity() * scale * 20) / 20);
+  const res = figureRes(scale);
   const left = x - BOX.x * scale;
   const top = y - BOX.y * scale;
   const unit = scale / res;
@@ -711,19 +723,9 @@ export function drawFigure(
   put('over', breath * scale);
 }
 
-/** Head and shoulders inside an ink ring of radius r. */
-export function drawPortrait(
-  ctx: Ctx,
-  who: Figure,
-  x: number,
-  y: number,
-  r: number,
-  mood: Mood = 'calm',
-  down = false
-): void {
-  const size = (r * 160) / 73;
-  const res = (sheetDensity() * size) / 160;
-  const image = sheet(
+function portraitSheet(who: Figure, r: number, mood: Mood, down: boolean): HTMLCanvasElement {
+  const res = (sheetDensity() * r * 160) / 73 / 160;
+  return sheet(
     `portrait:${who}:${mood}:${down}:${res.toFixed(2)}`,
     160,
     160,
@@ -761,6 +763,23 @@ export function drawPortrait(
     },
     res
   );
+}
+
+export const portraitJob = (who: Figure, r: number, mood: Mood, down = false): Job => () =>
+  settle(portraitSheet(who, r, mood, down));
+
+/** Head and shoulders inside an ink ring of radius r. */
+export function drawPortrait(
+  ctx: Ctx,
+  who: Figure,
+  x: number,
+  y: number,
+  r: number,
+  mood: Mood = 'calm',
+  down = false
+): void {
+  const size = (r * 160) / 73;
+  const image = portraitSheet(who, r, mood, down);
   ctx.save();
   if (down) ctx.globalAlpha *= 0.55;
   ctx.drawImage(image, x - size / 2, y - size / 2, size, size);

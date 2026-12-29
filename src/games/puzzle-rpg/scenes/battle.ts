@@ -6,6 +6,7 @@ import {
   canExtend,
   DIFFICULTY,
   livingFoes,
+  opening,
   planStroke,
   previewStroke,
   skillReady,
@@ -27,6 +28,7 @@ import { MapScreen } from './map';
 import { TownScreen } from './town';
 import { TowerScreen } from './tower';
 import { drawBattle } from './battle-view';
+import { warmFight } from './warm';
 
 /** Whether a stroke would only scratch a great foe that has turned. */
 function glances(s: BattleState, events: readonly BattleEvent[]): boolean {
@@ -36,8 +38,12 @@ function glances(s: BattleState, events: readonly BattleEvent[]): boolean {
   return !bitten;
 }
 
+const OPENING_TIP = 'Start on the colour a foe fears: the next strikes double.';
+
 export interface Reading {
   glances: boolean;
+  /** The stroke opens on the marked foe's ward. */
+  blunted: boolean;
   key: string;
   shapes: string[];
   lines: Array<{ hero: number; runes: number; wakes: boolean; great: boolean }>;
@@ -79,6 +85,14 @@ export class BattleScreen extends Screen {
     host.save.place = 'battle';
     host.persist();
     this.guide();
+    this.warm();
+  }
+
+  /** Includes whatever a great foe may call in later. */
+  private warm(): void {
+    const { heroes, foes } = this.state;
+    const coming = foes.flatMap(f => (f.id === 'mothmother' ? ['moth' as const] : f.id === 'keeper' ? ['echo' as const] : []));
+    warmFight(this.region, heroes.map(h => h.id), [...foes.map(f => f.id), ...coming]);
   }
 
   get state(): BattleState {
@@ -131,8 +145,11 @@ export class BattleScreen extends Screen {
             : 'Hold and drag through one colour.';
       }
       if (this.state.turn === 2) return 'Two colours wake two lanterns. Trace back to undo.';
+      if (this.state.turn === 3) return OPENING_TIP;
       return 'Circle back beside your start to ring every foe.';
     }
+    // The first fight is often over before its third turn.
+    if (save.stats.battles === 1 && this.state.turn === 1) return OPENING_TIP;
     if (save.stats.battles < 4 && this.state.heroes.some((_, i) => skillReady(this.state, i))) {
       return input.keyboard ? 'A lantern is full. Press its number: it is free.' : 'A lantern is full. Tap its skill: it is free.';
     }
@@ -181,6 +198,8 @@ export class BattleScreen extends Screen {
     if (plan.shapes.hook) shapes.push('Hook');
     if (plan.shapes.zigzag) shapes.push('Zigzag');
     if (plan.relays) shapes.push('Hand-off');
+    const { tone } = opening(s, plan);
+    if (tone > 1) shapes.push('Opening');
     this.reading = {
       key,
       shapes,
@@ -191,6 +210,7 @@ export class BattleScreen extends Screen {
       ward,
       ring: plan.shapes.ring,
       glances: glances(s, events),
+      blunted: tone < 1,
     };
   }
 

@@ -114,7 +114,7 @@ export class TownScreen extends Screen {
     drawFigure(ctx, 'angler', 262, 588, 0.62, 'calm', { breath: sway * 0.6 });
     drawFigure(ctx, 'mei', 164, 470, 0.72, this.tip === null ? 'calm' : 'glad', { breath: sway });
     // The party waits on the river bank.
-    save.party.slice(0, 4).forEach((id, i) => drawFigure(ctx, id, 484 - i * 46, 596 - (i % 2) * 4, 0.56, 'calm', { breath: Math.sin(clock * 2 + i) }));
+    save.party.slice(0, 4).forEach((id, i) => drawFigure(ctx, id, 484 - i * 44, 598 - (i % 2) * 3, 0.5, 'calm', { breath: Math.sin(clock * 2 + i) }));
 
     tag(ctx, 24, 18, 260, 72, 'dark');
     text(ctx, 'Paperbridge', 40, 48, { size: 26 });

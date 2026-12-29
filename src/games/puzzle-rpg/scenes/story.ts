@@ -8,6 +8,7 @@ import { drawFigure, paperLantern, type Figure, type Mood } from '../render/hero
 import { darkness, glow, INK, tag, text, wrap, still, type Ctx } from '../render/paint';
 import { battleBackdrop, townBackdrop } from '../render/scenery';
 import { Screen, type Button, type Host } from './common';
+import { warmScene } from './warm';
 
 const SCENE_REGION: Record<string, number> = {
   'r1-intro': 0, ilse: 0, 'heron-before': 0, 'heron-after': 0,
@@ -38,6 +39,13 @@ export class StoryScreen extends Screen {
     if (!s || s.id !== id) host.save.story = { id, line: 0, then };
     host.save.place = 'story';
     host.persist();
+    warmScene(
+      SCENES[id].lines
+        .slice(this.line)
+        .flatMap(([speaker, words]) =>
+          speaker === 'none' ? [] : [[speaker, moodFor(speaker, words)] as const]
+        )
+    );
   }
 
   private get line(): number {

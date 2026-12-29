@@ -11,6 +11,7 @@ import { mapBackdrop } from '../render/scenery';
 import { Screen, type Button, type Host } from './common';
 import { TownScreen } from './town';
 import { mapOrIntro, openNode } from './open';
+import { warmFight } from './warm';
 
 const FAMILY = { wards: 'Wards', lanterns: 'Lanterns', ink: 'Ink' } as const;
 
@@ -77,6 +78,8 @@ export class MapScreen extends Screen {
     host.persist();
     const next = REGIONS[this.index].nodes.find(n => nodeStatus(host.save, n) === 'open');
     if (next) this.focus(next.id);
+    const ahead = REGIONS[this.index].nodes.filter(n => nodeStatus(host.save, n) === 'open');
+    warmFight(this.index, host.save.party, ahead.flatMap(n => n.foes ?? []));
   }
 
   private turn(by: number): void {

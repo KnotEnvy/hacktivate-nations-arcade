@@ -1,6 +1,6 @@
 // The whole road, walked through the real screens with nothing but clicks,
 // keys and strokes, reloading from the save along the way. A short leg always
-// runs; PRPG_FULL=1 walks all five regions and ten floors of the stair.
+// runs; PROOF=1 walks all five regions and ten floors of the stair.
 
 import { TextDecoder, TextEncoder } from 'util';
 import { createRng } from '@/games/shared/fx/juice';
@@ -8,8 +8,10 @@ import { initGame, type Harness } from '@/games/shared/gameTestHarness';
 import type { Difficulty } from '../battle/types';
 import { PuzzleRpgGame } from '../PuzzleRpgGame';
 import { Pilot, type Act } from '../testing/pilot';
+import { quietCanvas } from '../testing/quiet';
 
 Object.assign(globalThis, { TextEncoder, TextDecoder });
+quietCanvas();
 
 const held = new Set<string>();
 const mouse = { x: 0, y: 0, down: false };
@@ -117,7 +119,7 @@ beforeEach(() => {
   mouse.down = false;
 });
 
-const full = process.env.PRPG_FULL === '1';
+const full = process.env.PROOF === '1';
 
 describe('the road, walked through the screens', () => {
   it('gets from a new save past the first great foe, reloading on the way', () => {

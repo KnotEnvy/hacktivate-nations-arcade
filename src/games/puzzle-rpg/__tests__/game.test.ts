@@ -4,6 +4,9 @@ import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
 import { PuzzleRpgGame } from '../PuzzleRpgGame';
 import { definition } from '../definition';
 import type { Button } from '../scenes/common';
+import { quietCanvas } from '../testing/quiet';
+
+quietCanvas();
 
 // jsdom has neither, and GameSave silently refuses to write without them.
 Object.assign(globalThis, { TextEncoder, TextDecoder });

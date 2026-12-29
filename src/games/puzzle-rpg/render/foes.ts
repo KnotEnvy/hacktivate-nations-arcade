@@ -1,7 +1,7 @@
 // What the dark throws up: ink creatures with lamplit eyes. Each is painted
 // once with its base at (0, 0) and about 100 units tall at size 1.
 
-import type { EnemyLook } from '../content/enemies';
+import { ENEMIES, type EnemyLook } from '../content/enemies';
 import { BOSS_EYES, isBossLook, paintBoss } from './bosses';
 import { blot, brush, circle, poly, sheet, type Ctx, type Point, sheetDensity } from './paint';
 import { finish } from './rig';
@@ -222,6 +222,10 @@ export interface FoeArt {
 
 const SMALL = { w: 200, h: 170, x: 100, y: 154 };
 const GREAT = { w: 364, h: 284, x: 182, y: 268 };
+
+/** How large a creature stands on the battle stage. */
+export const stageScale = (look: EnemyLook): number =>
+  ENEMIES[look].boss ? 0.92 : Math.min(1.5, ENEMIES[look].size * 1.18);
 
 export function foeArt(look: EnemyLook, scale = 1): FoeArt {
   const box = isBossLook(look) ? GREAT : SMALL;

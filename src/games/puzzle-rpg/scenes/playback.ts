@@ -26,7 +26,7 @@ export const snapshot = (s: BattleState): Shown => ({
 const LENGTH: Record<BattleEvent['t'], number> = {
   clear: 0.24, wake: 0.2, hit: 0.1, heal: 0.12, ward: 0.04, mark: 0.08,
   hold: 0.1, burn: 0.16, fall: 0.26, act: 0.3, hurt: 0.12, down: 0.2,
-  rouse: 0.2, board: 0.16, gust: 0.22, summon: 0.2, phase: 1.6, end: 0.9,
+  rouse: 0.2, board: 0.16, gust: 0.22, summon: 0.2, phase: 1.6, end: 0.9, open: 0.12,
 };
 
 export interface Floater {
@@ -240,6 +240,12 @@ export class Playback {
       case 'ward': {
         shown.heroes[e.hero].shield += e.n;
         sounds.play('ward', 0.35);
+        break;
+      }
+      case 'open': {
+        const at = this.foeAt(e.foe);
+        const open = e.tone > 1;
+        fx.float(at.x, at.y - 144, open ? 'Opening!' : 'Warded', open ? INK.lampHot : INK.danger, 24);
         break;
       }
       case 'mark': {

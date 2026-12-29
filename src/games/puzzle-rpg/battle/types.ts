@@ -71,6 +71,8 @@ export interface BattleState {
 export type BattleEvent =
   | { t: 'clear'; cells: number[]; washed: number[] }
   | { t: 'wake'; hero: number; runes: number; great: boolean }
+  /** The first colour struck a fear or a ward, and the rest of the stroke feels it. */
+  | { t: 'open'; foe: number; tone: number }
   | { t: 'hit'; hero: number; foe: number; dmg: number; veiled: boolean; glanced?: boolean }
   | { t: 'heal'; hero: number; n: number }
   | { t: 'ward'; hero: number; n: number }
