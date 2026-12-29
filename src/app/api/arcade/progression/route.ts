@@ -520,7 +520,6 @@ export async function POST(request: Request) {
     }
 
     const authClient = createSupabaseServerClient({ accessToken });
-    // Pass the token: without it getUser reads the client's (empty) session.
     const { data: authData, error: authError } = await authClient.auth.getUser(accessToken);
     if (authError || !authData.user) {
       return jsonError('Authentication failed.', 401);

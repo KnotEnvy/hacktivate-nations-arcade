@@ -769,7 +769,8 @@ export function ArcadeHub() {
             <CompactPlayerBadge
               userService={userService}
               onOpenProfile={() => {
-                handleBackToHub();
+                if (currentGame) handleBackToHub();
+                else playUiSound('click');
                 setActiveTab('profile');
               }}
             />

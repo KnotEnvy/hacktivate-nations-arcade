@@ -612,14 +612,18 @@ export function useArcadeSupabaseSync({
           challengeService.init();
           const localChallenges = challengeService.getChallenges();
           if (localChallenges.length > 0) {
-            await supabaseService.syncChallengesTrusted(
-              localChallenges.map(challenge => ({
-                challengeId: challenge.id,
-                progress: challenge.progress,
-                completed: challenge.completed,
-              })),
-              { accessToken }
-            );
+            // A refusal here (a wrong device clock) must not stop the
+            // rest of the account from loading.
+            await supabaseService
+              .syncChallengesTrusted(
+                localChallenges.map(challenge => ({
+                  challengeId: challenge.id,
+                  progress: challenge.progress,
+                  completed: challenge.completed,
+                })),
+                { accessToken }
+              )
+              .catch(error => console.warn('Supabase challenge sync failed:', error));
           }
         }
 

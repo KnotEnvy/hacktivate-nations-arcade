@@ -3,7 +3,7 @@
 // The one path a finished run takes. The server decides what it is worth; the
 // browser only estimates when the server cannot be reached.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { ACHIEVEMENTS } from '@/data/Achievements';
 import { getChallengeTemplate, isDailyMultiplierActive } from '@/lib/challenges';
@@ -72,6 +72,8 @@ export function useArcadeRunRecorder({
 }: ArcadeRunRecorderOptions) {
   const [problem, setProblem] = useState<string | null>(null);
   const announcedChallenges = useRef(new Set<string>());
+  const ownerId = session?.user?.id;
+  useEffect(() => setProblem(null), [ownerId]);
 
   /** Unlock these locally and announce the ones that are new on this device. */
   const unlockAchievements = useCallback(
