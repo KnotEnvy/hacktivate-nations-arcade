@@ -6,7 +6,7 @@ import type { GameManifest, GameScore } from '@/lib/types';
 import { Sounds } from './audio/sfx';
 import { levelFor } from './progress/campaign';
 import { parseSave, type SaveData } from './progress/save';
-import { clearSheets, fitSheets } from './render/paint';
+import { clearSheets, fitSheets, paintAhead, paintSoon } from './render/paint';
 import { Input, type Host, type Screen } from './scenes/common';
 import { screenFor } from './scenes/open';
 import { TitleScreen } from './scenes/title';
@@ -64,6 +64,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
     ctx.save();
     this.screen.draw(ctx);
     ctx.restore();
+    paintAhead();
   }
 
   protected onPause(): void {
@@ -74,6 +75,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
 
   protected onDestroy(): void {
     this.persist();
+    paintSoon([]);
     clearSheets();
   }
 

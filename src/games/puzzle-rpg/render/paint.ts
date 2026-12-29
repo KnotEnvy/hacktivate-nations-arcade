@@ -134,10 +134,43 @@ export function trimmed(canvas: HTMLCanvasElement): Trim {
   return box;
 }
 
+/** A sheet to paint before the frame that needs it. */
+export type Job = () => void;
+
+let soon: readonly Job[] = [];
+let waiting: Job[] = [];
+let restUntil = 0;
+
+/** Sheets already asked for ahead of time are queued again, to be repainted. */
 export const clearSheets = (): void => {
   sheets.clear();
   held = null;
+  waiting = [...soon];
 };
+
+/** What a screen will soon want, in place of whatever the last one asked for. */
+export function paintSoon(jobs: readonly Job[]): void {
+  soon = jobs;
+  waiting = [...jobs];
+}
+
+/**
+ * Work through them until a few milliseconds are gone. A slow painting is paid
+ * off with free frames after it: several in a row would read as a struggling
+ * machine, and the shell would drop the resolution and repaint everything.
+ */
+export function paintAhead(budget = 4): void {
+  const from = performance.now();
+  if (!waiting.length || from < restUntil) return;
+  while (waiting.length && performance.now() - from < budget) waiting.shift()!();
+  const spent = performance.now() - from;
+  if (spent > 8) restUntil = from + spent * 5;
+}
+
+/** A canvas may put its drawing off until first use; make it happen now. */
+export function settle(canvas: HTMLCanvasElement): void {
+  canvas.getContext('2d')?.getImageData?.(0, 0, 1, 1);
+}
 
 /** Match the sheets to the screen; a change of resolution repaints them. */
 export function fitSheets(canvas: HTMLCanvasElement): void {

@@ -1,9 +1,9 @@
 // Stand-in players for the balance sim and the depth check: one that
 // scribbles, one that grabs the most power, one that reads the foes first.
 
-import { ENEMIES, type BossRule } from '../content/enemies';
-import { HEROES } from '../content/heroes';
+import type { BossRule } from '../content/enemies';
 import {
+  affinity,
   bites,
   bossRule,
   canExtend,
@@ -12,17 +12,21 @@ import {
   intentOf,
   isValidPath,
   livingFoes,
+  opening,
   planStroke,
   previewStroke,
   random,
   skillReady,
   takeTurn,
+  targetFoe,
   castSkill,
+  type StrokePlan,
 } from './engine';
 import { cellAt, CELLS, COLS, neighbours, ROWS } from './path';
 import type { BattleState } from './types';
 
-export type Policy = 'scribble' | 'casual' | 'greedy' | 'planner';
+/** 'mindful' is the casual player who also looks at what the foe fears. */
+export type Policy = 'scribble' | 'casual' | 'mindful' | 'greedy' | 'planner';
 
 /** Parts of good play switched off, to measure what each one is worth. */
 export interface Blind {
@@ -34,6 +38,21 @@ export interface Blind {
 /** The rule of whichever great foe on the field has turned. */
 const ruleNow = (s: BattleState): BossRule | null =>
   livingFoes(s).map(bossRule).find(Boolean) ?? null;
+
+/** A stroke's strength, with or without an eye on the marked foe's element. */
+function strength(s: BattleState, plan: StrokePlan, minding: boolean): number {
+  const foe = minding ? targetFoe(s) : undefined;
+  if (!foe) return plan.order.reduce((n, o) => n + (o.wakes ? o.power : 0), 0);
+  const lead = opening(s, plan);
+  return plan.order.reduce(
+    (n, o) =>
+      n +
+      (o.wakes
+        ? o.power * affinity(foe, s.heroes[o.hero].element) * (o.hero === lead.hero ? 1 : lead.tone)
+        : 0),
+    0
+  );
+}
 
 const lands = (s: BattleState, path: number[], rule: BossRule): boolean => {
   const plan = planStroke(s, path);
@@ -102,20 +121,27 @@ function scribble(s: BattleState, dice: { rng: number }): number[] {
  * tries a dozen such strokes and takes the strongest. Told that a foe only
  * feels one shape, draws that shape when they can find room for it.
  */
-function casual(s: BattleState, dice: { rng: number }): number[] {
+function casual(
+  s: BattleState,
+  dice: { rng: number },
+  minding = false
+): number[] {
   const rule = ruleNow(s);
   let best: number[] = [];
   let bestValue = -1;
+  let mark = s.target;
+  const foes = minding ? livingFoes(s).map(f => f.uid) : [s.target];
   const weigh = (path: number[]) => {
     if (path.length < 2) return;
-    let v = planStroke(s, path).order.reduce(
-      (n, o) => n + (o.wakes ? o.power : 0),
-      0
-    );
-    if (rule && lands(s, path, rule)) v = v * 2 + 200;
-    if (v > bestValue) {
-      bestValue = v;
-      best = path;
+    for (const uid of foes) {
+      s.target = uid;
+      let v = strength(s, planStroke(s, path), minding);
+      if (rule && lands(s, path, rule)) v = v * 2 + 200;
+      if (v > bestValue) {
+        bestValue = v;
+        best = path;
+        mark = uid;
+      }
     }
   };
   const follow = (start: number[]) => {
@@ -145,16 +171,28 @@ function casual(s: BattleState, dice: { rng: number }): number[] {
       weigh(follow(shape));
     }
   }
+  s.target = mark;
   return best;
 }
 
 /** Beam search over strokes; returns the most promising few of each length. */
-export function candidates(s: BattleState, width: number): number[][] {
+export function candidates(
+  s: BattleState,
+  width: number,
+  minding = false
+): number[][] {
   const rule = ruleNow(s);
+  const foe = minding ? targetFoe(s) : undefined;
   const worth = (path: number[]) => {
     const plan = planStroke(s, path);
+    const lead = foe ? opening(s, plan) : null;
     let v = 0;
-    for (const o of plan.order) v += o.wakes ? o.power : o.runes;
+    for (const o of plan.order) {
+      const bite = foe
+        ? affinity(foe, s.heroes[o.hero].element) * (o.hero === lead!.hero ? 1 : lead!.tone)
+        : 1;
+      v += o.wakes ? o.power * bite : o.runes;
+    }
     if (plan.shapes.line) v *= 1.15;
     if (plan.shapes.hook) v *= 1.15;
     if (plan.shapes.zigzag) v *= 1.1;
@@ -207,11 +245,11 @@ function value(s: BattleState, path: number[], blind: Blind): number {
     if (blind.elements) {
       // Judge the blows as if weakness and resistance did not exist.
       lost = 0;
-      const def = ENEMIES[foe.id];
+      const lead = opening(s, planStroke(s, path));
       for (const ev of events) {
         if (ev.t !== 'hit' || ev.foe !== foe.uid) continue;
-        const element = HEROES[s.heroes[ev.hero].id].element;
-        lost += ev.dmg / (def.weak === element ? 1.75 : def.resist === element ? 0.5 : 1);
+        const tone = ev.hero === lead.hero ? 1 : lead.tone;
+        lost += ev.dmg / (affinity(foe, s.heroes[ev.hero].element) * tone);
       }
     }
     const threat = 1 + intentDamage(s, foe) / 40;
@@ -322,9 +360,9 @@ export function botTurn(
   let path: number[] = [];
   if (policy === 'scribble') {
     path = scribble(s, dice);
-  } else if (policy === 'casual') {
+  } else if (policy === 'casual' || policy === 'mindful') {
     if (!blind.skills) idleSkills(s, dice);
-    path = casual(s, dice);
+    path = casual(s, dice, policy === 'mindful');
   } else if (policy === 'greedy') {
     let best = -1;
     for (const p of candidates(s, width)) {
@@ -341,7 +379,7 @@ export function botTurn(
     chooseTarget(s);
     if (!blind.skills) spendSkills(s);
     let best = -Infinity;
-    for (const p of candidates(s, width)) {
+    for (const p of candidates(s, width, !blind.elements)) {
       if (blind.shapes) {
         const found = planStroke(s, p).shapes;
         if (found.hook || found.zigzag || found.ring.length) continue;

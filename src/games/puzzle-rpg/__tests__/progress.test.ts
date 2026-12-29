@@ -99,4 +99,30 @@ describe('the story, played through by a stand-in', () => {
     const report = simulateCampaign('traveller', 'scribble', 1);
     for (const region of report) expect(region.walls.length).toBeGreaterThan(0);
   }, 60_000);
+
+  // Long: whole campaigns over several seeds. PROOF=1 runs it.
+  (process.env.PROOF === '1' ? it : it.skip)(
+    'makes elements matter and keeps the last region from spiking',
+    () => {
+      const seeds = [1, 2, 3, 4];
+      const pace = (blind: boolean) => {
+        const reports = seeds.flatMap(seed =>
+          simulateCampaign('traveller', 'planner', seed, true, blind ? { elements: true } : {})
+        );
+        return reports.reduce((a, r) => a + r.turns * r.battles, 0) / reports.reduce((a, r) => a + r.battles, 0);
+      };
+      const read = pace(false);
+      const ignored = pace(true);
+      const casual = Array.from({ length: 16 }, (_, i) => simulateCampaign('traveller', 'casual', i + 1));
+      const fallen = casual[0].map((_, region) => casual.reduce((a, run) => a + run[region].losses, 0) / casual.length);
+      console.log(
+        `turns per fight ${read.toFixed(2)} reading elements, ${ignored.toFixed(2)} ignoring them; ` +
+          `casual losses per region ${fallen.map(f => f.toFixed(1)).join(' ')}`
+      );
+      expect(ignored / read).toBeGreaterThan(1.18);
+      expect(fallen[4]).toBeLessThan(2.5);
+      expect(casual.flatMap(run => run.flatMap(r => r.walls))).toEqual([]);
+    },
+    600000
+  );
 });

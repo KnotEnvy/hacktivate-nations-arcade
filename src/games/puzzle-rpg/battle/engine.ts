@@ -52,8 +52,8 @@ export const DIFFICULTY: Record<
   adept: {
     name: 'Adept',
     text: 'Foes hit hard. Plan each stroke.',
-    hp: 1.15,
-    dmg: 1.15,
+    hp: 1.09,
+    dmg: 1.05,
     ink: 0,
     glance: 0.3,
   },
@@ -300,7 +300,7 @@ export function planStroke(
 const flagged = (h: Fighter, flag: string): boolean =>
   h.mods.flags?.includes(flag) ?? false;
 
-function targetFoe(s: BattleState): Foe | undefined {
+export function targetFoe(s: BattleState): Foe | undefined {
   const living = livingFoes(s);
   return living.find(f => f.uid === s.target) ?? living[0];
 }
@@ -320,11 +320,41 @@ export function bites(rule: BossRule, shapes: Shapes, runes: number): boolean {
 }
 
 
+/** What a colour is worth against a foe: its fear bites deep, its ward turns most of a blow. */
+export const WEAK = 2;
+export const RESIST = 0.4;
+/** What the colour a stroke opens on does to every blow after it. */
+export const OPEN = 2;
+export const BLUNT = 0.5;
+
+export function affinity(foe: Foe, element: Element): number {
+  const def = ENEMIES[foe.id];
+  return def.weak === element ? WEAK : def.resist === element ? RESIST : 1;
+}
+
+export interface Opening {
+  /** Who strikes first. */
+  hero: number;
+  /** What every later blow is worth: more on the marked foe's fear, less on its ward. */
+  tone: number;
+}
+
+export function opening(s: BattleState, plan: StrokePlan): Opening {
+  const first = plan.order.find(o => o.wakes);
+  const foe = targetFoe(s);
+  if (!first || !foe) return { hero: -1, tone: 1 };
+  const bite = affinity(foe, s.heroes[first.hero].element);
+  // With nobody to follow, there is nothing to open for.
+  const followed = plan.order.some(o => o.wakes && o !== first);
+  return { hero: first.hero, tone: !followed ? 1 : bite > 1 ? OPEN : bite < 1 ? BLUNT : 1 };
+}
+
 interface Blow {
   hero: number;
   foe: Foe;
   dmg: number;
   pierce: boolean;
+  tone: number;
 }
 
 function strike(
@@ -340,11 +370,8 @@ function strike(
     out.push({ t: 'hit', hero, foe: foe.uid, dmg: 0, veiled: true });
     return;
   }
-  const def = ENEMIES[foe.id];
   const element = s.heroes[hero].element;
-  let dmg = blow.dmg;
-  if (def.weak === element) dmg *= 1.75;
-  if (def.resist === element) dmg *= 0.5;
+  let dmg = blow.dmg * affinity(foe, element) * blow.tone;
   if (foe.mark > 0) dmg *= 1.4;
   if (foe.held && flagged(s.heroes[hero], 'deep')) dmg *= 1.3;
   const rule = bossRule(foe);
@@ -430,9 +457,11 @@ function act(
   s: BattleState,
   out: BattleEvent[],
   plan: StrokePlan,
-  stroke: HeroStroke
+  stroke: HeroStroke,
+  lead: Opening
 ): void {
   const { hero, runes, great } = stroke;
+  const tone = hero === lead.hero ? 1 : lead.tone;
   const h = s.heroes[hero];
   const { shapes } = plan;
   const ringed = shapes.ring.length > 0;
@@ -459,6 +488,7 @@ function act(
             foe: victim,
             dmg: dmg * scale * (shapes.zigzag ? 0.4 : 1),
             pierce: shapes.line,
+            tone,
           },
           { shapes, runes }
         );
@@ -470,7 +500,7 @@ function act(
         strike(
           s,
           out,
-          { hero, foe: behind, dmg: dmg * 0.5, pierce: true },
+          { hero, foe: behind, dmg: dmg * 0.5, pierce: true, tone },
           { shapes, runes }
         );
     }
@@ -601,10 +631,13 @@ function spendStroke(
   for (const cell of cleared) s.tiles[cell] = { ...s.tiles[cell], t: -1 };
   for (const cell of washed) s.tiles[cell] = { ...s.tiles[cell], k: 'plain' };
 
+  // Read before anything falls: the mark may move during the stroke.
+  const lead = opening(s, plan);
+  if (lead.tone !== 1) out.push({ t: 'open', foe: targetFoe(s)!.uid, tone: lead.tone });
   for (const stroke of plan.order) {
     const h = s.heroes[stroke.hero];
     h.charge = Math.min(h.need, h.charge + stroke.runes);
-    if (stroke.wakes && livingFoes(s).length) act(s, out, plan, stroke);
+    if (stroke.wakes && livingFoes(s).length) act(s, out, plan, stroke, lead);
   }
   if (plan.shapes.hook) {
     const total = plan.order

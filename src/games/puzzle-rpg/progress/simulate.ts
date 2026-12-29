@@ -57,6 +57,8 @@ export interface RegionReport {
   losses: number;
   /** Fights the stand-in never won, in five tries. */
   walls: string[];
+  /** The node of every lost try, to find where a road is too steep. */
+  fell: string[];
 }
 
 export function simulateCampaign(
@@ -79,6 +81,7 @@ export function simulateCampaign(
       health: 0,
       losses: 0,
       walls: [] as string[],
+      fell: [] as string[],
     };
     // Road first, taking each side path as soon as it opens.
     const order = [...region.nodes].sort((a, b) => {
@@ -124,6 +127,7 @@ export function simulateCampaign(
           break;
         }
         report.losses++;
+        report.fell.push(node.id);
         tries++;
       }
     }

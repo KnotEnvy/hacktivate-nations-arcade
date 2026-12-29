@@ -247,6 +247,8 @@ export const SCENES: Record<string, Scene> = {
 };
 
 export const MEI_TIPS: readonly string[] = [
+  'Start a stroke on what a foe fears, and what follows hits double.',
+  'Never start on a ward. It halves everything after.',
   'A long run of one colour beats a bit of everything.',
   'Run colours in blocks. The second block hits harder.',
   'Circle back beside your start to ring every foe.',

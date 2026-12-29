@@ -68,6 +68,8 @@ describe('a turn', () => {
   it('previews exactly what the party then does, without touching the fight', () => {
     const s = blank(fight());
     paint(s, row(0, 4), { e: 'ember' });
+    // Stout enough to outlast the stroke, so the turn goes on to the foes.
+    for (const foe of s.foes) foe.hp = foe.maxHp = 500;
     const path = row(0, 4);
     const before = JSON.stringify(s);
     const preview = previewStroke(s, path).events.filter(e => e.t === 'hit');
@@ -75,6 +77,34 @@ describe('a turn', () => {
     const real = takeTurn(s, path).filter(e => e.t === 'hit');
     expect(real.slice(0, preview.length)).toEqual(preview);
     expect(s.turn).toBe(2);
+  });
+
+  it('doubles what follows a stroke opened on a fear, and halves it after a ward', () => {
+    const heads = (first: 'ember' | 'stone') => {
+      const s = fight();
+      s.tiles = s.tiles.map((): Tile => ({ e: 'moon', k: 'plain', t: 0 }));
+      for (const foe of s.foes) foe.hp = foe.maxHp = 500;
+      const second = first === 'ember' ? 'stone' : 'ember';
+      paint(s, row(0, 2), { e: first });
+      paint(s, [cellAt(2, 0), cellAt(3, 0)], { e: second });
+      return takeTurn(s, row(0, 4)).flatMap(e => (e.t === 'hit' ? [[s.heroes[e.hero].element, e.dmg]] : []));
+    };
+    const of = (hits: (string | number)[][], element: string) => hits.find(h => h[0] === element)![1] as number;
+    // A blot fears ember, so opening on ember doubles the stone that follows.
+    const opened = heads('ember');
+    const plain = heads('stone');
+    expect(of(opened, 'stone')).toBeGreaterThanOrEqual(of(plain, 'stone') * 2 - 1);
+    // A reed turns tide aside: opened on it, the stone behind lands at half.
+    const reed = (first: 'tide' | 'moon') => {
+      const s = fight();
+      s.heroes[1].element = first;
+      for (const foe of s.foes) Object.assign(foe, { id: 'reed', hp: 500, maxHp: 500 });
+      s.tiles = s.tiles.map((): Tile => ({ e: 'wind', k: 'plain', t: 0 }));
+      paint(s, row(0, 2), { e: first });
+      paint(s, [cellAt(2, 0), cellAt(3, 0)], { e: 'ember' });
+      return takeTurn(s, row(0, 4)).flatMap(e => (e.t === 'hit' && s.heroes[e.hero].element === 'ember' ? [e.dmg] : []))[0];
+    };
+    expect(reed('tide')).toBeLessThanOrEqual(reed('moon') / 2 + 1);
   });
 
   it('washes a blot beside the stroke and ignores an illegal path', () => {
