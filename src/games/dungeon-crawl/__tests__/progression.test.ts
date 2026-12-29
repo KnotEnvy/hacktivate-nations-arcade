@@ -381,7 +381,7 @@ describe('roster flow (public metric surface)', () => {
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    held.add('Digit1'); // fighter slot
+    held.add('Digit1').add('Space'); // fighter slot
     h.game.update(1 / 60);
     s = h.game.getScore!() as unknown as Record<string, number>;
     expect(s.character_level).toBe(3); // the playtested hero, migrated
@@ -397,11 +397,11 @@ describe('roster flow (public metric surface)', () => {
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60);
-    held.add('Digit2'); // thief slot — empty -> the bloodline page
+    held.add('Digit2').add('Space'); // thief slot — empty -> the bloodline page
     h.game.update(1 / 60);
     held.clear();
     h.game.update(1 / 60); // releasing arms the lineage digits
-    held.add('Digit1'); // forge a HUMAN (card 1)
+    held.add('Digit1').add('Space'); // forge a HUMAN (card 1)
     h.game.update(1 / 60);
     const s = h.game.getScore!() as unknown as Record<string, number>;
     expect(s.character_level).toBe(1);

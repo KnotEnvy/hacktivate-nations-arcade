@@ -73,6 +73,13 @@ export class FrogHopGame extends BaseGame {
     this.newRun();
   }
 
+  /** Nothing asked for before a pause happens after it. */
+  protected onPause(): void {
+    // The shell lets every key and button go, which is not the player doing so.
+    this.press.reset();
+    this.sim.dropQueuedHop();
+  }
+
   private newRun(): void {
     const seed = this.options.seed ?? Math.floor(Math.random() * 1e9);
     this.sim = new Crossing(createRng(seed));
@@ -185,6 +192,8 @@ export class FrogHopGame extends BaseGame {
         fx.say(event.x, event.y - 30, 'Shield saved you', '#cfe8ff', 22);
         break;
       case 'respawn':
+        // A press begun for the last frog does not move this one.
+        this.gestureSpent = true;
         this.sound('croak', 1.2, 0.7);
         break;
       case 'pad': {
@@ -246,6 +255,7 @@ export class FrogHopGame extends BaseGame {
         fx.flashScreen('#fff6c8', 0.3);
         break;
       case 'round':
+        this.gestureSpent = true;
         this.bannerAge = 0;
         break;
       case 'over':

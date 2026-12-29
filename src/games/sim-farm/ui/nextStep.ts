@@ -165,7 +165,7 @@ function paint(
   title: string,
   line: string,
   icon: Layer,
-  progress: { label: string; share: number } | null,
+  progress: { label: string; counts: string; share: number } | null,
   held: boolean
 ): void {
   const y = r.y + (held ? 3 : 0);
@@ -176,13 +176,20 @@ function paint(
   text(ctx, line, r.x + 64, y + 49, { size: 23, weight: 800, max: wide });
   if (!progress) return;
   const mid = r.x + r.w - 56;
-  text(ctx, progress.label, mid, y + 27, {
+  text(ctx, progress.label, mid, y + 19, {
     size: 21,
     weight: 800,
     align: 'center',
     max: 96,
   });
-  meter(ctx, mid - 44, y + 44, 88, 11, progress.share, '#6fa044');
+  // What the number counts: sowing a crop does not move "given".
+  text(ctx, progress.counts, mid, y + 41, {
+    size: 20,
+    color: INK_SOFT,
+    align: 'center',
+    max: 96,
+  });
+  meter(ctx, mid - 44, y + 55, 88, 9, progress.share, '#6fa044');
 }
 
 /** Null on a challenge farm with nothing to say. */
@@ -209,6 +216,8 @@ export function nextCard(app: App): Widget | null {
   let have = advice.have;
   let need = advice.need;
   let cash = advice.good === null;
+  // A challenge counts coins in hand and what the barn would fetch.
+  let counts = !advice.goal ? 'with barn' : cash ? 'paid' : 'given';
   // Something not yet affordable shows how the saving is going.
   const saving =
     (step.kind === 'buy' || step.kind === 'build') && farm.money < step.cost;
@@ -220,9 +229,11 @@ export function nextCard(app: App): Widget | null {
     have = Math.floor(farm.money);
     need = step.cost;
     cash = true;
+    counts = 'saved';
   }
   const progress = {
     label: cash ? `$${have}/${need}` : `${have}/${need}`,
+    counts,
     share: need ? have / need : 0,
   };
   return {
