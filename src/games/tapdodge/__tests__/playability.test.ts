@@ -50,8 +50,13 @@ afterEach(() => {
 });
 
 function rig(seed: number): Rig {
-  const spy = jest.spyOn(Math, 'random').mockImplementation(mulberry32(seed));
-  restoreRandom = () => spy.mockRestore();
+  // Assigned, not spied: a jest spy keeps every call, and the particles make
+  // millions of them over these runs.
+  const real = Math.random;
+  restoreRandom ??= () => {
+    Math.random = real;
+  };
+  Math.random = mulberry32(seed);
   const h = initGame(new TapDodgeGame());
   const g = h.game as unknown as Internals;
   const keys = new Set<string>();

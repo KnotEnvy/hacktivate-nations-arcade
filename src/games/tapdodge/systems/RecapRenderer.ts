@@ -13,6 +13,7 @@ import {
   monoFont,
   sansFont,
 } from '@/games/shared/hud/canvasUi';
+import { renderCompactRecap } from './CompactRecap';
 import { chevron, icon, IconName, plate } from './icons';
 
 export interface RunStats {
@@ -73,6 +74,13 @@ const Y = 82;
 const W = 560;
 const H = 444;
 
+export interface RecapView {
+  compact: boolean;
+  touch: boolean;
+  /** Reduced motion: the card fades in where it will stay. */
+  still: boolean;
+}
+
 export class RecapRenderer {
   /**
    * `t` seconds since the card appeared; `hold` 0..1 through the
@@ -85,10 +93,16 @@ export class RecapRenderer {
     accent: string,
     t: number,
     hold: number,
+    view: RecapView,
     settled = false
   ): void {
     const time = settled ? 10 : t;
-    const drop = ease.outCubic(time / 0.3);
+    if (view.compact) {
+      const tip = tipFor(s);
+      renderCompactRecap(ctx, s, grade, tip, accent, time, hold, view, settled);
+      return;
+    }
+    const drop = view.still ? 1 : ease.outCubic(time / 0.3);
     const y = Y - 26 * (1 - drop);
 
     ctx.save();
@@ -126,7 +140,7 @@ export class RecapRenderer {
       ctx.fillText('NEW BEST', bx + 10, y + 112);
     }
 
-    this.renderGrade(ctx, grade, accent, y, time);
+    this.renderGrade(ctx, grade, accent, y, view.still ? time + 1 : time);
     this.renderTiles(ctx, s, y + 148, time);
 
     ctx.strokeStyle = accent;
@@ -136,6 +150,11 @@ export class RecapRenderer {
     ctx.fillStyle = UI.inkMuted;
     ctx.fillText(tipFor(s), X + 44, y + H - 62);
 
+    // Under the run summary the report is a picture: nothing to continue.
+    if (settled) {
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
     ctx.fillRect(X + 26, y + H - 38, W - 52, 3);
     ctx.fillStyle = accent;
@@ -143,7 +162,11 @@ export class RecapRenderer {
     ctx.textAlign = 'right';
     ctx.font = sansFont(11, 700);
     ctx.fillStyle = UI.ink;
-    ctx.fillText('Tap or press any key to continue', X + W - 26, y + H - 16);
+    ctx.fillText(
+      view.touch ? 'Tap to continue' : 'Tap or press any key to continue',
+      X + W - 26,
+      y + H - 16
+    );
     ctx.restore();
   }
 

@@ -21,7 +21,7 @@ import { Coin } from '../entities/Coin';
 import { Gem } from '../entities/Gem';
 import { NEAR_MISS_PX, Obstacle } from '../entities/Obstacle';
 import { DODGE_COOLDOWN, DODGE_TIME, Player } from '../entities/Player';
-import type { PowerUpType } from '../entities/PowerUp';
+import { PowerUp, PowerUpType } from '../entities/PowerUp';
 import type { ComboSystem } from '../systems/ComboSystem';
 import { NEAR_MISS_POINTS } from '../systems/ComboSystem';
 import type { FeverSystem } from '../systems/FeverSystem';
@@ -30,6 +30,7 @@ import type { Progression } from '../systems/Progression';
 import { RUSH_LENGTH, RUSH_WARNING } from '../systems/Progression';
 import { SHIP_Y, laneCenter } from '../systems/layout';
 import { gradeRun } from '../systems/RecapRenderer';
+import { SFX } from '../systems/sfx';
 import { initGame, Harness } from '@/games/shared/gameTestHarness';
 
 interface Internals {
@@ -46,6 +47,7 @@ interface Internals {
   extendedGameData: Record<string, unknown> | null;
   player: Player;
   obstacles: Obstacle[];
+  powerUps: PowerUp[];
   coins: Coin[];
   gems: Gem[];
   progression: Progression;
@@ -748,5 +750,97 @@ describe('the economy', () => {
       maxFever: 3,
     }).letter;
     expect(['A', 'B']).toContain(mid);
+  });
+});
+
+describe('the end of a run, however it ends', () => {
+  const played = () => {
+    const r = rig();
+    r.play();
+    r.press('ArrowUp');
+    r.g.activatePowerUp('shield');
+    r.seconds(3);
+    return r;
+  };
+  const sounds = (r: ReturnType<typeof rig>) =>
+    (r.h.services.audio.playSfx as jest.Mock).mock.calls.map(c => c[0]);
+
+  it('End run mid-road still reports what the run did', () => {
+    const r = played();
+    r.h.game.finishRun?.();
+    const score = r.h.game.getScore?.() as unknown as Record<string, number>;
+    expect(score.survival_time).toBeGreaterThan(3);
+    expect(score.jumps).toBe(1);
+    for (const key of ['near_misses', 'coins_collected', 'max_combo']) {
+      expect(typeof score[key]).toBe('number');
+    }
+    expect(sounds(r)).toContain(SFX.over);
+    expect(r.h.services.audio.playSound).not.toHaveBeenCalled();
+  });
+
+  it('counts power-ups taken off the road, by kind', () => {
+    const r = rig();
+    r.play();
+    for (const type of ['shield', 'magnet', 'magnet'] as const) {
+      r.g.powerUps.push(new PowerUp(laneCenter(2), SHIP_Y, type));
+      r.frame();
+    }
+    const score = r.h.game.getScore?.() as unknown as Record<string, number>;
+    expect(score.powerupsUsed).toBe(3);
+    expect(score.powerup_types).toBe(2);
+    expect(score.powerupTypesUsed).toBe(2);
+  });
+
+  it('leaving the cabinet plays no game-over sting', () => {
+    const r = played();
+    r.h.game.destroy?.();
+    expect(sounds(r)).not.toContain(SFX.over);
+  });
+});
+
+describe('a phone screen', () => {
+  const original = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = original;
+  });
+
+  it('words the cards for a finger, in type of 20px or more', () => {
+    window.matchMedia = jest.fn(() => ({
+      matches: true,
+    })) as unknown as typeof window.matchMedia;
+    const r = rig();
+    const fonts: number[] = [];
+    const texts: string[] = [];
+    (r.h.ctx.fillText as jest.Mock).mockImplementation((text: string) => {
+      texts.push(String(text));
+      fonts.push(Number(/(\d+)px/.exec(r.h.ctx.font)?.[1] ?? 0));
+    });
+    r.frame(20);
+    r.h.game.render(r.h.ctx);
+    expect(texts).toContain('TAP TO START');
+    expect(texts.join(' ')).not.toMatch(/key/i);
+    expect(Math.min(...fonts)).toBeGreaterThanOrEqual(20);
+
+    texts.length = 0;
+    fonts.length = 0;
+    r.play();
+    r.g.lives = 1;
+    r.g.takeHit();
+    r.seconds(DEATH_BEAT + 1.2);
+    texts.length = 0;
+    fonts.length = 0;
+    r.h.game.render(r.h.ctx);
+    expect(texts).toContain('TAP TO CONTINUE');
+    expect(texts.join(' ')).not.toMatch(/key/i);
+    expect(Math.min(...fonts)).toBeGreaterThanOrEqual(20);
+
+    // The frozen report under the summary asks for nothing.
+    r.seconds(RECAP_SECONDS);
+    expect(r.h.game.isGameOver?.()).toBe(true);
+    texts.length = 0;
+    r.h.game.render(r.h.ctx);
+    expect(texts).toContain('RUN REPORT');
+    expect(texts.join(' ')).not.toMatch(/continue/i);
+    (r.h.ctx.fillText as jest.Mock).mockReset();
   });
 });
