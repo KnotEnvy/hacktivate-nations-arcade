@@ -34,6 +34,7 @@ import {
   TOP_BAND,
 } from '../constants';
 import { TurnQueue, Dir, DIR_VEC } from '../systems/TurnQueue';
+import { SFX } from '../systems/sfx';
 import {
   MAX_STEP_RATE,
   PACE_TIERS,
@@ -376,10 +377,9 @@ describe('pace', () => {
     const need = PACE_TIERS[1].food;
     for (let i = 0; i < need; i++) r.g.eatFood();
     expect(r.g.paceTier).toBe(1);
-    expect(r.h.services.audio.playSound).toHaveBeenCalledWith(
-      'whoosh',
-      undefined
-    );
+    expect(r.h.services.audio.playSfx).toHaveBeenCalledWith(SFX.tier, {
+      volume: 1,
+    });
   });
 });
 
@@ -622,10 +622,10 @@ describe('WRAP running out', () => {
     place(r, { x: 2, y: 1 }, 'right');
     power(r.g, 'wrap', 2.2);
     power(r.g, 'ghost', 1e6);
-    const play = r.h.services.audio.playSound as jest.Mock;
+    const play = r.h.services.audio.playSfx as jest.Mock;
     play.mockClear();
     step(r.h, 150);
-    const ticks = play.mock.calls.filter(([name]) => name === 'click');
+    const ticks = play.mock.calls.filter(([recipe]) => recipe === SFX.tick);
     expect(ticks).toHaveLength(4);
   });
 });
@@ -688,10 +688,12 @@ describe('run lifecycle', () => {
   it('opens on READY and starts on the first turn, a tap, or after 2s', () => {
     const a = rig();
     expect(a.g.gameState).toBe('ready');
+    step(a.h, 1);
     tap(a, 'ArrowDown');
     expect(a.g.gameState).toBe('playing');
 
     const b = rig();
+    step(b.h, 1);
     b.touches.push({ id: 1, x: 300, y: 300 });
     step(b.h, 1);
     expect(b.g.gameState).toBe('playing');
@@ -701,6 +703,18 @@ describe('run lifecycle', () => {
     expect(c.g.gameState).toBe('ready');
     step(c.h, 15);
     expect(c.g.gameState).toBe('playing');
+  });
+
+  it('ignores a key or finger still held from the Start button', () => {
+    const r = rig();
+    r.touches.push({ id: 1, x: 300, y: 300 });
+    step(r.h, 30);
+    expect(r.g.gameState).toBe('ready');
+    r.touches.length = 0;
+    step(r.h, 1);
+    r.touches.push({ id: 2, x: 300, y: 300 });
+    step(r.h, 1);
+    expect(r.g.gameState).toBe('playing');
   });
 
   it('does not call endGame until the death beat has run', () => {
