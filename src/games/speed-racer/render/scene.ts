@@ -115,11 +115,19 @@ export class Scene {
     const segment: Segment = near.segment;
     if (near.z < 1.6) return;
     if (near.scale < 0.75) return;
-    const fade = near.z > FADE_FROM ? Math.max(0, 1 - (near.z - FADE_FROM) / 150) : 1;
+    // Things thin out in the far haze, and again as they sweep past the camera,
+    // so nothing beside the road ever blocks the view of it.
+    const distant = near.z > FADE_FROM ? Math.max(0, 1 - (near.z - FADE_FROM) / 150) : 1;
+    const fade = distant * Math.min(1, Math.max(0, (near.z - 6) / 5));
     if (fade <= 0) return;
     g.globalAlpha = fade;
     if (STAGES[segment.stage].surface === 'bridge') drawBridge(g, near, far, world);
-    if (segment.gate) drawGate(g, near);
+    // The arch fades out on the approach, so its lettering never fills the screen.
+    if (segment.gate && near.z > 16) {
+      g.globalAlpha = fade * Math.min(1, (near.z - 16) / 14);
+      drawGate(g, near);
+      g.globalAlpha = fade;
+    }
     for (const prop of segment.props) {
       const sprite = propSprite(prop.kind, prop.variant);
       if (!sprite) continue;

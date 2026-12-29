@@ -20,7 +20,7 @@ const SIZE: Record<Exclude<PropKind, 'cable' | 'pylon' | 'tower'>, [number, numb
   bush: [2.6, 1.3],
   pine: [4.4, 9],
   snowPine: [4.4, 9],
-  lamp: [2.6, 7.2],
+  lamp: [3.6, 7.2],
   sign: [3.2, 3.6],
   billboard: [9, 7],
   block: [9, 17],
@@ -107,12 +107,18 @@ const PAINTERS: Record<keyof typeof SIZE, Painter> = {
   snowPine: pine(true),
   lamp(g, w, h) {
     // Variants are mirrored when drawn, so the arm always reaches over the road.
-    stroke(g, [0.4, h, 0.4, 1, 0.8, 0.45, w - 0.7, 0.45], '#2a2440', 0.22);
-    const glow = g.createRadialGradient(w - 0.7, 0.75, 0.05, w - 0.7, 0.75, 1.1);
-    glow.addColorStop(0, 'rgba(255,236,170,0.95)');
+    const tip = w - 1.3;
+    stroke(g, [0.4, h, 0.4, 1, 0.8, 0.45, tip, 0.45], '#2a2440', 0.22);
+    const glow = g.createRadialGradient(tip, 0.75, 0.05, tip, 0.75, 1.2);
+    glow.addColorStop(0, 'rgba(255,236,170,0.9)');
     glow.addColorStop(1, 'rgba(255,210,120,0)');
-    disc(g, w - 0.7, 0.75, 1.1, glow);
-    box(g, w - 1.1, 0.42, 0.8, 0.28, 0.12, '#fff3c4');
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, w, h);
+    g.clip();
+    disc(g, tip, 0.75, 1.2, glow);
+    g.restore();
+    box(g, tip - 0.4, 0.42, 0.8, 0.28, 0.12, '#fff3c4');
   },
   sign(g, w, h, variant) {
     box(g, w / 2 - 0.1, h - 1.8, 0.2, 1.8, 0.05, '#3a3450');

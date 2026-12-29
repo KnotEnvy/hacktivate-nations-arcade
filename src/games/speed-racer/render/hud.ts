@@ -13,7 +13,7 @@ const EDGE = 'rgba(122,240,255,0.55)';
 function panel(g: Ctx, x: number, y: number, w: number, h: number, edge = EDGE): void {
   box(g, x, y, w, h, 12, edge);
   box(g, x + 1.5, y + 1.5, w - 3, h - 3, 11, '#140a2c');
-  box(g, x + 1.5, y + 1.5, w - 3, (h - 3) * 0.42, 11, 'rgba(140,110,230,0.13)');
+  box(g, x + 1.5, y + 1.5, w - 3, Math.min(28, (h - 3) * 0.42), 11, 'rgba(140,110,230,0.13)');
 }
 
 export function weaponIcon(g: Ctx, weapon: Weapon, x: number, y: number, s: number): void {
@@ -182,9 +182,10 @@ export function banner(g: Ctx, title: string, line: string, colour: string, t: n
 export function hint(g: Ctx, text: string, keys: string, alpha: number): void {
   g.save();
   g.globalAlpha = Math.max(0, Math.min(1, alpha));
-  box(g, 196, 188, 408, 62, 14, PANEL);
-  label(g, text, 400, 208, 22, '#fff6dc', 'center');
-  label(g, keys, 400, 234, 18, '#ffd35c', 'center');
+  // High in the sky, clear of the road and whatever is coming down it.
+  box(g, 212, 82, 376, 60, 14, PANEL);
+  label(g, text, 400, 102, 22, '#fff6dc', 'center');
+  label(g, keys, 400, 127, 18, '#ffd35c', 'center');
   g.restore();
 }
 
@@ -197,16 +198,17 @@ const ENDINGS: Record<Cause, [string, string]> = {
   civilians: ['Three civilians lost', 'Hold fire around plain cars.'],
 };
 
+/** Kept to the upper part of the screen: the run summary covers the rest. */
 export function recap(g: Ctx, race: Race): void {
   const finished = race.phase === 'over';
   const [title, tip] = finished ? ENDINGS[race.wreckCause] : ['Run ended', 'The coast road will be waiting.'];
-  g.fillStyle = 'rgba(14,6,34,0.62)';
+  g.fillStyle = 'rgba(14,6,34,0.55)';
   g.fillRect(0, 0, WIDTH, 600);
-  panel(g, 150, 110, 500, 380, '#ff6fa8');
-  label(g, title, 400, 158, 34, '#ffd8de', 'center');
-  label(g, tip, 400, 196, 18, '#9df3ff', 'center');
+  panel(g, 110, 14, 580, 304, '#ff6fa8');
+  label(g, title, 400, 46, 32, '#ffd8de', 'center');
+  label(g, tip, 400, 78, 18, '#9df3ff', 'center');
   const s = race.stats;
-  const rows: [string, string][] = [
+  const cells: [string, string][] = [
     ['Distance', `${(s.distance / 1000).toFixed(2)} km`],
     ['Top speed', `${s.max_speed} km/h`],
     ['Takedowns', String(s.enemies_destroyed)],
@@ -214,11 +216,12 @@ export function recap(g: Ctx, race: Race): void {
     ['Sections cleared', String(s.sections_cleared)],
     ['Rivals beaten', String(s.rivals_beaten)],
   ];
-  rows.forEach(([name, value], i) => {
-    const y = 244 + i * 34;
-    box(g, 190, y - 15, 420, 30, 6, i % 2 ? 'rgba(140,110,230,0.14)' : 'rgba(140,110,230,0.26)');
-    label(g, name, 206, y, 19, '#d8d0ff');
-    label(g, value, 594, y, 21, '#fff6dc', 'right');
+  cells.forEach(([name, value], i) => {
+    const x = 136 + (i % 2) * 272;
+    const y = 98 + Math.floor(i / 2) * 60;
+    box(g, x, y, 256, 53, 10, 'rgba(140,110,230,0.22)');
+    label(g, name, x + 14, y + 15, 14, '#c8c0f4');
+    label(g, value, x + 242, y + 34, 26, '#fff6dc', 'right');
   });
-  label(g, `Reached ${race.stage.name}`, 400, 462, 19, '#ffd35c', 'center');
+  label(g, `Reached ${race.stage.name}`, 400, 296, 19, '#ffd35c', 'center');
 }

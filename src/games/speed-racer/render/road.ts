@@ -101,16 +101,17 @@ export function drawRoad(g: Ctx, camera: Camera, base: number, time: number, sun
         const x = far.x + side * far.w * out;
         if (x < -30 || x > WIDTH + 30) continue;
         const shimmer = wet ? 0.6 + 0.4 * Math.sin(time * 3 + seed + k) : 1;
-        const tall = Math.max(1, (ny - top) * (wet ? 0.16 : 0.4));
-        g.fillStyle = wet ? paint.glint : k === 2 ? paint.glint : paint.ground[band ^ 1];
-        g.fillRect(x, top, Math.max(1.5, far.w * (wet ? 0.22 : 0.07) * shimmer), tall);
+        // Capped, so the near ones stay as flecks and never become blocks.
+        const tall = Math.max(1, Math.min(wet ? 2.5 : 7, (ny - top) * (wet ? 0.16 : 0.4)));
+        g.fillStyle = wet || k === 2 ? paint.glint : paint.ground[band ^ 1];
+        g.fillRect(x, top, Math.max(1.5, Math.min(wet ? 34 : 14, far.w * (wet ? 0.22 : 0.07)) * shimmer), tall);
       }
     }
     if (coast && sunX !== null && far.x + far.w * 1.2 < sunX) {
       const wave = Math.sin(time * 4 + world * 1.7);
       const half = (16 + (i % 5) * 7) * (0.75 + 0.25 * wave);
       g.fillStyle = 'rgba(255,214,140,0.42)';
-      g.fillRect(Math.max(far.x + far.w * 1.2, sunX - half + wave * 6), top, half * 2, Math.max(1, (ny - top) * 0.35));
+      g.fillRect(Math.max(far.x + far.w * 1.2, sunX - half + wave * 6), top, half * 2, Math.max(1, Math.min(3, (ny - top) * 0.35)));
     }
 
     if (surface === 'water') {
@@ -120,11 +121,11 @@ export function drawRoad(g: Ctx, camera: Camera, base: number, time: number, sun
         strip(g, edge, 1.02, 1.09, paint.rumble[0]);
       }
       // Broken light on the channel, sliding under the hull.
-      if (i < 70) {
+      if (i < 70 && world % 2 === 0) {
         for (let k = 0; k < 3; k++) {
           const at = (((world * (k * 37 + 23)) % 97) / 97) * 1.8 - 0.9;
           const sway = 0.04 * Math.sin(time * 3 + world + k);
-          strip(g, edge, at + sway, at + sway + 0.05 + 0.03 * k, k ? 'rgba(160,220,255,0.2)' : 'rgba(255,190,170,0.28)');
+          strip(g, edge, at + sway, at + sway + 0.014 + 0.01 * k, k ? 'rgba(160,220,255,0.3)' : 'rgba(255,190,170,0.4)');
         }
       }
       // Ripple lines stand in for lane markings on the water.

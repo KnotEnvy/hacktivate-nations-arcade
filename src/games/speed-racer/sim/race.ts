@@ -175,10 +175,11 @@ export class Race {
     this.stats.distance += metres;
     this.quietRun += metres;
     this.stats.pacifist_distance = Math.max(this.stats.pacifist_distance, this.quietRun);
+    // A point a metre, paid ten at a time so the score ticks and does not blur.
     this.metreAcc += metres;
-    const whole = Math.floor(this.metreAcc);
-    this.metreAcc -= whole;
-    this.score += whole;
+    const paid = Math.floor(this.metreAcc / 10) * 10;
+    this.metreAcc -= paid;
+    this.score += paid;
     this.stats.max_speed = Math.max(this.stats.max_speed, Math.round(this.player.speed));
   }
 

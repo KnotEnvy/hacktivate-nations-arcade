@@ -9,7 +9,9 @@ import { box, disc, label, makeLayer, poly, quad, stroke, type Ctx } from './can
 
 const orbs = new Map<string, HTMLCanvasElement | null>();
 
-function orb(name: 'fire' | 'puff' | 'dark' | 'mine'): HTMLCanvasElement | null {
+export type Glow = 'fire' | 'blast' | 'puff';
+
+function orb(name: Glow | 'mine'): HTMLCanvasElement | null {
   let image = orbs.get(name);
   if (image !== undefined) return image;
   image = makeLayer(64, 64, g => {
@@ -27,10 +29,10 @@ function orb(name: 'fire' | 'puff' | 'dark' | 'mine'): HTMLCanvasElement | null 
     const glow = g.createRadialGradient(32, 32, 2, 32, 32, 32);
     const [core, mid, edge] =
       name === 'fire' ? ['#ffffff', '#ff4a6a', 'rgba(255,40,90,0)']
-      : name === 'puff' ? ['rgba(235,226,255,0.95)', 'rgba(180,168,214,0.6)', 'rgba(150,140,190,0)']
-      : ['rgba(52,40,66,0.95)', 'rgba(62,48,78,0.6)', 'rgba(60,46,80,0)'];
+      : name === 'blast' ? ['#fffbe0', '#ffa02e', 'rgba(255,70,40,0)']
+      : ['rgba(235,226,255,0.95)', 'rgba(180,168,214,0.6)', 'rgba(150,140,190,0)'];
     glow.addColorStop(0, core);
-    glow.addColorStop(name === 'fire' ? 0.38 : 0.55, mid);
+    glow.addColorStop(name === 'puff' ? 0.55 : 0.38, mid);
     glow.addColorStop(1, edge);
     disc(g, 32, 32, 32, glow);
   });
@@ -38,7 +40,7 @@ function orb(name: 'fire' | 'puff' | 'dark' | 'mine'): HTMLCanvasElement | null 
   return image;
 }
 
-export function puff(g: Ctx, name: 'fire' | 'puff' | 'dark', x: number, y: number, r: number): void {
+export function puff(g: Ctx, name: Glow, x: number, y: number, r: number): void {
   const image = orb(name);
   if (image) g.drawImage(image, x - r, y - r, r * 2, r * 2);
 }

@@ -93,7 +93,7 @@ export const STAGES: readonly Stage[] = [
       { kind: 'sign', every: 420, offset: 1.7, side: 'left' },
       { kind: 'hut', every: 120, offset: 2.4, side: 'left' },
       { kind: 'billboard', every: 560, offset: 2.1, side: 'left' },
-      { kind: 'lamp', every: 72, offset: 1.22, side: 'right' },
+      { kind: 'lamp', every: 72, offset: 1.75, side: 'right' },
       { kind: 'sail', every: 170, offset: 3.4, side: 'right' },
       { kind: 'lighthouse', every: 1900, offset: 2.8, side: 'right' },
     ],
@@ -118,7 +118,7 @@ export const STAGES: readonly Stage[] = [
     },
     props: [
       { kind: 'block', every: 34, offset: 2.5, side: 'both' },
-      { kind: 'lamp', every: 60, offset: 1.2, side: 'alternate' },
+      { kind: 'lamp', every: 60, offset: 1.65, side: 'alternate' },
       { kind: 'billboard', every: 370, offset: 1.75, side: 'right' },
     ],
     road: [
@@ -244,7 +244,7 @@ export const STAGES: readonly Stage[] = [
       { kind: 'snowPine', every: 26, offset: 1.6, side: 'alternate' },
       { kind: 'snowPine', every: 40, offset: 2.7, side: 'both' },
       { kind: 'snowRock', every: 120, offset: 1.5, side: 'alternate' },
-      { kind: 'lamp', every: 90, offset: 1.2, side: 'alternate' },
+      { kind: 'lamp', every: 90, offset: 1.65, side: 'alternate' },
     ],
     road: [
       [400, 0, 0], [500, 0.026, 18], [500, -0.03, -18], [400, 0, 24], [600, 0.02, -24],

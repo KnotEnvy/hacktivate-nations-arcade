@@ -125,10 +125,11 @@ export function drawCleared(g: Ctx, sim: Crossing, touch: boolean): void {
   }
 }
 
+/** Kept to the upper part of the screen: the run summary covers the rest. */
 export function drawFarewell(g: Ctx, sim: Crossing, title: string): void {
-  panel(g, 130, 340);
-  drawFrog(g, WIDTH / 2, 208, { facing: 'down', stretch: 0, squash: 0, time: 1, lookX: 0, lookY: 0.4, dizzy: true }, 1.7);
-  text(g, title, WIDTH / 2, 274, displayFont(28, 900), INK);
+  panel(g, 16, 292);
+  drawFrog(g, WIDTH / 2, 66, { facing: 'down', stretch: 0, squash: 0, time: 1, lookX: 0, lookY: 0.4, dizzy: true }, 1.35);
+  text(g, title, WIDTH / 2, 120, displayFont(28, 900), INK);
   const rows: Array<[string, number]> = [
     ['Frogs brought home', sim.stats.frogsRescued],
     ['Places crossed', sim.stats.roundsCompleted],
@@ -136,10 +137,10 @@ export function drawFarewell(g: Ctx, sim: Crossing, title: string): void {
     ['Stars', sim.stats.starsEarned],
   ];
   rows.forEach(([label, value], i) => {
-    const y = 314 + i * 28;
+    const y = 156 + i * 28;
     text(g, label, 260, y, sansFont(20, 700), '#5a4423', 'left');
     text(g, String(value), 540, y, monoFont(22, 800), INK, 'right');
   });
   const ahead = placeForRound(sim.round);
-  text(g, `You reached ${ahead.name}`, WIDTH / 2, 438, sansFont(20, 800), '#8a4a12');
+  text(g, `You reached ${ahead.name}`, WIDTH / 2, 276, sansFont(20, 800), '#8a4a12');
 }

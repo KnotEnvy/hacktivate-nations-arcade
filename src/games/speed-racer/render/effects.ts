@@ -101,7 +101,7 @@ export class Effects {
 
   drawParticles(g: Ctx): void {
     this.pool.forEach((p, t) => {
-      if (p.kind === FIRE) puff(g, 'fire', p.x, p.y, p.size * (0.4 + t * 0.8));
+      if (p.kind === FIRE) puff(g, 'blast', p.x, p.y, p.size * (0.4 + t * 0.8));
       else if (p.kind === SMOKE) {
         g.globalAlpha = t * 0.8;
         puff(g, 'puff', p.x, p.y, p.size * (1.9 - t));
