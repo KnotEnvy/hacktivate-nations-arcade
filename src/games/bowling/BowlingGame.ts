@@ -192,7 +192,7 @@ export class BowlingGame extends BaseGame {
       case 'intro':
         return layout.introButtons();
       case 'tricks':
-        return layout.trickButtons(i => trickOpen(this.save, i), this.runStars > 0);
+        return layout.trickButtons(i => trickOpen(this.save, i), this.isRunning && this.runStars > 0);
       case 'rack':
         return layout.rackButtons(i => ballUnlocked(this.save, BALL_ORDER[i]));
       default:
@@ -789,6 +789,11 @@ export class BowlingGame extends BaseGame {
 
   // ---------------------------------------------------------------- render --
 
+  /** The same picture, with nothing left in it that asks for a press. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const t = this.clock;
     const buttons = this.buttons();
@@ -818,7 +823,8 @@ export class BowlingGame extends BaseGame {
   }
 
   private renderPlay(ctx: CanvasRenderingContext2D, buttons: Button[]): void {
-    const lining = this.phase === 'setup' || this.phase === 'meter';
+    const lining =
+      this.isRunning && (this.phase === 'setup' || this.phase === 'meter');
     const c = this.controls;
     const theirs = this.phase === 'rival';
     const deck = theirs ? this.turn.deck : this.deck;
@@ -859,7 +865,7 @@ export class BowlingGame extends BaseGame {
         time: this.clock,
       });
       this.renderCorners(ctx);
-      this.renderHints(ctx);
+      if (this.isRunning) this.renderHints(ctx);
     }
     this.particles.forEach((p, life) => {
       if (p.kind !== 1) return;
@@ -883,7 +889,7 @@ export class BowlingGame extends BaseGame {
         ...this.result,
         time: this.clock,
         focus: this.focus,
-        buttons,
+        buttons: this.isRunning ? buttons : [],
         rival: this.mode === 'league' ? RIVALS[this.rung] : null,
       });
     }

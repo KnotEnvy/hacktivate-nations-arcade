@@ -465,17 +465,25 @@ export class PuzzleQuestGame extends BaseGame {
 
   private lastHover = { x: -1, y: -1 };
 
+  /** The same page, without the buttons and prompts that no longer work. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    const over = !this.isRunning;
     ctx.save();
     this.shake.apply(ctx);
     if (this.battle && this.menu === 'campaign') {
       surround(ctx);
-      this.battle.draw(ctx);
+      this.battle.draw(ctx, over);
     } else if (this.screen) {
       const screen = this.screen;
       screen.draw(ctx, this.focus, this.clock);
-      for (const widget of screen.widgets) widget.draw(ctx, widget.id === this.focus);
-      screen.overlay?.(ctx, this.focus, this.clock);
+      for (const widget of screen.widgets) {
+        if (!over || !widget.button) widget.draw(ctx, widget.id === this.focus);
+      }
+      if (!over) screen.overlay?.(ctx, this.focus, this.clock);
     }
     ctx.restore();
     if (this.turnFade > 0 && !getPlayerSettings().reducedMotion) {

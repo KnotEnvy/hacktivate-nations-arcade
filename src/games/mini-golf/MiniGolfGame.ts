@@ -669,7 +669,13 @@ export class MiniGolfGame extends BaseGame {
     this.layer = paintCourse(this.geometry, this.hole, Math.max(2, scale));
   }
 
+  /** The same picture, with nothing left in it that asks for a press. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    const over = !this.isRunning;
     this.ensureLayer();
     const hole = this.geometry;
     const theme = THEMES[hole.theme];
@@ -693,7 +699,7 @@ export class MiniGolfGame extends BaseGame {
     if (!flying) this.drawTheBall(ctx);
     drawMechanisms(ctx, hole, theme, this.holeTime);
     if (flying) this.drawTheBall(ctx);
-    if (this.state === 'aim' && !this.peeking) {
+    if (this.state === 'aim' && !this.peeking && !over) {
       drawAim(
         ctx,
         this.ball,
@@ -717,7 +723,7 @@ export class MiniGolfGame extends BaseGame {
       return;
     }
     if (this.state === 'end') {
-      drawRoundEnd(ctx, this.card, this.save.best, savedMedalPoints(this.save), this.coinsSoFar(), this.newBestRound, this.unlocked, this.stateTime);
+      drawRoundEnd(ctx, this.card, this.save.best, savedMedalPoints(this.save), this.coinsSoFar(), this.newBestRound, this.unlocked, over ? 0 : this.stateTime);
       this.drawParticles(ctx);
       return;
     }
@@ -730,7 +736,7 @@ export class MiniGolfGame extends BaseGame {
       ctx.fillRect(0, 0, 800, 600);
     }
     if (this.state === 'card' || this.peeking) this.drawCard(ctx);
-    else if (this.message.time > 0) {
+    else if (this.message.time > 0 && !over) {
       const y = this.state === 'holed' || this.state === 'water' ? 300 : hole.tee.y > 330 && !hole.bannerLow ? 128 : 512;
       banner(ctx, this.message.title, this.message.sub, y, this.message.time * 3);
     }
@@ -793,8 +799,8 @@ export class MiniGolfGame extends BaseGame {
       medal(ctx, 250, 451, 16, medalFor(last, HOLES[this.hole]));
       const points = savedMedalPoints(this.save);
       text(ctx, `${points} of 27 medal points`, 284, 452, 22, '#3a2716', 'left');
-      button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
-    } else {
+      if (this.isRunning) button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
+    } else if (this.isRunning) {
       text(ctx, this.touchUi ? 'Tap to close' : 'Tap or Space to close', 400, 434, 21, '#7d5a35');
     }
   }

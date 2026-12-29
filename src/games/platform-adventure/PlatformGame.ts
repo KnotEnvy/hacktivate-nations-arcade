@@ -21,7 +21,7 @@ import { drawHud, freshHud, updateHud, type HudState } from './rendering/hud';
 import { drawTriumph, Scene } from './rendering/scene';
 import {
     BACK_RECT, choiceRects, dialogueSkip, drawChoice, drawDialogue, drawFall, drawIntroCard, drawLevelSelect,
-    drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, fallRects, levelRects, nameRects, NUMERALS,
+    drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, type VictoryView, fallRects, levelRects, nameRects, NUMERALS,
     pauseRects, titleRects,
 } from './rendering/screens';
 import { inside, type Choice, type Rect } from './rendering/ui';
@@ -695,6 +695,31 @@ export class PlatformGame extends BaseGame {
         this.backdrop.drawBackdrop(ctx, this.clock, getPlayerSettings().reducedMotion);
     }
 
+    /** The last scene, without the buttons and prompts that no longer work. */
+    protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+        this.onRender(ctx);
+        const session = this.session;
+        if (this.screen === 'victory') drawVictory(ctx, this.victory(''), this.clock);
+        else if (this.screen === 'fall') {
+            drawFall(ctx, { ...this.fall, score: this.run.score, items: [], rects: [], selected: 0 }, this.age);
+        } else if (session) drawHud(ctx, session, this.hud, session.world.totalGems);
+    }
+
+    private victory(prompt: string): VictoryView {
+        const run = this.run;
+        return {
+            stats: [
+                ['Score', run.score.toLocaleString('en-US')],
+                ['Time to spare', `${Math.floor(run.time)}s`],
+                ['Falls', String(run.deaths)],
+                ['Gems', String(run.gems)],
+                ['Secrets', String(run.secrets)],
+            ],
+            board: this.board,
+            prompt,
+        };
+    }
+
     protected onRenderUI(ctx: CanvasRenderingContext2D): void {
         const session = this.session;
         const touch = this.input.touch;
@@ -738,21 +763,9 @@ export class PlatformGame extends BaseGame {
             case 'name':
                 drawNameEntry(ctx, this.entry.letters, this.entry.cursor, this.run.score);
                 break;
-            case 'victory': {
-                const run = this.run;
-                drawVictory(ctx, {
-                    stats: [
-                        ['Score', run.score.toLocaleString('en-US')],
-                        ['Time to spare', `${Math.floor(run.time)}s`],
-                        ['Falls', String(run.deaths)],
-                        ['Gems', String(run.gems)],
-                        ['Secrets', String(run.secrets)],
-                    ],
-                    board: this.board,
-                    prompt: press,
-                }, this.clock);
+            case 'victory':
+                drawVictory(ctx, this.victory(press), this.clock);
                 break;
-            }
         }
         this.effects.drawFlash(ctx);
     }

@@ -157,7 +157,7 @@ export class ResultsScreen implements Screen {
     this.drawRows(ctx);
     this.drawFooter(ctx);
 
-    const buttons = this.menu.widgets;
+    const buttons = host.over ? [] : this.menu.widgets;
     for (const widget of buttons) {
       const focused = this.menu.isFocused(widget.id);
       drawButton(

@@ -285,8 +285,6 @@ export function ResultsPanel({
   const [settled, setSettled] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const againRef = useRef<HTMLButtonElement>(null);
-  // A press held through the ending is not a wish to play again.
-  const pressedHere = useRef(false);
   useEffect(() => {
     if (!settled) return;
     const active = document.activeElement;
@@ -306,14 +304,6 @@ export function ResultsPanel({
       aria-label="Results"
       inert={!settled}
       onAnimationEnd={() => setSettled(true)}
-      onKeyDown={e => {
-        if (e.repeat) e.preventDefault();
-        else pressedHere.current = true;
-      }}
-      onKeyUp={e => {
-        // Space clicks on release, even when it went down somewhere else.
-        if (e.code === 'Space' && !pressedHere.current) e.preventDefault();
-      }}
       data-testid="run-results"
       className="run-results border-t border-line bg-surface px-4 py-3 text-center"
     >

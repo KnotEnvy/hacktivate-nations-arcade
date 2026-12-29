@@ -920,7 +920,8 @@ export class MinesweeperGame extends BaseGame {
       sheen: null,
       dim: 0.55,
     });
-    const v = { ...this.hudView(), readyCard: 0, facePressed: false };
+    // No key hint: nothing on this board answers any more.
+    const v = { ...this.hudView(), readyCard: 0, facePressed: false, hint: '' };
     this.hud.renderHeader(ctx, v);
     this.hud.renderFooter(ctx, v);
     this.hud.renderTag(ctx, v);

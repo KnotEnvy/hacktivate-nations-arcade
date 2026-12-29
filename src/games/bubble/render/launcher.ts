@@ -24,6 +24,8 @@ export interface LauncherState {
   swapAge: number;
   time: number;
   coarse: boolean;
+  /** False once the run is over: nothing here answers any more. */
+  live: boolean;
 }
 
 /** Two short lines to the right of the wand. */
@@ -42,7 +44,7 @@ export function drawLauncher(
   scene: Scene,
   state: LauncherState
 ): void {
-  const { run, angle, kick, swapAge, time, coarse } = state;
+  const { run, angle, kick, swapAge, time, coarse, live } = state;
   scene.drawDish(ctx);
   scene.drawWand(ctx, angle, kick);
   const slide = Math.min(1, swapAge / 0.16);
@@ -58,6 +60,7 @@ export function drawLauncher(
     scaleX: 0.86,
     scaleY: 0.86,
   });
+  if (!live) return;
   text(ctx, 'SWAP', DISH.x - 40, DISH.y + 6, {
     size: 20,
     color: '#ffffff',

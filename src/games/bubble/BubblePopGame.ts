@@ -548,6 +548,7 @@ export class BubblePopGame extends BaseGame {
       swapAge: this.swapAge,
       time,
       coarse: this.coarse,
+      live,
     });
     drawLoose(ctx, this.art, run, time);
     this.scene.drawWater(ctx, time);

@@ -71,6 +71,7 @@ export class IceHockeyGame extends BaseGame {
       touch: () => this.touch,
       small: () => this.small,
       zoom: () => zoomFor(this.profile.settings.camera, this.small),
+      over: () => !this.isRunning,
     };
     const seed = () => Math.floor(this.rng() * 1e9);
     return {
@@ -101,6 +102,9 @@ export class IceHockeyGame extends BaseGame {
         this.score += Math.round(points);
       },
       finishRun: () => this.finishRun(),
+      get over() {
+        return live.over();
+      },
       seed,
     };
   }

@@ -27,6 +27,7 @@ import { resultsScreen } from './ui/screens/results';
 import { stagesScreen } from './ui/screens/stages';
 import { titleScreen } from './ui/screens/title';
 import { workshopCaption, workshopScreen } from './ui/screens/workshop';
+import { footer } from './ui/widgets';
 
 export type View = 'title' | 'stages' | 'brief' | 'workshop' | 'play' | 'results';
 
@@ -462,13 +463,19 @@ export class SideScrollGame extends BaseGame {
     this.open('results');
   }
 
+  /** The same picture, without the buttons and prompts that no longer work. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    const over = !this.isRunning;
     if (this.view === 'play' && this.world) {
       this.scene.draw(ctx, this.world, this.fx, this.touch);
       drawHud(ctx, this.world, {
         score: this.shownScore,
         bossGhost: this.bossGhost,
-        swapHint: this.touch ? 'SWAP' : 'Q',
+        swapHint: over ? '' : this.touch ? 'SWAP' : 'Q',
         intro: this.world.time,
       });
       return;
@@ -476,6 +483,8 @@ export class SideScrollGame extends BaseGame {
     const screen = this.screen ?? this.build();
     const focus = this.menu.focused(screen);
     screen.paint(ctx, focus);
+    // The footer under every menu only says which keys work, so blank it too.
+    if (over) return footer(ctx, '');
     for (const item of screen.items) item.draw(ctx, item.id === focus?.id);
     if (this.view === 'workshop') workshopCaption(ctx, focus?.id, this.touch);
   }

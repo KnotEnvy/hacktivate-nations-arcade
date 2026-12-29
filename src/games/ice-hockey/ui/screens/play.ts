@@ -444,7 +444,9 @@ export class PlayScreen implements Screen {
       const hint = this.call?.big
         ? null
         : hintFor(m, this.app.profile, this.app.touch);
-      if (hint) drawHint(ctx, hint, compact, m.penalties.length > 0);
+      if (hint && !this.app.over) {
+        drawHint(ctx, hint, compact, m.penalties.length > 0);
+      }
     }
     if (this.call) {
       const c = this.call;

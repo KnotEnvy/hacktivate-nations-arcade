@@ -227,6 +227,10 @@ export class TargetShooterGame extends BaseGame implements Host {
     } else this.toMap(request.mode);
   }
 
+  get over(): boolean {
+    return !this.isRunning;
+  }
+
   closeUp(): void {
     this.persist();
     this.band.stop();

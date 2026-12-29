@@ -583,7 +583,7 @@ export class BattleArenaGame extends BaseGame {
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
     this.scene.draw(ctx, this.world);
-    if (this.summary) drawResults(ctx, this.summary, '', 9);
+    if (this.summary) drawResults(ctx, this.summary, '', 9, false);
   }
 
   private hud(ctx: CanvasRenderingContext2D): void {

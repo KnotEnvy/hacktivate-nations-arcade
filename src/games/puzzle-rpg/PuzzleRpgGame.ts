@@ -70,6 +70,15 @@ export class PuzzleRpgGame extends BaseGame implements Host {
     this.screen.update(dt);
   }
 
+  get over(): boolean {
+    return !this.isRunning;
+  }
+
+  /** The same scene, without the buttons that no longer work. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
     fitSheets(ctx.canvas);
     ctx.save();
