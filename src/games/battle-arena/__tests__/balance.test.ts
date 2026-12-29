@@ -1,5 +1,6 @@
 // A guard on the point of the fighting: mashing must lose, reading must pay.
-// Seeded, so the same build always plays the same matches.
+// Seeded, so the same build always plays the same matches. It plays 36 whole
+// tournaments, so it runs only when asked: PROOF=1 npm run test:dev -- battle-arena
 
 import { KIND_IDS } from '../content/fighters';
 import type { Style } from '../testing/bot';
@@ -12,7 +13,9 @@ const crowns = (style: Style): number =>
     )
   ).filter(Boolean).length;
 
-it('keeps Gladiator tournaments out of reach of a masher', () => {
+const proof = process.env.PROOF ? it : it.skip;
+
+proof('keeps Gladiator tournaments out of reach of a masher', () => {
   // Of eighteen tries.
   expect(crowns('masher')).toBeLessThanOrEqual(2);
   const read = crowns('sharp');
