@@ -10,10 +10,11 @@ import {
   reachScale,
   setState,
   stacks,
+  startGuard,
   startupOf,
 } from './fighter';
 import { angleDiff } from './math';
-import { DIFFICULTY, STAGGER_TIME } from './tuning';
+import { DIFFICULTY, RECOIL, STAGGER_TIME } from './tuning';
 import type { Fighter, HitSpec, Shape, World } from './types';
 
 export function inShape(
@@ -68,7 +69,7 @@ function attackBonus(w: World, a: Fighter, v: Fighter, info: HitInfo): number {
   }
   if (a.empowered > 0) mult *= 1.6;
   if (a.tempo > 0) mult *= 1 + a.tempo * 0.08;
-  if (info.sweet) mult *= 1.25;
+  if (info.sweet) mult *= 1.18;
   if (a.kind === 'sable') {
     const behind = Math.abs(angleDiff(v.face, a.face)) < 1.1;
     if (behind || v.state === 'stagger') mult *= 1.55;
@@ -102,6 +103,11 @@ export function knockOut(
   setState(v, 'ko');
   v.invuln = 0;
   v.burn = 0;
+  // A mirage was never there: no tally, no cheer, no meter.
+  if (v.image) {
+    w.events.push({ t: 'dodge', x: v.x, y: v.y, player: false });
+    return;
+  }
   w.events.push({
     t: 'ko',
     x: v.x,
@@ -130,6 +136,10 @@ export function knockOut(
   }
 }
 
+/** How much of a blow's damage reaches the player. */
+const playerHarm = (w: World): number =>
+  DIFFICULTY[w.difficulty].hurt * (w.damageAssist ? 0.5 : 1) * (1 - w.softness);
+
 /** Damage that no defence answers: walls, fire, the ring. */
 export function hurtRaw(
   w: World,
@@ -140,7 +150,7 @@ export function hurtRaw(
   if (!alive(v)) return;
   let dmg = amount;
   if (v.isPlayer) {
-    dmg *= DIFFICULTY[w.difficulty].hurt * (w.damageAssist ? 0.5 : 1);
+    dmg *= playerHarm(w);
     w.tally.damageTaken += dmg;
   }
   const by = w.fighters.find(f => f.id === v.lastHitBy) ?? null;
@@ -206,6 +216,37 @@ function doParry(w: World, a: Fighter, v: Fighter, hit: HitSpec): void {
   void hit;
 }
 
+/** A light blow stopped on a raised guard: the arm rings, the door opens. */
+function doBlock(w: World, a: Fighter, v: Fighter, hit: HitSpec): void {
+  v.hp = Math.max(1, v.hp - hit.dmg * 0.08);
+  const n = Math.atan2(a.y - v.y, a.x - v.x);
+  w.events.push({
+    t: 'block',
+    x: v.x + Math.cos(n) * v.radius,
+    y: v.y + Math.sin(n) * v.radius,
+    by: v.id,
+    to: a.id,
+    player: a.isPlayer || v.isPlayer,
+  });
+  if (a.state === 'attack') setState(a, 'hurt', RECOIL);
+  a.combo = 0;
+  a.comboGrace = 0;
+  a.freeze = 0.07;
+  v.freeze = 0.04;
+  a.kx += Math.cos(n) * 130;
+  a.ky += Math.sin(n) * 130;
+  setState(v, 'free');
+  if (v.ai) {
+    v.ai.counter = 0.5;
+    v.ai.targetId = a.id;
+    v.ai.think = 0.3;
+  }
+}
+
+/** Whether `v` is turned toward `a`. */
+const facing = (v: Fighter, a: Fighter): boolean =>
+  Math.abs(angleDiff(Math.atan2(a.y - v.y, a.x - v.x), v.face)) < 1.9;
+
 /** Secondary damage from a boon or throw: credited, but no reaction state. */
 function hurtBy(w: World, a: Fighter, v: Fighter, dmg: number): void {
   if (!alive(v)) return;
@@ -224,12 +265,15 @@ export function strikeFighter(
   info: HitInfo
 ): boolean {
   if (!alive(v) || v.state === 'down') return false;
+  if (a && a.team && a.team === v.team) return false;
   if (v.invuln > 0) {
     if (v.state === 'dodge' && !v.dodged && v.t < v.stats.iframes) {
       v.dodged = true;
       v.sig = Math.min(100, v.sig + 9);
       if (has(v, 'riposte-step')) v.hp = Math.min(v.maxHp, v.hp + 6);
       w.events.push({ t: 'perfect', x: v.x, y: v.y, player: v.isPlayer });
+      // Slipping a blow opens a window to answer it.
+      v.empowered = Math.max(v.empowered, 0.7);
       if (v.isPlayer) {
         w.tally.perfects += 1;
         gainFavour(w, 7, 'dodge');
@@ -245,16 +289,45 @@ export function strikeFighter(
     (!spec.unblockable || has(v, 'looking-glass')) &&
     Math.abs(angleDiff(Math.atan2(a.y - v.y, a.x - v.x), v.face)) < 2.1
   ) {
+    a.connected = true;
     doParry(w, a, v, spec);
     return false;
   }
+  if (a) a.connected = true;
+  if (v.image) {
+    knockOut(w, v, a, 'blow');
+    return true;
+  }
 
   const heavy = info.source === 'heavy' || !!spec.down;
+  let broke = false;
+  if (
+    a &&
+    v.state === 'guard' &&
+    info.source !== 'script' &&
+    !spec.unblockable &&
+    facing(v, a)
+  ) {
+    if (!heavy) {
+      doBlock(w, a, v, spec);
+      return false;
+    }
+    broke = true;
+    v.poise = v.stats.poise;
+    setState(v, 'stagger', v.boss ? 0.8 : STAGGER_TIME);
+    w.events.push({
+      t: 'break',
+      x: v.x,
+      y: v.y,
+      id: v.id,
+      player: a.isPlayer || v.isPlayer,
+    });
+  }
   let dmg = spec.dmg * (a ? attackBonus(w, a, v, info) : 1);
   if (v.state === 'stagger') dmg *= 1.3;
   dmg *= Math.pow(0.85, stacks(v, 'thick-hide'));
   if (v.isPlayer) {
-    dmg *= DIFFICULTY[w.difficulty].hurt * (w.damageAssist ? 0.5 : 1);
+    dmg *= playerHarm(w);
     w.tally.damageTaken += dmg;
     v.hitsTaken += 1;
     setFavour(w, w.favour - (heavy ? 12 : 6));
@@ -262,16 +335,38 @@ export function strikeFighter(
   // Rivals soften each other up; finishing the job is left mostly to the
   // player, so waiting in a corner does not win the bout.
   if (a && !a.isPlayer && !v.isPlayer && w.fighters.some(f => f.isPlayer)) {
-    dmg *= 0.6;
+    dmg *= 0.3;
   }
   v.hp -= dmg;
+  const back = !!a && Math.abs(angleDiff(v.face, a.face)) < 1.1;
   // Already hit a moment ago: this is part of a string.
   const strung = v.calm < 0.7 && v.hp + dmg < v.maxHp;
   v.calm = 0;
   v.flash = 0.14;
   v.lastHitBy = a?.id ?? 0;
 
+  // Committed rivals swing through light blows: meet a wind-up with a guard,
+  // a parry or a heavy, not with more of the same.
+  // Two light blows in a row is all a seasoned rival will rock to.
+  const steeled =
+    !!a?.isPlayer &&
+    DIFFICULTY[w.difficulty].armour &&
+    info.source === 'light' &&
+    v.flinch >= 2 &&
+    v.state !== 'stagger';
+
+  const windingUp =
+    !!a?.isPlayer &&
+    DIFFICULTY[w.difficulty].armour &&
+    info.source === 'light' &&
+    v.state === 'attack' &&
+    !!v.move &&
+    v.t < startupOf(v, v.move) + v.move.active;
+
   let poise = spec.poise * (info.sweet ? 1.4 : 1);
+  if (broke) poise = 0;
+  // The player keeps their feet longer, so one slip is not a whole beating.
+  if (v.isPlayer) poise *= 0.6;
   if (a && a.riposte > 0) poise *= 1.6;
   if (a && info.source === 'heavy') poise *= 1 + 0.35 * stacks(a, 'breaker');
   const unshaken = has(v, 'unshaken') && v.unshaken === 0;
@@ -291,13 +386,15 @@ export function strikeFighter(
   }
   const armoured =
     unshaken ||
+    windingUp ||
+    steeled ||
     (v.kind === 'brugg' &&
       !heavy &&
       (v.state === 'charge' ||
-        (v.state === 'attack' && v.move?.id === KITS.brugg.heavy.id))) ||
+        (v.state === 'attack' && v.move?.id === v.loadout.heavy.id))) ||
     (has(v, 'mountain') &&
       (v.state === 'attack' || v.state === 'charge') &&
-      v.move?.id === KITS[v.kind].heavy.id) ||
+      v.move?.id === v.loadout.heavy.id) ||
     (!!v.boss && v.state !== 'stagger' && !heavy) ||
     (!!v.boss && v.state === 'script');
   let push = spec.push / v.stats.weight;
@@ -321,13 +418,15 @@ export function strikeFighter(
     else gainFavour(w, 1.2, info.moveId);
   }
   if (a) {
-    a.sig = Math.min(100, a.sig + (info.source === 'script' ? 0 : dmg * 0.7));
+    // Rivals build to their signature slowly; it should be an event.
+    const gain = info.source === 'script' ? 0 : dmg * (a.isPlayer ? 0.55 : 0.3);
+    a.sig = Math.min(100, a.sig + gain);
     if (a.kind === 'pell' && info.source !== 'script') {
       a.tempo = Math.min(5, a.tempo + 1);
       a.tempoTime = 2.2;
     }
   }
-  v.sig = Math.min(100, v.sig + dmg * 0.35);
+  v.sig = Math.min(100, v.sig + dmg * (v.isPlayer ? 0.3 : 0.15));
 
   hitStop(w, a, v, dmg);
   w.events.push({
@@ -341,7 +440,13 @@ export function strikeFighter(
     sweet: info.sweet,
     player: !!a?.isPlayer || v.isPlayer,
     angle: Math.atan2(ny, nx),
+    script: info.source === 'script',
+    riposte: !!a && a.riposte > 0,
+    back,
+    swing: a?.swing ?? 0,
   });
+  // Champions lose patience with a drumming of light blows.
+  if (v.boss && v.ai && a?.isPlayer && info.source === 'light') v.ai.read += 1;
 
   if (v.hp <= 0) {
     if (v.isPlayer && has(v, 'second-wind') && !v.secondWind) {
@@ -363,9 +468,11 @@ export function strikeFighter(
     if (n === 4) v.burn = 3;
   }
 
+  if (heavy) v.flinch = 0;
   if (v.poise <= 0) {
+    v.flinch = 0;
     v.poise = v.stats.poise;
-    setState(v, 'stagger', v.boss ? 0.9 : STAGGER_TIME);
+    setState(v, 'stagger', v.boss ? 0.9 : v.isPlayer ? 0.6 : STAGGER_TIME);
     w.events.push({
       t: 'stagger',
       x: v.x,
@@ -373,7 +480,9 @@ export function strikeFighter(
       id: v.id,
       player: v.isPlayer,
     });
-  } else if (armoured) {
+  } else if (armoured || broke) {
+    // Having swallowed the blow, it answers at once.
+    if (steeled && v.ai) v.ai.counter = 0.45;
     return true;
   } else if (spec.down && !v.boss) {
     knockDown(v);
@@ -390,11 +499,14 @@ export function strikeFighter(
     !v.boss &&
     strung &&
     info.source === 'light' &&
-    w.rng() < DIFFICULTY[w.difficulty].defend * v.ai.guard * 0.9
+    v.state !== 'guard' &&
+    w.rng() < DIFFICULTY[w.difficulty].brace * v.ai.guard
   ) {
-    // Mashing the same string gets read.
-    breakFree(w, v, a, w.rng() < 0.3);
+    // Mashing the same string gets read: the next blow meets a guard, or air.
+    if (v.ai.persona === 'coward' && v.charges > 0) breakFree(w, v, a);
+    else startGuard(v, Math.atan2(a.y - v.y, a.x - v.x));
   } else if (v.state !== 'stagger') {
+    if (info.source === 'light') v.flinch += 1;
     setState(v, 'hurt', (v.boss ? 0.14 : 0.2) + spec.poise * 0.0032);
   }
   return true;
@@ -409,8 +521,7 @@ export function resolveAttacks(w: World): void {
       const startup = startupOf(a, m);
       if (a.t < startup || a.t > startup + m.active) continue;
       const scale = reachScale(a);
-      const source: HitSource =
-        m.id === KITS[a.kind].heavy.id ? 'heavy' : 'light';
+      const source: HitSource = m.id === a.loadout.heavy.id ? 'heavy' : 'light';
       for (const v of w.fighters) {
         if (v === a || a.hit.has(v.id)) continue;
         if (

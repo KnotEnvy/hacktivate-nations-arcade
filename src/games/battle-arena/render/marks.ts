@@ -2,11 +2,10 @@
 // attack warnings, swing trails, traps, the closing ring, crowd gifts.
 
 import { displayFont } from '@/games/shared/hud/canvasUi';
-import { KITS } from '../content/fighters';
 import { chargedHeavy, reachScale, startupOf } from '../sim/fighter';
 import { hazardPhase } from '../sim/hazards';
 import { clamp, TAU } from '../sim/math';
-import type { Fighter, Gift, Hazard, Shape, World } from '../sim/types';
+import type { Fighter, Gift, Hazard, Relic, Shape, World } from '../sim/types';
 import { CREAM, CX, CY, INK, SQUASH, sx, sy } from './view';
 
 const DANGER = '#e8323f';
@@ -92,7 +91,7 @@ export function drawTelegraphs(ctx: CanvasRenderingContext2D, w: World): void {
     if (f.state === 'attack' && f.move && !f.isPlayer) {
       const startup = startupOf(f, f.move);
       if (f.t >= startup) continue;
-      const heavy = f.move.id === KITS[f.kind].heavy.id;
+      const heavy = f.move.id === f.loadout.heavy.id;
       const red = !!f.move.unblockable;
       // Quick jabs only get a whisper; committed blows are marked clearly.
       if (!heavy && !red && startup < 0.12) continue;
@@ -108,7 +107,7 @@ export function drawTelegraphs(ctx: CanvasRenderingContext2D, w: World): void {
         red || heavy
       );
     } else if (f.state === 'charge') {
-      const max = KITS[f.kind].charge;
+      const max = f.loadout.charge;
       const m = chargedHeavy(f, f.charge);
       warning(
         ctx,
@@ -187,7 +186,7 @@ export function drawSwipe(
   const k = clamp(after / m.active, 0, 1);
   const fade = 1 - clamp((after - m.active) / 0.08, 0, 1);
   const scale = reachScale(f);
-  const heavy = m.id === KITS[f.kind].heavy.id;
+  const heavy = m.id === f.loadout.heavy.id;
 
   ctx.save();
   ctx.translate(sx(f.x), sy(f.y) - 24 * f.scale);
@@ -650,5 +649,115 @@ export function drawGift(
     ctx.font = displayFont(13, 900);
     ctx.textAlign = 'center';
     ctx.fillText('S', x, y + 7);
+  }
+}
+
+/** The prize: a standard in a circle, filling toward whoever holds it. */
+export function drawRelic(
+  ctx: CanvasRenderingContext2D,
+  relic: Relic,
+  time: number
+): void {
+  const x = sx(relic.x);
+  const y = sy(relic.y);
+  const r = relic.r;
+  const hold = Math.abs(relic.hold);
+  const tone = relic.hold >= 0 ? '#2fb5a6' : DANGER;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, SQUASH);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.fillStyle = 'rgba(47, 181, 166, 0.16)';
+  ctx.fill();
+  ctx.setLineDash([12, 8]);
+  ctx.lineDashOffset = -time * 24;
+  ctx.strokeStyle = CREAM;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (hold > 0.02) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 7, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(hold, 0, 1));
+    ctx.strokeStyle = tone;
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  }
+  ctx.restore();
+  // The standard itself.
+  const bob = Math.sin(time * 3) * 2;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - 46);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y - 46 + bob);
+  ctx.lineTo(x + 24, y - 39 + bob);
+  ctx.lineTo(x, y - 30 + bob);
+  ctx.closePath();
+  ctx.fillStyle = '#e2649f';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fill();
+}
+
+/** A raised guard: a thick bow held toward the threat. */
+export function drawGuard(ctx: CanvasRenderingContext2D, f: Fighter): void {
+  const r = f.radius + 17;
+  ctx.save();
+  ctx.translate(sx(f.x), sy(f.y) - 30 * f.scale);
+  ctx.scale(1, 0.82);
+  for (const [width, color] of [
+    [11, INK],
+    [6.5, '#bcd0ff'],
+    [2, CREAM],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, f.face - 0.95, f.face + 0.95);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Ground marks for what a rival brought: a partner, a boon, or rage. */
+export function drawBadges(
+  ctx: CanvasRenderingContext2D,
+  f: Fighter,
+  time: number
+): void {
+  if (f.isPlayer || (!f.team && !f.mark && !f.enraged) || f.image) return;
+  const x = sx(f.x);
+  const y = sy(f.y) + 1;
+  const r = f.radius * 1.7;
+  if (f.team && f.team < 9) {
+    // Partners share a colour and a count of pips.
+    const color = f.team === 1 ? '#8fe3d8' : '#ffb3d0';
+    for (let i = 0; i < f.team + 1; i++) {
+      const a = Math.PI / 2 + (i - f.team / 2) * 0.55;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * r, y + Math.sin(a) * r * SQUASH, 4.5, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fill();
+    }
+  }
+  if (f.mark || f.enraged) {
+    ctx.strokeStyle = f.enraged ? DANGER : '#bcd0ff';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + time * (f.enraged ? 4 : 1.2);
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r * SQUASH);
+      ctx.lineTo(x + Math.cos(a) * (r + 9), y + Math.sin(a) * (r + 9) * SQUASH);
+      ctx.stroke();
+    }
   }
 }

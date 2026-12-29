@@ -11,7 +11,17 @@ export type PersonaId =
   | 'coward'
   | 'showman';
 export type Difficulty = 'squire' | 'gladiator' | 'champion';
-export type BossId = 'ironstag' | 'mirage' | 'sunqueen';
+export type BossId =
+  | 'ironstag'
+  | 'mirage'
+  | 'sunqueen'
+  | 'quarrylord'
+  | 'palefox'
+  | 'firstspear'
+  | 'breakwater'
+  | 'oldthunder';
+/** What a champion wears on its head. */
+export type Crest = 'antlers' | 'halo' | 'shards';
 
 export type Shape =
   /** A wedge around the facing direction, from the attacker's centre. */
@@ -49,6 +59,8 @@ export interface Move extends HitSpec {
   sound: SwingSound;
   /** The step passes through bodies instead of stopping at them. */
   through?: boolean;
+  /** Posed like this other move, for alternates. */
+  as?: string;
 }
 
 export interface Strike {
@@ -80,6 +92,10 @@ export interface Script {
   /** Charge speed in units per second. */
   speed?: number;
   strikes: Strike[];
+  /** Posed like this other script, for alternates. */
+  as?: string;
+  /** Sets the drum to full tempo for this many seconds. */
+  tempo?: number;
 }
 
 export interface KitStats {
@@ -121,6 +137,8 @@ export interface Intent {
   dodge: boolean;
   parry: boolean;
   sig: boolean;
+  /** Raise a guard against light blows. Only rivals have one. */
+  block: boolean;
   /** Direction the player wants to face (mouse aim), in radians. */
   aim: number | null;
 }
@@ -134,6 +152,7 @@ export const emptyIntent = (): Intent => ({
   dodge: false,
   parry: false,
   sig: false,
+  block: false,
   aim: null,
 });
 
@@ -143,6 +162,7 @@ export type FighterState =
   | 'charge'
   | 'dodge'
   | 'parry'
+  | 'guard'
   | 'hurt'
   | 'stagger'
   | 'down'
@@ -162,7 +182,15 @@ export interface AiMind {
   orbit: number;
   /** Attack id already reacted to, so each swing gets one roll. */
   seen: number;
-  react: { at: number; kind: 'dodge' | 'parry'; dir: number } | null;
+  react: { at: number; kind: 'dodge' | 'parry' | 'guard'; dir: number } | null;
+  /** How often the player has repeated themselves at this rival lately. */
+  read: number;
+  /** Seconds left to answer a blow it has just blocked. */
+  counter: number;
+  /** Scales the pause between its turns: single combat leaves little. */
+  rest: number;
+  /** Holds its guard up by habit (training partners). */
+  turtle: boolean;
   /** Lights still to throw in the current string. */
   string: number;
   wantHeavy: boolean;
@@ -185,6 +213,13 @@ export interface Strikezone {
   done: boolean;
 }
 
+/** The moves a fighter brought: the kit's own, or mastered alternates. */
+export interface Loadout {
+  heavy: Move;
+  charge: number;
+  special: Script;
+}
+
 export interface Fighter {
   id: number;
   kind: KindId;
@@ -195,10 +230,37 @@ export interface Fighter {
   scale: number;
   radius: number;
   stats: KitStats;
+  loadout: Loadout;
   /** Outgoing damage multiplier. */
   power: number;
   /** Stretches startup so rivals telegraph more on easier settings. */
   windup: number;
+  /** Least wind-up a rival's opening blow shows, in seconds. */
+  tell: number;
+  /** Seconds during which the next blow comes off a shortened wind-up. */
+  sharp: number;
+  /** Rivals sharing a team leave each other alone. 0 = on its own. */
+  team: number;
+  /** Extra hold on this swing: a seasoned rival does not keep a steady beat. */
+  hold: number;
+  /** How far a rival's opening wind-up may be drawn out, in seconds. */
+  guile: number;
+  /** Light blows that have rocked it since it last had a breather. */
+  flinch: number;
+  /** The current swing has met something. */
+  connected: boolean;
+  /** The current swing missed, and is paying for it. */
+  whiffed: boolean;
+  /** Seconds before a parry that caught nothing may be tried again. */
+  parryRest: number;
+  /** Champion phase, and its place in that phase's pattern. */
+  phase: number;
+  beat: number;
+  enraged: boolean;
+  /** A mirage: one blow ends it, and it throws no shadow. */
+  image: boolean;
+  /** A boon carried openly into the bout. */
+  mark: string | null;
 
   x: number;
   y: number;
@@ -308,6 +370,28 @@ export type SimEvent =
       sweet: boolean;
       player: boolean;
       angle: number;
+      /** From a signature or set piece. */
+      script: boolean;
+      riposte: boolean;
+      /** Struck from behind. */
+      back: boolean;
+      swing: number;
+    }
+  | {
+      t: 'block';
+      x: number;
+      y: number;
+      by: number;
+      to: number;
+      player: boolean;
+    }
+  | { t: 'break'; x: number; y: number; id: number; player: boolean }
+  | { t: 'trapped'; id: number }
+  | { t: 'phase'; x: number; y: number; id: number }
+  | {
+      t: 'banner';
+      text: string;
+      tone: 'cream' | 'red' | 'teal' | 'rose';
     }
   | {
       t: 'parry';
@@ -341,6 +425,25 @@ export type SimEvent =
   | { t: 'ring' }
   | { t: 'favour'; level: number };
 
+export type DemandId = 'parry' | 'heavy' | 'perfect' | 'taunt' | 'slam';
+
+/** Something the stands call for, against the clock. */
+export interface Demand {
+  id: DemandId;
+  have: number;
+  need: number;
+  left: number;
+}
+
+/** A prize on the sand: stand in its circle uncontested to take it. */
+export interface Relic {
+  x: number;
+  y: number;
+  r: number;
+  /** -1 (rivals have it) .. 1 (yours). */
+  hold: number;
+}
+
 export interface Tally {
   damageDealt: number;
   damageTaken: number;
@@ -363,6 +466,10 @@ export interface World {
   fighters: Fighter[];
   hazards: Hazard[];
   gifts: Gift[];
+  demand: Demand | null;
+  relic: Relic | null;
+  /** Quiet easing of the harm the player takes after a run of losses. */
+  softness: number;
   events: SimEvent[];
   rng: () => number;
   favour: number;

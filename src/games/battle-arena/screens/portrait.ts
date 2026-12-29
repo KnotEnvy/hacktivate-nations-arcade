@@ -8,7 +8,7 @@ import type { Palette } from '../render/palettes';
 import { SIZE } from '../render/pose';
 import { CREAM, CX, CY, SQUASH } from '../render/view';
 import { createFighter, moveLength } from '../sim/fighter';
-import type { BossId, Fighter, KindId } from '../sim/types';
+import type { Crest, Fighter, KindId } from '../sim/types';
 
 const pose = new Float32Array(SIZE);
 const stance: Stance = { face: 0, lift: 0, extend: 0, lying: false };
@@ -70,7 +70,7 @@ export function portrait(
   face: number,
   time: number,
   animated: boolean,
-  crest: BossId | null = null
+  crest: Crest | null = null
 ): void {
   const f = model(kind);
   f.face = face;

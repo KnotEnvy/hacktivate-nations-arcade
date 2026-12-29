@@ -1,6 +1,7 @@
 // One fighter's state machine: buffered intents in, poses and attacks out.
 // Hit resolution lives in combat.ts.
 
+import { loadoutFor, type AltChoice } from '../content/alternates';
 import { KITS } from '../content/fighters';
 import { gainFavour } from './favour';
 import { angleDiff, turnToward } from './math';
@@ -9,7 +10,10 @@ import {
   COMBO_GRACE,
   DOWN_TIME,
   GETUP_TIME,
+  GUARD_TIME,
+  PARRY_REST,
   PARRY_TIME,
+  WHIFF,
 } from './tuning';
 import { emptyIntent } from './types';
 import type {
@@ -35,6 +39,8 @@ export interface SpawnSpec {
   y: number;
   isPlayer?: boolean;
   variant?: number;
+  /** Mastered alternates to bring instead of the kit's own. */
+  alt?: AltChoice;
 }
 
 export function createFighter(id: number, spec: SpawnSpec): Fighter {
@@ -49,8 +55,23 @@ export function createFighter(id: number, spec: SpawnSpec): Fighter {
     scale: 1,
     radius: 17,
     stats,
+    loadout: loadoutFor(spec.kind, spec.alt),
     power: 1,
     windup: 1,
+    tell: 0,
+    sharp: 0,
+    team: 0,
+    hold: 0,
+    guile: 0,
+    flinch: 0,
+    connected: false,
+    whiffed: false,
+    parryRest: 0,
+    phase: 0,
+    beat: 0,
+    enraged: false,
+    image: false,
+    mark: null,
     x: spec.x,
     y: spec.y,
     vx: 0,
@@ -101,8 +122,7 @@ export function createFighter(id: number, spec: SpawnSpec): Fighter {
 
 export const sigCost = (f: Fighter): number => (has(f, 'encore') ? 75 : 100);
 
-export const attackSpeed = (f: Fighter): number =>
-  1 + f.tempo * 0.07 + (f.boss ? 0 : 0);
+export const attackSpeed = (f: Fighter): number => 1 + f.tempo * 0.07;
 
 /** Matches hitboxes to how large the figures and their weapons are drawn. */
 const REACH = 1.12;
@@ -113,7 +133,11 @@ export const reachScale = (f: Fighter): number =>
 /** Startup of the current swing after riposte, tempo and telegraph scaling. */
 export function startupOf(f: Fighter, m: Move): number {
   if (f.riposte > 0) return 0.03;
-  return (m.startup * f.windup) / attackSpeed(f);
+  const own = (m.startup * f.windup) / attackSpeed(f);
+  if (!f.tell) return own;
+  // Openers are held long enough to be read; the rest follow their rhythm.
+  const tell = f.combo > 1 ? f.tell * 0.62 : f.tell;
+  return Math.max(own, f.sharp > 0 ? tell * 0.72 : tell) + f.hold;
 }
 
 export function moveLength(f: Fighter, m: Move): number {
@@ -181,9 +205,14 @@ export function setState(f: Fighter, state: Fighter['state'], dur = 0): void {
 export function startMove(w: World, f: Fighter, m: Move): void {
   enter(f, 'attack');
   f.move = m;
+  f.hold = 0;
   f.dur = moveLength(f, m);
   f.swing = ++w.swingId;
   f.hit.clear();
+  f.connected = false;
+  f.whiffed = false;
+  f.hold = f.guile && f.combo <= 1 ? w.rng() * f.guile : 0;
+  f.dur += f.hold;
 }
 
 function startLight(w: World, f: Fighter, i: Intent): void {
@@ -196,35 +225,33 @@ function startLight(w: World, f: Fighter, i: Intent): void {
 }
 
 function startHeavy(w: World, f: Fighter, i: Intent): void {
-  const kit = KITS[f.kind];
+  const { heavy, charge } = f.loadout;
   f.buf.heavy = 0;
   const fromString = f.comboGrace > 0 && f.combo > 0;
   f.combo = 0;
   aimSwing(w, f, i, 160);
-  if (kit.charge > 0 && !fromString) {
+  if (charge > 0 && !fromString) {
     enter(f, 'charge');
     f.charge = 0;
     w.events.push({ t: 'charge', x: f.x, y: f.y, player: f.isPlayer });
     return;
   }
   // Ending a string with the heavy comes out faster than opening with it.
-  const m = fromString
-    ? { ...kit.heavy, startup: kit.heavy.startup * 0.65 }
-    : kit.heavy;
+  const m = fromString ? { ...heavy, startup: heavy.startup * 0.65 } : heavy;
   startMove(w, f, m);
 }
 
 /** A held heavy lets go: more charge, more reach, damage and stagger. */
 export function chargedHeavy(f: Fighter, held: number): Move {
-  const kit = KITS[f.kind];
-  const k = Math.min(1, held / kit.charge);
-  const shape = kit.heavy.shape;
+  const { heavy, charge } = f.loadout;
+  const k = Math.min(1, held / charge);
+  const shape = heavy.shape;
   return {
-    ...kit.heavy,
+    ...heavy,
     startup: 0.14,
-    dmg: kit.heavy.dmg * (1 + 0.7 * k),
-    poise: kit.heavy.poise * (1 + 0.6 * k),
-    unblockable: k > 0.95 || kit.heavy.unblockable,
+    dmg: heavy.dmg * (1 + 0.7 * k),
+    poise: heavy.poise * (1 + 0.6 * k),
+    unblockable: k > 0.95 || heavy.unblockable,
     shape:
       shape.t === 'circle' ? { ...shape, r: shape.r * (1 + 0.35 * k) } : shape,
   };
@@ -249,24 +276,21 @@ function startParry(w: World, f: Fighter, i: Intent): void {
   enter(f, 'parry', PARRY_TIME);
 }
 
-/** A rival who has felt enough of one string slips out of it, or turns it. */
-export function breakFree(
-  w: World,
-  f: Fighter,
-  from: Fighter,
-  parry: boolean
-): void {
+/** Arms up toward `face`: light blows glance off until it drops. */
+export function startGuard(f: Fighter, face: number, dur = GUARD_TIME): void {
+  enter(f, 'guard', dur);
+  f.face = face;
+  f.vx = f.vy = 0;
+}
+
+/** A rival who has felt enough of one string slips out of it. */
+export function breakFree(w: World, f: Fighter, from: Fighter): void {
   const away = Math.atan2(f.y - from.y, f.x - from.x);
   const intent = emptyIntent();
-  if (parry) {
-    intent.aim = away + Math.PI;
-    startParry(w, f, intent);
-  } else {
-    intent.mx = Math.cos(away);
-    intent.my = Math.sin(away);
-    f.charges = Math.max(1, f.charges);
-    startDodge(w, f, intent);
-  }
+  intent.mx = Math.cos(away);
+  intent.my = Math.sin(away);
+  f.charges = Math.max(1, f.charges);
+  startDodge(w, f, intent);
   f.kx = f.ky = 0;
 }
 
@@ -278,6 +302,10 @@ export function startScript(
 ): void {
   enter(f, 'script', script.duration);
   f.script = script;
+  if (script.tempo) {
+    f.tempo = 5;
+    f.tempoTime = script.tempo;
+  }
   f.swing = ++w.swingId;
   f.hit.clear();
   if (script.invuln) f.invuln = Math.max(f.invuln, script.invuln[1]);
@@ -315,7 +343,7 @@ function takeAction(w: World, f: Fighter, i: Intent): boolean {
     if (f.sig >= sigCost(f)) {
       f.sig -= sigCost(f);
       aimSwing(w, f, i, 220);
-      startScript(w, f, KITS[f.kind].script, pickTarget(w, f, f.face, 220));
+      startScript(w, f, f.loadout.special, pickTarget(w, f, f.face, 220));
       return true;
     }
     if ((f.isPlayer || f.ai?.persona === 'showman') && f.state === 'free') {
@@ -331,7 +359,7 @@ function takeAction(w: World, f: Fighter, i: Intent): boolean {
       return true;
     }
   }
-  if (f.buf.parry > 0) {
+  if (f.buf.parry > 0 && f.parryRest === 0) {
     startParry(w, f, i);
     return true;
   }
@@ -408,14 +436,24 @@ function stepAttack(w: World, f: Fighter, i: Intent, dt: number): void {
   if (f.t > from && f.t <= activeEnd) {
     lunge(w, f, m.lunge / Math.max(0.01, activeEnd - from), dt);
   }
-  const isHeavy = m.id === KITS[f.kind].heavy.id;
-  if (f.t > activeEnd) {
+  const isHeavy = m.id === f.loadout.heavy.id;
+  if (before <= activeEnd && f.t > activeEnd && !f.connected) {
+    f.whiffed = true;
+    f.dur += m.recovery * WHIFF;
+  }
+  if (f.t > activeEnd && f.whiffed) {
+    // A miss is a commitment: only a late dodge or parry gets out of it.
+    if (f.t >= activeEnd + m.recovery) {
+      if (f.buf.dodge > 0 && f.charges > 0) return startDodge(w, f, i);
+      if (f.buf.parry > 0 && f.parryRest === 0) return startParry(w, f, i);
+    }
+  } else if (f.t > activeEnd) {
     // Recovery can always be cut short by a dodge or parry after a light;
     // a heavy is a commitment until its cancel point.
     const open = f.t >= activeEnd + m.cancel;
     if (open || !isHeavy) {
       if (f.buf.dodge > 0 && f.charges > 0) return startDodge(w, f, i);
-      if (f.buf.parry > 0) return startParry(w, f, i);
+      if (f.buf.parry > 0 && f.parryRest === 0) return startParry(w, f, i);
     }
     if (open) {
       if (f.buf.sig > 0 && f.sig >= sigCost(f)) {
@@ -431,7 +469,8 @@ function stepAttack(w: World, f: Fighter, i: Intent, dt: number): void {
     }
   }
   if (f.t >= f.dur) {
-    f.comboGrace = isHeavy ? 0 : COMBO_GRACE;
+    f.comboGrace = isHeavy || f.whiffed ? 0 : COMBO_GRACE;
+    if (f.whiffed) f.combo = 0;
     if (f.combo >= KITS[f.kind].lights.length) {
       f.combo = 0;
       f.comboGrace = 0;
@@ -536,6 +575,8 @@ export function stepFighter(
   f.slow = Math.max(0, f.slow - dt);
   f.hazardRest = Math.max(0, f.hazardRest - dt);
   f.unshaken = Math.max(0, f.unshaken - dt);
+  f.sharp = Math.max(0, f.sharp - dt);
+  f.parryRest = Math.max(0, f.parryRest - dt);
   f.comboGrace = Math.max(0, f.comboGrace - dt);
   if (f.comboGrace === 0 && f.state === 'free') f.combo = 0;
   if (f.tempoTime > 0) {
@@ -551,19 +592,21 @@ export function stepFighter(
     }
   }
   f.calm += dt;
+  if (f.calm > 0.9) f.flinch = 0;
   if (f.calm > 1.6) {
     f.poise = Math.min(f.stats.poise, f.poise + f.stats.poise * 0.5 * dt);
   }
 
   switch (f.state) {
     case 'free':
-      stepFree(w, f, intent, dt);
+      if (intent.block) startGuard(f, intent.aim ?? f.face);
+      else stepFree(w, f, intent, dt);
       break;
     case 'attack':
       stepAttack(w, f, intent, dt);
       break;
     case 'charge': {
-      const max = KITS[f.kind].charge;
+      const max = f.loadout.charge;
       f.t += dt;
       f.charge = Math.min(max, f.charge + dt);
       if (intent.mx || intent.my) {
@@ -604,10 +647,13 @@ export function stepFighter(
       break;
     case 'parry':
       f.t += dt;
-      if (f.t >= f.dur) enter(f, 'free');
+      if (f.t >= f.dur) {
+        f.parryRest = PARRY_REST;
+        enter(f, 'free');
+      }
       break;
     default:
-      // hurt, stagger, getup, taunt
+      // hurt, stagger, guard, getup, taunt
       f.t += dt;
       if (f.t >= f.dur) {
         const taunted = f.state === 'taunt';

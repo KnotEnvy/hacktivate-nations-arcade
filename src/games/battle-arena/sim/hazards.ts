@@ -101,7 +101,10 @@ const bite = (w: World, v: Fighter, spec: HitSpec, x: number, y: number) => {
     hurtRaw(w, v, (before - v.hp) * 0.6, 'hazard');
   }
   if (landed) {
-    v.hazardRest = 1.1;
+    if (shover?.isPlayer && !v.isPlayer) {
+      w.events.push({ t: 'trapped', id: v.id });
+    }
+    v.hazardRest = 1.6;
     v.lastHitBy = shover?.id ?? 0;
     if (!alive(v)) {
       const ko = w.events.filter(e => e.t === 'ko').pop();
@@ -130,7 +133,7 @@ export function stepHazards(w: World, dt: number): void {
     }
     if (h.kind === 'sweeper') {
       if (h.t < 0) continue;
-      const speed = Math.min(1.5, 0.7 + h.t * 0.012);
+      const speed = Math.min(1.1, 0.65 + h.t * 0.006);
       h.angle += speed * dt;
       for (const f of w.fighters) {
         if (!alive(f) || f.hazardRest > 0) continue;
@@ -146,7 +149,7 @@ export function stepHazards(w: World, dt: number): void {
         bite(
           w,
           f,
-          { dmg: 8, poise: 22, push: 430, unblockable: true },
+          { dmg: 6, poise: 18, push: 430, unblockable: true },
           f.x + ay * s * 20,
           f.y - ax * s * 20
         );

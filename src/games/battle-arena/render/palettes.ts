@@ -1,7 +1,7 @@
 // Colours per fighter. Sets 0-2 are the player's (mastery unlocks the later
 // two); rivals wear muted house colours so the player's never gets lost.
 
-import type { KindId } from '../sim/types';
+import type { BossId, KindId } from '../sim/types';
 
 export interface Palette {
   cloth: string;
@@ -98,9 +98,9 @@ const HOUSES: Array<Partial<Palette>> = [
 ];
 
 /** Each champion wears its own colours, unlike any house or player. */
-const CHAMPION: Partial<Record<KindId, Partial<Palette>>> = {
-  // Ironstag: forge iron and bone.
-  brugg: {
+const CHAMPION: Record<BossId, Partial<Palette>> = {
+  // Forge iron and bone.
+  ironstag: {
     cloth: '#4a3b52',
     light: '#6b5873',
     trim: '#efe0bd',
@@ -108,21 +108,61 @@ const CHAMPION: Partial<Record<KindId, Partial<Palette>>> = {
     metal: '#b8bec9',
     wood: '#5c4350',
   },
-  // The Mirage: cold glass.
-  sable: {
+  // Cold glass.
+  mirage: {
     cloth: '#2f5a70',
     light: '#57a0b4',
     trim: '#dcfbf6',
     pants: '#1c2c42',
     metal: '#e8fbff',
   },
-  // Solenne: wine and ivory.
-  oryx: {
+  // Wine and ivory.
+  sunqueen: {
     cloth: '#9a2f48',
     light: '#d2566c',
     trim: '#fff4d8',
     pants: '#3d1830',
     metal: '#fff4d8',
+  },
+  // Slate and chalk.
+  quarrylord: {
+    cloth: '#56606b',
+    light: '#7d8894',
+    trim: '#f4ead2',
+    pants: '#2f353d',
+    metal: '#d5dbe2',
+  },
+  // Bone white over plum.
+  palefox: {
+    cloth: '#e9e1d2',
+    light: '#fffaf0',
+    trim: '#7a3f66',
+    pants: '#4a2f52',
+    hair: '#f4ead2',
+  },
+  // Deep teal and lacquer.
+  firstspear: {
+    cloth: '#1f5f5a',
+    light: '#33877f',
+    trim: '#f4c4b0',
+    pants: '#14332f',
+    wood: '#7a2f3f',
+  },
+  // Storm navy.
+  breakwater: {
+    cloth: '#2c3a66',
+    light: '#46589a',
+    trim: '#cfe3f0',
+    pants: '#1a2140',
+    metal: '#cfd8e6',
+  },
+  // Drum-skin crimson.
+  oldthunder: {
+    cloth: '#6e2234',
+    light: '#a3364d',
+    trim: '#e8d5b5',
+    pants: '#2b1420',
+    hair: '#e8e1ea',
   },
 };
 
@@ -141,14 +181,16 @@ export function playerPalette(kind: KindId, set: number): Palette {
 export function rivalPalette(
   kind: KindId,
   variant: number,
-  champion: boolean
+  champion: BossId | null
 ): Palette {
   const key = `${kind}:r${variant}:${champion}`;
   let p = cache.get(key);
   if (!p) {
     p = {
       ...base[kind],
-      ...(champion ? CHAMPION[kind] : HOUSES[(variant + 3) % HOUSES.length]),
+      ...(champion
+        ? CHAMPION[champion]
+        : HOUSES[(variant + 3) % HOUSES.length]),
     };
     cache.set(key, p);
   }

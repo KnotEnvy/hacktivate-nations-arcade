@@ -1,15 +1,15 @@
 // Choosing a fighter: a large rehearsal of their moves beside what makes them
-// different, and how far they have been mastered.
+// different, how far they have been mastered, and which moves they bring.
 
-import { boonById } from '../content/boons';
+import { ALTERNATES } from '../content/alternates';
 import { KIND_IDS, KITS } from '../content/fighters';
 import {
-  keepsakes,
+  HEAVY_LEVEL,
   LEVEL_XP,
   LOCKS,
   masteryLevel,
-  MASTERY_REWARDS,
   paletteCount,
+  SPECIAL_LEVEL,
   unlocked,
 } from '../content/mastery';
 import { playerPalette } from '../render/palettes';
@@ -30,12 +30,16 @@ import type { Hot } from './menu';
 import { portrait } from './portrait';
 
 const tileX = (i: number) => 22 + i * 128;
+const HEAVY = { x: 296, y: 296, w: 236, h: 76 };
+const SPECIAL = { x: 542, y: 296, w: 236, h: 76 };
 
 export const selectHots = (): Hot[] => [
-  ...KIND_IDS.map((id, i) => ({ id, x: tileX(i), y: 418, w: 116, h: 100 })),
-  { id: 'back', x: 22, y: 536, w: 130, h: 42 },
-  { id: 'colours', x: 168, y: 536, w: 232, h: 42 },
-  { id: 'fight', x: 558, y: 536, w: 220, h: 42 },
+  { id: 'heavy', ...HEAVY },
+  { id: 'special', ...SPECIAL },
+  ...KIND_IDS.map((id, i) => ({ id, x: tileX(i), y: 392, w: 116, h: 122 })),
+  { id: 'back', x: 22, y: 532, w: 148, h: 52 },
+  { id: 'colours', x: 186, y: 532, w: 208, h: 52 },
+  { id: 'fight', x: 518, y: 532, w: 260, h: 52 },
 ];
 
 /** The fighter whose sheet is shown: the focused tile, else the chosen one. */
@@ -49,138 +53,134 @@ export function drawSelect(
   time: number,
   mode: string
 ): void {
-  ctx.fillStyle = 'rgba(42, 18, 48, 0.74)';
+  ctx.fillStyle = 'rgba(42, 18, 48, 0.78)';
   ctx.fillRect(0, 0, 800, 600);
-  headline(ctx, 'CHOOSE YOUR FIGHTER', 400, 50, 32);
+  headline(ctx, mode.toUpperCase(), 400, 46, 34);
 
   const kind = shownKind(p, focus);
   const kit = KITS[kind];
   const open = unlocked(kind, p.totals);
   const level = masteryLevel(p.xp[kind]);
   const colour = Math.min(p.colours[kind] ?? 0, paletteCount(level) - 1);
-  const palette = playerPalette(kind, colour);
 
   // The stage.
-  slab(ctx, 22, 72, 300, 330, '#e8cf9c');
+  slab(ctx, 22, 66, 258, 310, '#e8cf9c');
   ctx.save();
   ctx.beginPath();
-  ctx.rect(25, 75, 294, 324);
+  ctx.rect(25, 69, 252, 304);
   ctx.clip();
   ctx.fillStyle = '#c4704a';
-  ctx.fillRect(22, 72, 300, 112);
+  ctx.fillRect(22, 66, 258, 106);
   ctx.beginPath();
-  ctx.arc(246, 138, 44, 0, Math.PI * 2);
+  ctx.arc(216, 128, 40, 0, Math.PI * 2);
   ctx.fillStyle = '#fff4d8';
   ctx.fill();
   ctx.beginPath();
-  ctx.ellipse(172, 340, 108, 30, 0, 0, Math.PI * 2);
+  ctx.ellipse(150, 316, 100, 28, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(48, 22, 44, 0.24)';
   ctx.fill();
   portrait(
     ctx,
     kind,
-    palette,
-    172,
-    346,
-    2.15,
+    playerPalette(kind, colour),
+    150,
+    322,
+    2.05,
     Math.PI * 0.32 + Math.sin(time * 0.5) * 0.25,
     time,
     open
   );
   ctx.restore();
   if (!open) {
-    ctx.fillStyle = 'rgba(42, 18, 48, 0.55)';
-    ctx.fillRect(25, 75, 294, 324);
-    lockIcon(ctx, 172, 210);
-    text(ctx, LOCKS[kind]!.text, 172, 256, 16, CREAM, 'center', 900);
+    ctx.fillStyle = 'rgba(42, 18, 48, 0.6)';
+    ctx.fillRect(25, 69, 252, 304);
+    lockIcon(ctx, 151, 196);
+    text(ctx, LOCKS[kind]!.text, 151, 246, 22, CREAM, 'center', 900);
   }
 
   // The sheet.
-  slab(ctx, 340, 72, 438, 330);
-  text(ctx, kit.name, 358, 106, 27, CREAM, 'left', 900);
-  text(
-    ctx,
-    `${kit.title}  |  ${kit.style}`,
-    358,
-    128,
-    14,
-    '#8fe3d8',
-    'left',
-    700
-  );
-  text(ctx, kit.passive.name.toUpperCase(), 358, 158, 13, MUTED, 'left', 900);
-  paragraph(ctx, kit.passive.text, 358, 176, 404, 14, CREAM, 'left');
-  text(
-    ctx,
-    `SIGNATURE: ${kit.signature.name.toUpperCase()}`,
-    358,
-    222,
-    13,
-    MUTED,
-    'left',
-    900
-  );
-  paragraph(ctx, kit.signature.text, 358, 240, 404, 14, CREAM, 'left');
+  text(ctx, kit.name, 298, 100, 34, CREAM, 'left', 900);
+  text(ctx, kit.style, 298, 128, 22, '#8fe3d8', 'left', 700);
+  paragraph(ctx, kit.passive.text, 298, 162, 470, 21, CREAM, 'left');
 
-  const bars: Array<[string, number]> = [
-    ['Power', kit.rating.power],
-    ['Speed', kit.rating.speed],
-    ['Reach', kit.rating.reach],
-    ['Ease', kit.rating.ease],
-  ];
-  bars.forEach(([name, n], i) => {
-    const x = 358 + (i % 2) * 210;
-    const y = 288 + Math.floor(i / 2) * 22;
-    text(ctx, name, x, y, 13, MUTED, 'left', 700);
-    for (let k = 0; k < 3; k++) {
-      ctx.fillStyle = k < n ? CREAM : '#5d4263';
-      ctx.fillRect(x + 56 + k * 36, y - 10, 30, 9);
-    }
-  });
-
+  text(ctx, `Mastery ${level}`, 298, 240, 22, CREAM, 'left', 900);
   const next = LEVEL_XP[level];
   const from = LEVEL_XP[level - 1];
-  text(ctx, `Mastery ${level}`, 358, 346, 15, CREAM, 'left', 900);
   meter(
     ctx,
-    452,
-    337,
-    308,
-    9,
+    430,
+    228,
+    344,
+    12,
     next ? (p.xp[kind] - from) / (next - from) : 1,
     TEAL
   );
-  const reward = MASTERY_REWARDS.find(r => r.level > level);
-  text(
-    ctx,
-    reward ? `Level ${reward.level}: ${reward.text}` : 'Fully mastered',
-    358,
-    368,
-    13,
-    MUTED,
-    'left'
+  text(ctx, 'MOVES BROUGHT', 298, 280, 20, MUTED, 'left', 900);
+
+  const chosen = p.moves[kind] ?? {};
+  const slot = (
+    id: 'heavy' | 'special',
+    box: typeof HEAVY,
+    label: string,
+    name: string,
+    needs: number
+  ) => {
+    const on = focus === id;
+    const locked = level < needs;
+    slab(ctx, box.x, box.y, box.w, box.h, on ? '#7a2f5c' : INK, on);
+    text(ctx, label, box.x + 14, box.y + 28, 20, MUTED, 'left', 700);
+    text(ctx, name, box.x + 14, box.y + 60, 23, CREAM, 'left', 900);
+    // Two moves to swap between, or a padlock until the second is earned.
+    if (locked) {
+      lockIcon(ctx, box.x + box.w - 24, box.y + 20);
+      text(
+        ctx,
+        `at ${needs}`,
+        box.x + box.w - 46,
+        box.y + 28,
+        20,
+        MUTED,
+        'right'
+      );
+    } else {
+      text(
+        ctx,
+        'SWAP',
+        box.x + box.w - 14,
+        box.y + 28,
+        20,
+        '#8fe3d8',
+        'right',
+        900
+      );
+    }
+  };
+  const other = ALTERNATES[kind];
+  slot(
+    'heavy',
+    HEAVY,
+    'Heavy',
+    chosen.heavy && level >= HEAVY_LEVEL ? other.heavy.name : HEAVY_NAMES[kind],
+    HEAVY_LEVEL
   );
-  const kept = keepsakes(kind, level)
-    .map(id => boonById(id)?.name)
-    .join(', ');
-  text(
-    ctx,
-    kept ? `Carries: ${kept}` : 'No keepsake yet',
-    358,
-    389,
-    13,
-    kept ? '#8fe3d8' : MUTED,
-    'left'
+  slot(
+    'special',
+    SPECIAL,
+    'Signature',
+    chosen.special && level >= SPECIAL_LEVEL
+      ? other.special.script.name
+      : kit.signature.name,
+    SPECIAL_LEVEL
   );
 
   KIND_IDS.forEach((id, i) => {
     const x = tileX(i);
-    const chosen = p.fighter === id;
+    const mine = p.fighter === id;
     const free = unlocked(id, p.totals);
-    slab(ctx, x, 418, 116, 100, chosen ? '#7a2f5c' : '#3b2344', focus === id);
+    slab(ctx, x, 392, 116, 122, mine ? '#7a2f5c' : '#3b2344', focus === id);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(x + 2, 420, 112, 96);
+    ctx.rect(x + 2, 394, 112, 92);
     ctx.clip();
     if (!free) ctx.globalAlpha = 0.35;
     portrait(
@@ -188,23 +188,23 @@ export function drawSelect(
       id,
       playerPalette(id, p.colours[id] ?? 0),
       x + 58,
-      499,
-      0.86,
+      478,
+      0.9,
       Math.PI * 0.35,
       time,
       false
     );
     ctx.restore();
-    if (!free) lockIcon(ctx, x + 58, 458);
+    if (!free) lockIcon(ctx, x + 58, 432);
     ctx.fillStyle = INK;
-    ctx.fillRect(x + 2, 501, 112, 15);
+    ctx.fillRect(x + 2, 486, 112, 26);
     text(
       ctx,
-      KITS[id].name.split(' ')[0].toUpperCase(),
+      KITS[id].name.split(' ')[0],
       x + 58,
-      513,
-      13,
-      chosen ? CREAM : MUTED,
+      507,
+      22,
+      mine ? CREAM : MUTED,
       'center',
       900
     );
@@ -212,16 +212,24 @@ export function drawSelect(
 
   const button = (id: string, x: number, w: number, label: string) => {
     const on = focus === id;
-    slab(ctx, x, 536, w, 42, on ? '#7a2f5c' : INK, on);
-    text(ctx, label, x + w / 2, 563, 17, CREAM, 'center', 900);
+    slab(ctx, x, 532, w, 52, on ? '#7a2f5c' : INK, on);
+    text(ctx, label, x + w / 2, 567, 24, CREAM, 'center', 900);
   };
-  button('back', 22, 130, 'BACK');
+  button('back', 22, 148, 'BACK');
   button(
     'colours',
-    168,
-    232,
-    paletteCount(level) > 1 ? `COLOURS ${colour + 1}` : 'COLOURS: MASTERY 2'
+    186,
+    208,
+    paletteCount(level) > 1 ? `COLOUR ${colour + 1}` : 'COLOUR 1'
   );
-  button('fight', 558, 220, open ? 'FIGHT' : 'LOCKED');
-  text(ctx, mode.toUpperCase(), 478, 563, 14, MUTED, 'center', 800);
+  button('fight', 518, 260, open ? 'FIGHT' : 'LOCKED');
 }
+
+const HEAVY_NAMES: Record<KindId, string> = {
+  vela: 'Cleave',
+  brugg: 'Slam',
+  sable: 'Shadowstep',
+  oryx: 'Skewer',
+  juno: 'Reel',
+  pell: 'Riser',
+};

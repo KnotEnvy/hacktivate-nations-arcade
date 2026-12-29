@@ -1,87 +1,85 @@
-// Battle Arena: the screens and the glue. Rules live in sim/, art in render/.
+// Battle Arena: the screens and the glue. Rules live in sim/, art in render/,
+// the played bout and what it leaves behind in flow/.
 
 import { BaseGame } from '@/games/shared/BaseGame';
-import { createRng, HitStop } from '@/games/shared/fx/juice';
+import { HitStop } from '@/games/shared/fx/juice';
 import type { GameManifest, GameScore } from '@/lib/types';
 import { Sound } from './audio/sound';
 import { draftBoons, type Boon } from './content/boons';
-import { KIND_IDS } from './content/fighters';
 import {
+  HEAVY_LEVEL,
   keepsakes,
   masteryLevel,
   paletteCount,
+  SPECIAL_LEVEL,
   unlocked,
 } from './content/mastery';
-import { makeEntrants } from './content/rivals';
+import { TRIALS, trialById } from './content/trials';
+import { Attract } from './flow/attract';
 import { Coach } from './flow/coach';
+import { Fight } from './flow/fight';
 import { recordBout, snapshot, summarise, type Start } from './flow/record';
+import { dropCheckpoint, keepCheckpoint, Session } from './flow/session';
 import { Controls } from './input/controls';
 import { drawHud } from './render/hud';
 import { Scene } from './render/scene';
-import { CREAM, SQUASH, sx, sy } from './render/view';
+import { CREAM } from './render/view';
+import { fromCheckpoint } from './save/checkpoint';
 import { progressSave, type Progress } from './save/progress';
 import {
   bracketHots,
   draftHots,
   drawBracket,
   drawDraft,
+  drawEnding,
   drawIntro,
   drawResults,
   drawVerdict,
-  gauntletLine,
+  endingHots,
   resultsHots,
   type Summary,
 } from './screens/between';
-import { Menu, type MenuInput } from './screens/menu';
+import { Menu, type Hot } from './screens/menu';
 import { drawSelect, selectHots, shownKind } from './screens/select';
 import { drawTitle, titleHots } from './screens/title';
-import { alive, setState } from './sim/fighter';
+import { drawTrials, trialHots } from './screens/trials';
 import {
   afterBout,
-  boutLost,
-  boutWon,
-  buildWorld,
+  GAUNTLET_LENGTH,
   newRun,
   planBout,
-  reinforce,
-  spawnRival,
   type AfterBout,
   type BoutPlan,
+  type ModeId,
   type Run,
 } from './sim/run';
 import { STEP } from './sim/tuning';
 import {
   emptyIntent,
-  type ArenaId,
   type Difficulty,
-  type Intent,
   type KindId,
   type World,
 } from './sim/types';
-import { createWorld, stepWorld } from './sim/world';
+import { stepWorld } from './sim/world';
 
 export type Screen =
   | 'title'
   | 'select'
+  | 'trials'
   | 'intro'
   | 'fight'
   | 'verdict'
   | 'draft'
   | 'bracket'
+  | 'ending'
   | 'results';
 
 const DIFFICULTIES: Difficulty[] = ['squire', 'gladiator', 'champion'];
-const ARENA_IDS: ArenaId[] = ['ring', 'brass', 'ember', 'salt', 'crown'];
-const FELL_TO = {
-  hazard: 'A trap finished you. Each one warns before it bites.',
-  ring: 'The closing ring wore you down. Stay inside it.',
-  wall: 'Thrown into the wall. Keep the sand at your back.',
-  burn: 'You burned out.',
-};
-const MODE_NAMES = {
+const MODE_NAMES: Record<ModeId, string> = {
   gauntlet: 'Gauntlet',
   tournament: 'Tournament',
   survival: 'Survival',
+  trials: 'Trials',
 };
 
 export class BattleArenaGame extends BaseGame {
@@ -100,30 +98,41 @@ export class BattleArenaGame extends BaseGame {
   private readonly sound = new Sound();
   private readonly menu = new Menu();
   private readonly hitStop = new HitStop();
+  private readonly attract = new Attract(this.scene, () => this.seed());
+  private readonly session = new Session();
 
   screen: Screen = 'title';
   progress!: Progress;
-  world!: World;
-  run: Run | null = null;
-  plan: BoutPlan | null = null;
+  fight: Fight | null = null;
   offers: Boon[] = [];
   summary: Summary | null = null;
 
   private age = 0;
   private clock = 0;
   private acc = 0;
-  private slow = 0;
-  private decided: boolean | null = null;
-  private decidedFor = 0;
   private next: AfterBout = 'lost';
+  private won = false;
   private verdictLine = '';
-  /** What ended the fighter, in words, for the fall card. */
-  private fellTo = '';
-  private folded = true;
   private start: Start | null = null;
   private coach: Coach | null = null;
-  private pending = emptyIntent();
   private contextMenu: ((e: Event) => void) | null = null;
+
+  get run(): Run | null {
+    return this.session.run;
+  }
+
+  get plan(): BoutPlan | null {
+    return this.fight?.plan ?? null;
+  }
+
+  /** The sand on screen: the bout, or the brawl behind the menus. */
+  get world(): World {
+    return this.fight?.world ?? this.attract.world;
+  }
+
+  get focus(): string {
+    return this.menu.focus;
+  }
 
   protected onInit(): void {
     this.renderBaseHud = false;
@@ -133,23 +142,29 @@ export class BattleArenaGame extends BaseGame {
     // Right click is the heavy blow, not the browser's menu.
     this.contextMenu = (e: Event) => e.preventDefault();
     this.canvas.addEventListener('contextmenu', this.contextMenu);
-    this.startAttract();
-    this.go('title', this.progress.mode);
+    this.attract.start();
+    this.go(
+      'title',
+      this.progress.checkpoint ? 'continue' : this.progress.mode
+    );
   }
 
   protected onRestart(): void {
     this.progress = progressSave.load();
-    this.run = null;
-    this.plan = null;
+    this.session.reset();
+    this.fight = null;
     this.summary = null;
     this.coach = null;
-    this.folded = true;
+    this.offers = [];
     this.extendedGameData = null;
     this.controls.reset();
     this.hitStop.reset();
-    this.startAttract();
+    this.attract.start();
     // One press from the results to the next run.
-    this.go('select', 'fight');
+    const p = this.progress;
+    if (p.checkpoint) this.go('title', 'continue');
+    else if (p.mode === 'trials') this.go('trials');
+    else this.go('select', 'fight');
   }
 
   protected onDestroy(): void {
@@ -166,109 +181,110 @@ export class BattleArenaGame extends BaseGame {
     this.menu.focus = focus;
   }
 
-  // ------------------------------------------------------------ worlds ----
-
   private seed(): number {
     return Math.floor(Math.random() * 1e9);
   }
 
-  /** A brawl to watch behind the menus. */
-  private startAttract(): void {
-    const seed = this.seed();
-    const rng = createRng(seed);
-    this.world = createWorld({
-      arena: ARENA_IDS[Math.floor(rng() * ARENA_IDS.length)],
-      difficulty: 'gladiator',
-      seed,
-      ringDelay: 24,
-    });
-    const entrants = makeEntrants(6, KIND_IDS, rng);
-    entrants.forEach((entrant, i) => {
-      const a = (i / entrants.length) * Math.PI * 2;
-      spawnRival(
-        this.world,
-        { entrant, hpScale: 0.8 },
-        Math.cos(a) * 190,
-        Math.sin(a) * 190
-      );
-    });
-    this.scene.reset();
-    this.acc = 0;
-  }
-
-  private watchAttract(dt: number): void {
-    this.acc += dt;
-    while (this.acc >= STEP) {
-      this.acc -= STEP;
-      stepWorld(this.world, emptyIntent(), STEP);
-      for (const e of this.world.events) this.scene.react(e, this.world);
-      this.world.events.length = 0;
-    }
-    this.scene.update(dt, this.world);
-    const standing = this.world.fighters.filter(alive).length;
-    if (standing <= 1 || this.world.time > 50) this.startAttract();
-  }
+  // --------------------------------------------------------------- runs ----
 
   startRun(kind: KindId = this.progress.fighter): void {
-    const level = masteryLevel(this.progress.xp[kind]);
-    this.run = newRun(
-      this.progress.mode,
+    const p = this.progress;
+    const mode = p.mode === 'trials' ? 'gauntlet' : p.mode;
+    const level = masteryLevel(p.xp[kind]);
+    const run = newRun(
+      mode,
       kind,
-      this.progress.difficulty,
+      p.difficulty,
       this.seed(),
       keepsakes(kind, level)
     );
-    this.start = snapshot(this.progress, kind);
-    this.score = 0;
-    this.pickups = 0;
-    this.coach = this.progress.taught ? null : new Coach();
+    const chosen = p.moves[kind] ?? {};
+    run.alt = {
+      heavy: !!chosen.heavy && level >= HEAVY_LEVEL,
+      special: !!chosen.special && level >= SPECIAL_LEVEL,
+    };
+    dropCheckpoint(p, mode);
+    progressSave.store(p);
+    this.enter(run, false);
+    if (mode === 'tournament') {
+      this.fight = null;
+      this.go('bracket', 'go');
+    } else this.startBout();
+  }
+
+  startTrial(id: string): void {
+    const trial = trialById(id);
+    if (!trial) return;
+    const p = this.progress;
+    const run = newRun('trials', trial.fighter, p.difficulty, this.seed());
+    run.trial = id;
+    this.enter(run, false);
+    this.startBout();
+  }
+
+  /** Picks a saved gauntlet or survival run up where it was set down. */
+  resumeRun(): void {
+    const cp = this.progress.checkpoint;
+    if (!cp) return;
+    const run = fromCheckpoint(cp, this.seed());
+    this.enter(run, true);
+    if (cp.drafting) {
+      this.fight = null;
+      this.offerBoons();
+    } else this.startBout();
+  }
+
+  private enter(run: Run, resumed: boolean): void {
+    const p = this.progress;
+    this.session.begin(run, resumed);
+    this.start = snapshot(p, run.kind);
+    this.summary = null;
+    this.coach = p.taught || run.mode === 'trials' ? null : new Coach();
     this.scene.colours = Math.min(
-      this.progress.colours[kind] ?? 0,
-      paletteCount(level) - 1
+      p.colours[run.kind] ?? 0,
+      paletteCount(masteryLevel(p.xp[run.kind])) - 1
     );
-    if (this.run.mode === 'tournament') this.go('bracket', 'go');
-    else this.startBout();
+    this.sync();
   }
 
   private startBout(): void {
     const run = this.run!;
+    const p = this.progress;
     const plan = planBout(run);
-    const gentle = !!this.coach && run.boutsWon === 0;
-    if (gentle) {
-      // A patient, readable opponent while the controls are new.
-      for (const r of plan.rivals) r.entrant.persona = 'bully';
+    if (run.trial) {
+      plan.call = trialById(run.trial)!.tip[this.controls.touch ? 1 : 0];
     }
-    this.plan = plan;
-    this.world = buildWorld(run, plan, {
+    this.fight = new Fight(run, plan, {
       seed: this.seed(),
-      lockOn: this.progress.lockOn,
-      damageAssist: this.progress.damageAssist,
+      lockOn: p.lockOn,
+      damageAssist: p.damageAssist,
+      softness: run.difficulty === 'squire' ? p.mercy * 0.12 : 0,
+      gentle: !!this.coach && run.boutsWon === 0,
     });
-    if (gentle) {
-      for (const f of this.world.fighters) {
-        if (!f.ai) continue;
-        f.ai.tokenRest = 3.5;
-        f.windup = Math.max(f.windup, 1.8);
-        f.power *= 0.7;
-      }
-    }
+    this.session.live = this.fight.world.tally;
     this.scene.reset();
     this.hitStop.reset();
-    this.acc = 0;
-    this.slow = 0;
-    this.decided = null;
-    this.fellTo = '';
-    this.folded = false;
-    this.pending = emptyIntent();
     this.sound.play('horn', 0.55);
     this.go('intro');
   }
 
-  // ------------------------------------------------------------ update ----
+  private offerBoons(): void {
+    const run = this.run!;
+    this.offers = draftBoons(run.boons, run.rng);
+    this.go('draft', this.offers[1]?.id);
+  }
 
-  private menuInput(): MenuInput {
+  private sync(): void {
+    this.score = this.session.score;
+    this.pickups = this.session.pickups;
+  }
+
+  // ------------------------------------------------------------- update ----
+
+  private choose(hots: Hot[]): string | null {
     const c = this.controls;
-    return {
+    const before = this.menu.focus;
+    const choice = this.menu.update(hots, {
       left: c.pressed('left'),
       right: c.pressed('right'),
       up: c.pressed('up'),
@@ -277,15 +293,14 @@ export class BattleArenaGame extends BaseGame {
       pointer: c.pointer,
       moved: c.pointerMoved,
       clicked: c.clicked,
-    };
-  }
-
-  private choose(input: MenuInput, hots: ReturnType<typeof titleHots>) {
-    const before = this.menu.focus;
-    const choice = this.menu.update(hots, input);
+    });
     if (choice) this.sound.play('choose', 0.7);
     else if (before && before !== this.menu.focus) this.sound.play('move', 0.5);
     return choice;
+  }
+
+  private get skip(): boolean {
+    return this.controls.pressed('confirm') || this.controls.clicked;
   }
 
   protected onUpdate(dt: number): void {
@@ -299,13 +314,19 @@ export class BattleArenaGame extends BaseGame {
       case 'select':
         this.updateSelect(dt);
         break;
-      case 'intro': {
-        this.scene.update(dt, this.world);
-        const pressed =
-          this.controls.pressed('confirm') || this.controls.clicked;
-        if ((this.age > 0.4 && pressed) || this.age > 4.5) this.go('fight');
+      case 'trials':
+        this.updateTrials(dt);
         break;
-      }
+      case 'intro':
+        this.scene.update(dt, this.world);
+        // A scene with words in it waits longer for a slow reader.
+        if (
+          (this.age > 0.4 && this.skip) ||
+          this.age > (this.plan!.scene ? 10 : 4.5)
+        ) {
+          this.go('fight');
+        }
+        break;
       case 'fight':
         this.updateFight(dt);
         break;
@@ -316,43 +337,45 @@ export class BattleArenaGame extends BaseGame {
         this.updateDraft();
         break;
       case 'bracket':
-        if (this.age > 0.35 && this.choose(this.menuInput(), bracketHots())) {
-          this.startBout();
+        if (this.age > 0.35 && this.choose(bracketHots())) this.startBout();
+        break;
+      case 'ending':
+        if (this.age > 1.5 && this.choose(endingHots())) {
+          this.go('results', 'done');
         }
         break;
       case 'results':
-        if (this.age > 0.9 && this.choose(this.menuInput(), resultsHots())) {
-          this.finish();
-        }
+        this.updateResults();
         break;
     }
   }
 
   private updateTitle(dt: number): void {
-    this.watchAttract(dt);
-    const choice = this.choose(this.menuInput(), titleHots());
-    if (!choice) return;
+    this.attract.update(dt);
     const p = this.progress;
+    const choice = this.choose(titleHots(p));
+    if (!choice) return;
+    if (choice === 'continue') return this.resumeRun();
     if (choice === 'difficulty') {
       const i = DIFFICULTIES.indexOf(p.difficulty);
       p.difficulty = DIFFICULTIES[(i + 1) % DIFFICULTIES.length];
     } else if (choice === 'lockOn') p.lockOn = !p.lockOn;
     else if (choice === 'damageAssist') p.damageAssist = !p.damageAssist;
     else {
-      p.mode = choice as Progress['mode'];
-      this.go('select', p.fighter);
+      p.mode = choice as ModeId;
+      if (p.mode === 'trials') {
+        const fresh = TRIALS.find(t => !p.trials.includes(t.id));
+        this.go('trials', (fresh ?? TRIALS[0]).id);
+      } else this.go('select', p.fighter);
     }
     progressSave.store(p);
   }
 
   private updateSelect(dt: number): void {
-    this.watchAttract(dt);
+    this.attract.update(dt);
     const p = this.progress;
-    if (this.controls.pressed('back')) {
-      this.go('title', p.mode);
-      return;
-    }
-    const choice = this.choose(this.menuInput(), selectHots());
+    if (this.controls.pressed('back')) return this.go('title', p.mode);
+    const choice = this.choose(selectHots());
     if (!choice) return;
     if (choice === 'back') this.go('title', p.mode);
     else if (choice === 'colours') {
@@ -360,11 +383,15 @@ export class BattleArenaGame extends BaseGame {
       const count = paletteCount(masteryLevel(p.xp[kind]));
       p.colours[kind] = ((p.colours[kind] ?? 0) + 1) % count;
       progressSave.store(p);
-    } else if (choice === 'fight') {
-      if (unlocked(p.fighter, p.totals)) {
+    } else if (choice === 'heavy' || choice === 'special') {
+      const need = choice === 'heavy' ? HEAVY_LEVEL : SPECIAL_LEVEL;
+      if (masteryLevel(p.xp[p.fighter]) >= need) {
+        const chosen = p.moves[p.fighter] ?? {};
+        p.moves[p.fighter] = { ...chosen, [choice]: !chosen[choice] };
         progressSave.store(p);
-        this.startRun();
       }
+    } else if (choice === 'fight') {
+      if (unlocked(p.fighter, p.totals)) this.startRun();
     } else if (unlocked(choice as KindId, p.totals)) {
       p.fighter = choice as KindId;
       this.menu.focus = 'fight';
@@ -372,139 +399,63 @@ export class BattleArenaGame extends BaseGame {
     }
   }
 
-  private cycleLock(): void {
-    const me = this.world.fighters.find(f => f.isPlayer);
-    if (!me) return;
-    const near = this.world.fighters
-      .filter(f => !f.isPlayer && alive(f))
-      .sort(
-        (a, b) =>
-          Math.hypot(a.x - me.x, a.y - me.y) -
-          Math.hypot(b.x - me.x, b.y - me.y)
-      );
-    const i = near.findIndex(f => f.id === this.world.lockedId);
-    this.world.lockedId = near[i + 1]?.id ?? 0;
-  }
-
-  /** Presses are latched so that none is lost while the action is frozen. */
-  private readFight(): Intent {
-    const c = this.controls;
-    const p = this.pending;
-    const mouse = !c.touch;
-    p.attack ||= c.pressed('attack') || (mouse && c.clicked);
-    p.heavy ||= c.pressed('heavy') || (mouse && c.rightClicked);
-    p.dodge ||= c.pressed('dodge');
-    p.parry ||= c.pressed('parry');
-    p.sig ||= c.pressed('sig');
-    const axis = c.axis();
-    p.mx = axis.x;
-    p.my = axis.y;
-    p.heavyHeld = c.held('heavy') || (mouse && c.rightHeld);
-    p.aim = null;
-    const me = this.world.fighters.find(f => f.isPlayer);
-    if (me && c.aiming) {
-      const at = c.pointer;
-      const view = this.scene.camera;
-      p.aim = Math.atan2(
-        (view.viewY(at.y) - (sy(me.y) - 24)) / SQUASH,
-        view.viewX(at.x) - sx(me.x)
-      );
-    }
-    return p;
+  private updateTrials(dt: number): void {
+    this.attract.update(dt);
+    if (this.controls.pressed('back')) return this.go('title', 'trials');
+    const choice = this.choose(trialHots());
+    if (!choice) return;
+    if (choice === 'back') this.go('title', 'trials');
+    else this.startTrial(choice);
   }
 
   private updateFight(dt: number): void {
-    const w = this.world;
-    const run = this.run!;
-    const intent = this.readFight();
-    if (this.controls.pressed('lock')) this.cycleLock();
-    let real = this.hitStop.filter(dt);
-    if (this.slow > 0) {
-      this.slow -= dt;
-      real *= 0.3;
-    }
-    this.acc += real;
-    while (this.acc >= STEP) {
-      this.acc -= STEP;
-      this.coach?.watch(intent);
-      stepWorld(w, intent, STEP);
-      intent.attack = intent.heavy = intent.dodge = false;
-      intent.parry = intent.sig = false;
-      for (const e of w.events) {
-        this.scene.react(e, w);
-        this.sound.react(e, w);
-        this.coach?.see(e);
-        if (e.t === 'ko' && e.player) {
-          const by = w.fighters.find(f => f.id === e.by);
-          this.fellTo =
-            e.cause === 'blow'
-              ? by
-                ? `${by.name} landed the last blow`
-                : ''
-              : FELL_TO[e.cause];
-        }
-        if (e.t === 'parry' && e.player) this.hitStop.trigger(0.09);
-        if (e.t === 'ko' && (e.byPlayer || e.player)) {
-          this.hitStop.trigger(0.11);
-        }
-        if (e.t === 'hit' && e.player && e.heavy) this.hitStop.trigger(0.05);
-      }
-      w.events.length = 0;
-      if (run.mode === 'survival' && this.decided === null) {
-        const fresh = reinforce(w, this.plan!);
-        if (fresh) this.scene.fx.dust(sx(fresh.x), sy(fresh.y), 14, 2);
-      }
-      if (
-        w.lockedId &&
-        !w.fighters.some(f => f.id === w.lockedId && alive(f))
-      ) {
-        w.lockedId = 0;
-      }
-    }
-    this.scene.update(this.slow > 0 ? dt * 0.4 : dt, w);
-    this.sound.drums(w.favour, false);
-    this.score = run.score + w.tally.score;
-
-    if (this.decided === null) {
-      if (boutLost(w)) this.decide(false);
-      else if (boutWon(w, this.plan!)) this.decide(true);
-    } else {
-      this.decidedFor += dt;
-      if (this.decidedFor > 1.1) this.finishBout(this.decided);
-    }
-  }
-
-  private decide(won: boolean): void {
-    this.decided = won;
-    this.decidedFor = 0;
-    this.slow = 0.8;
+    const fight = this.fight!;
+    fight.read(this.controls, this.scene);
+    if (this.controls.pressed('lock')) fight.cycleLock();
+    const result = fight.update(dt, {
+      scene: this.scene,
+      sound: this.sound,
+      hitStop: this.hitStop,
+      coach: this.coach,
+    });
+    this.sync();
+    if (result !== null) this.finishBout(result);
   }
 
   private finishBout(won: boolean): void {
     const run = this.run!;
-    const w = this.world;
-    const plan = this.plan!;
-    this.next = afterBout(run, w, plan, won);
-    this.folded = true;
-    this.score = run.score;
-    this.pickups = run.champions;
-    recordBout(this.progress, run, w.tally, won, !!plan.champion);
-    this.progress.taught = true;
+    const p = this.progress;
+    const fight = this.fight!;
+    const { world, plan } = fight;
+    this.won = won;
+    this.next = afterBout(run, world, plan, won);
+    this.session.live = null;
+    recordBout(p, run, world.tally, won, !!plan.champion);
+    if (run.mode !== 'trials') p.taught = true;
     this.coach = null;
-    progressSave.store(this.progress);
+    if (run.over) dropCheckpoint(p, run.mode);
+    else if (this.next === 'draft') keepCheckpoint(p, run, true);
+    progressSave.store(p);
+    this.sync();
 
-    for (const f of w.fighters) {
-      if (alive(f) && f.isPlayer === won) setState(f, 'victory');
-    }
+    fight.celebrate(won);
     this.sound.play(won ? 'horn' : 'fall', 0.75);
     this.sound.play('crowd', won ? 0.9 : 0.4);
     if (won) this.scene.overlay.confetti(400, 120, 70, ['#fff4d8', '#e2649f']);
-    this.verdictLine = won
-      ? run.mode === 'gauntlet' && !run.over
-        ? gauntletLine(run.round)
-        : `${w.tally.kos} felled by your hand`
-      : this.fellTo || 'The sand keeps what it takes';
+    this.verdictLine = this.verdictFor(won);
     this.go('verdict');
+  }
+
+  private verdictFor(won: boolean): string {
+    const run = this.run!;
+    const fight = this.fight!;
+    if (!won) return fight.fellTo || 'The sand keeps what it takes';
+    if (run.mode === 'trials') return 'Lesson learned';
+    if (run.mode === 'gauntlet' && !run.over) {
+      return `${run.round} of ${GAUNTLET_LENGTH} behind you`;
+    }
+    if (run.mode === 'survival') return `Wave ${run.round} broken`;
+    return `${fight.world.tally.kos} felled by your hand`;
   }
 
   private updateVerdict(dt: number): void {
@@ -515,69 +466,55 @@ export class BattleArenaGame extends BaseGame {
       this.world.events.length = 0;
     }
     this.scene.update(dt, this.world);
-    const skip =
-      this.age > 0.7 &&
-      (this.controls.pressed('confirm') || this.controls.clicked);
-    if (!skip && this.age < 2.6) return;
+    if (this.age < 2.6 && !(this.age > 0.7 && this.skip)) return;
     const run = this.run!;
-    if (this.next === 'draft') {
-      this.offers = draftBoons(run.boons, run.rng);
-      this.go('draft', this.offers[1]?.id);
-    } else if (this.next === 'rematch') {
-      this.startBout();
-    } else {
-      this.summary = summarise(this.progress, run, this.start!);
-      this.endGameOutcome = run.victory ? 'completed' : 'died';
-      this.go('results', 'done');
-    }
+    if (this.next === 'draft') return this.offerBoons();
+    if (this.next === 'rematch') return this.startBout();
+    this.summary = summarise(
+      this.progress,
+      run,
+      this.start!,
+      this.fight!.world.time
+    );
+    this.endGameOutcome = run.victory ? 'completed' : 'died';
+    if (run.mode === 'gauntlet' && run.victory) this.go('ending', 'on');
+    else if (run.trial) this.go('results', run.victory ? 'next' : 'retry');
+    else this.go('results', 'done');
   }
 
   private updateDraft(): void {
-    if (this.age < 0.45) return;
+    // Long enough that the last swing of a fight cannot pick a card.
+    if (this.age < 0.75) return;
     const run = this.run!;
     const choice = this.offers.length
-      ? this.choose(this.menuInput(), draftHots(this.offers))
+      ? this.choose(draftHots(this.offers))
       : 'none';
     if (!choice) return;
     if (choice !== 'none') run.boons.push(choice);
+    keepCheckpoint(this.progress, run, false);
+    progressSave.store(this.progress);
     if (run.mode === 'tournament') this.go('bracket', 'go');
     else this.startBout();
   }
 
-  private finish(): void {
-    this.endGame();
-  }
-
-  // ------------------------------------------------------------ report ----
-
-  private metrics(): Record<string, number> {
-    const run = this.run;
-    if (!run) return {};
-    const live = this.folded ? null : this.world.tally;
-    const kos = run.kos + (live?.kos ?? 0);
-    return {
-      arenaBoutsWon: run.boutsWon,
-      arenaKos: kos,
-      arenaParries: run.parries + (live?.parries ?? 0),
-      arenaPeakFavour: Math.round(
-        Math.max(run.peakFavour, live?.peakFavour ?? 0)
-      ),
-      arenaChampions: run.champions,
-      arenaBiggestMelee: run.biggestMelee,
-      arenaFlawless: run.flawless,
-      arenaGauntletClears: run.mode === 'gauntlet' && run.victory ? 1 : 0,
-      arenaTournamentWins: run.mode === 'tournament' && run.victory ? 1 : 0,
-      arenaSurvivalKos: run.mode === 'survival' ? kos : 0,
-      arenaFightersWon: this.progress.wonWith.length,
-    };
+  private updateResults(): void {
+    if (this.age < 0.9) return;
+    const choice = this.choose(resultsHots(this.summary!));
+    if (!choice) return;
+    const trial = this.run!.trial;
+    if (trial && choice === 'retry') this.startTrial(trial);
+    else if (trial && choice === 'next') {
+      const i = TRIALS.findIndex(t => t.id === trial);
+      this.startTrial(TRIALS[(i + 1) % TRIALS.length].id);
+    } else this.endGame();
   }
 
   getScore(): GameScore {
-    this.extendedGameData = this.run ? this.metrics() : null;
+    this.extendedGameData = this.session.metrics(this.progress);
     return super.getScore();
   }
 
-  // ------------------------------------------------------------ render ----
+  // ------------------------------------------------------------- render ----
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     this.scene.draw(ctx, this.world);
@@ -595,6 +532,9 @@ export class BattleArenaGame extends BaseGame {
           MODE_NAMES[this.progress.mode]
         );
         break;
+      case 'trials':
+        drawTrials(ctx, this.progress, focus, this.clock);
+        break;
       case 'intro':
         drawIntro(ctx, this.plan!, this.age, this.clock);
         break;
@@ -604,13 +544,23 @@ export class BattleArenaGame extends BaseGame {
         break;
       case 'verdict':
         this.hud(ctx);
-        drawVerdict(ctx, !!this.decided, this.age, this.verdictLine);
+        drawVerdict(ctx, this.won, this.age, this.verdictLine);
         break;
       case 'draft':
         drawDraft(ctx, this.run!, this.offers, focus, this.age);
         break;
       case 'bracket':
         drawBracket(ctx, this.run!, focus, this.scene.colours);
+        break;
+      case 'ending':
+        drawEnding(
+          ctx,
+          this.run!.kind,
+          this.scene.colours,
+          this.age,
+          this.clock,
+          focus
+        );
         break;
       case 'results':
         drawResults(ctx, this.summary!, focus, this.age);
@@ -627,14 +577,18 @@ export class BattleArenaGame extends BaseGame {
 
   private hud(ctx: CanvasRenderingContext2D): void {
     const run = this.run!;
-    drawHud(ctx, this.world, {
-      title: this.plan!.title,
-      subtitle: this.plan!.subtitle,
-      score: this.score,
+    const { plan, director, world } = this.fight!;
+    drawHud(ctx, world, {
+      title: plan.title,
+      score: this.session.runScore,
       boons: run.boons,
       touch: this.controls.touch,
       time: this.clock,
-      reserve: this.plan!.reserve.length,
+      waiting:
+        plan.reserve.length +
+        plan.waves.reduce((n, wave) => n + wave.rivals.length, 0),
+      director,
+      coaching: !!this.coach && !this.coach.complete,
     });
   }
 }

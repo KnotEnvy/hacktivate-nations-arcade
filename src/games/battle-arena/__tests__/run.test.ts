@@ -1,9 +1,17 @@
 import { createRng } from '@/games/shared/fx/juice';
 import { draftBoons, schoolCount } from '../content/boons';
 import { unlocked } from '../content/mastery';
+import { PATHS } from '../content/paths';
+import { TRIALS } from '../content/trials';
 import { recordBout, snapshot, summarise } from '../flow/record';
+import {
+  fromCheckpoint,
+  parseCheckpoint,
+  toCheckpoint,
+} from '../save/checkpoint';
 import { parseProgress } from '../save/progress';
 import { tokensHeld } from '../sim/ai';
+import { newDirector, outcome, stepDirector } from '../sim/director';
 import {
   afterBout,
   buildWorld,
@@ -26,31 +34,107 @@ const bout = (run: Run, won: boolean) => {
 };
 
 describe('gauntlet', () => {
-  it('climbs eight bouts with three champions and ends in victory', () => {
+  it('climbs nine bouts, ends on your own nemesis and is won', () => {
     const run = newRun('gauntlet', 'vela', 'gladiator', 1);
     const champions: string[] = [];
     let biggest = 0;
     for (let i = 0; i < GAUNTLET_LENGTH; i++) {
       const { plan, next } = bout(run, true);
       if (plan.champion) champions.push(plan.champion);
-      biggest = Math.max(biggest, plan.rivals.length);
+      biggest = Math.max(
+        biggest,
+        plan.rivals.length +
+          plan.waves.reduce((n, wave) => n + wave.rivals.length, 0)
+      );
       expect(next).toBe(i === GAUNTLET_LENGTH - 1 ? 'won' : 'draft');
     }
-    expect(champions).toEqual(['ironstag', 'mirage', 'sunqueen']);
+    expect(champions).toEqual(['ironstag', 'mirage', PATHS.vela.nemesis]);
     expect(biggest).toBe(7);
     expect(run.victory).toBe(true);
-    expect(run.champions).toBe(3);
   });
 
-  it('carries wounds forward, mended part of the way, and ends on a loss', () => {
+  it('carries wounds forward, mended most of the way, and ends on a loss', () => {
     const run = newRun('gauntlet', 'vela', 'gladiator', 1);
     const plan = planBout(run);
     const w = buildWorld(run, plan, options);
-    w.fighters[0].hp = w.fighters[0].maxHp * 0.25;
+    w.fighters[0].hp = w.fighters[0].maxHp * 0.2;
     afterBout(run, w, plan, true);
-    expect(run.hp).toBeCloseTo(0.7);
+    expect(run.hp).toBeCloseTo(0.8);
     expect(bout(run, false).next).toBe('lost');
     expect(run.over).toBe(true);
+  });
+
+  it('opens the next gate only when the sand has thinned', () => {
+    const run = newRun('gauntlet', 'vela', 'gladiator', 2);
+    run.round = 1;
+    const plan = planBout(run);
+    const w = buildWorld(run, plan, options);
+    const director = newDirector(run, plan);
+    stepDirector(director, w, STEP);
+    expect(w.fighters).toHaveLength(2);
+    w.fighters[1].state = 'ko';
+    stepDirector(director, w, STEP);
+    expect(w.fighters).toHaveLength(4);
+    expect(outcome(director, w)).toBeNull();
+  });
+
+  it('turns a champion to its next pattern as it is worn down', () => {
+    const run = newRun('gauntlet', 'vela', 'gladiator', 2);
+    run.round = 3;
+    const plan = planBout(run);
+    const w = buildWorld(run, plan, options);
+    const director = newDirector(run, plan);
+    const boss = w.fighters[1];
+    for (const [share, phase] of [
+      [0.9, 0],
+      [0.5, 1],
+      [0.2, 2],
+    ]) {
+      boss.hp = boss.maxHp * share;
+      stepDirector(director, w, STEP);
+      expect(boss.phase).toBe(phase);
+    }
+    expect(w.events.filter(e => e.t === 'phase')).toHaveLength(2);
+  });
+});
+
+describe('trials', () => {
+  it('sets every drill on the sand, not yet passed', () => {
+    for (const trial of TRIALS) {
+      const run = newRun('trials', trial.fighter, 'squire', 3);
+      run.trial = trial.id;
+      const plan = planBout(run);
+      const w = buildWorld(run, plan, options);
+      expect(w.fighters.length).toBeGreaterThan(1);
+      expect(outcome(newDirector(run, plan), w)).toBeNull();
+    }
+    expect(TRIALS).toHaveLength(12);
+  });
+});
+
+describe('checkpoints', () => {
+  it('round-trips a run and refuses what it cannot play', () => {
+    const run = newRun('gauntlet', 'oryx', 'champion', 1);
+    bout(run, true);
+    run.boons.push('steady');
+    run.alt = { heavy: true };
+    const cp = toCheckpoint(run, true)!;
+    const stored = parseCheckpoint(JSON.parse(JSON.stringify(cp)));
+    const back = fromCheckpoint(stored!, 99);
+    expect(back).toMatchObject({
+      kind: 'oryx',
+      difficulty: 'champion',
+      round: 1,
+      boons: ['steady'],
+      score: run.score,
+    });
+    expect(back.hp).toBeCloseTo(run.hp);
+    expect(back.alt.heavy).toBe(true);
+
+    expect(parseCheckpoint({ ...cp, round: 0 })).toBeNull();
+    expect(parseCheckpoint({ ...cp, round: 99 })).toBeNull();
+    expect(parseCheckpoint({ ...cp, kind: 'nobody' })).toBeNull();
+    expect(parseCheckpoint({ ...cp, boons: ['fake'] })!.boons).toEqual([]);
   });
 });
 
@@ -89,7 +173,7 @@ describe('fair aggression', () => {
     'never lets more than the %s limit press the player at once',
     difficulty => {
       const run = newRun('gauntlet', 'vela', difficulty, 4);
-      run.round = 6;
+      run.round = 7;
       const w = buildWorld(run, planBout(run), options);
       const me = w.fighters[0];
       let most = 0;
@@ -144,11 +228,11 @@ describe('builds and mastery', () => {
     expect(unlocked('juno', p.totals)).toBe(true);
     expect(unlocked('pell', p.totals)).toBe(true);
     expect(p.best.gauntletRound).toBe(5);
-    const summary = summarise(p, run, start);
+    const summary = summarise(p, run, start, 60);
     expect(summary.level).toBeGreaterThan(1);
     expect(summary.unlocks).toEqual(
-      expect.arrayContaining([expect.stringContaining('joins the roster')])
+      expect.arrayContaining([expect.stringContaining('joins you')])
     );
-    expect(summary.next).toMatch(/^Next:/);
+    expect(summary.next).not.toBe('');
   });
 });

@@ -29,6 +29,9 @@ export interface WorldSpec {
   hazards?: boolean;
 }
 
+/** How much a step up or down the screen counts towards body room. */
+const DEPTH = 0.68;
+
 export function createWorld(spec: WorldSpec): World {
   return {
     arena: spec.arena,
@@ -40,6 +43,9 @@ export function createWorld(spec: WorldSpec): World {
     fighters: [],
     hazards: spec.hazards === false ? [] : arenaHazards(spec.arena),
     gifts: [],
+    demand: null,
+    relic: null,
+    softness: 0,
     events: [],
     rng: createRng(spec.seed),
     favour: 20,
@@ -152,10 +158,25 @@ function moveBodies(w: World, dt: number): void {
         }
         continue;
       }
+      // Bodies are taken as wider than deep: the sand is seen at a slant, so
+      // two standing one behind the other need the extra room to be read.
       let dx = b.x - a.x;
-      let dy = b.y - a.y;
+      let dy = (b.y - a.y) * DEPTH;
       let d = Math.hypot(dx, dy);
-      const min = a.radius + b.radius;
+      const min = (a.radius + b.radius) * (a.isPlayer || b.isPlayer ? 1.12 : 1);
+      // Idle rivals keep their elbows out, so a crowd never stacks up.
+      const room = min * 1.9;
+      if (d >= min && d < room && !a.isPlayer && !b.isPlayer) {
+        const loose = a.state === 'free' && b.state === 'free';
+        if (loose) {
+          const give = ((room - d) / Math.max(1, d)) * Math.min(1, dt * 2.5);
+          a.x -= dx * give;
+          a.y -= (dy * give) / DEPTH;
+          b.x += dx * give;
+          b.y += (dy * give) / DEPTH;
+        }
+        continue;
+      }
       if (d >= min) continue;
       if (d < 0.01) {
         dx = 1;
@@ -164,7 +185,7 @@ function moveBodies(w: World, dt: number): void {
       }
       const overlap = min - d;
       const nx = dx / d;
-      const ny = dy / d;
+      const ny = dy / d / DEPTH;
       const wa = b.scale / (a.scale + b.scale);
       a.x -= nx * overlap * wa;
       a.y -= ny * overlap * wa;

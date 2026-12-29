@@ -62,6 +62,7 @@ export const definition: GameDefinition = {
       arenaTournamentWins: 1,
       arenaSurvivalKos: 8000,
       arenaFightersWon: 6,
+      arenaTrials: 12,
     },
   },
   achievements: [
@@ -164,6 +165,26 @@ export const definition: GameDefinition = {
       'arenaFlawless',
       1,
       150
+    ),
+    goal(
+      'first-lesson',
+      'First Lesson',
+      'Pass a trial',
+      '📜',
+      'gameplay',
+      'arenaTrials',
+      1,
+      50
+    ),
+    goal(
+      'drillmaster',
+      'Drillmaster',
+      'Pass all twelve trials',
+      '🎓',
+      'skill',
+      'arenaTrials',
+      12,
+      300
     ),
   ],
   save: true,

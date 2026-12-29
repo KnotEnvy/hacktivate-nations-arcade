@@ -2,7 +2,7 @@
 // painted back to front. The same routine makes silhouettes (the player's
 // halo, dodge ghosts) by painting every part in one colour, a little fatter.
 
-import type { BossId, KindId } from '../sim/types';
+import type { Crest, KindId } from '../sim/types';
 import type { Stance } from './animate';
 import type { Palette } from './palettes';
 import { CHEST, FL, FR, HEAD, HIP, HL, HR, WL, WR, type Pose } from './pose';
@@ -21,7 +21,7 @@ export interface Figure {
   /** Trailing scarf or cape points in screen space, if the fighter has one. */
   trail: Float32Array | null;
   /** A champion's own headpiece. */
-  crest?: BossId | null;
+  crest?: Crest | null;
 }
 
 let ctx: CanvasRenderingContext2D;
@@ -475,9 +475,9 @@ function head(p: Pose, lying: boolean): void {
   const f = p[HEAD];
   const r = p[HEAD + 1];
   const z = p[HEAD + 2];
-  if (crest === 'sunqueen') halo(f, r, z);
-  else if (crest === 'ironstag') antlers(f, r, z);
-  else if (crest === 'mirage') shards(f, r, z);
+  if (crest === 'halo') halo(f, r, z);
+  else if (crest === 'antlers') antlers(f, r, z);
+  else if (crest === 'shards') shards(f, r, z);
   at(f, r, z);
   const x = px;
   const y = py;
@@ -574,7 +574,7 @@ function head(p: Pose, lying: boolean): void {
     const ay = py;
     at(f + 7, r + 7, z + 3.5);
     limb(ax, ay, px, py, 3, palette.cloth);
-  } else if (crest === 'sunqueen') {
+  } else if (crest === 'halo') {
     eyes();
     at(f - 4, r, z + 7);
     disc(px, py, 7.5, palette.hair);

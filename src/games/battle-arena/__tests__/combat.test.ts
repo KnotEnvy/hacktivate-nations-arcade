@@ -1,5 +1,6 @@
 import { duel } from '../testing/duel';
 import { KITS } from '../content/fighters';
+import { startGuard } from '../sim/fighter';
 import { STEP } from '../sim/tuning';
 
 describe('the attack string', () => {
@@ -24,18 +25,53 @@ describe('the attack string', () => {
     expect(d.foe.x).toBeGreaterThan(90);
   });
 
-  it('lets a dodge cut a light short but not the start of a heavy', () => {
-    const light = duel('vela', 'vela', 300);
-    light.step({ attack: true });
-    light.step({}, 11);
-    light.step({ dodge: true });
-    expect(light.me.state).toBe('dodge');
+  it('lets a dodge cut a landed light short, but not a whiff or a heavy', () => {
+    // The same press, the same number of frames in: only the landed one goes.
+    const press = (gap: number) => {
+      const d = duel('vela', 'vela', gap);
+      d.step({ attack: true });
+      d.step({}, 11);
+      d.step({ dodge: true });
+      d.step({}, 4);
+      return d.me.state;
+    };
+    expect(press(46)).toBe('dodge');
+    expect(press(300)).toBe('attack');
 
     const heavy = duel('vela', 'vela', 300);
     heavy.step({ heavy: true });
     heavy.step({}, 11);
     heavy.step({ dodge: true });
     expect(heavy.me.state).toBe('attack');
+  });
+});
+
+describe('what stops a masher', () => {
+  it('a guard turns lights away and folds to a heavy', () => {
+    const d = duel();
+    startGuard(d.foe, Math.PI, 3);
+    d.step({ attack: true });
+    d.until(() => d.count('block') > 0);
+    // A scratch gets through, and the swinger is thrown off balance.
+    expect(d.foe.maxHp - d.foe.hp).toBeLessThan(2);
+    expect(d.me.state).toBe('hurt');
+
+    d.step({}, 40);
+    d.foe.x = d.me.x + 46;
+    startGuard(d.foe, Math.PI, 3);
+    d.step({ heavy: true });
+    d.until(() => d.count('break') > 0);
+    expect(d.foe.state).toBe('stagger');
+  });
+
+  it('a whiffed blow takes longer to get back from', () => {
+    const hit = duel();
+    const miss = duel('vela', 'vela', 300);
+    const free = (d: ReturnType<typeof duel>) => {
+      d.step({ attack: true });
+      return d.until(() => d.me.state === 'free');
+    };
+    expect(free(miss)).toBeGreaterThan(free(hit));
   });
 });
 

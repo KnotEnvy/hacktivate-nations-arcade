@@ -1,6 +1,11 @@
-import { monoFont, roundRectPath } from '@/games/shared/hud/canvasUi';
+// The fight's readouts, lettered for an upright phone: your health and meter,
+// the crowd, the bout, and whatever is being asked of you right now.
+
+import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { boonById, SCHOOLS } from '../content/boons';
 import { KITS } from '../content/fighters';
+import { GOAL_WORDS } from '../content/trials';
+import { DEMANDS, type Director } from '../sim/director';
 import { favourLevel, favourMultiplier } from '../sim/favour';
 import { alive, sigCost } from '../sim/fighter';
 import { TAU } from '../sim/math';
@@ -10,15 +15,39 @@ import { CREAM, INK } from './view';
 
 export interface HudInfo {
   title: string;
-  subtitle: string;
   score: number;
   boons: string[];
   touch: boolean;
   time: number;
-  reserve: number;
+  /** Rivals still to come through the gates. */
+  waiting: number;
+  director: Director;
+  /** The first bout's checklist owns the bottom of the screen. */
+  coaching: boolean;
 }
 
-const FAVOUR_NAMES = ['Murmur', 'Stirring', 'Roaring', 'Legendary'];
+const FAVOUR_NAMES = ['Murmur', 'Stirring', 'Roaring', 'Legend'];
+
+function objective(ctx: CanvasRenderingContext2D, w: World, d: Director): void {
+  let line = '';
+  let tone = CREAM;
+  if (d.trial) {
+    const { spec, have } = d.trial;
+    line = `${GOAL_WORDS[spec.goal]} ${Math.floor(have)}/${spec.need}`;
+    tone = '#8fe3d8';
+  } else if (w.demand) {
+    const want = DEMANDS[w.demand.id];
+    const count = want.need > 1 ? ` ${w.demand.have}/${want.need}` : '';
+    line = `${want.text}${count}  ${Math.ceil(w.demand.left)}s`;
+    tone = '#ffc2e0';
+  } else if (w.relic) {
+    line = 'HOLD THE RELIC';
+    tone = '#8fe3d8';
+  }
+  if (!line) return;
+  slab(ctx, 220, 96, 360, 38);
+  text(ctx, line, 400, 123, 22, tone, 'center', 900);
+}
 
 export function drawHud(
   ctx: CanvasRenderingContext2D,
@@ -29,20 +58,16 @@ export function drawHud(
   if (!me) return;
 
   // Health, breath and signature.
-  slab(ctx, 10, 10, 224, 62);
-  text(ctx, KITS[me.kind].name, 20, 28, 14, CREAM, 'left', 800);
-  ctx.font = monoFont(13, 700);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = CREAM;
-  ctx.fillText(`${Math.ceil(Math.max(0, me.hp))}`, 224, 28);
+  slab(ctx, 8, 8, 270, 82);
+  text(ctx, KITS[me.kind].name, 20, 32, 22, CREAM, 'left', 800);
   const low = me.hp < me.maxHp * 0.3;
   const throb = low && Math.floor(info.time * 5) % 2;
   meter(
     ctx,
     20,
-    35,
-    204,
-    11,
+    42,
+    246,
+    18,
     me.hp / me.maxHp,
     low ? (throb ? '#ff9aa2' : RED) : '#f2e6c6'
   );
@@ -51,23 +76,23 @@ export function drawHud(
   meter(
     ctx,
     20,
-    55,
-    150,
-    8,
+    70,
+    160,
+    11,
     me.sig / cost,
     ready ? (Math.floor(info.time * 6) % 2 ? CREAM : TEAL) : TEAL
   );
   if (ready) {
-    text(ctx, info.touch ? 'SIG!' : 'E!', 190, 63, 13, CREAM, 'center', 900);
+    text(ctx, info.touch ? 'SIG' : 'E', 204, 83, 22, CREAM, 'center', 900);
   }
   // Dodges in reserve.
   for (let i = 0; i < me.stats.charges; i++) {
-    const x = 222 - i * 13;
+    const x = 260 - i * 18;
     ctx.beginPath();
-    ctx.moveTo(x, 54);
-    ctx.lineTo(x + 5, 59);
-    ctx.lineTo(x, 64);
-    ctx.lineTo(x - 5, 59);
+    ctx.moveTo(x, 68);
+    ctx.lineTo(x + 7, 76);
+    ctx.lineTo(x, 84);
+    ctx.lineTo(x - 7, 76);
     ctx.closePath();
     ctx.fillStyle = i < me.charges ? CREAM : '#6b4c70';
     ctx.fill();
@@ -75,55 +100,72 @@ export function drawHud(
 
   // Crowd favour: the drum heats up.
   const level = favourLevel(w.favour);
-  slab(ctx, 290, 10, 220, 44);
-  text(ctx, FAVOUR_NAMES[level], 302, 27, 13, CREAM, 'left', 800);
-  ctx.font = monoFont(13, 800);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = level ? '#ffc2e0' : CREAM;
-  ctx.fillText(`x${favourMultiplier(w)}`, 498, 27);
-  meter(ctx, 302, 36, 196, 9, w.favour / 100, ROSE);
+  slab(ctx, 290, 8, 220, 56);
+  text(ctx, FAVOUR_NAMES[level], 302, 32, 20, CREAM, 'left', 800);
+  text(
+    ctx,
+    `x${favourMultiplier(w)}`,
+    498,
+    32,
+    20,
+    level ? '#ffc2e0' : CREAM,
+    'right',
+    900
+  );
+  meter(ctx, 302, 42, 196, 12, w.favour / 100, ROSE);
   ctx.fillStyle = INK;
-  for (const at of [0.34, 0.67]) ctx.fillRect(302 + 196 * at - 1, 35, 2, 11);
+  for (const at of [0.34, 0.67]) ctx.fillRect(302 + 196 * at - 1, 41, 2, 14);
 
-  // The bout.
-  slab(ctx, 612, 10, 178, 62);
-  text(ctx, info.title, 701, 28, 14, CREAM, 'center', 800);
-  const rivals = w.fighters.filter(f => !f.isPlayer);
-  const standing = rivals.filter(alive).length + info.reserve;
-  const shown = Math.min(8, rivals.length + info.reserve);
+  // The bout: who is left, and the score.
+  slab(ctx, 522, 8, 270, 82);
+  text(ctx, info.title, 657, 32, 22, CREAM, 'center', 800);
+  const standing =
+    w.fighters.filter(f => !f.isPlayer && !f.image && alive(f)).length +
+    info.waiting;
+  const shown = Math.min(9, standing);
   for (let i = 0; i < shown; i++) {
-    const x = 701 - (shown - 1) * 9 + i * 18;
-    const up = i < standing;
+    const x = 657 - (shown - 1) * 11 + i * 22;
     ctx.beginPath();
-    ctx.arc(x, 41, 6, 0, TAU);
-    ctx.fillStyle = up ? '#ff8a80' : '#4a2f52';
+    ctx.arc(x, 50, 8, 0, TAU);
+    ctx.fillStyle = i < standing - info.waiting ? '#ff8a80' : '#8a5a86';
     ctx.fill();
-    if (!up) {
-      ctx.strokeStyle = '#b89ab8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x - 4, 37);
-      ctx.lineTo(x + 4, 45);
-      ctx.stroke();
-    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
-  ctx.font = monoFont(13, 700);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = CREAM;
-  ctx.fillText(info.score.toLocaleString('en-US'), 701, 64);
+  text(
+    ctx,
+    info.score.toLocaleString('en-US'),
+    657,
+    82,
+    21,
+    CREAM,
+    'center',
+    800
+  );
+
+  objective(ctx, w, info.director);
+
+  if (info.director.trial) {
+    const tip = info.director.trial.spec.tip[info.touch ? 1 : 0];
+    slab(ctx, 140, 550, 520, 42);
+    text(ctx, tip, 400, 579, 22, CREAM, 'center', 800);
+    return;
+  }
+  if (info.coaching) return;
 
   // The build so far.
-  let x = 14;
+  let x = 12;
   const counts = new Map<string, number>();
   for (const id of info.boons) counts.set(id, (counts.get(id) ?? 0) + 1);
   for (const [id, n] of counts) {
     const boon = boonById(id);
     if (!boon) continue;
-    roundRectPath(ctx, x, 566, 26, 26, 7);
+    roundRectPath(ctx, x, 562, 30, 30, 8);
     ctx.fillStyle = INK;
     ctx.fill();
-    schoolIcon(ctx, boon.school, x + 13, 579, 8, SCHOOLS[boon.school].color);
-    if (n > 1) text(ctx, `${n}`, x + 22, 593, 13, CREAM, 'center', 900);
-    x += 30;
+    schoolIcon(ctx, boon.school, x + 15, 577, 9, SCHOOLS[boon.school].color);
+    if (n > 1) text(ctx, `${n}`, x + 26, 594, 20, CREAM, 'center', 900);
+    x += 34;
   }
 }

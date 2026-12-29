@@ -2,10 +2,14 @@
 // what carries over. Nothing here draws.
 
 import { createRng } from '@/games/shared/fx/juice';
-import { applyBoons } from '../content/boons';
+import type { AltChoice } from '../content/alternates';
+import { applyBoons, boonById, SCHOOLS, type School } from '../content/boons';
 import { BOSSES } from '../content/bosses';
 import { KIND_IDS, KITS } from '../content/fighters';
-import { makeEntrants, type Entrant } from '../content/rivals';
+import { LADDER, type Twist } from '../content/ladder';
+import { PATHS, type Scene } from '../content/paths';
+import { trialById } from '../content/trials';
+import { makeEntrants, PERSONAS, type Entrant } from '../content/rivals';
 import { newMind } from './ai';
 import { alive } from './fighter';
 import { DIFFICULTY, STEP } from './tuning';
@@ -20,12 +24,24 @@ import {
 } from './types';
 import { addFighter, createWorld, stepWorld } from './world';
 
-export type ModeId = 'gauntlet' | 'tournament' | 'survival';
+export type ModeId = 'gauntlet' | 'tournament' | 'survival' | 'trials';
 
 export interface RivalPlan {
   entrant: Entrant;
   hpScale: number;
   boss?: BossId;
+  /** Tag partners share a number. */
+  team?: number;
+  /** A boon this rival brought. */
+  boon?: string;
+  /** Keeps its guard up. */
+  turtle?: boolean;
+}
+
+/** More rivals through the gate once the sand has thinned. */
+export interface Wave {
+  when: number;
+  rivals: RivalPlan[];
 }
 
 export interface BoutPlan {
@@ -33,6 +49,11 @@ export interface BoutPlan {
   title: string;
   subtitle: string;
   rivals: RivalPlan[];
+  waves: Wave[];
+  twist: Twist;
+  /** What this bout asks, in a few words. */
+  call: string;
+  scene: Scene | null;
   /** Survival: reinforcements still waiting at the gate. */
   reserve: RivalPlan[];
   /** Most rivals standing at once. */
@@ -71,14 +92,42 @@ export interface Run {
   series: { won: number; lost: number };
   over: boolean;
   victory: boolean;
+  alt: AltChoice;
+  /** The drill being run, in trials. */
+  trial: string | null;
 }
 
-export const GAUNTLET_LENGTH = 8;
+export const GAUNTLET_LENGTH = LADDER.length;
 /**
  * Against a crowd the player outlasts a rival of the same build; in single
  * combat the two are close to equals.
  */
-const VIGOUR = { gauntlet: 1.45, survival: 1.45, tournament: 1.1 };
+const VIGOUR: Record<ModeId, number> = {
+  gauntlet: 1.7,
+  survival: 1.6,
+  tournament: 1.4,
+  trials: 1.6,
+};
+/** Evens the kits out: some suffer more in a crowd, others one against one. */
+const STAMINA: Record<'crowd' | 'duel', Record<KindId, number>> = {
+  crowd: {
+    vela: 1.04,
+    brugg: 1.26,
+    sable: 0.84,
+    oryx: 1.46,
+    juno: 1.43,
+    pell: 1.17,
+  },
+  duel: {
+    vela: 1,
+    brugg: 1.2,
+    sable: 0.94,
+    oryx: 1.26,
+    juno: 1.15,
+    pell: 1.34,
+  },
+};
+const DUEL_HP = [2.8, 3.1, 3.5];
 export const TOURNAMENT_ROUNDS = ['Quarter-final', 'Semi-final', 'Final'];
 
 export function newRun(
@@ -111,6 +160,8 @@ export function newRun(
     series: { won: 0, lost: 0 },
     over: false,
     victory: false,
+    alt: {},
+    trial: null,
   };
   if (mode === 'tournament') {
     const others = makeEntrants(7, KIND_IDS, rng);
@@ -140,97 +191,144 @@ function champion(id: BossId, hpScale = 1): RivalPlan {
   };
 }
 
-interface Rung {
-  arena: ArenaId;
-  title: string;
-  rivals: number;
-  hp: number;
-  boss?: BossId;
-}
-
-const GAUNTLET: Rung[] = [
-  { arena: 'ring', title: 'First Sand', rivals: 1, hp: 0.78 },
-  { arena: 'brass', title: 'Three Knives', rivals: 3, hp: 0.52 },
-  { arena: 'salt', title: 'White Heat', rivals: 4, hp: 0.62 },
-  {
-    arena: 'brass',
-    title: 'The Warden',
-    rivals: 1,
-    hp: 0.6,
-    boss: 'ironstag',
-  },
-  { arena: 'ember', title: 'Smoke and Cinders', rivals: 5, hp: 0.78 },
-  { arena: 'salt', title: 'The Mirage', rivals: 2, hp: 0.6, boss: 'mirage' },
-  { arena: 'ember', title: 'The Grand Melee', rivals: 7, hp: 0.72 },
-  {
-    arena: 'crown',
-    title: 'The Sun-Crowned',
-    rivals: 0,
-    hp: 0.6,
-    boss: 'sunqueen',
-  },
-];
-
 const WAVE_ARENAS: ArenaId[] = ['ring', 'brass', 'salt', 'ember', 'crown'];
 const WAVE_BOSSES: BossId[] = ['ironstag', 'mirage', 'sunqueen'];
 
-export function planBout(run: Run): BoutPlan {
-  const base = { reserve: [] as RivalPlan[], champion: null, cap: 7 };
-  if (run.mode === 'gauntlet') {
-    const rung = GAUNTLET[Math.min(run.round, GAUNTLET.length - 1)];
-    const rivals = plain(makeEntrants(rung.rivals, KIND_IDS, run.rng), rung.hp);
-    if (rung.boss) rivals.unshift(champion(rung.boss));
-    return {
-      ...base,
-      arena: rung.arena,
-      title: rung.title,
-      subtitle: `Gauntlet ${run.round + 1} of ${GAUNTLET_LENGTH}`,
-      rivals,
-      ringDelay: rung.boss ? 60 : 38,
-      champion: rung.boss ?? null,
-    };
+const blank = () => ({
+  waves: [] as Wave[],
+  reserve: [] as RivalPlan[],
+  champion: null,
+  cap: 7,
+  twist: 'none' as Twist,
+  call: '',
+  scene: null,
+});
+
+function gauntletBout(run: Run): BoutPlan {
+  const n = Math.min(run.round, LADDER.length - 1);
+  const rung = LADDER[n];
+  const path = PATHS[run.kind];
+  const boss =
+    rung.champion === 'nemesis' ? path.nemesis : (rung.champion ?? null);
+  const total = rung.gates.reduce((sum, g) => sum + g.count, 0);
+  const crowd = plain(makeEntrants(total, KIND_IDS, run.rng), rung.hp);
+  // The first gate is always the fighter's own old rival.
+  if (n === 0 && crowd[0]) {
+    crowd[0].entrant = { ...path.rival, variant: 2 };
   }
-  if (run.mode === 'tournament') {
-    const bracket = run.bracket!;
-    const stage = bracket.rounds.length - 1;
-    const survivors = bracket.rounds[stage];
-    const me = survivors.indexOf(0);
-    const foe = bracket.entrants[survivors[me ^ 1]];
-    const final = stage === 2;
-    const arenas: ArenaId[] = ['ring', 'ember', 'crown'];
-    const bout = run.series.won + run.series.lost;
-    return {
-      ...base,
-      arena: arenas[stage],
-      title: final ? `Final, fall ${bout + 1}` : TOURNAMENT_ROUNDS[stage],
-      subtitle: final ? 'Best of three' : 'Tournament: one fall decides it',
-      rivals: [{ entrant: foe, hpScale: [0.85, 1.05, 1.2][stage] }],
-      ringDelay: 30,
-    };
+  if (rung.twist === 'demand' && crowd[1]) {
+    const schools = Object.keys(SCHOOLS) as School[];
+    const school = schools[Math.floor(run.rng() * schools.length)];
+    crowd[1].boon = SCHOOLS[school].oath.id;
   }
+  let taken = 0;
+  const gates = rung.gates.map((gate, i) => {
+    const rivals = crowd.slice(taken, (taken += gate.count));
+    if (rung.twist === 'tag') for (const r of rivals) r.team = i + 1;
+    return { when: gate.when, rivals };
+  });
+  const rivals = boss ? [champion(boss)] : gates[0].rivals;
+  const spec = boss ? BOSSES[boss] : null;
+  return {
+    ...blank(),
+    arena: rung.arena,
+    title: rung.champion === 'nemesis' ? spec!.name : rung.title,
+    subtitle: `Gauntlet ${n + 1} of ${GAUNTLET_LENGTH}`,
+    call: rung.champion === 'nemesis' ? spec!.title : rung.call,
+    scene: rung.scene ? path[rung.scene] : null,
+    twist: rung.twist,
+    rivals,
+    waves: gates.slice(boss ? 0 : 1),
+    ringDelay: boss ? 120 : 55,
+    champion: boss,
+  };
+}
+
+function tournamentBout(run: Run): BoutPlan {
+  const bracket = run.bracket!;
+  const stage = bracket.rounds.length - 1;
+  const survivors = bracket.rounds[stage];
+  const me = survivors.indexOf(0);
+  const foe = bracket.entrants[survivors[me ^ 1]];
+  const final = stage === 2;
+  const arenas: ArenaId[] = ['ring', 'ember', 'crown'];
+  const bout = run.series.won + run.series.lost;
+  return {
+    ...blank(),
+    arena: arenas[stage],
+    title: final ? `Final, fall ${bout + 1}` : TOURNAMENT_ROUNDS[stage],
+    subtitle: final ? 'Best of three' : 'One fall decides it',
+    call: PERSONAS[foe.persona].line,
+    rivals: [{ entrant: foe, hpScale: DUEL_HP[stage] }],
+    ringDelay: 40,
+  };
+}
+
+function survivalBout(run: Run): BoutPlan {
   const wave = run.round;
   const boss =
     wave % 4 === 3 ? WAVE_BOSSES[Math.floor(wave / 4) % 3] : undefined;
-  const total = boss ? 2 + Math.floor(wave / 4) : 2 + wave;
-  const cap = Math.min(7, 2 + Math.floor(wave / 2));
-  const scale = 0.48 + Math.min(0.75, wave * 0.05);
+  const total = boss ? 1 + Math.floor(wave / 4) : 2 + Math.floor(wave * 0.7);
+  const cap = Math.min(6, 2 + Math.floor(wave / 3));
+  const scale = 0.55 + Math.min(0.75, wave * 0.045);
   const all = plain(makeEntrants(total, KIND_IDS, run.rng), scale);
   if (boss) {
-    all.unshift(champion(boss, 0.7 + Math.floor(wave / 4) * 0.2));
+    all.unshift(champion(boss, 0.42 + Math.floor(wave / 4) * 0.16));
   }
+  const twist: Twist = boss
+    ? 'none'
+    : wave % 4 === 1
+      ? 'demand'
+      : wave % 4 === 2
+        ? 'relic'
+        : 'none';
   return {
-    ...base,
+    ...blank(),
     arena: WAVE_ARENAS[wave % WAVE_ARENAS.length],
     title: `Wave ${wave + 1}`,
-    subtitle: boss
+    subtitle: 'Survival',
+    call: boss
       ? `${BOSSES[boss].name} answers the horn`
-      : `${total} rivals at the gates`,
+      : `${total} at the gates`,
+    twist,
     rivals: all.slice(0, cap),
     reserve: all.slice(cap),
     cap,
     ringDelay: 50,
     champion: boss ?? null,
   };
+}
+
+function trialBout(run: Run): BoutPlan {
+  const trial = trialById(run.trial!)!;
+  const foes: RivalPlan[] = trial.foes.map((foe, i) => ({
+    entrant: {
+      name: `Drill ${i + 1}`,
+      kind: foe.kind,
+      persona: foe.persona,
+      variant: 1 + (i % 4),
+    },
+    hpScale: trial.goal === 'burst' ? 0.9 : 1.2,
+    turtle: foe.turtle,
+  }));
+  if (trial.champion) foes.push(champion(trial.champion, 0.55));
+  return {
+    ...blank(),
+    arena: trial.arena,
+    title: trial.name,
+    subtitle: 'Trial',
+    call: trial.tip[0],
+    rivals: foes,
+    ringDelay: 1e9,
+    champion: trial.champion ?? null,
+  };
+}
+
+export function planBout(run: Run): BoutPlan {
+  if (run.mode === 'gauntlet') return gauntletBout(run);
+  if (run.mode === 'tournament') return tournamentBout(run);
+  if (run.mode === 'trials') return trialBout(run);
+  return survivalBout(run);
 }
 
 export function spawnRival(
@@ -247,7 +345,17 @@ export function spawnRival(
     y,
     variant: entrant.variant,
   });
-  f.windup = DIFFICULTY[w.difficulty].windup;
+  const tune = DIFFICULTY[w.difficulty];
+  f.windup = tune.windup;
+  f.tell = tune.tell;
+  f.team = plan.team ?? 0;
+  if (plan.boon) {
+    const boon = boonById(plan.boon);
+    if (boon) {
+      f.mark = boon.name;
+      f.boons.set(boon.id, 1);
+    }
+  }
   if (boss) {
     const spec = BOSSES[boss];
     f.boss = boss;
@@ -261,7 +369,8 @@ export function spawnRival(
       weight: spec.weight,
     };
     f.windup = 1 + (f.windup - 1) * 0.6 + 0.1;
-    f.power = 0.95;
+    f.tell *= 0.9;
+    f.power = 0.82;
   }
   const hp = f.stats.hp * plan.hpScale;
   f.stats = { ...f.stats, hp };
@@ -270,6 +379,7 @@ export function spawnRival(
   if (!boss) f.power = w.difficulty === 'squire' ? 0.8 : 0.9;
   f.ai = newMind(entrant.persona, w.rng() < 0.5 ? 1 : -1);
   f.ai.tokenRest = 0.9 + w.rng();
+  f.ai.turtle = !!plan.turtle;
   return f;
 }
 
@@ -277,6 +387,8 @@ export interface BuildOptions {
   seed: number;
   lockOn: boolean;
   damageAssist: boolean;
+  /** Quiet easing after a run of losses, 0..1. */
+  softness?: number;
 }
 
 export function buildWorld(
@@ -289,7 +401,9 @@ export function buildWorld(
     difficulty: run.difficulty,
     ringDelay: plan.ringDelay,
     ...options,
+    hazards: plan.subtitle === 'Trial' ? !!trialById(run.trial!)?.traps : true,
   });
+  w.softness = options.softness ?? 0;
   const duel = plan.rivals.length === 1;
   const me = addFighter(w, {
     kind: run.kind,
@@ -297,12 +411,15 @@ export function buildWorld(
     x: duel ? -140 : 0,
     y: duel ? 20 : 160,
     isPlayer: true,
+    alt: run.alt,
   });
   me.face = duel ? 0 : -Math.PI / 2;
   applyBoons(me, run.boons);
-  me.stats.hp = Math.round(me.stats.hp * VIGOUR[run.mode]);
+  const stamina = STAMINA[run.mode === 'tournament' ? 'duel' : 'crowd'];
+  me.stats.hp = Math.round(me.stats.hp * VIGOUR[run.mode] * stamina[run.kind]);
   me.maxHp = me.stats.hp;
-  me.hp = Math.max(1, me.maxHp * run.hp);
+  // The stands patch you up before a champion.
+  me.hp = Math.max(1, me.maxHp * (plan.champion ? 1 : run.hp));
   const n = plan.rivals.length;
   plan.rivals.forEach((rival, i) => {
     const a = duel ? 0 : Math.PI / 2 + ((i + 1) / (n + 1)) * Math.PI * 2;
@@ -317,34 +434,52 @@ export function buildWorld(
     if (run.mode === 'tournament') {
       // Nobody else to watch: each round's opponent reads you better.
       const stage = run.bracket!.rounds.length - 1;
-      f.ai!.guard = [1, 1.5, 1.9][stage];
-      f.windup = 1 + (f.windup - 1) * [1, 0.6, 0.3][stage];
+      // Single combat: it keeps coming, keeps its feet and hits to matter.
+      f.ai!.guard = [1.2, 1.4, 1.6][stage];
+      f.ai!.rest = [0.4, 0.32, 0.25][stage];
+      f.windup = 1 + (f.windup - 1) * [1, 0.7, 0.4][stage];
+      f.power = [1.52, 1.77, 2.05][stage];
+      f.stats = { ...f.stats, poise: f.stats.poise * 3 };
+      f.poise = f.stats.poise;
+      if (w.difficulty !== 'squire') f.guile = [0.14, 0.2, 0.28][stage];
     }
   });
   return w;
 }
 
-/** Survival: brings the next fighter through a gate once there is room. */
-export function reinforce(w: World, plan: BoutPlan): Fighter | null {
-  if (!plan.reserve.length) return null;
-  const standing = w.fighters.filter(f => !f.isPlayer && alive(f)).length;
-  if (standing >= plan.cap) return null;
+/** Brings a fighter through whichever gate is farthest from the player. */
+export function enterGate(w: World, plan: RivalPlan): Fighter {
   const me = w.fighters.find(f => f.isPlayer)!;
   let best = { x: 0, y: 0, d: -1 };
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + w.rng() * 0.6;
     const x = Math.cos(a) * w.ringRadius * 0.86;
     const y = Math.sin(a) * w.ringRadius * 0.86;
-    const d = Math.hypot(x - me.x, y - me.y);
-    if (d > best.d) best = { x, y, d };
+    const taken = w.fighters.some(
+      f => alive(f) && Math.hypot(f.x - x, f.y - y) < 60
+    );
+    const d = Math.hypot(x - me.x, y - me.y) - (taken ? 400 : 0);
+    if (d > best.d || best.d < 0) best = { x, y, d: Math.max(0, d) };
   }
-  const f = spawnRival(w, plan.reserve.shift()!, best.x, best.y);
-  f.invuln = 0.6;
+  const f = spawnRival(w, plan, best.x, best.y);
+  f.invuln = 0.7;
+  f.face = Math.atan2(me.y - f.y, me.x - f.x);
   return f;
 }
 
+/** Survival: the next one in once there is room. */
+export function reinforce(w: World, plan: BoutPlan): Fighter | null {
+  if (!plan.reserve.length) return null;
+  const standing = w.fighters.filter(f => !f.isPlayer && alive(f)).length;
+  if (standing >= plan.cap) return null;
+  return enterGate(w, plan.reserve.shift()!);
+}
+
+export const standing = (w: World): number =>
+  w.fighters.filter(f => !f.isPlayer && !f.image && alive(f)).length;
+
 export const boutWon = (w: World, plan: BoutPlan): boolean =>
-  plan.reserve.length === 0 && w.fighters.every(f => f.isPlayer || !alive(f));
+  plan.reserve.length === 0 && plan.waves.length === 0 && standing(w) === 0;
 
 export const boutLost = (w: World): boolean =>
   w.fighters.some(f => f.isPlayer && !alive(f));
@@ -372,7 +507,9 @@ export function simulateBout(
       Math.cos(a) * 170,
       Math.sin(a) * 170
     );
+    // Kit against kit, at each kit's own speed.
     f.windup = 1.1;
+    f.tell = 0;
     f.power = 1;
     f.hp = f.maxHp = KITS[entrant.kind].stats.hp;
   });
@@ -436,24 +573,25 @@ export function afterBout(
     run.boutsWon += 1;
     run.score += 300 * (run.round + 1) + (plan.champion ? 1500 : 0);
     if (plan.champion) run.champions += 1;
-    // Survival sends more through the gates than ever stand at once.
-    const faced = Math.min(plan.cap, w.fighters.length - 1);
-    run.biggestMelee = Math.max(run.biggestMelee, faced);
+    // Everyone who came through the gates in one bout, mirages aside.
+    const faced = w.fighters.filter(f => !f.isPlayer && !f.image).length;
+    run.biggestMelee = Math.max(run.biggestMelee, Math.min(7, faced));
     if (me.hitsTaken === 0) run.flawless += 1;
   }
 
   const left = me.hp / me.maxHp;
+  if (run.mode === 'trials') return finish(run, won);
   if (run.mode === 'gauntlet') {
     if (!won) return finish(run, false);
     run.round += 1;
     if (run.round >= GAUNTLET_LENGTH) return finish(run, true);
-    run.hp = Math.min(1, left + (1 - left) * 0.6);
+    run.hp = Math.min(1, left + (1 - left) * 0.75);
     return 'draft';
   }
   if (run.mode === 'survival') {
     if (!won) return finish(run, false);
     run.round += 1;
-    run.hp = Math.min(1, left + (1 - left) * 0.35);
+    run.hp = Math.min(1, left + (1 - left) * 0.5);
     return 'draft';
   }
   run.hp = 1;

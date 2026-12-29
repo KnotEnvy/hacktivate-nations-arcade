@@ -103,7 +103,7 @@ function walk(out: Pose, f: Fighter, phase: number, time: number): void {
 function attackPose(out: Pose, f: Fighter): number {
   const set = POSES[f.kind];
   const m = f.move!;
-  const keys = set.moves[m.id] ?? set.moves[KITS[f.kind].heavy.id];
+  const keys = set.moves[m.as ?? m.id] ?? set.moves[KITS[f.kind].heavy.id];
   const [windup, strike] = keys;
   const startup = startupOf(f, m);
   const after = f.t - startup;
@@ -150,7 +150,7 @@ function scriptPose(out: Pose, f: Fighter, stance: Stance): void {
     }
     return;
   }
-  switch (s.id) {
+  switch (s.as ?? s.id) {
     case 'sunwheel':
       blend(out, set.idle, moves.backhand[1], clamp(t / 0.15, 0, 1));
       if (t > 0.12 && t < 0.72) stance.face = f.face + (t - 0.12) * 21;
@@ -239,7 +239,7 @@ export function animate(
     case 'charge': {
       const heavy = set.moves[KITS[f.kind].heavy.id];
       blend(out, set.idle, heavy[0], easeOut(clamp(f.t / 0.3, 0, 1)));
-      const full = clamp(f.charge / Math.max(0.1, KITS[f.kind].charge), 0, 1);
+      const full = clamp(f.charge / Math.max(0.1, f.loadout.charge), 0, 1);
       add(out, HR, Math.sin(time * 70) * full * 1.6, 0, full * 3);
       break;
     }
@@ -252,6 +252,7 @@ export function animate(
       break;
     }
     case 'parry':
+    case 'guard':
       blend(out, set.idle, set.guard, easeOut(clamp(f.t / 0.05, 0, 1)));
       break;
     case 'hurt': {

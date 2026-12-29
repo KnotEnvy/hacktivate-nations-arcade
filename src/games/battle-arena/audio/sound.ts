@@ -261,6 +261,21 @@ export class Sound {
           this.play('hurt', 0.7, e.x);
         }
         break;
+      case 'block':
+        this.play('parry', e.player ? 0.45 : 0.2, e.x, 0.62);
+        this.play('drumSlap', e.player ? 0.6 : 0.2, e.x, 0.8);
+        break;
+      case 'break':
+        this.play('wall', 0.6, e.x, 1.5);
+        this.play('stagger', 0.55, e.x);
+        break;
+      case 'phase':
+        this.play('gong', 0.75, e.x);
+        this.play('crowd', 0.7);
+        break;
+      case 'banner':
+        this.play(e.tone === 'red' ? 'gong' : 'drumLow', 0.6, 0, 1.2);
+        break;
       case 'parry':
         this.play('parry', e.player ? 0.8 : 0.35, e.x);
         if (e.player) this.play('gasp', 0.6);

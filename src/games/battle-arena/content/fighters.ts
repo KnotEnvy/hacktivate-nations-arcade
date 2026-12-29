@@ -3,7 +3,7 @@
 
 import type { Kit, KindId, Move } from '../sim/types';
 
-const move = (m: Partial<Move> & Pick<Move, 'id' | 'shape'>): Move => ({
+export const move = (m: Partial<Move> & Pick<Move, 'id' | 'shape'>): Move => ({
   startup: 0.1,
   active: 0.08,
   recovery: 0.2,
@@ -30,7 +30,7 @@ const VELA: Kit = {
     text: 'Two full turns of the blade. Untouchable while spinning.',
   },
   stats: {
-    hp: 162,
+    hp: 168,
     speed: 178,
     poise: 60,
     weight: 1,
@@ -126,7 +126,7 @@ const BRUGG: Kit = {
     text: 'A leap onto the target that flattens everyone nearby.',
   },
   stats: {
-    hp: 152,
+    hp: 166,
     speed: 138,
     poise: 110,
     weight: 1.35,
@@ -139,7 +139,7 @@ const BRUGG: Kit = {
   lights: [
     move({
       id: 'shove',
-      startup: 0.135,
+      startup: 0.12,
       active: 0.1,
       recovery: 0.24,
       dmg: 12,
@@ -151,7 +151,7 @@ const BRUGG: Kit = {
     }),
     move({
       id: 'overhead',
-      startup: 0.24,
+      startup: 0.21,
       active: 0.1,
       recovery: 0.34,
       cancel: 0.12,
@@ -227,7 +227,7 @@ const SABLE: Kit = {
     text: 'Five cuts, blinking from one rival to the next.',
   },
   stats: {
-    hp: 156,
+    hp: 162,
     speed: 200,
     poise: 42,
     weight: 0.9,
@@ -339,8 +339,8 @@ const ORYX: Kit = {
     text: 'Three widening sweeps that end by throwing the ring clear.',
   },
   stats: {
-    hp: 138,
-    speed: 166,
+    hp: 136,
+    speed: 168,
     poise: 62,
     weight: 1,
     dodgeDist: 116,
@@ -353,7 +353,7 @@ const ORYX: Kit = {
     move({
       id: 'jab',
       startup: 0.12,
-      recovery: 0.19,
+      recovery: 0.23,
       dmg: 7,
       lunge: 8,
       shape: { t: 'line', len: 78, width: 20 },
@@ -362,7 +362,7 @@ const ORYX: Kit = {
     move({
       id: 'jab-deep',
       startup: 0.12,
-      recovery: 0.2,
+      recovery: 0.24,
       dmg: 8,
       lunge: 16,
       shape: { t: 'line', len: 82, width: 20 },
@@ -437,7 +437,7 @@ const JUNO: Kit = {
     text: 'The weight whirls around her, then flings everything outward.',
   },
   stats: {
-    hp: 152,
+    hp: 164,
     speed: 158,
     poise: 68,
     weight: 1.15,
@@ -450,16 +450,6 @@ const JUNO: Kit = {
   lights: [
     move({
       id: 'lash',
-      startup: 0.15,
-      active: 0.09,
-      recovery: 0.22,
-      dmg: 10,
-      lunge: 6,
-      shape: { t: 'arc', reach: 82, half: 0.95 },
-      sound: 'chain',
-    }),
-    move({
-      id: 'lash-back',
       startup: 0.14,
       active: 0.09,
       recovery: 0.22,
@@ -469,8 +459,18 @@ const JUNO: Kit = {
       sound: 'chain',
     }),
     move({
+      id: 'lash-back',
+      startup: 0.13,
+      active: 0.09,
+      recovery: 0.22,
+      dmg: 10,
+      lunge: 6,
+      shape: { t: 'arc', reach: 82, half: 0.95 },
+      sound: 'chain',
+    }),
+    move({
       id: 'drop',
-      startup: 0.2,
+      startup: 0.19,
       active: 0.1,
       recovery: 0.3,
       cancel: 0.12,
@@ -544,7 +544,7 @@ const PELL: Kit = {
     text: 'A rushing flurry that ends in one great beat.',
   },
   stats: {
-    hp: 154,
+    hp: 142,
     speed: 184,
     poise: 56,
     weight: 0.95,

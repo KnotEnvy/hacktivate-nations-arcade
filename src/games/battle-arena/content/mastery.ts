@@ -2,7 +2,9 @@
 
 import type { KindId } from '../sim/types';
 
-export const LEVEL_XP = [0, 120, 300, 560, 900, 1350, 1900, 2600, 3450, 4500];
+export const LEVEL_XP = [
+  0, 300, 800, 1500, 2400, 3500, 4800, 6400, 8300, 10500,
+];
 
 export const masteryLevel = (xp: number): number => {
   let level = 1;
@@ -23,19 +25,24 @@ export const KEEPSAKES: Record<KindId, [string, string]> = {
 };
 
 export const keepsakes = (kind: KindId, level: number): string[] =>
-  KEEPSAKES[kind].slice(0, level >= 7 ? 2 : level >= 3 ? 1 : 0);
+  KEEPSAKES[kind].slice(0, level >= 8 ? 2 : level >= 5 ? 1 : 0);
+
+export const HEAVY_LEVEL = 2;
+export const SPECIAL_LEVEL = 4;
 
 export const MASTERY_REWARDS: Array<{ level: number; text: string }> = [
-  { level: 2, text: 'Dusk colours' },
-  { level: 3, text: 'First keepsake' },
-  { level: 5, text: 'Ivory colours' },
-  { level: 7, text: 'Second keepsake' },
+  { level: HEAVY_LEVEL, text: 'A second heavy' },
+  { level: 3, text: 'Dusk colours' },
+  { level: SPECIAL_LEVEL, text: 'A second signature' },
+  { level: 5, text: 'First keepsake' },
+  { level: 6, text: 'Ivory colours' },
+  { level: 8, text: 'Second keepsake' },
   { level: 10, text: 'Legend of the Sands' },
 ];
 
 /** Colour sets the player may wear: index into the art's palette list. */
 export const paletteCount = (level: number): number =>
-  level >= 5 ? 3 : level >= 2 ? 2 : 1;
+  level >= 6 ? 3 : level >= 3 ? 2 : 1;
 
 export interface Totals {
   boutsWon: number;

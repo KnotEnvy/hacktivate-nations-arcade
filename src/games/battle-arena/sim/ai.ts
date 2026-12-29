@@ -1,13 +1,14 @@
 // Rivals. They only press the same buttons the player does, see swings after a
 // reaction delay, and take turns: a fighter may press a target only while
-// holding one of that target's few attack tokens.
+// holding one of that target's few attack tokens. They also keep count of a
+// repeated habit, and punish it.
 
-import { BOSSES } from '../content/bosses';
+import { BOSSES, REPEL } from '../content/bosses';
 import { KITS } from '../content/fighters';
 import { inShape } from './combat';
 import { alive, reachScale, sigCost, startScript, startupOf } from './fighter';
 import { hazardPhase } from './hazards';
-import { angleDiff } from './math';
+import { angleDiff, clamp } from './math';
 import { DIFFICULTY } from './tuning';
 import {
   emptyIntent,
@@ -30,42 +31,42 @@ interface Temper {
 export const TEMPER: Record<PersonaId, Temper> = {
   opportunist: {
     defend: 1,
-    parryShare: 0.3,
-    heavy: 0.22,
+    parryShare: 0.25,
+    heavy: 0.24,
     minString: 2,
     maxString: 3,
     rest: 1,
   },
   duelist: {
-    defend: 1.4,
-    parryShare: 0.65,
-    heavy: 0.2,
+    defend: 1.35,
+    parryShare: 0.5,
+    heavy: 0.22,
     minString: 2,
     maxString: 3,
     rest: 0.9,
   },
   bully: {
-    defend: 0.6,
-    parryShare: 0.2,
+    defend: 0.65,
+    parryShare: 0.15,
     heavy: 0.4,
     minString: 2,
     maxString: 4,
-    rest: 0.7,
+    rest: 0.75,
   },
   coward: {
     defend: 1.15,
-    parryShare: 0.2,
-    heavy: 0.12,
+    parryShare: 0.15,
+    heavy: 0.14,
     minString: 1,
     maxString: 2,
-    rest: 1.5,
+    rest: 1.4,
   },
   showman: {
     defend: 0.9,
-    parryShare: 0.45,
+    parryShare: 0.35,
     heavy: 0.34,
     minString: 3,
-    maxString: 5,
+    maxString: 4,
     rest: 1.1,
   },
 };
@@ -79,6 +80,10 @@ export const newMind = (persona: PersonaId, orbit: number): AiMind => ({
   orbit,
   seen: 0,
   react: null,
+  read: 0,
+  counter: 0,
+  rest: 1,
+  turtle: false,
   string: 2,
   wantHeavy: false,
   chargeFor: 0,
@@ -107,6 +112,9 @@ export const tokensHeld = (w: World, targetId: number, not?: Fighter) =>
     0
   );
 
+const foes = (a: Fighter, b: Fighter): boolean =>
+  a !== b && !(a.team && a.team === b.team);
+
 function emote(m: AiMind, e: AiMind['emote']): void {
   m.emote = e;
   m.emoteTime = 0.9;
@@ -134,7 +142,7 @@ function appetite(w: World, f: Fighter, o: Fighter): number {
       if (o.isPlayer) s += 16;
       break;
     case 'bully':
-      s += (1 - o.maxHp / 150) * 40 + hurt * 45;
+      s += (1 - o.maxHp / 150) * 30 + hurt * 45;
       break;
     case 'coward':
       if (busy) s += 40;
@@ -145,7 +153,8 @@ function appetite(w: World, f: Fighter, o: Fighter): number {
       s += (o.hp / o.maxHp) * 14;
       break;
   }
-  if (o.isPlayer) s += 8;
+  if (o.isPlayer) s += 26;
+  if (f.boss && o.isPlayer) s += 200;
   if (tokensHeld(w, o.id, f) >= tokenCap(w, o)) s -= 55;
   return s;
 }
@@ -154,7 +163,7 @@ function retarget(w: World, f: Fighter): Fighter | null {
   let best: Fighter | null = null;
   let bestScore = -Infinity;
   for (const o of w.fighters) {
-    if (o === f || !alive(o)) continue;
+    if (!alive(o) || !foes(f, o)) continue;
     const s = appetite(w, f, o) + w.rng() * 12;
     if (s > bestScore) {
       best = o;
@@ -173,11 +182,10 @@ function retarget(w: World, f: Fighter): Fighter | null {
 /** Sees an incoming swing once, and maybe answers it after a delay. */
 function watchThreats(w: World, f: Fighter): void {
   const m = f.ai!;
-  if (m.react) return;
   const tune = DIFFICULTY[w.difficulty];
   const temper = TEMPER[m.persona];
   for (const o of w.fighters) {
-    if (o === f || !alive(o) || o.swing === m.seen) continue;
+    if (!alive(o) || !foes(f, o) || o.swing === m.seen) continue;
     if (o.state !== 'attack' || !o.move) continue;
     const left = startupOf(o, o.move) - o.t;
     if (left < 0) continue;
@@ -187,30 +195,54 @@ function watchThreats(w: World, f: Fighter): void {
         o.x,
         o.y,
         o.face,
-        reachScale(o) * 1.15,
+        reachScale(o) * 1.2,
         f.x,
         f.y,
-        f.radius + 14
+        f.radius + 16
       )
     ) {
       continue;
     }
     m.seen = o.swing;
+    const heavy = o.move.id === o.loadout.heavy.id;
+    if (o.isPlayer) m.read = clamp(m.read + (heavy ? -1 : 1), 0, 4);
+    if (m.react) break;
     // Deeper into a string the rhythm can be read, so the answer comes sooner.
-    const read = o.combo > 1 ? 0.4 : 1;
-    const chance = tune.defend * temper.defend * m.guard * (f.boss ? 0.45 : 1);
-    if (w.rng() > chance) continue;
-    const parry =
-      !o.move.unblockable && w.rng() < temper.parryShare && f.state !== 'hurt';
-    const delay = Math.max(tune.react * read, left - (parry ? 0.07 : 0.1));
-    // Too slow to help: the swing lands before they can react.
-    if (delay > left + o.move.active) continue;
+    const rhythm = o.combo > 1 ? 0.4 : 1;
+    const habit = o.isPlayer ? Math.max(0, m.read - 1) * tune.read : 0;
+    const chance =
+      (tune.defend * temper.defend + habit) * m.guard * (f.boss ? 0.35 : 1);
+    if (w.rng() > chance) break;
     const away = Math.atan2(f.y - o.y, f.x - o.x);
-    m.react = {
-      at: w.time + delay,
-      kind: parry ? 'parry' : 'dodge',
-      dir: away + (w.rng() < 0.5 ? 1 : -1) * (0.7 + w.rng() * 0.8),
-    };
+    const aside = away + (w.rng() < 0.5 ? 1 : -1) * (1.1 + w.rng() * 0.5);
+    let kind: 'dodge' | 'parry' | 'guard';
+    let delay: number;
+    if (
+      !heavy &&
+      o.isPlayer &&
+      m.read >= 2 &&
+      !f.boss &&
+      m.persona !== 'coward' &&
+      f.state === 'free' &&
+      w.rng() < 0.75
+    ) {
+      // A guard must be up before the blow, so it comes from habit.
+      kind = 'guard';
+      delay = clamp(left - 0.03, 0, tune.react * 0.5);
+    } else {
+      const parry =
+        !o.move.unblockable &&
+        w.rng() < temper.parryShare &&
+        f.state !== 'hurt';
+      kind = parry ? 'parry' : 'dodge';
+      delay = Math.max(
+        tune.react * rhythm,
+        left - (parry ? 0.07 : 0.1) + (w.rng() - 0.5) * 0.04
+      );
+    }
+    // Too slow to help: the swing lands before they can react.
+    if (delay > left + o.move.active) break;
+    m.react = { at: w.time + delay, kind, dir: aside };
     break;
   }
 }
@@ -278,18 +310,41 @@ function avoid(w: World, f: Fighter): { x: number; y: number } {
   return { x, y };
 }
 
+/**
+ * A sideways pull away from others closing on the same target, so that they
+ * surround it instead of queueing on one side.
+ */
+function flank(w: World, f: Fighter, target: Fighter) {
+  const mine = Math.atan2(f.y - target.y, f.x - target.x);
+  let turn = 0;
+  for (const o of w.fighters) {
+    if (o === f || !alive(o) || !o.ai || o.ai.targetId !== target.id) continue;
+    const gap = angleDiff(mine, Math.atan2(o.y - target.y, o.x - target.x));
+    if (Math.abs(gap) < 1.6) {
+      turn += (gap >= 0 ? 1 : -1) * (1.6 - Math.abs(gap));
+    }
+  }
+  turn = clamp(turn, -1.2, 1.2);
+  return { x: -Math.sin(mine) * turn, y: Math.cos(mine) * turn };
+}
+
 function bossSpecial(w: World, f: Fighter, target: Fighter): boolean {
   const spec = BOSSES[f.boss!];
   const m = f.ai!;
-  if (m.moodTime > 0 || f.state !== 'free') return false;
-  const fierce = f.hp < f.maxHp * 0.5;
-  const pool = spec.specials;
-  const script = pool[Math.floor(w.rng() * pool.length)];
+  if (f.state !== 'free') return false;
   const d = Math.hypot(target.x - f.x, target.y - f.y);
-  if (d > 300) return false;
+  if (m.read >= 4 && d < 120) {
+    m.read = 0;
+    startScript(w, f, REPEL, target);
+    emote(m, 'angry');
+    return true;
+  }
+  if (m.moodTime > 0 || d > 300) return false;
+  const phase = spec.phases[f.phase];
+  const script = phase.pattern[f.beat++ % phase.pattern.length];
   f.face = Math.atan2(target.y - f.y, target.x - f.x);
   startScript(w, f, script, target);
-  m.moodTime = spec.every * (fierce ? 0.65 : 1) + script.duration;
+  m.moodTime = phase.every + script.duration;
   emote(m, 'angry');
   return true;
 }
@@ -305,11 +360,13 @@ export function thinkFor(w: World, f: Fighter, dt: number): Intent {
   m.emoteTime = Math.max(0, m.emoteTime - dt);
   if (m.emoteTime === 0) m.emote = 'none';
   m.moodTime = Math.max(0, m.moodTime - dt);
+  m.counter = Math.max(0, m.counter - dt);
+  m.read = Math.max(0, m.read - dt * 0.55);
   if (m.token > 0) {
     m.token -= dt;
     if (m.token <= 0) {
       m.token = 0;
-      m.tokenRest = tune.rest * temper.rest;
+      m.tokenRest = tune.rest * temper.rest * m.rest;
     }
   }
   if (f.state === 'ko' || f.state === 'victory') return intent;
@@ -325,7 +382,10 @@ export function thinkFor(w: World, f: Fighter, dt: number): Intent {
     const r = m.react;
     m.react = null;
     if (r.kind === 'parry') intent.parry = true;
-    else {
+    else if (r.kind === 'guard') {
+      intent.block = true;
+      if (target) intent.aim = Math.atan2(target.y - f.y, target.x - f.x);
+    } else {
       intent.dodge = true;
       intent.mx = Math.cos(r.dir);
       intent.my = Math.sin(r.dir);
@@ -334,7 +394,7 @@ export function thinkFor(w: World, f: Fighter, dt: number): Intent {
   }
   if (!target) return intent;
 
-  if (f.boss && bossSpecial(w, f, target)) return intent;
+  if (f.boss && !f.image && bossSpecial(w, f, target)) return intent;
 
   const dx = target.x - f.x;
   const dy = target.y - f.y;
@@ -359,6 +419,21 @@ export function thinkFor(w: World, f: Fighter, dt: number): Intent {
     emote(m, 'scared');
   }
 
+  // Openings: a blow just blocked, or a swing that met only air.
+  const opening =
+    f.state === 'free' &&
+    gap < reach + 40 &&
+    (m.counter > 0 ||
+      (target.whiffed &&
+        target.state === 'attack' &&
+        w.rng() < tune.punish * dt * 16));
+  if (opening && (m.token > 0 || tokensHeld(w, target.id, f) < 2)) {
+    m.token = Math.max(m.token, 1.4);
+    m.string = Math.max(m.string, 2);
+    m.counter = 0;
+    f.sharp = 0.9;
+  }
+
   if (
     m.token === 0 &&
     m.tokenRest === 0 &&
@@ -366,12 +441,12 @@ export function thinkFor(w: World, f: Fighter, dt: number): Intent {
     !(scared && target.state === 'free') &&
     tokensHeld(w, target.id, f) < tokenCap(w, target)
   ) {
-    m.token = 2.6;
+    m.token = 2.8;
     m.string =
       temper.minString +
       Math.floor(w.rng() * (temper.maxString - temper.minString + 1));
     m.wantHeavy = w.rng() < temper.heavy;
-    m.chargeFor = kit.charge * (0.35 + w.rng() * 0.65);
+    m.chargeFor = f.loadout.charge * (0.35 + w.rng() * 0.65);
   }
 
   let mx = 0;
@@ -391,8 +466,10 @@ export function thinkFor(w: World, f: Fighter, dt: number): Intent {
 
   if (m.token > 0) {
     if (gap > range) {
-      mx = nx;
-      my = ny;
+      const side = flank(w, f, target);
+      const far = gap > range + 30 ? 0.8 : 0.3;
+      mx = nx + side.x * far;
+      my = ny + side.y * far;
     } else {
       intent.aim = Math.atan2(dy, dx);
     }
@@ -406,29 +483,59 @@ export function thinkFor(w: World, f: Fighter, dt: number): Intent {
     } else if (f.state === 'attack' && f.move) {
       if (f.combo >= m.string) {
         m.token = 0;
-        m.tokenRest = tune.rest * temper.rest;
+        m.tokenRest = tune.rest * temper.rest * m.rest;
       } else if (f.t > startupOf(f, f.move) + f.move.active * 0.5) {
         intent.aim = Math.atan2(dy, dx);
         intent.attack = true;
       }
     }
   } else if (!scared) {
-    // Circle at the edge of the fight and look for an opening.
-    const want = 108 + (f.id % 3) * 26;
-    const radial = Math.max(-1, Math.min(1, (d - want) / 40));
-    mx = nx * radial - ny * m.orbit * 0.55;
-    my = ny * radial + nx * m.orbit * 0.55;
+    // Circle at the edge of the fight, on a side nobody else holds.
+    const want = (target.isPlayer ? 112 : 96) + (f.id % 3) * 18;
+    const radial = clamp((d - want) / 40, -1, 1);
+    const side = flank(w, f, target);
+    mx = nx * radial - ny * m.orbit * 0.3 + side.x;
+    my = ny * radial + nx * m.orbit * 0.3 + side.y;
     if (w.rng() < dt * 0.25) m.orbit = -m.orbit;
     if (
       m.persona === 'showman' &&
       f.state === 'free' &&
       gap > 110 &&
       f.sig < sigCost(f) &&
-      w.rng() < dt * 0.22
+      w.rng() < dt * 0.2
     ) {
       intent.sig = true;
       emote(m, 'glee');
     }
+    // The hungry ones leave the circle for the prize.
+    const relic = w.relic;
+    if (relic && !f.boss && f.id % 2 === 0) {
+      const rx = relic.x - f.x;
+      const ry = relic.y - f.y;
+      const rd = Math.hypot(rx, ry);
+      if (rd > relic.r * 0.6) {
+        mx = rx / rd;
+        my = ry / rd;
+      } else mx = my = 0;
+    }
+    if (m.turtle && f.state === 'free' && gap < 90) {
+      intent.block = true;
+      intent.aim = Math.atan2(dy, dx);
+    }
+  }
+
+  // Someone who only drums on it meets a raised guard before they swing.
+  if (
+    target.isPlayer &&
+    !f.boss &&
+    f.state === 'free' &&
+    m.read >= 2.5 &&
+    gap < reach + 24 &&
+    w.rng() < tune.brace * dt * 7
+  ) {
+    intent.block = true;
+    intent.aim = Math.atan2(dy, dx);
+    return intent;
   }
 
   // Specials that reach further than a light are used from range.
