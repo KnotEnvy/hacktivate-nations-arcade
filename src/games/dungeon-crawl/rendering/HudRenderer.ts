@@ -122,7 +122,7 @@ export class HudRenderer {
       let x = 14;
       for (const [buff, remaining] of s.buffs) {
         bar(ctx, x, y, 48, 9, remaining / PICKUPS.POTION_DURATION, BUFF_COLORS[buff]);
-        label(ctx, buff.toUpperCase(), x, y + 25, { size: 16, color: BUFF_COLORS[buff] });
+        label(ctx, buff.toUpperCase(), x, y + 25, { size: 18, color: BUFF_COLORS[buff] });
         x += 96;
       }
       y += 34;
@@ -133,7 +133,7 @@ export class HudRenderer {
         const known = count - s.veiledRelics.filter(v => v === id).length;
         if (known <= 0) continue;
         drawIcon(ctx, RELICS[id].icon, x, y + 9, 18, RELICS[id].color);
-        if (known > 1) label(ctx, `${known}`, x + 9, y + 16, { size: 16, bold: true });
+        if (known > 1) label(ctx, `${known}`, x + 9, y + 16, { size: 18, bold: true });
         x += known > 1 ? 36 : 25;
         if (x > 260) {
           x = 22;
@@ -209,7 +209,7 @@ export class HudRenderer {
       if (!hits.touch) {
         label(ctx, slot.key, x + size / 2, y + size - 5, { size: 14, bold: true, align: 'center' });
       }
-      if (slot.badge) label(ctx, slot.badge, x + size - 5, y + 17, { size: 17, bold: true, align: 'right' });
+      if (slot.badge) label(ctx, slot.badge, x + size - 5, y + 17, { size: 18, bold: true, align: 'right' });
       hits.add(x, y - 6, size, size + 14, { kind: 'key', code: slot.code });
       x += size + SLOT.gap;
     }
@@ -233,11 +233,11 @@ export class HudRenderer {
       ctx.strokeRect(x - 3, 5, w + 6, 62);
       ctx.lineWidth = 1;
     }
-    ctx.font = font(18, true);
-    const size = measure(ctx, name, 18) > w - 20 ? 15 : 18;
+    ctx.font = font(20, true);
+    const size = measure(ctx, name, 20) > w - 20 ? 16 : 20;
     label(ctx, name, x + w / 2, 31, { size, bold: true, align: 'center' });
     bar(ctx, x + 12, 40, w - 24, 14, hp / maxHp, flash > 0 ? '#fff2e4' : enraged ? '#e0362f' : PALETTE.ember);
-    if (enraged) label(ctx, 'ENRAGED', x + w / 2, 80, { size: 17, bold: true, align: 'center', color: '#ff7a6a' });
+    if (enraged) label(ctx, 'ENRAGED', x + w / 2, 80, { size: 20, bold: true, align: 'center', color: '#ff7a6a' });
   }
 
   /**
@@ -260,13 +260,13 @@ export class HudRenderer {
 
     const max = 330;
     const titles = wrap(ctx, text, max - 28, 22, true, 2);
-    const lines = sub ? wrap(ctx, sub, max - 24, 18, false, 3) : [];
+    const lines = sub ? wrap(ctx, sub, max - 24, 20, false, 3) : [];
     ctx.font = font(22, true);
     let width = Math.max(...titles.map(t => measure(ctx, t, 22)));
-    ctx.font = font(18);
-    width = Math.max(width, ...lines.map(t => measure(ctx, t, 18)));
+    ctx.font = font(20);
+    width = Math.max(width, ...lines.map(t => measure(ctx, t, 20)));
     const w = Math.min(max, Math.max(200, width + 40));
-    const h = 16 + titles.length * 26 + lines.length * 22 + (lines.length ? 8 : 0);
+    const h = 16 + titles.length * 26 + lines.length * 24 + (lines.length ? 8 : 0);
     const x = 444 - w / 2;
     const rise = still ? 0 : Math.round((1 - Math.min(1, elapsed / OVERLAY.BANNER_FADE_IN)) * 12);
     const y = (underBossBar ? 92 : 12) - rise;
@@ -281,8 +281,8 @@ export class HudRenderer {
     }
     cursor += 4;
     for (const line of lines) {
-      label(ctx, line, x + w / 2, cursor, { size: 18, align: 'center', color: '#dcc7a6' });
-      cursor += 22;
+      label(ctx, line, x + w / 2, cursor, { size: 20, align: 'center', color: '#dcc7a6' });
+      cursor += 24;
     }
     ctx.restore();
   }

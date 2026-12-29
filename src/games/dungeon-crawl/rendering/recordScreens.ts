@@ -48,7 +48,7 @@ function heroPage(ctx: CanvasRenderingContext2D, view: SheetView): void {
     const mod = statMod(score);
     label(ctx, STATS[id].abbr, x + 56, 178, { bold: true, align: 'center', color: favored ? classDef.color : PALETTE.textDim });
     label(ctx, `${score}`, x + 56, 210, { size: 30, bold: true, align: 'center' });
-    label(ctx, mod >= 0 ? `+${mod}` : `${mod}`, x + 56, 233, { size: 18, align: 'center', color: PALETTE.textDim });
+    label(ctx, mod >= 0 ? `+${mod}` : `${mod}`, x + 56, 233, { size: 20, align: 'center', color: PALETTE.textDim });
   });
 
   label(ctx, `HP ${view.hp}/${view.maxHp}`, 32, 276, { bold: true, color: PALETTE.heart });
@@ -70,7 +70,7 @@ function heroPage(ctx: CanvasRenderingContext2D, view: SheetView): void {
   });
   if (view.curse) {
     paragraph(ctx, `${CURSES[view.curse].name}: the temple can lift it`, 32, 464, 330, {
-      size: 19,
+      size: 20,
       color: CURSES[view.curse].color,
       maxLines: 2,
     });
@@ -81,15 +81,15 @@ function heroPage(ctx: CanvasRenderingContext2D, view: SheetView): void {
     const y = 354 + i * 27;
     const tier = hero.gear[id] ?? 0;
     drawIcon(ctx, GEAR[id].icon, 422, y - 6, 18, tier > 0 ? GEAR[id].color : '#5d4a34');
-    label(ctx, GEAR[id].name, 440, y, { size: 19, color: tier > 0 ? PALETTE.textWarm : PALETTE.textDim });
+    label(ctx, GEAR[id].name, 440, y, { size: 20, color: tier > 0 ? PALETTE.textWarm : PALETTE.textDim });
     for (let t = 0; t < GEAR_TUNING.MAX_TIER; t++) {
       ctx.fillStyle = t < tier ? GEAR[id].color : '#3a3226';
       ctx.fillRect(768 - (GEAR_TUNING.MAX_TIER - t) * 16, y - 12, 11, 11);
     }
   });
   const worn = ALL_EQUIP_SLOTS.map(slot => hero.equipment[slot]).filter((id): id is ItemId => !!id);
-  label(ctx, 'WORN', 412, 476, { size: 19, color: PALETTE.textDim });
-  if (worn.length === 0) label(ctx, 'nothing found yet', 476, 476, { size: 19, color: PALETTE.textDim });
+  label(ctx, 'WORN', 412, 476, { size: 20, color: PALETTE.textDim });
+  if (worn.length === 0) label(ctx, 'nothing found yet', 476, 476, { size: 20, color: PALETTE.textDim });
   worn.forEach((id, i) => drawIcon(ctx, ITEMS[id].icon, 488 + i * 38, 470, 26, ITEMS[id].color));
 }
 
@@ -105,7 +105,7 @@ function trainingPage(ctx: CanvasRenderingContext2D, view: SheetView): void {
     const x = i < rows ? 32 : 412;
     const y = 212 + (i % rows) * pitch;
     drawIcon(ctx, boon.icon, x + 10, y - 6, 18, boon.color);
-    label(ctx, `${boon.name}${(count ?? 0) > 1 ? ` x${count}` : ''}`, x + 28, y, { size: 19 });
+    label(ctx, `${boon.name}${(count ?? 0) > 1 ? ` x${count}` : ''}`, x + 28, y, { size: 20 });
   });
   if (view.tradeSkills) {
     section(ctx, 'TRADE-SKILLS', 32, 452, 736);
@@ -129,7 +129,7 @@ function sagaPage(ctx: CanvasRenderingContext2D, view: SheetView): void {
     const readied = id === view.activeSpell;
     drawIcon(ctx, spell.icon, 44, y - 6, 22, spell.color);
     label(ctx, spell.name, 66, y, { bold: readied });
-    if (readied) label(ctx, 'READY', 362, y, { size: 18, bold: true, align: 'right', color: PALETTE.gold });
+    if (readied) label(ctx, 'READY', 362, y, { size: 20, bold: true, align: 'right', color: PALETTE.gold });
   });
 
   section(ctx, 'SAGAS', 412, 176, 356);
@@ -138,12 +138,12 @@ function sagaPage(ctx: CanvasRenderingContext2D, view: SheetView): void {
   for (const id of visibleSagaIds(hero.sagas)) {
     const done = chaptersDone(hero.sagas, id);
     const total = SAGAS[id].quests.length;
-    for (const line of wrap(ctx, SAGAS[id].name, 290, 19, true)) {
-      label(ctx, line, 412, y, { size: 19, bold: true, color: done > 0 ? PALETTE.textWarm : PALETTE.textDim });
+    for (const line of wrap(ctx, SAGAS[id].name, 290, 20, true)) {
+      label(ctx, line, 412, y, { size: 20, bold: true, color: done > 0 ? PALETTE.textWarm : PALETTE.textDim });
       y += 22;
     }
     label(ctx, done >= total ? 'TOLD' : `${done} of ${total} chapters`, 412, y, {
-      size: 17,
+      size: 20,
       color: done >= total ? PALETTE.gold : PALETTE.textDim,
     });
     y += 30;
@@ -247,12 +247,12 @@ export function renderInventory(
   ALL_EQUIP_SLOTS.forEach((slot, i) => {
     const y = wornTop + 68 + i * 40;
     const id = view.equipped[slot];
-    label(ctx, slot.toUpperCase(), 362, y, { size: 17, color: PALETTE.textDim });
+    label(ctx, slot.toUpperCase(), 362, y, { size: 20, color: PALETTE.textDim });
     if (id) {
       drawIcon(ctx, ITEMS[id].icon, 462, y - 6, 20, ITEMS[id].color);
-      label(ctx, ITEMS[id].name, 480, y, { size: 19 });
+      label(ctx, ITEMS[id].name, 480, y, { size: 20 });
     } else {
-      label(ctx, 'empty', 480, y, { size: 19, color: PALETTE.textDim });
+      label(ctx, 'empty', 480, y, { size: 20, color: PALETTE.textDim });
     }
   });
 

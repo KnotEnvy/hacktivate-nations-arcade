@@ -900,10 +900,12 @@ export class TileRenderer {
       }
     }
     // Price tag under the pedestal.
+    ctx.fillStyle = 'rgba(8, 5, 3, 0.82)';
+    ctx.fillRect(px - 24, py + 13, 48, 21);
     ctx.fillStyle = PALETTE.gold;
-    ctx.font = 'bold 11px monospace';
+    ctx.font = 'bold 18px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`${item.price}g`, px, py + 20);
+    ctx.fillText(`${item.price}g`, px, py + 30);
   }
 
   drawUrn(ctx: CanvasRenderingContext2D, urn: Urn, cold = false): void {
