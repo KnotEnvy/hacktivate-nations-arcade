@@ -34,6 +34,8 @@ export interface RecapView {
   retired: boolean;
   hasHero: boolean;
   retireHold: number;
+  /** The run has ended: the page stays up with nothing left to press. */
+  over?: boolean;
 }
 
 /** What a victory banked; the ledger rows are built from it. */
@@ -117,6 +119,7 @@ export function renderVictory(
   questName: string,
   ledger: VictoryLedger,
   timer: number,
+  over = false,
 ): void {
   ctx.save();
   ctx.globalAlpha = Math.min(1, timer / 0.3);
@@ -146,7 +149,7 @@ export function renderVictory(
       maxLines: 2,
     });
   }
-  if (timer > 1.0) continueButton(ctx, hits, 270, 500, 'TO LASTLIGHT');
+  if (!over && timer > 1.0) continueButton(ctx, hits, 270, 500, 'TO LASTLIGHT');
   ctx.restore();
 }
 
@@ -155,6 +158,7 @@ export function renderInterlude(
   hits: UiHits,
   view: { sagaName: string; title: string; text: string },
   timer: number,
+  over = false,
 ): void {
   ctx.save();
   ctx.globalAlpha = Math.min(1, timer / 0.3);
@@ -169,7 +173,7 @@ export function renderInterlude(
     maxLines: 2,
   });
   paragraph(ctx, view.text, 400, 236, 540, { size: 22, align: 'center', maxLines: 8 });
-  if (timer > OVERLAY.INTERLUDE_LOCKOUT) continueButton(ctx, hits, 270, 454, 'CONTINUE');
+  if (!over && timer > OVERLAY.INTERLUDE_LOCKOUT) continueButton(ctx, hits, 270, 454, 'CONTINUE');
   ctx.restore();
 }
 
@@ -229,7 +233,7 @@ export function renderRecap(ctx: CanvasRenderingContext2D, hits: UiHits, recap: 
     y = paragraph(ctx, text, 400, y, 660, { size: 20, align: 'center', color, maxLines: 1 });
   }
 
-  if (recap.timer > OVERLAY.RECAP_INPUT_LOCKOUT) {
+  if (!recap.over && recap.timer > OVERLAY.RECAP_INPUT_LOCKOUT) {
     const canRetire = !recap.retired && recap.hasHero;
     continueButton(ctx, hits, canRetire ? 420 : 270, 504, hits.touch ? 'CONTINUE' : 'CONTINUE (SPACE)');
     if (canRetire) {

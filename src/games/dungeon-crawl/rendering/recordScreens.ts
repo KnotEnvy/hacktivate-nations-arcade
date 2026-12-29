@@ -12,10 +12,11 @@ import { chaptersDone, SAGAS, visibleSagaIds } from '../data/sagas';
 import { SPELLS, SpellId, spellNoun } from '../data/spells';
 import { ALL_STAT_IDS, STAT_FAVORED, statMod, STATS } from '../data/stats';
 import type { SavedHero } from '../persistence/CharacterStore';
-import { drawDetail, drawList, footer, header, tabStrip } from '../ui/choiceScreen';
+import { drawDetail, drawList, footer, header, portrait, tabStrip } from '../ui/choiceScreen';
 import { bar, button, frame, label, paragraph, scrim, wrap } from '../ui/draw';
 import type { UiHits } from '../ui/hits';
 import { drawIcon } from '../ui/icons';
+import { heroFigure } from './figures/heroes';
 
 export const SHEET_PAGES = 3;
 
@@ -166,6 +167,7 @@ export function renderCharacterSheet(
     undefined,
     classDef.color,
   );
+  portrait(ctx, heroFigure(hero.classId, hero.lineage), 726, 92, 1.3);
   const tabs = ['HERO', 'TRAINING', spellNoun(hero.classId) === 'TECHNIQUE' ? 'TECHNIQUES' : 'SPELLS'];
   tabStrip(ctx, hits, tabs, view.page, 'ArrowRight');
   // With three tabs a tap names its page rather than stepping.

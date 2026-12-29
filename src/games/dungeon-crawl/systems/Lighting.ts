@@ -127,12 +127,18 @@ export class Lighting {
     }
     bctx.globalCompositeOperation = 'source-over';
 
-    ctx.drawImage(this.buffer, 0, 0, width, height);
-    if (!glow) return;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.085;
-    for (const [sx, sy, r] of seen) ctx.drawImage(glow, sx - r * 0.8, sy - r * 0.8, r * 1.6, r * 1.6);
+    // The dark and the glows are soft ramps stretched over the screen. Taking
+    // the nearest texel looks the same as blending four and costs a fraction.
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.buffer, 0, 0, width, height);
+    if (glow) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.085;
+      for (const [sx, sy, r] of seen) {
+        ctx.drawImage(glow, sx - r * 0.8, sy - r * 0.8, r * 1.6, r * 1.6);
+      }
+    }
     ctx.restore();
   }
 

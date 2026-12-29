@@ -9,6 +9,7 @@ import { QuestDef, QuestId, QUESTS } from '../data/quests';
 import { chaptersDone, currentChapter, SagaId, SAGAS } from '../data/sagas';
 import { drawChoiceScreen, TextBlock } from '../ui/choiceScreen';
 import type { UiHits } from '../ui/hits';
+import { PATRONS, VENDORS } from './figures/folk';
 
 const PACKED = '#7ae0a8';
 const BOARD_TABS = ['CONTRACTS', 'SAGAS'] as const;
@@ -176,6 +177,7 @@ export function renderSmith(
   const current = state(gear.id);
   drawChoiceScreen(ctx, hits, {
     title: 'THE BLACKSMITH',
+    keeper: VENDORS.smith,
     gold,
     keys: 'UP/DOWN choose · SPACE forge · E close',
     touch: 'Tap a piece, then FORGE',
@@ -245,6 +247,7 @@ export function renderAlchemist(
 ): void {
   drawChoiceScreen(ctx, hits, {
     title: 'THE ALCHEMIST',
+    keeper: VENDORS.alchemist,
     gold,
     keys: 'UP/DOWN choose · SPACE pack · E close',
     touch: 'Tap a flask, then PACK',
@@ -324,6 +327,7 @@ export function renderTemple(
   }
   drawChoiceScreen(ctx, hits, {
     title: 'THE TEMPLE',
+    keeper: VENDORS.temple,
     gold,
     keys: 'UP/DOWN choose · SPACE accept · E close',
     touch: 'Tap a rite, then ACCEPT',
@@ -350,7 +354,7 @@ export function renderInn(
     rows: ids.map(id => ({ name: NPCS[id].name, icon: NPCS[id].icon, color: NPCS[id].color })),
     selected,
     detail: {
-      icon: speaker.icon,
+      portrait: PATRONS[speaker.id],
       color: speaker.color,
       heading: speaker.name,
       blocks: [

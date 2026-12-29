@@ -248,6 +248,17 @@ it('tells the fallen what is kept and what is lost', () => {
   expect(text).toMatch(/LOST: .*gold.*relics.*finds/);
 });
 
+it('leaves a finished run with nothing to press', () => {
+  const t = rig();
+  toTown(t);
+  t.g.openRecap('skeleton');
+  t.frame(90); // past the input lockout
+  expect(t.words().join(' ')).toContain('CONTINUE');
+  t.h.game.finishRun?.();
+  expect(t.words().join(' ')).not.toMatch(/CONTINUE|RETIRE/);
+  expect(t.words().join(' ')).toContain('YOU HAVE FALLEN');
+});
+
 // The playtest called these buttons dead. With a finger held as long as a real
 // one is, they are not; this keeps it so.
 /** Tap a town station where it shows on screen. */
