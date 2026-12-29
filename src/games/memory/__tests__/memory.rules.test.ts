@@ -44,6 +44,7 @@ import {
 import { initGame, Harness } from '@/games/shared/gameTestHarness';
 import { quietCanvas } from '../testing/quietCanvas';
 import { SFX } from '../systems/sfx';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 const DT = 1 / 60;
 
@@ -723,7 +724,7 @@ describe('the ladder', () => {
   it('keeps the legacy bests key per grid and mode', () => {
     const r = playing();
     solve(r, 2);
-    const raw = localStorage.getItem('memory_bests_3x4_classic');
+    const raw = new OwnedBests('memory').read('memory_bests_3x4_classic');
     expect(raw).not.toBeNull();
     expect(JSON.parse(raw as string).leastMoves).toBe(8);
   });

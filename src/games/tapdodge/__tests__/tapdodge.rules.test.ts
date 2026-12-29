@@ -32,6 +32,7 @@ import { SHIP_Y, laneCenter } from '../systems/layout';
 import { gradeRun } from '../systems/RecapRenderer';
 import { SFX } from '../systems/sfx';
 import { initGame, Harness } from '@/games/shared/gameTestHarness';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 interface Internals {
   gameState: string;
@@ -640,7 +641,7 @@ describe('the end of a run', () => {
         'max_fever',
       ])
     );
-    expect(localStorage.getItem('tapdodge_best')).toBe(String(r.g.score));
+    expect(new OwnedBests('tapdodge').read('tapdodge_best')).toBe(String(r.g.score));
   });
 
   it('draws a still, dimmed final frame once ended', () => {

@@ -18,6 +18,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
@@ -154,6 +155,7 @@ export class MemoryMatchGame extends BaseGame {
   private results: TableResult[] = [];
   private finale: { reason: 'cleared' | 'time' } | null = null;
   private bests: Bests = { leastMoves: null, bestTime: null };
+  private readonly bestStore = new OwnedBests('memory');
 
   private cursor = { row: 0, col: 0 };
   private cursorOn = false;
@@ -226,7 +228,7 @@ export class MemoryMatchGame extends BaseGame {
     this.matchesMade = 0;
     this.results = [];
     this.finale = null;
-    this.bests = loadBests(first.rows, first.cols, this.mode);
+    this.bests = loadBests(this.bestStore, first.rows, first.cols, this.mode);
     this.cursor = { row: 0, col: 0 };
     this.cursorOn = false;
     this.hovered = null;
@@ -327,7 +329,7 @@ export class MemoryMatchGame extends BaseGame {
     if (t.anyJustPressed(RIGHT) || t.anyJustPressed(DOWN)) this.mode = 'timed';
     if (this.mode !== was) {
       const first = TABLES[0];
-      this.bests = loadBests(first.rows, first.cols, this.mode);
+      this.bests = loadBests(this.bestStore, first.rows, first.cols, this.mode);
     }
     // The shell's Start button answers Enter on key-down, so the key can
     // still be held on this card's first frame. Only a press or tap made
@@ -383,7 +385,7 @@ export class MemoryMatchGame extends BaseGame {
     this.tableSeconds = 0;
     this.timeLeft = def.clock;
     this.lastTick = -1;
-    this.bests = loadBests(def.rows, def.cols, this.mode);
+    this.bests = loadBests(this.bestStore, def.rows, def.cols, this.mode);
     this.cursor = {
       row: Math.min(this.cursor.row, def.rows - 1),
       col: Math.min(this.cursor.col, def.cols - 1),
@@ -725,6 +727,7 @@ export class MemoryMatchGame extends BaseGame {
     const tb = timeBonus(def.clock, this.tableSeconds);
     this.score += pb + tb;
     const saved = saveBests(
+      this.bestStore,
       def.rows,
       def.cols,
       this.mode,
@@ -928,8 +931,8 @@ export class MemoryMatchGame extends BaseGame {
 
   private modeBests(): { classic: string; timed: string } {
     const first = TABLES[0];
-    const c = loadBests(first.rows, first.cols, 'classic');
-    const t = loadBests(first.rows, first.cols, 'timed');
+    const c = loadBests(this.bestStore, first.rows, first.cols, 'classic');
+    const t = loadBests(this.bestStore, first.rows, first.cols, 'timed');
     const grid = `${first.rows}x${first.cols}`;
     return {
       classic:

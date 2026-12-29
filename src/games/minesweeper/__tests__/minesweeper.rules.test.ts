@@ -52,6 +52,7 @@ import type {
 import type { HudView } from '../systems/HudRenderer';
 import type { KeyCursor } from '../systems/KeyCursor';
 import type { ParticleSystem } from '../systems/ParticleSystem';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 /** The private surface these tests reach through. */
 interface Internals {
@@ -330,7 +331,7 @@ describe('the victory beat (bug: a win ended the run the same frame)', () => {
     seconds(r, 0.5);
     clickCell(r, 8, 8);
     expect(r.g.bestTimeSec).not.toBeNull();
-    expect(localStorage.getItem('minesweeper_best_easy')).not.toBeNull();
+    expect(new OwnedBests('minesweeper').read('minesweeper_best_easy')).not.toBeNull();
     seconds(r, 1.2);
     const banner = r.g.hudView().banner;
     expect(banner?.kind).toBe('clear');

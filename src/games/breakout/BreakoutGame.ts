@@ -16,6 +16,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { UI } from '@/games/shared/hud/canvasUi';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
@@ -151,6 +152,7 @@ export class BreakoutGame extends BaseGame {
   private lastDrop: PowerType | null = null;
   private streak = new Streak();
   private highScore = 0;
+  private readonly bests = new OwnedBests('breakout');
 
   // Beats and washes.
   private serveWait = 0;
@@ -200,12 +202,7 @@ export class BreakoutGame extends BaseGame {
   // ======================================================= lifecycle ====
 
   protected onInit(): void {
-    try {
-      const s = localStorage.getItem(HIGH_SCORE_KEY);
-      this.highScore = s ? parseInt(s, 10) || 0 : 0;
-    } catch {
-      this.highScore = 0;
-    }
+    this.highScore = parseInt(this.bests.read(HIGH_SCORE_KEY) ?? '', 10) || 0;
     this.touchScreen = isTouchScreen();
     this.compact = isSmallScreen();
     // Popups are read at half size on a phone.
@@ -959,14 +956,9 @@ export class BreakoutGame extends BaseGame {
     if (this.endGameOutcome !== 'abandoned') {
       this.sfx.play('over', this.gameTime, 0);
     }
-    try {
-      const prev =
-        parseInt(localStorage.getItem(HIGH_SCORE_KEY) || '0', 10) || 0;
-      if (finalScore.score > prev) {
-        localStorage.setItem(HIGH_SCORE_KEY, String(finalScore.score));
-      }
-    } catch {
-      // Private mode: the best just does not persist.
+    const prev = parseInt(this.bests.read(HIGH_SCORE_KEY) ?? '', 10) || 0;
+    if (finalScore.score > prev) {
+      this.bests.write(HIGH_SCORE_KEY, String(finalScore.score));
     }
     this.highScore = Math.max(this.highScore, finalScore.score);
 

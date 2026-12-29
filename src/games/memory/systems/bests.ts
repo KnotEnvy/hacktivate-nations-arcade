@@ -1,9 +1,10 @@
 // ===== src/games/memory/systems/bests.ts =====
 //
-// Personal bests per grid and mode. The key format predates the ladder
-// (`memory_bests_<rows>x<cols>_<mode>`) and saved bests depend on it, so it
-// is kept exactly. CLASSIC is judged by moves, TIMED by time.
+// Personal bests per grid and mode, per account. The key format predates the
+// ladder (`memory_bests_<rows>x<cols>_<mode>`) and saved bests depend on it,
+// so it is kept exactly. CLASSIC is judged by moves, TIMED by time.
 
+import type { OwnedBests } from '@/games/shared/save/ownedBests';
 import type { Mode } from './rules';
 
 export interface Bests {
@@ -17,9 +18,14 @@ export function bestKey(rows: number, cols: number, mode: Mode): string {
   return `memory_bests_${rows}x${cols}_${mode}`;
 }
 
-export function loadBests(rows: number, cols: number, mode: Mode): Bests {
+export function loadBests(
+  store: OwnedBests,
+  rows: number,
+  cols: number,
+  mode: Mode
+): Bests {
   try {
-    const raw = localStorage.getItem(bestKey(rows, cols, mode));
+    const raw = store.read(bestKey(rows, cols, mode));
     if (!raw) return { leastMoves: null, bestTime: null };
     const parsed = JSON.parse(raw) as Partial<Bests>;
     return {
@@ -37,13 +43,14 @@ export function loadBests(rows: number, cols: number, mode: Mode): Bests {
  * mode is judged by improved.
  */
 export function saveBests(
+  store: OwnedBests,
   rows: number,
   cols: number,
   mode: Mode,
   moves: number,
   seconds: number
 ): { bests: Bests; improved: boolean } {
-  const current = loadBests(rows, cols, mode);
+  const current = loadBests(store, rows, cols, mode);
   const time = Math.round(seconds * 10) / 10;
   const bests: Bests = {
     leastMoves:
@@ -55,11 +62,7 @@ export function saveBests(
     mode === 'classic'
       ? current.leastMoves === null || moves < current.leastMoves
       : current.bestTime === null || time < current.bestTime;
-  try {
-    localStorage.setItem(bestKey(rows, cols, mode), JSON.stringify(bests));
-  } catch {
-    // Private mode or full storage: the run still plays, it just forgets.
-  }
+  store.write(bestKey(rows, cols, mode), JSON.stringify(bests));
   return { bests, improved };
 }
 

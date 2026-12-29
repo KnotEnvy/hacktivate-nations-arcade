@@ -19,6 +19,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { UI } from '@/games/shared/hud/canvasUi';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
@@ -137,6 +138,7 @@ export class MinesweeperGame extends BaseGame {
 
   // Results
   private bestTimeSec: number | null = null;
+  private readonly bests = new OwnedBests('minesweeper');
   private newBest = false;
   private playerFlags = 0;
   private hit: CellRef | null = null;
@@ -1121,21 +1123,12 @@ export class MinesweeperGame extends BaseGame {
   }
 
   private loadBestTime(): void {
-    try {
-      const saved = localStorage.getItem(this.bestTimeKey());
-      const value = saved ? parseFloat(saved) : NaN;
-      this.bestTimeSec = Number.isFinite(value) ? value : null;
-    } catch {
-      this.bestTimeSec = null;
-    }
+    const value = parseFloat(this.bests.read(this.bestTimeKey()) ?? '');
+    this.bestTimeSec = Number.isFinite(value) ? value : null;
   }
 
   private saveBestTime(timeSec: number): void {
     this.bestTimeSec = timeSec;
-    try {
-      localStorage.setItem(this.bestTimeKey(), String(timeSec));
-    } catch {
-      /* storage unavailable: the best lasts this session */
-    }
+    this.bests.write(this.bestTimeKey(), String(timeSec));
   }
 }

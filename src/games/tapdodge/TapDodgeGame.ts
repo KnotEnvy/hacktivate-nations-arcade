@@ -15,6 +15,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { UI, edgeVignette, withAlpha } from '@/games/shared/hud/canvasUi';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Coin } from './entities/Coin';
@@ -149,6 +150,7 @@ export class TapDodgeGame extends BaseGame {
   private scoreAcc = 0;
   private gemsTaken = 0;
   private best = 0;
+  private readonly bests = new OwnedBests('tapdodge');
   private bestAtStart = 0;
   private hopQueue: number[] = [];
   private steer: number | null = null;
@@ -169,12 +171,7 @@ export class TapDodgeGame extends BaseGame {
   protected onInit(): void {
     // The game plays its own ending in onGameEnd.
     this.endGameSound = null;
-    try {
-      const saved = localStorage.getItem(BEST_KEY);
-      this.best = saved ? parseInt(saved, 10) || 0 : 0;
-    } catch {
-      this.best = 0;
-    }
+    this.best = parseInt(this.bests.read(BEST_KEY) ?? '', 10) || 0;
     this.resetRun();
   }
 
@@ -799,13 +796,9 @@ export class TapDodgeGame extends BaseGame {
   }
 
   protected onGameEnd(finalScore: GameScore): void {
-    try {
-      const prev = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
-      if (finalScore.score > prev) {
-        localStorage.setItem(BEST_KEY, String(finalScore.score));
-      }
-    } catch {
-      // Private mode or storage full: the best just is not remembered.
+    const prev = parseInt(this.bests.read(BEST_KEY) ?? '', 10) || 0;
+    if (finalScore.score > prev) {
+      this.bests.write(BEST_KEY, String(finalScore.score));
     }
     this.best = Math.max(this.best, finalScore.score);
     // Leaving the cabinet is not a defeat: no sting then.

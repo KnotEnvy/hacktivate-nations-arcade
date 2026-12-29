@@ -11,6 +11,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { UI } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, RunPhase } from '@/lib/types';
@@ -190,6 +191,7 @@ export class SnakeGame extends BaseGame {
   private nextLengthMilestone = LENGTH_MILESTONE;
   private maxLength = START_LENGTH;
   private highScore = 0;
+  private readonly bests = new OwnedBests('snake');
   private powerupsUsed = 0;
   private powerupTypesUsed: Set<SnakePowerUpType> = new Set();
 
@@ -219,12 +221,7 @@ export class SnakeGame extends BaseGame {
     // Built here, not as a field, so its spores use the seeded Math.random
     // the capture harness installs just before init().
     this.board = new BoardRenderer();
-    try {
-      const saved = localStorage.getItem('snake_best');
-      this.highScore = saved ? parseInt(saved, 10) || 0 : 0;
-    } catch {
-      this.highScore = 0;
-    }
+    this.highScore = parseInt(this.bests.read('snake_best') ?? '', 10) || 0;
     this.reset();
   }
 
