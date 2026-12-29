@@ -71,12 +71,24 @@ jest.mock('../GameLibrary', () => ({
     onGameSelect: (id: string) => void;
     onTierUnlock: (tier: number, cost: number) => void;
     onGameUnlock: (id: string, cost: number) => void;
+    onUnlockBoth: (entry: unknown) => void;
   }) => (
     <>
       <button onClick={() => props.onGameSelect('runner')}>play runner</button>
       <button onClick={() => props.onGameSelect('bubble')}>play bubble</button>
       <button onClick={() => props.onGameUnlock('snake', 60)}>buy snake</button>
       <button onClick={() => props.onTierUnlock(1, 2000)}>open tier 1</button>
+      <button
+        onClick={() =>
+          props.onUnlockBoth({
+            game: { id: 'bubble', title: 'Bubble Pop', tier: 1 },
+            tierCost: 2000,
+            unlockCost: 1000,
+          })
+        }
+      >
+        buy tier and bubble
+      </button>
     </>
   ),
 }));
@@ -310,6 +322,27 @@ describe('ArcadeHub', () => {
       fireEvent.click(screen.getByTestId('unlock-confirm'));
     });
     expect(unlock).toHaveBeenCalledTimes(1);
+  });
+
+  test('a tier that opens without its game is said plainly', async () => {
+    account({ unlocked_games: ['runner'], games_played: 3 }, 5000);
+    jest.spyOn(service, 'unlockTierTrusted').mockResolvedValue({
+      balance: 3000,
+      unlockedTiers: [0, 1],
+      unlockedGames: ['runner'],
+    } as never);
+    jest
+      .spyOn(service, 'unlockGameTrusted')
+      .mockRejectedValue(new TrustedProgressionRequestError('Not enough coins.', 409));
+    await open();
+    fireEvent.click(screen.getByText('buy tier and bubble'));
+    await screen.findByTestId('unlock-dialog');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('unlock-confirm'));
+    });
+    expect(await screen.findByText(/shelf is now open/)).toHaveTextContent(
+      'Bubble Pop is not yours yet'
+    );
   });
 
   test('a changed price is asked about, in the hub', async () => {

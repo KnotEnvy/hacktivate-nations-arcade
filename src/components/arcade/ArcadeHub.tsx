@@ -633,7 +633,15 @@ export function ArcadeHub() {
     if (tierCost > 0 && !(await buy({ kind: 'tier', tier: game.tier, cost: tierCost }))) {
       return false;
     }
-    return buy({ kind: 'game', gameId: game.id, cost: unlockCost });
+    const got = await buy({ kind: 'game', gameId: game.id, cost: unlockCost });
+    // The two are bought one after the other, so say when only the first landed:
+    // the refusal above speaks for the game alone.
+    if (!got && tierCost > 0) {
+      reportProblem(
+        `The tier ${game.tier} shelf is now open (${formatCoins(tierCost)} coins), but ${game.title} is not yours yet.`
+      );
+    }
+    return got;
   };
 
   const confirmUnlock = () => {
