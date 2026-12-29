@@ -94,6 +94,7 @@ export const newMind = (persona: PersonaId, orbit: number): AiMind => ({
   emoteTime: 0,
   mx: 0,
   my: 0,
+  guard: 1,
 });
 
 export const tokenCap = (w: World, target: Fighter): number =>
@@ -199,7 +200,7 @@ function watchThreats(w: World, f: Fighter): void {
     m.seen = o.swing;
     // Deeper into a string the rhythm can be read, so the answer comes sooner.
     const read = o.combo > 1 ? 0.4 : 1;
-    const chance = tune.defend * temper.defend * (f.boss ? 0.45 : 1);
+    const chance = tune.defend * temper.defend * m.guard * (f.boss ? 0.45 : 1);
     if (w.rng() > chance) continue;
     const parry =
       !o.move.unblockable && w.rng() < temper.parryShare && f.state !== 'hurt';

@@ -4,6 +4,7 @@ import { KITS } from '../content/fighters';
 import { award, gainFavour, setFavour } from './favour';
 import {
   alive,
+  breakFree,
   has,
   knockDown,
   reachScale,
@@ -269,6 +270,8 @@ export function strikeFighter(
     dmg *= 0.6;
   }
   v.hp -= dmg;
+  // Already hit a moment ago: this is part of a string.
+  const strung = v.calm < 0.7 && v.hp + dmg < v.maxHp;
   v.calm = 0;
   v.flash = 0.14;
   v.lastHitBy = a?.id ?? 0;
@@ -386,6 +389,16 @@ export function strikeFighter(
       id: v.id,
       player: v.isPlayer,
     });
+  } else if (
+    a?.isPlayer &&
+    v.ai &&
+    !v.boss &&
+    strung &&
+    info.source === 'light' &&
+    w.rng() < DIFFICULTY[w.difficulty].defend * v.ai.guard * 0.9
+  ) {
+    // Mashing the same string gets read.
+    breakFree(w, v, a, w.rng() < 0.3);
   } else if (v.state !== 'stagger') {
     setState(v, 'hurt', (v.boss ? 0.14 : 0.2) + spec.poise * 0.0032);
   }

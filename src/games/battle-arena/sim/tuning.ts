@@ -33,7 +33,7 @@ export const DIFFICULTY: Record<Difficulty, DifficultyTuning> = {
     defend: 0.18,
     rest: 1.7,
     tokens: 1,
-    hurt: 0.65,
+    hurt: 0.5,
   },
   gladiator: {
     windup: 1.25,
@@ -41,7 +41,7 @@ export const DIFFICULTY: Record<Difficulty, DifficultyTuning> = {
     defend: 0.36,
     rest: 1.0,
     tokens: 2,
-    hurt: 1,
+    hurt: 0.75,
   },
   champion: {
     windup: 1.05,
@@ -49,6 +49,6 @@ export const DIFFICULTY: Record<Difficulty, DifficultyTuning> = {
     defend: 0.55,
     rest: 0.6,
     tokens: 3,
-    hurt: 1.2,
+    hurt: 1.05,
   },
 };

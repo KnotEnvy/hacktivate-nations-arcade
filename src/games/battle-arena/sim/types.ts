@@ -174,6 +174,8 @@ export interface AiMind {
   emoteTime: number;
   mx: number;
   my: number;
+  /** How readily it defends; duellists in single combat are warier. */
+  guard: number;
 }
 
 export interface Strikezone {

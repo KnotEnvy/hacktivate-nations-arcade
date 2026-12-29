@@ -11,6 +11,7 @@ import {
   GETUP_TIME,
   PARRY_TIME,
 } from './tuning';
+import { emptyIntent } from './types';
 import type {
   Fighter,
   Intent,
@@ -252,6 +253,27 @@ function startParry(w: World, f: Fighter, i: Intent): void {
   f.combo = 0;
   aimSwing(w, f, i, 140);
   enter(f, 'parry', PARRY_TIME);
+}
+
+/** A rival who has felt enough of one string slips out of it, or turns it. */
+export function breakFree(
+  w: World,
+  f: Fighter,
+  from: Fighter,
+  parry: boolean
+): void {
+  const away = Math.atan2(f.y - from.y, f.x - from.x);
+  const intent = emptyIntent();
+  if (parry) {
+    intent.aim = away + Math.PI;
+    startParry(w, f, intent);
+  } else {
+    intent.mx = Math.cos(away);
+    intent.my = Math.sin(away);
+    f.charges = Math.max(1, f.charges);
+    startDodge(w, f, intent);
+  }
+  f.kx = f.ky = 0;
 }
 
 export function startScript(

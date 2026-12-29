@@ -74,6 +74,11 @@ export interface Run {
 }
 
 export const GAUNTLET_LENGTH = 8;
+/**
+ * Against a crowd the player outlasts a rival of the same build; in single
+ * combat the two are close to equals.
+ */
+const VIGOUR = { gauntlet: 1.45, survival: 1.45, tournament: 1.1 };
 export const TOURNAMENT_ROUNDS = ['Quarter-final', 'Semi-final', 'Final'];
 
 export function newRun(
@@ -144,24 +149,24 @@ interface Rung {
 }
 
 const GAUNTLET: Rung[] = [
-  { arena: 'ring', title: 'First Sand', rivals: 1, hp: 0.62 },
-  { arena: 'brass', title: 'Three Knives', rivals: 3, hp: 0.55 },
-  { arena: 'salt', title: 'White Heat', rivals: 4, hp: 0.6 },
+  { arena: 'ring', title: 'First Sand', rivals: 1, hp: 0.78 },
+  { arena: 'brass', title: 'Three Knives', rivals: 3, hp: 0.52 },
+  { arena: 'salt', title: 'White Heat', rivals: 4, hp: 0.62 },
   {
     arena: 'brass',
     title: 'The Warden',
     rivals: 1,
-    hp: 0.5,
+    hp: 0.6,
     boss: 'ironstag',
   },
-  { arena: 'ember', title: 'Smoke and Cinders', rivals: 5, hp: 0.62 },
-  { arena: 'salt', title: 'The Mirage', rivals: 2, hp: 0.5, boss: 'mirage' },
-  { arena: 'ember', title: 'The Grand Melee', rivals: 7, hp: 0.6 },
+  { arena: 'ember', title: 'Smoke and Cinders', rivals: 5, hp: 0.78 },
+  { arena: 'salt', title: 'The Mirage', rivals: 2, hp: 0.6, boss: 'mirage' },
+  { arena: 'ember', title: 'The Grand Melee', rivals: 7, hp: 0.72 },
   {
     arena: 'crown',
     title: 'The Sun-Crowned',
     rivals: 0,
-    hp: 0.5,
+    hp: 0.6,
     boss: 'sunqueen',
   },
 ];
@@ -202,16 +207,16 @@ export function planBout(run: Run): BoutPlan {
       arena: arenas[stage],
       title: final ? `Final, fall ${bout + 1}` : TOURNAMENT_ROUNDS[stage],
       subtitle: final ? 'Best of three' : 'Tournament: one fall decides it',
-      rivals: [{ entrant: foe, hpScale: [0.8, 0.95, 1.05][stage] }],
+      rivals: [{ entrant: foe, hpScale: [0.85, 1.05, 1.2][stage] }],
       ringDelay: 30,
     };
   }
   const wave = run.round;
   const boss =
     wave % 4 === 3 ? WAVE_BOSSES[Math.floor(wave / 4) % 3] : undefined;
-  const total = boss ? 2 + Math.floor(wave / 4) : 3 + wave;
+  const total = boss ? 2 + Math.floor(wave / 4) : 2 + wave;
   const cap = Math.min(7, 2 + Math.floor(wave / 2));
-  const scale = 0.45 + Math.min(0.6, wave * 0.035);
+  const scale = 0.48 + Math.min(0.75, wave * 0.05);
   const all = plain(makeEntrants(total, KIND_IDS, run.rng), scale);
   if (boss) {
     all.unshift(champion(boss, 0.7 + Math.floor(wave / 4) * 0.2));
@@ -298,6 +303,7 @@ export function buildWorld(
   });
   me.face = duel ? 0 : -Math.PI / 2;
   applyBoons(me, run.boons);
+  me.stats.hp = Math.round(me.stats.hp * VIGOUR[run.mode]);
   me.maxHp = me.stats.hp;
   me.hp = Math.max(1, me.maxHp * run.hp);
   const n = plan.rivals.length;
@@ -311,6 +317,12 @@ export function buildWorld(
       duel ? 20 : Math.sin(a) * r
     );
     f.face = Math.atan2(me.y - f.y, me.x - f.x);
+    if (run.mode === 'tournament') {
+      // Nobody else to watch: each round's opponent reads you better.
+      const stage = run.bracket!.rounds.length - 1;
+      f.ai!.guard = [1, 1.5, 1.9][stage];
+      f.windup = 1 + (f.windup - 1) * [1, 0.6, 0.3][stage];
+    }
   });
   return w;
 }
