@@ -4,7 +4,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { HitStop, ParticlePool, Shake, createRng } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 
 import { play, type SoundId } from './audio/sfx';
 import { BALLS, BALL_ORDER, type BallId } from './content/balls';
@@ -155,6 +155,11 @@ export class BowlingGame extends BaseGame {
 
   // ---------------------------------------------------------------- update --
 
+  protected runPhase(): RunPhase {
+    if (this.screen !== 'play') return 'menu';
+    return this.phase === 'result' ? 'decided' : 'play';
+  }
+
   protected onUpdate(dt: number): void {
     this.clock += dt;
     this.stateTime += dt;
@@ -198,7 +203,7 @@ export class BowlingGame extends BaseGame {
       case 'intro':
         return layout.introButtons();
       case 'tricks':
-        return layout.trickButtons(i => trickOpen(this.save, i), this.runStars > 0);
+        return layout.trickButtons(i => trickOpen(this.save, i), this.isRunning && this.runStars > 0);
       case 'rack':
         return layout.rackButtons(i => ballUnlocked(this.save, BALL_ORDER[i]));
       default:
@@ -282,7 +287,10 @@ export class BowlingGame extends BaseGame {
         break;
       case 'tricks':
         if (id === 'back' || back) this.show('title', 'tricks');
-        else if (id === 'finish') this.finish();
+        else if (id === 'finish') {
+          this.endingWords = 'quit';
+          this.finish();
+        }
         else if (id?.startsWith('trick')) this.startTrick(Number(id.slice(5)));
         break;
       case 'rack':
@@ -787,6 +795,9 @@ export class BowlingGame extends BaseGame {
     this.focus = 'continue';
     this.call = null;
     const won = !league || score > rivalScore;
+    // Decided here, however the run is closed from the card.
+    this.endGameOutcome = 'completed';
+    this.endingWords = won ? 'won' : 'lost';
     this.sound(won ? 'win' : 'lose');
     if (won) this.sound('cheer', 0.8);
   }
@@ -811,6 +822,11 @@ export class BowlingGame extends BaseGame {
   }
 
   // ---------------------------------------------------------------- render --
+
+  /** The same picture, with nothing left in it that asks for a press. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+  }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const t = this.clock;
@@ -841,7 +857,8 @@ export class BowlingGame extends BaseGame {
   }
 
   private renderPlay(ctx: CanvasRenderingContext2D, buttons: Button[]): void {
-    const lining = this.phase === 'setup' || this.phase === 'meter';
+    const lining =
+      this.isRunning && (this.phase === 'setup' || this.phase === 'meter');
     const c = this.controls;
     const theirs = this.phase === 'rival';
     const deck = theirs ? this.turn.deck : this.deck;
@@ -882,7 +899,7 @@ export class BowlingGame extends BaseGame {
         time: this.clock,
       });
       this.renderCorners(ctx);
-      this.renderHints(ctx);
+      if (this.isRunning) this.renderHints(ctx);
     }
     this.particles.forEach((p, life) => {
       if (p.kind !== 1) return;
@@ -906,7 +923,7 @@ export class BowlingGame extends BaseGame {
         ...this.result,
         time: this.clock,
         focus: this.focus,
-        buttons,
+        buttons: this.isRunning ? buttons : [],
         rival: this.mode === 'league' ? RIVALS[this.rung] : null,
       });
     }

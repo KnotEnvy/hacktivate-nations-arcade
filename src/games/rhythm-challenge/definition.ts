@@ -26,6 +26,13 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: ID,
+  ownTitle: true,
+  // Practice, menus and calibration are not a run; a quit after songs is.
+  runPhase: game => {
+    const { screen } = game as { screen?: { spec?: { kind: string } } };
+    return screen?.spec && screen.spec.kind !== 'practice' ? 'play' : 'menu';
+  },
+  ending: () => 'quit',
   controls: [
     {
       action: 'Strike',
@@ -38,6 +45,7 @@ export const definition: GameDefinition = {
     { action: 'Menus', keys: 'Arrows, Enter, Backspace', touch: 'Tap' },
   ],
   touch: 'native',
+  ownEvents: true,
   // The ceiling narrows the gap between easy and hard charts.
   payout: { scorePerCoin: 11.5, coinsPerPickup: 10, maxCoinsPerMinute: 600 },
   // A flawless Hard chart is about 25,000 over 80 seconds or more; a run is

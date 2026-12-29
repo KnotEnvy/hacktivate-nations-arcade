@@ -3,6 +3,8 @@
 // every draft is this page.
 
 import { PALETTE } from '../data/constants';
+import type { Figure } from '../rendering/figures/pen';
+import { stamp } from '../rendering/figures/sprites';
 import { button, frame, label, paragraph, scrim, TYPE, wrap } from './draw';
 import type { UiHits } from './hits';
 import { drawIcon } from './icons';
@@ -33,10 +35,14 @@ export interface ChoiceSpec {
   /** Says what a tap does, for touch players. */
   touch: string;
   tabs?: { labels: readonly string[]; active: number; code: string };
+  /** Who stands behind the counter, drawn in the header. */
+  keeper?: Figure;
   rows: readonly ChoiceRow[];
   selected: number;
   detail: {
     icon?: string;
+    /** A figure in place of the icon: the hero, or whoever is talking. */
+    portrait?: Figure;
     color: string;
     heading: string;
     blocks: readonly TextBlock[];
@@ -66,6 +72,11 @@ export function header(
     drawIcon(ctx, 'coin', 766 - width - 18, 45, 22, PALETTE.gold);
   }
   label(ctx, help, 32, 86, { size: 20, color: PALETTE.textDim });
+}
+
+/** A likeness standing on (x, y), the same art that walks the floor. */
+export function portrait(ctx: CanvasRenderingContext2D, figure: Figure, x: number, y: number, scale: number): void {
+  stamp(ctx, figure, x, y, { act: 'idle', f: 0, scale });
 }
 
 export function tabStrip(
@@ -164,8 +175,9 @@ export function drawDetail(
 ): void {
   frame(ctx, x, top, w, bottom - top, '#5d4a34', '#1a130e');
   const inner = w - 36;
-  const headX = detail.icon ? x + 76 : x + 18;
-  if (detail.icon) drawIcon(ctx, detail.icon, x + 42, top + 40, 42, detail.color);
+  const headX = detail.portrait ? x + 132 : detail.icon ? x + 76 : x + 18;
+  if (detail.portrait) portrait(ctx, detail.portrait, x + 66, top + 112, 2);
+  else if (detail.icon) drawIcon(ctx, detail.icon, x + 42, top + 40, 42, detail.color);
   const headWidth = x + w - 16 - headX;
   const lines = wrap(ctx, detail.heading, headWidth, 24, true, 3);
   let y = top + (lines.length === 1 ? 48 : 36);
@@ -173,7 +185,7 @@ export function drawDetail(
     label(ctx, line, headX, y, { size: 24, bold: true, color: detail.color });
     y += 29;
   }
-  y = Math.max(y + 8, top + 96);
+  y = Math.max(y + 8, top + (detail.portrait ? 142 : 96));
   const floor = bottom - (detail.status ? 46 : 12);
   for (const block of detail.blocks) {
     y += block.gap ?? 4;
@@ -219,6 +231,7 @@ export function drawChoiceScreen(
   scrim(ctx);
   frame(ctx, 12, 12, 776, 576);
   header(ctx, spec.title, hits.touch ? spec.touch : spec.keys, spec.gold, spec.accent);
+  if (spec.keeper) portrait(ctx, spec.keeper, 614, 92, 1.3);
   if (spec.tabs) tabStrip(ctx, hits, spec.tabs.labels, spec.tabs.active, spec.tabs.code);
   const top = spec.tabs ? 150 : 104;
   drawList(ctx, hits, spec.rows, spec.selected, top, BOTTOM);

@@ -45,8 +45,10 @@ describe('SpaceShooterGame characterization', () => {
       expect(h.canvas.height).toBe(600);
     });
 
-    test('trackGameStart is reported to analytics on init', () => {
+    test('a game is reported to analytics when play starts, not on opening', () => {
       const h = newHarness();
+      expect(h.services.analytics.trackGameStart).not.toHaveBeenCalled();
+      step(h, 1);
       expect(h.services.analytics.trackGameStart).toHaveBeenCalledWith('space');
     });
   });

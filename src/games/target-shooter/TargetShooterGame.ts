@@ -4,7 +4,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { GameSave } from '@/games/shared/save/GameSave';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { Band, FAIR } from './audio/band';
 import { GalleryAudio } from './audio/sfx';
 import { dailyPlan, dateKey } from './content/gauntlet';
@@ -90,6 +90,10 @@ export class TargetShooterGame extends BaseGame implements Host {
     this.band.stop();
     this.save = this.store.load();
     this.reset();
+  }
+
+  protected runPhase(): RunPhase {
+    return this.screen instanceof PlayScreen ? 'play' : 'menu';
   }
 
   protected onUpdate(dt: number): void {
@@ -227,11 +231,16 @@ export class TargetShooterGame extends BaseGame implements Host {
     } else this.toMap(request.mode);
   }
 
+  get over(): boolean {
+    return !this.isRunning;
+  }
+
   closeUp(): void {
     this.persist();
     this.band.stop();
     this.endGameSound = null;
     this.endGameOutcome = 'completed';
+    this.endingWords = 'quit';
     this.endGame();
   }
 

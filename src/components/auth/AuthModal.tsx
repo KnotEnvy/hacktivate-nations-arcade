@@ -127,7 +127,7 @@ export function AuthModal({
                 type="button"
                 onClick={() => onResendEmail(emailSentMode as 'magic' | 'signup')}
                 disabled={loading}
-                className="w-full rounded-control bg-brand py-2 font-semibold text-white transition-colors hover:bg-brand-bright disabled:opacity-45"
+                className="w-full rounded-control bg-brand py-2 font-semibold text-white transition-colors hover:bg-brand-deep disabled:opacity-45"
               >
                 {loading ? 'Sending...' : 'Resend email'}
               </button>
@@ -245,7 +245,7 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-control bg-brand py-2 font-semibold text-white transition-colors hover:bg-brand-bright disabled:opacity-45"
+                className="w-full rounded-control bg-brand py-2 font-semibold text-white transition-colors hover:bg-brand-deep disabled:opacity-45"
               >
                 {loading
                   ? 'Working...'

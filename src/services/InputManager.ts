@@ -1,16 +1,5 @@
 // ===== src/services/InputManager.ts =====
-export interface InputState {
-  keyboard: Set<string>;
-  mouse: { x: number; y: number; buttons: Set<number> };
-  touch: Array<{ id: number; x: number; y: number }>;
-  gamepad: GamepadState[];
-}
-
-export interface GamepadState {
-  connected: boolean;
-  buttons: boolean[];
-  axes: number[];
-}
+import { PressLane, type Point } from './pressLane';
 
 const isFormField = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
@@ -25,12 +14,11 @@ export const isControlActivation = (e: KeyboardEvent): boolean =>
   ) !== null;
 
 export class InputManager {
-  private state: InputState = {
-    keyboard: new Set(),
-    mouse: { x: 0, y: 0, buttons: new Set() },
-    touch: [],
-    gamepad: [],
-  };
+  private latch = true;
+  private readonly keys = new Map<string, PressLane>();
+  private readonly buttons = new Map<number, PressLane>();
+  private readonly fingers = this.lane();
+  private mouse: Point = { x: 0, y: 0 };
 
   private canvas: HTMLCanvasElement | null = null;
   private active = true;
@@ -41,8 +29,37 @@ export class InputManager {
     this.setupEventListeners();
   }
 
+  private lane(): PressLane {
+    return new PressLane(() => this.latch);
+  }
+
+  private laneFor<K>(lanes: Map<K, PressLane>, name: K): PressLane {
+    let lane = lanes.get(name);
+    if (!lane) lanes.set(name, (lane = this.lane()));
+    return lane;
+  }
+
+  /** Every control's lane, fingers included. */
+  private lanes(): PressLane[] {
+    return [...this.keys.values(), ...this.buttons.values(), this.fingers];
+  }
+
+  // The canvas is usually CSS-scaled, so map page coordinates back into its
+  // own resolution, or taps on a small screen miss what they hit.
+  private toCanvas(clientX: number, clientY: number): Point {
+    const canvas = this.canvas!;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  }
+
   private setupEventListeners(): void {
-    if (!this.canvas) return;
+    const canvas = this.canvas;
+    if (!canvas) return;
 
     // Keyboard events
     const onKeyDown = (e: KeyboardEvent) => {
@@ -57,47 +74,79 @@ export class InputManager {
       // Tab must keep moving focus, and Escape and F-keys stay the browser's.
       if (!/^(Tab|Escape|F\d+)$/.test(e.code)) e.preventDefault();
       // A key already held when the run went live is not a new press.
-      if (e.repeat && !this.state.keyboard.has(e.code)) return;
-      this.state.keyboard.add(e.code);
+      if (e.repeat && !this.keys.get(e.code)?.isHeld()) return;
+      this.laneFor(this.keys, e.code).press();
     };
-    
+
     const onKeyUp = (e: KeyboardEvent) => {
-      this.state.keyboard.delete(e.code);
+      this.keys.get(e.code)?.release();
     };
 
     // Mouse events
     const onMouseMove = (e: MouseEvent) => {
-      const rect = this.canvas!.getBoundingClientRect();
-      const scaleX = this.canvas!.width / rect.width;
-      const scaleY = this.canvas!.height / rect.height;
-      this.state.mouse.x = (e.clientX - rect.left) * scaleX;
-      this.state.mouse.y = (e.clientY - rect.top) * scaleY;
+      this.mouse = this.toCanvas(e.clientX, e.clientY);
+      this.buttons.forEach(lane => lane.move(0, this.mouse));
     };
 
     const onMouseDown = (e: MouseEvent) => {
       // A click without a preceding move still has to land where it happened.
       onMouseMove(e);
-      this.state.mouse.buttons.add(e.button);
+      if (this.active) this.laneFor(this.buttons, e.button).press(0, this.mouse);
+    };
+
+    // A drag that leaves the canvas is still followed while a button is down.
+    const onDrag = (e: MouseEvent) => {
+      if (e.target === canvas) return;
+      if ([...this.buttons.values()].some(lane => lane.isHeld())) onMouseMove(e);
     };
 
     const onMouseUp = (e: MouseEvent) => {
-      this.state.mouse.buttons.delete(e.button);
+      const lane = this.buttons.get(e.button);
+      if (!lane?.isHeld()) return;
+      onMouseMove(e);
+      lane.release();
     };
 
-    // Touch events
+    // Touch events. Only fingers that started here count: one resting on the
+    // touch pad is not ours.
     const onTouchStart = (e: TouchEvent) => {
       e.preventDefault();
-      this.updateTouchState(e);
+      if (!this.active) return;
+      const mine = new Set(Array.from(e.targetTouches, t => t.identifier));
+      for (const t of Array.from(e.changedTouches ?? e.targetTouches)) {
+        if (!mine.has(t.identifier)) continue;
+        this.fingers.press(t.identifier, this.toCanvas(t.clientX, t.clientY));
+      }
     };
 
     const onTouchMove = (e: TouchEvent) => {
       e.preventDefault();
-      this.updateTouchState(e);
+      for (const t of Array.from(e.targetTouches)) {
+        this.fingers.move(t.identifier, this.toCanvas(t.clientX, t.clientY));
+      }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       e.preventDefault();
-      this.updateTouchState(e);
+      for (const t of Array.from(e.changedTouches ?? [])) {
+        this.fingers.release(t.identifier, this.toCanvas(t.clientX, t.clientY));
+      }
+      // Anything no longer on the glass is up, however we missed hearing it.
+      const still = new Set(Array.from(e.targetTouches, t => t.identifier));
+      for (const id of this.fingers.heldIds()) {
+        if (!still.has(id)) this.fingers.release(id);
+      }
+    };
+
+    const onTouchCancel = (e: TouchEvent) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches ?? [])) {
+        this.fingers.cancel(t.identifier);
+      }
+      const still = new Set(Array.from(e.targetTouches, t => t.identifier));
+      for (const id of this.fingers.heldIds()) {
+        if (!still.has(id)) this.fingers.cancel(id);
+      }
     };
 
     const onRelease = () => this.releaseAll();
@@ -108,57 +157,40 @@ export class InputManager {
     // Add all listeners
     window.addEventListener('blur', onRelease);
     document.addEventListener('visibilitychange', onVisibility);
-    this.canvas.addEventListener('touchcancel', onTouchEnd);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
-    this.canvas.addEventListener('mousemove', onMouseMove);
-    this.canvas.addEventListener('mousedown', onMouseDown);
-    // mouseup on the document, not the canvas: a button released after the
+    canvas.addEventListener('mousemove', onMouseMove);
+    canvas.addEventListener('mousedown', onMouseDown);
+    // mousemove and mouseup on the document too: a button released after the
     // pointer has left the canvas must still count as released, or the game
     // sees a press that never ends.
+    document.addEventListener('mousemove', onDrag);
     document.addEventListener('mouseup', onMouseUp);
-    this.canvas.addEventListener('touchstart', onTouchStart);
-    this.canvas.addEventListener('touchmove', onTouchMove);
-    this.canvas.addEventListener('touchend', onTouchEnd);
+    canvas.addEventListener('touchstart', onTouchStart);
+    canvas.addEventListener('touchmove', onTouchMove);
+    canvas.addEventListener('touchend', onTouchEnd);
+    canvas.addEventListener('touchcancel', onTouchCancel);
 
     // Store cleanup functions
     this.listeners = [
       () => window.removeEventListener('blur', onRelease),
       () => document.removeEventListener('visibilitychange', onVisibility),
-      () => this.canvas?.removeEventListener('touchcancel', onTouchEnd),
       () => document.removeEventListener('keydown', onKeyDown),
       () => document.removeEventListener('keyup', onKeyUp),
-      () => this.canvas?.removeEventListener('mousemove', onMouseMove),
-      () => this.canvas?.removeEventListener('mousedown', onMouseDown),
+      () => canvas.removeEventListener('mousemove', onMouseMove),
+      () => canvas.removeEventListener('mousedown', onMouseDown),
+      () => document.removeEventListener('mousemove', onDrag),
       () => document.removeEventListener('mouseup', onMouseUp),
-      () => this.canvas?.removeEventListener('touchstart', onTouchStart),
-      () => this.canvas?.removeEventListener('touchmove', onTouchMove),
-      () => this.canvas?.removeEventListener('touchend', onTouchEnd),
+      () => canvas.removeEventListener('touchstart', onTouchStart),
+      () => canvas.removeEventListener('touchmove', onTouchMove),
+      () => canvas.removeEventListener('touchend', onTouchEnd),
+      () => canvas.removeEventListener('touchcancel', onTouchCancel),
     ];
-  }
-
-  private updateTouchState(e: TouchEvent): void {
-    if (!this.canvas) return;
-    const rect = this.canvas.getBoundingClientRect();
-    // Canvas is frequently CSS-scaled (maxWidth: 100%), so map CSS-pixel
-    // touch coordinates back into the canvas's internal resolution. Without
-    // this, taps on virtual controls miss their buttons on small viewports.
-    const scaleX = rect.width > 0 ? this.canvas.width / rect.width : 1;
-    const scaleY = rect.height > 0 ? this.canvas.height / rect.height : 1;
-
-    // Only fingers that started here: one resting on the touch pad is not ours.
-    this.state.touch = Array.from(e.targetTouches).map(touch => ({
-      id: touch.identifier,
-      x: (touch.clientX - rect.left) * scaleX,
-      y: (touch.clientY - rect.top) * scaleY,
-    }));
   }
 
   /** Forget everything held down, so nothing sticks after focus is lost. */
   releaseAll(): void {
-    this.state.keyboard.clear();
-    this.state.mouse.buttons.clear();
-    this.state.touch = [];
+    this.lanes().forEach(lane => lane.clear());
   }
 
   /** The shell turns input off while a run is not being played. */
@@ -167,30 +199,46 @@ export class InputManager {
     if (!active) this.releaseAll();
   }
 
+  /**
+   * Off for a game that queues DOM events itself (`ownEvents` in its
+   * definition): holding a short press over would make it act twice.
+   */
+  setLatching(latch: boolean): void {
+    this.latch = latch;
+  }
+
+  /** Call after each game update: what it was shown has now been seen. */
+  endFrame(): void {
+    this.lanes().forEach(lane => lane.endFrame());
+  }
+
   // Public API for games
   isKeyPressed(code: string): boolean {
-    return this.state.keyboard.has(code);
+    return this.keys.get(code)?.isDown() ?? false;
   }
 
   isMousePressed(button: number = 0): boolean {
-    return this.state.mouse.buttons.has(button);
+    return this.buttons.get(button)?.isDown() ?? false;
   }
 
   isMouseDown(button: number = 0): boolean {
     return this.isMousePressed(button);
   }
 
+  /** The pointer, or where a click being held over for the game landed. */
   getMousePosition(): { x: number; y: number } {
-    const { x, y } = this.state.mouse;
+    let over = this.buttons.get(0)?.heldOver() ?? null;
+    this.buttons.forEach(lane => (over ??= lane.heldOver()));
+    const { x, y } = over ?? this.mouse;
     return { x, y };
   }
 
   getTouches(): Array<{ id: number; x: number; y: number }> {
-    return [...this.state.touch];
+    return this.fingers.shown().map(({ id, at }) => ({ id, x: at.x, y: at.y }));
   }
 
   isTouchActive(): boolean {
-    return this.state.touch.length > 0;
+    return this.fingers.isDown();
   }
 
   // Convenience methods
@@ -198,7 +246,7 @@ export class InputManager {
     return this.isKeyPressed('Space') || 
            this.isKeyPressed('Enter') || 
            this.isMousePressed() || 
-           this.state.touch.length > 0;
+           this.isTouchActive();
   }
 
   isLeftPressed(): boolean {

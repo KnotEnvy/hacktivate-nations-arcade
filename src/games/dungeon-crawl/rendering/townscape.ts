@@ -132,10 +132,10 @@ export function drawLastlight(
 ): void {
   drawTownscape(ctx, biome);
   const { smith, alchemist, inn, temple, quests } = town.spots;
-  tiles.drawMerchant(ctx, smith.x, smith.y, time, '#5a3a22', '#3a2414'); // soot-brown
-  tiles.drawMerchant(ctx, alchemist.x, alchemist.y, time);
-  tiles.drawMerchant(ctx, inn.x, inn.y, time, '#7a5a30', '#4a3418'); // THE LAST LANTERN
-  tiles.drawMerchant(ctx, temple.x, temple.y, time, '#d8d2c4', '#b89a4a'); // pale vestments
+  tiles.drawMerchant(ctx, smith.x, smith.y, time, 'smith');
+  tiles.drawMerchant(ctx, alchemist.x, alchemist.y, time, 'alchemist');
+  tiles.drawMerchant(ctx, inn.x, inn.y, time, 'inn'); // THE LAST LANTERN
+  tiles.drawMerchant(ctx, temple.x, temple.y, time, 'temple');
   tiles.drawQuestBoard(ctx, quests.x, quests.y, time);
   // Wave P — the arc's cloth hangs while its tale is unfinished.
   if (!live) return;

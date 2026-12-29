@@ -8,6 +8,7 @@ import {
   type ChallengeTemplate,
 } from '@/lib/challenges';
 import { getGameDefinition } from '@/games/definitions';
+import { isEarningList, type Earning } from '@/lib/earnings';
 import { isGameImplemented, PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
 import { runCoins, type RunFacts } from '@/lib/payout';
 import { findImpossibility, keepReportedMetrics } from '@/lib/sessionRules';
@@ -78,6 +79,8 @@ export interface TrustedGameSessionInput {
   clientMutationId?: string;
   /** Browser only: when the run ended, to tell how long it was queued. */
   finishedAt?: number;
+  /** Absent from games that pay as they go, and from older pages. */
+  earnings?: Earning[];
 }
 
 export interface TrustedChallengeSyncInput {
@@ -387,6 +390,12 @@ export const validateTrustedGameSession = (
 
   assertBelievableRun(session);
 
+  if (input.earnings !== undefined) {
+    if (!isEarningList(input.earnings)) {
+      throw new TrustedProgressionValidationError('earnings must be a list of earnings.');
+    }
+    session.earnings = input.earnings;
+  }
   return session;
 };
 

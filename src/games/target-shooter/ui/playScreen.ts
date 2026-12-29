@@ -533,6 +533,7 @@ export class PlayScreen implements Screen {
     const what = run.def.boss ? 'PARTS' : run.def.banksOnly ? 'BANKS' : 'HITS';
     return {
       run,
+      over: this.host.over,
       score: show.score,
       banked: this.host.banked,
       goal: `${run.progress}/${run.goal}`,
@@ -634,7 +635,7 @@ export class PlayScreen implements Screen {
     host.effects.drawWrecks(ctx);
     this.machine?.drawDebris(ctx);
     this.crowd.drawShout(ctx);
-    const hint = this.hint();
+    const hint = host.over ? null : this.hint();
     // The hint takes the name plate's place while it is up.
     drawFront(ctx, scene, !hint);
     drawRibbons(ctx, run.wind, host.time, still);
@@ -658,11 +659,11 @@ export class PlayScreen implements Screen {
     if (run.def.wind || Math.abs(run.wind) >= 0.25) {
       drawWind(ctx, run.wind, hud.touch);
     }
-    if (hud.touch) {
+    if (hud.touch && !hud.over) {
       drawTouchButtons(ctx, hud, this.reloadHeld, this.breathHeld);
     }
 
-    if (!show.over) {
+    if (!show.over && !host.over) {
       const at = run.reticle;
       if (hud.touch && this.touchPoint) {
         ctx.strokeStyle = 'rgba(255, 231, 163, 0.55)';

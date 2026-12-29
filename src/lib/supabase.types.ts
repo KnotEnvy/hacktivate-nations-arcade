@@ -213,6 +213,20 @@ export interface Database {
         };
         Relationships: [];
       };
+      /** 008. What was paid of the earnings that waited in a save. */
+      paid_earnings: {
+        Row: {
+          user_id: string;
+          game_id: string;
+          claim_id: string;
+          score_paid: Json;
+          pickups_paid: Json;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       leaderboard_scores: {
         Row: {
           id: string;
@@ -317,6 +331,14 @@ export interface Database {
       commit_arcade_session_checked: {
         Args: Database['public']['Functions']['commit_arcade_session']['Args'] & {
           _arrival: string;
+        };
+        Returns: Database['public']['Functions']['commit_arcade_session']['Returns'];
+      };
+      /** 008. */
+      commit_arcade_session_paid: {
+        Args: Database['public']['Functions']['commit_arcade_session']['Args'] & {
+          _arrival: string | null;
+          _paid: Json;
         };
         Returns: Database['public']['Functions']['commit_arcade_session']['Returns'];
       };

@@ -9,7 +9,7 @@ import {
   roundRectPath,
   sansFont,
 } from '@/games/shared/hud/canvasUi';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import {
   adjacent,
@@ -180,6 +180,11 @@ export class ColorDropGame extends BaseGame {
 
   private sfx(name: SfxName, rate = 1, volume = 1): void {
     this.services.audio.playSfx(SFX[name], { rate, volume });
+  }
+
+  protected runPhase(): RunPhase {
+    const over = this.gameState === 'over' || this.gameState === 'ending';
+    return over ? 'decided' : 'play';
   }
 
   protected onUpdate(dt: number): void {

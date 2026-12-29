@@ -3,7 +3,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { HitStop } from '@/games/shared/fx/juice';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Sound } from './audio/sound';
 import { draftBoons, type Boon } from './content/boons';
 import {
@@ -303,6 +303,17 @@ export class BattleArenaGame extends BaseGame {
     return this.controls.pressed('confirm') || this.controls.clicked;
   }
 
+  protected runPhase(): RunPhase {
+    const screen = this.screen;
+    if (screen === 'title' || screen === 'select' || screen === 'trials') {
+      return 'menu';
+    }
+    if (screen === 'ending') return 'decided';
+    // A lesson's card offers the next one, so the run is still open there.
+    if (screen === 'results') return this.run?.trial ? 'menu' : 'decided';
+    return 'play';
+  }
+
   protected onUpdate(dt: number): void {
     this.controls.update(this.services.input, dt);
     this.clock += dt;
@@ -572,7 +583,7 @@ export class BattleArenaGame extends BaseGame {
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
     this.scene.draw(ctx, this.world);
-    if (this.summary) drawResults(ctx, this.summary, '', 9);
+    if (this.summary) drawResults(ctx, this.summary, '', 9, false);
   }
 
   private hud(ctx: CanvasRenderingContext2D): void {

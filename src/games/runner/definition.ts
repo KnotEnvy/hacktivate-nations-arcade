@@ -15,6 +15,7 @@ import type { GameDefinition } from '@/games/shared/definition';
  */
 export const definition: GameDefinition = {
   id: 'runner',
+  ownTitle: true,
   controls: [
     { action: 'Jump (hold to go higher)', keys: 'Space', touch: 'Tap, or JUMP' },
     { action: 'Slide', keys: 'Down or S', touch: 'Hold SLIDE' },

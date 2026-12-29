@@ -136,7 +136,7 @@ export class MapScreen implements Screen {
       const focused = this.menu.isFocused(widget.id);
       if (widget.id.startsWith('booth')) {
         this.drawTent(ctx, widget, Number(widget.id.slice(5)), focused);
-      } else {
+      } else if (!host.over) {
         this.drawCounterButton(ctx, widget, focused);
       }
       if (focused && this.menu.keyboard) focusRing(ctx, widget, host.time);

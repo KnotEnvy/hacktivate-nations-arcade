@@ -432,5 +432,6 @@ export function drawRoundEnd(
   rounded(ctx, { x: 120, y: 434, w: 560, h: 52 }, 12);
   ctx.fill();
   text(ctx, news, 400, 461, 23, INK, 'center', 900);
+  // A finished run passes less than one: the button no longer works.
   if (pop >= 1) button(ctx, FINISH, 'Finish', true, 28);
 }

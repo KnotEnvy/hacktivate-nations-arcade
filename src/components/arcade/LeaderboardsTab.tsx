@@ -426,7 +426,7 @@ export function LeaderboardsTab({
                   disabled={!selectedUnlocked}
                   className={`h-10 rounded-control px-4 text-sm font-semibold transition-colors ${
                     selectedUnlocked
-                      ? 'bg-brand text-white hover:bg-brand-bright'
+                      ? 'bg-brand text-white hover:bg-brand-deep'
                       : 'cursor-not-allowed border border-line bg-surface-2 text-ink-faint'
                   }`}
                 >
@@ -450,7 +450,7 @@ export function LeaderboardsTab({
                 </div>
                 <button
                   onClick={onRequestSignIn}
-                  className="h-10 shrink-0 rounded-control bg-brand px-4 font-semibold text-white transition-colors hover:bg-brand-bright"
+                  className="h-10 shrink-0 rounded-control bg-brand px-4 font-semibold text-white transition-colors hover:bg-brand-deep"
                 >
                   Sign in
                 </button>

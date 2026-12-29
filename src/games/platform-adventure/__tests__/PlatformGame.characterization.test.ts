@@ -44,9 +44,11 @@ describe('PlatformGame characterization', () => {
       expect(h.canvas.height).toBe(600);
     });
 
-    test('trackGameStart is reported to analytics on init', () => {
+    test('a look at the title is not reported as a game played', () => {
       const h = newHarness();
-      expect(h.services.analytics.trackGameStart).toHaveBeenCalledWith('platform-adventure');
+      step(h, 60);
+      expect(h.services.analytics.trackGameStart).not.toHaveBeenCalled();
+      expect(h.game.getScore!().timePlayedMs).toBe(0);
     });
   });
 
