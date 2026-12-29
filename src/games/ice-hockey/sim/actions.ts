@@ -222,7 +222,7 @@ export function pass(
   const scatter =
     (5.2 - s.profile.ratings.pas) *
     0.011 *
-    (isRival(m, s) ? m.config.difficulty.error : 1);
+    (isRival(m, s) ? m.tuning.error : 1);
   angle += (m.rng() + m.rng() - 1) * scatter;
 
   looseFrom(m, s, Math.cos(angle) * speed, Math.sin(angle) * speed, 0.3);
@@ -277,13 +277,16 @@ export function shoot(
     const y = shotTargetY(m, s, steering ? dirY / Math.hypot(dirX, dirY) : 0);
     angle = Math.atan2(y - puck.y, gx - puck.x);
   }
-  const sht = s.profile.ratings.sht + m.teams[s.side].boost.shooting * 0.35;
+  const sht =
+    s.profile.ratings.sht +
+    m.teams[s.side].boost.shooting * 0.35 +
+    (rival ? m.surge * 1.2 : 0);
   let scatter =
     0.016 +
     Math.max(0, 5 - sht) * 0.012 +
     (Math.hypot(s.vx, s.vy) / 300) * 0.012 +
     (oneTimer ? 0.01 : 0);
-  if (rival) scatter *= m.config.difficulty.error;
+  if (rival) scatter *= m.tuning.error;
   else if (m.config.assists.shotAim) scatter *= 0.7;
   angle += (m.rng() + m.rng() - 1) * scatter;
 
@@ -437,7 +440,7 @@ export type Foul = { skater: Skater; reason: PenaltyReason } | null;
 
 /** How often a marginal play is whistled. */
 const calls = (m: Match, s: Skater): number =>
-  isRival(m, s) ? m.config.difficulty.aggression * 0.3 + 0.7 : 1;
+  isRival(m, s) ? m.tuning.aggression * 0.3 + 0.7 : 1;
 
 export function resolvePoke(m: Match, s: Skater): Foul {
   const { puck } = m;
@@ -466,7 +469,9 @@ export function resolvePoke(m: Match, s: Skater): Foul {
     0.5 +
     (s.profile.ratings.str - carrier.profile.ratings.hnd) * 0.08 +
     m.teams[s.side].boost.checking * 0.06 -
-    (carrier.deking > 0 ? 0.45 : 0);
+    (carrier.deking > 0 ? 0.45 : 0) -
+    // Roused, they protect it.
+    (isRival(m, carrier) ? m.surge * 0.22 : 0);
   const won = m.rng() < chance;
   m.events.push({ type: 'poke', x: puck.x, y: puck.y, won });
   if (won) {
@@ -500,7 +505,8 @@ export function resolveCheck(m: Match, s: Skater): Foul {
       (0.6 +
         s.profile.ratings.str * 0.13 +
         m.teams[s.side].boost.checking * 0.09);
-    const braced = 0.45 + v.profile.ratings.str * 0.1;
+    const braced =
+      0.45 + v.profile.ratings.str * 0.1 + (isRival(m, v) ? m.surge * 0.2 : 0);
     const hadPuck = puck.owner === v.id;
     const near = hadPuck || dist(puck.x, puck.y, v.x, v.y) < 62;
     const fromBehind =

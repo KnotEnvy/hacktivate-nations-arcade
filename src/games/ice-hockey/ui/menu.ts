@@ -121,15 +121,17 @@ function face(ctx: Ctx, b: Button, focused: boolean): void {
   const size = b.size ?? 22;
   const cy = b.y + b.h / 2;
   if (b.label) {
-    text(ctx, b.label, b.x + b.w / 2, b.sub ? cy - 11 : cy + 1, {
+    // A chosen button makes room for its tick.
+    const room = b.on ? 16 : 0;
+    text(ctx, b.label, b.x + (b.w - room) / 2, b.sub ? cy - 11 : cy + 1, {
       font: displayFont(size, 700),
       color,
-      max: b.w - 20,
+      max: b.w - 20 - room,
     });
   }
   if (b.sub) {
     text(ctx, b.sub, b.x + b.w / 2, cy + size / 2 + 4, {
-      font: sansFont(17, 700),
+      font: sansFont(20, 700),
       color: b.primary ? '#3b4a6b' : INK.creamDim,
       max: b.w - 20,
     });

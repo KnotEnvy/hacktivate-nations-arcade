@@ -152,6 +152,8 @@ export interface Jersey {
   helmet: string;
   /** Visitors wear hoops, so sides never differ by colour alone. */
   hoops: boolean;
+  /** The keeper's number. */
+  goalie: number;
 }
 
 export function jerseys(home: Team, away: Team): [Jersey, Jersey] {
@@ -162,6 +164,7 @@ export function jerseys(home: Team, away: Team): [Jersey, Jersey] {
       trim: home.secondary,
       helmet: home.primary,
       hoops: false,
+      goalie: home.goalie.number,
     },
     clash
       ? {
@@ -169,12 +172,14 @@ export function jerseys(home: Team, away: Team): [Jersey, Jersey] {
           trim: away.primary,
           helmet: '#f7f9fc',
           hoops: true,
+          goalie: away.goalie.number,
         }
       : {
           body: away.primary,
           trim: '#ffffff',
           helmet: '#ffffff',
           hoops: true,
+          goalie: away.goalie.number,
         },
   ];
 }

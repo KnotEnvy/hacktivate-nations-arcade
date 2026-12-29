@@ -1,5 +1,6 @@
 // The final card. It sits high so the shell's results can dock underneath.
 
+import { DIFFICULTIES, type DifficultyId } from '../../content/rules';
 import { drawCrest } from '../../render/crests';
 import {
   displayFont,
@@ -19,6 +20,21 @@ import type { Summary } from './settle';
 
 /** A player who walks away still gets the run closed. */
 const AUTO_FINISH = 25;
+
+/** A win this wide says the difficulty is too low. */
+const LOPSIDED = 4;
+const NEXT_UP: Record<DifficultyId, DifficultyId | null> = {
+  rookie: 'pro',
+  pro: 'elite',
+  elite: null,
+};
+
+/** The difficulty worth offering after this match, if any. */
+export function stepUp(s: Summary): DifficultyId | null {
+  return s.score[0] - s.score[1] >= LOPSIDED
+    ? NEXT_UP[s.setup.difficulty]
+    : null;
+}
 
 export class ResultScreen implements Screen {
   private readonly menu: Menu;
@@ -41,16 +57,45 @@ export class ResultScreen implements Screen {
         x: 280,
         y: 372,
         w: 240,
-        h: 50,
+        h: 60,
         label: 'CONTINUE',
         primary: true,
         act: () => this.close(),
       },
     ];
+    const next = stepUp(summary);
+    if (next) this.offer(next);
     app.sound.play(
       summary.score[0] > summary.score[1] ? 'reward' : 'groan',
       0.9
     );
+  }
+
+  /** A second button: take the next difficulty from here on. */
+  private offer(next: DifficultyId): void {
+    const go = this.buttons[0];
+    go.x = 416;
+    const button: Button = {
+      id: 'harder',
+      x: 144,
+      y: go.y,
+      w: 240,
+      h: go.h,
+      label: `TRY ${DIFFICULTIES[next].name.toUpperCase()}`,
+      sub: 'That was easy',
+      act: () => {
+        const { profile } = this.app;
+        profile.settings.difficulty = next;
+        if (profile.season && this.summary.setup.occasion !== 'exhibition') {
+          profile.season.difficulty = next;
+        }
+        this.app.save();
+        button.label = `${DIFFICULTIES[next].name.toUpperCase()} SET`;
+        button.sub = 'From the next match';
+        button.on = true;
+      },
+    };
+    this.buttons.push(button);
   }
 
   private close(): void {
@@ -61,7 +106,7 @@ export class ResultScreen implements Screen {
 
   update(dt: number, intent: Intent): void {
     this.age += dt;
-    this.scene.update(dt, this.match, this.app.small);
+    this.scene.update(dt, this.match, { zoom: this.app.zoom });
     // A moment's grace, so a mashed shot does not skip the card.
     if (this.age < 0.9 || this.done) return;
     this.menu.update(intent, this.buttons);
@@ -93,16 +138,16 @@ function drawScorers(ctx: Ctx, s: Summary): void {
     .map(([name, n]) => (n > 1 ? `${name}\u00a0x${n}` : name));
   const more = goals.size > NAMED_SCORERS ? ' and others' : '';
 
-  ctx.font = sansFont(17, 700);
+  ctx.font = sansFont(20, 700);
   const lines = wrap(
     ctx,
     named.length ? `Scorers: ${named.join(', ')}${more}` : 'No scorers tonight',
     370
   );
-  const top = lines.length > 1 ? 148 : 156;
+  const top = lines.length > 1 ? 146 : 156;
   lines.forEach((line, i) =>
-    text(ctx, line, 400, top + i * 21, {
-      font: sansFont(17, 700),
+    text(ctx, line, 400, top + i * 23, {
+      font: sansFont(20, 700),
       color: INK.creamDim,
     })
   );
@@ -140,20 +185,20 @@ export function drawSummary(ctx: Ctx, s: Summary): void {
     ['Face-offs', s.stats[0].faceoffWins, s.stats[1].faceoffWins],
   ];
   rows.forEach(([label, a, b], i) => {
-    const y = 208 + i * 23;
+    const y = 206 + i * 25;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
-    if (i % 2 === 0) ctx.fillRect(220, y - 11, 360, 22);
-    text(ctx, String(a), 250, y, { font: displayFont(17, 700) });
-    text(ctx, label, 400, y, { font: sansFont(18, 700), color: INK.creamDim });
-    text(ctx, String(b), 550, y, { font: displayFont(17, 700) });
+    if (i % 2 === 0) ctx.fillRect(220, y - 12, 360, 24);
+    text(ctx, String(a), 250, y, { font: displayFont(21, 700) });
+    text(ctx, label, 400, y, { font: sansFont(20, 700), color: INK.creamDim });
+    text(ctx, String(b), 550, y, { font: displayFont(21, 700) });
   });
 
-  text(ctx, s.note, 400, 310, { font: sansFont(20, 800), max: 580 });
+  text(ctx, s.note, 400, 311, { font: sansFont(21, 800), max: 580 });
   const extra = s.trainingEarned
     ? `   +${s.trainingEarned} training point${s.trainingEarned > 1 ? 's' : ''}`
     : '';
   text(ctx, `${s.points.toLocaleString()} points${extra}`, 400, 339, {
-    font: displayFont(19, 700),
+    font: displayFont(21, 700),
     color: INK.you,
     max: 580,
   });

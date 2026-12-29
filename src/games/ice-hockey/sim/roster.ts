@@ -94,6 +94,9 @@ export function createMatch(config: MatchConfig): Match {
   });
   return {
     config,
+    surge: 0,
+    plays: [null, null],
+    tuning: config.difficulty,
     teams,
     skaters,
     goalies: [makeGoalie(0), makeGoalie(1)],
@@ -137,7 +140,7 @@ export const isRivalSide = (m: Match, side: Side): boolean =>
 export function legsFor(m: Match, s: Skater): Legs {
   const { boost } = m.teams[s.side];
   const spd = s.profile.ratings.spd;
-  const pace = isRivalSide(m, s.side) ? m.config.difficulty.speed : 1;
+  const pace = isRivalSide(m, s.side) ? m.tuning.speed : 1;
   const fresh = 0.76 + 0.24 * Math.min(1, s.stamina / 45);
   return {
     max:

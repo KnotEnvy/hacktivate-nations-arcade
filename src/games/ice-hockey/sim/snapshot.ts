@@ -2,7 +2,7 @@
 
 import type { Snapshot } from '../season/season';
 import { CX, CY, type Side } from './rink';
-import { setupFaceoff } from './match';
+import { setSurge, setupFaceoff } from './match';
 import type { Match } from './types';
 
 export function takeSnapshot(m: Match): Snapshot {
@@ -40,6 +40,7 @@ export function takeSnapshot(m: Match): Snapshot {
 
 export function restoreSnapshot(m: Match, snap: Snapshot): void {
   m.score = [snap.score[0], snap.score[1]];
+  setSurge(m);
   m.period = snap.period;
   m.clock = Math.min(snap.clock, m.config.periodSeconds);
   for (const side of [0, 1] as const) {

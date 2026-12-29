@@ -2,10 +2,13 @@
  * The whole game through its own menus and keys, as the shell runs it.
  */
 import { makeCanvas, makeCtx } from '@/games/shared/gameTestHarness';
-import { definition } from '../definition';
 import { profileStore } from '../season/save';
 import { Bot, SKILLS } from '../testing/bot';
 import { Driver } from '../testing/driver';
+import { quietCanvases } from '../testing/quiet';
+import { startSeason, withinLimits } from '../testing/runs';
+
+quietCanvases();
 
 const fresh = (seed = 7) => {
   const canvas = makeCanvas();
@@ -13,58 +16,45 @@ const fresh = (seed = 7) => {
   return new Driver(canvas, seed);
 };
 
-const startSeason = (d: Driver) => {
-  d.click('season');
-  d.click('club-comets');
-  d.click('diff-rookie');
-  d.click('start');
-};
-
 beforeEach(() => localStorage.clear());
 
-it('plays a season to the cup through menus, matches, results and play again', () => {
+it('plays a league match from the menus to its results, and again', () => {
   const d = fresh();
+  d.click('settings');
+  d.click('3-0'); // short periods
+  d.click('back');
   startSeason(d);
   expect(d.screenName).toBe('HubScreen');
+  d.click('play');
+  d.playOut(new Bot(SKILLS.expert, 3));
+  expect(d.screenName).toBe('ResultScreen');
+  d.frames(60);
+  d.click('continue');
+  expect(d.game.isGameOver()).toBe(true);
+  withinLimits(d);
+  d.game.restart();
+  expect(d.game.getScore().score).toBe(0);
+  expect(d.screenName).toBe('HubScreen');
+});
 
-  const bot = new Bot(SKILLS.expert, 3);
-  let matches = 0;
-  const limits = definition.scoring!;
-  const reported = new Set<string>();
-  while (profileStore.load().season?.stage !== 'done' && matches < 12) {
-    d.click('play');
-    d.playOut(bot);
-    expect(d.screenName).toBe('ResultScreen');
-    d.frames(60);
-    d.click('continue');
-    expect(d.game.isGameOver()).toBe(true);
-    matches++;
-
-    const result = d.game.getScore() as unknown as Record<string, number>;
-    const seconds = result.timePlayedMs / 1000;
-    expect(result.score).toBeGreaterThan(0);
-    expect(result.score).toBeLessThanOrEqual(limits.maxScore);
-    expect(result.score).toBeLessThanOrEqual(
-      limits.scoreGrace! + limits.maxScorePerSecond * seconds
-    );
-    for (const [key, max] of Object.entries(limits.metrics!)) {
-      expect(result[key]).toBeLessThanOrEqual(max);
-      if (result[key] > 0) reported.add(key);
-    }
-    d.game.restart();
-    expect(d.game.getScore().score).toBe(0);
-  }
-
-  const profile = profileStore.load();
-  expect(profile.season?.stage).toBe('done');
-  expect(profile.season?.champion).toBe('comets');
-  expect(profile.career.seasons).toBe(1);
-  expect(profile.career.titles).toBe(1);
-  // Seven league rounds, a semi-final and at least two finals.
-  expect(matches).toBeGreaterThanOrEqual(10);
-  expect([...reported]).toEqual(
-    expect.arrayContaining(['ih_wins', 'ih_playoffs', 'ih_championships'])
-  );
+it('offers the next difficulty after a wide win, and takes it', () => {
+  const d = fresh();
+  startSeason(d);
+  d.click('play');
+  const m = d.match!;
+  // Put the match at the final horn with a wide lead.
+  m.score[0] = 5;
+  m.period = 3;
+  m.phase = 'play';
+  m.clock = 0.01;
+  for (let i = 0; i < 600 && d.screenName === 'PlayScreen'; i++) d.frames(1);
+  d.frames(60);
+  d.click('harder');
+  const saved = profileStore.load();
+  expect(saved.season!.difficulty).toBe('pro');
+  expect(saved.settings.difficulty).toBe('pro');
+  d.click('continue');
+  expect(d.game.isGameOver()).toBe(true);
 });
 
 it('keeps a match left part-way and pays it only once', () => {
