@@ -162,6 +162,8 @@ export interface Farm {
   nextId: number;
   goals: Partial<Record<GoalId, GoalProgress>>;
   rep: number;
+  /** Orders delivered in a row without missing one. */
+  streak: number;
   ledger: Ledger;
   yearGoals: number;
   totals: Totals;

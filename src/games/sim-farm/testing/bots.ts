@@ -13,6 +13,7 @@ import { GOODS, GOOD_IDS, isCrop, type GoodId } from '../content/goods';
 import { CHALLENGES, type ChallengeId } from '../content/modes';
 import { GOALS } from '../content/town';
 import { act, helperBlock } from '../sim/actions';
+import { advise, keptBack } from '../sim/advice';
 import { held, keepsFor } from '../sim/barn';
 import { thirstyTiles } from '../sim/day';
 import { priceMood, quote } from '../sim/market';
@@ -24,13 +25,20 @@ import {
   isRipe,
   landCost,
   ownedTiles,
+  rulesOf,
   seasonOf,
   sowingOutlook,
   underGlass,
   upgradeCost,
 } from '../sim/rules';
 import { goalsDone, openGoals, progressOf } from '../sim/town';
-import { SEASON_DAYS, type Farm, type Report } from '../sim/types';
+import {
+  CAMPAIGN_DAYS,
+  SEASON_DAYS,
+  type Farm,
+  type Order,
+  type Report,
+} from '../sim/types';
 import { forecast } from '../sim/weather';
 import { feedInStore, roomFor } from '../sim/yard';
 
@@ -58,6 +66,8 @@ export interface Run {
   income: number;
   /** Commands that succeeded, a rough measure of decisions. */
   actions: number;
+  /** Takings by good; orders are listed under 'order'. */
+  earned: Partial<Record<GoodId | 'order', number>>;
 }
 
 const careful = (s: Strategy) => s === 'sensible' || s === 'expert';
@@ -83,7 +93,13 @@ interface Plan {
 }
 
 /** Profit per day the expert expects from sowing `crop` on this tile. */
-function worth(farm: Farm, tile: number, id: CropId, plan: Plan): number {
+function worth(
+  farm: Farm,
+  tile: number,
+  id: CropId,
+  plan: Plan,
+  expert: boolean
+): number {
   const crop = CROPS[id];
   const left = daysLeft(farm, id, tile);
   const growth = seasonOf(farm.day) === 3 && !underGlass(farm, tile) ? 2 : 1;
@@ -98,10 +114,15 @@ function worth(farm: Farm, tile: number, id: CropId, plan: Plan): number {
   const units = crop.units * sowingOutlook(farm.tiles[tile], id);
   const already =
     (plan.planted.get(id) ?? 0) * crop.units + held(farm, id) * 0.5;
-  const price =
+  // A fickle market punishes a single crop harder, and the expert knows it.
+  const flood = expert && rulesOf(farm).wildMarket ? 1.4 : 0.55;
+  let price =
     (good.price * good.season[seasonOf(farm.day + first)]) /
-    (1 + (0.55 * already) / good.appetite);
+    (1 + (flood * already) / good.appetite);
+  if (expert) price = Math.max(price, processedValue(farm, id, plan));
   let value = units * picks * price - crop.seed;
+  // With the purse nearly empty, quick cheap crops keep the farm moving.
+  if (expert && farm.money < crop.seed * 8) value *= farm.money / (crop.seed * 8);
   if (crop.gives) value += (100 - farm.tiles[tile].soil.n) * 0.12;
   return value / span;
 }
@@ -125,11 +146,6 @@ function chooseCrop(
   if (options.strategy === 'careless') {
     return open[Math.floor(rng() * open.length)];
   }
-  if (options.strategy === 'casual') {
-    // Likes the few things near the top of the packet.
-    const favourites = viable.slice(0, 4);
-    return favourites[Math.floor(rng() * favourites.length)];
-  }
   const sellable = viable.filter(
     id => !(farm.challenge === 'keeper' && !usedByRecipe(farm, id))
   );
@@ -137,7 +153,7 @@ function chooseCrop(
   let best: CropId | null = null;
   let bestWorth = 0;
   for (const id of pool) {
-    let w = worth(farm, tile, id, plan);
+    let w = worth(farm, tile, id, plan, options.strategy === 'expert');
     if (options.strategy === 'sensible') w *= 0.75 + rng() * 0.5;
     if (farm.challenge === 'tired' && CROPS[id].gives) {
       w += fertilityOf(farm.tiles[tile]) < 58 ? 9 : 1;
@@ -152,6 +168,14 @@ function chooseCrop(
       for (const [good, need] of GOALS[goal].asks) {
         if (good === id && (progress.given[good] ?? 0) + held(farm, id) < need) {
           w *= 1.5;
+        }
+        // The expert sows for a project first: it is worth more than the crop.
+        if (
+          options.strategy === 'expert' &&
+          good === id &&
+          (progress.given[good] ?? 0) + held(farm, id) + (plan.planted.get(id) ?? 0) * CROPS[id].units * 0.6 < need
+        ) {
+          w = w * 1.5 + 4;
         }
         // The expert plans backwards from a project that asks for made goods.
         if (options.strategy !== 'expert') continue;
@@ -171,6 +195,67 @@ function chooseCrop(
       bestWorth = w;
       best = id;
     }
+  }
+  return best;
+}
+
+/** Whether the barn, the beds and the herd can cover an order in time. */
+function canFill(farm: Farm, offer: Order): boolean {
+  const promised = farm.orders.reduce(
+    (sum, o) => sum + (o.good === offer.good ? o.qty : 0),
+    0
+  );
+  let supply = held(farm, offer.good) - keptBack(farm, offer.good) - promised;
+  const good = offer.good;
+  if (isCrop(good)) {
+    for (const i of ownedTiles(farm)) {
+      const tile = farm.tiles[i];
+      if (tile.crop === good && !tile.dead && CROPS[good].days - tile.age < offer.days - 1) {
+        supply += CROPS[good].units * 0.6;
+      }
+    }
+    // Room to sow more and still pick it before the day.
+    const room = Math.min(
+      ownedTiles(farm).filter(i => !farm.tiles[i].crop).length,
+      Math.floor(farm.money / CROPS[good].seed)
+    );
+    if (inSeason(good, seasonOf(farm.day)) && CROPS[good].days + 1 < offer.days) {
+      supply += room * CROPS[good].units * 0.4;
+    }
+  }
+  for (const id of ['chicken', 'cow', 'sheep', 'hive'] as const) {
+    if (ANIMALS[id].product === good) {
+      supply += (farm.animals[id] * (offer.days - 1)) / ANIMALS[id].every * 0.7;
+    }
+  }
+  for (const r of farm.auto) {
+    const recipe = RECIPES[r];
+    if (recipe.makes !== good) continue;
+    let batches = Math.min(3, Math.floor((offer.days - 1) / recipe.days) * 3);
+    for (const [input, qty] of recipe.takes) {
+      batches = Math.min(batches, Math.floor(held(farm, input) / qty));
+    }
+    supply += batches * recipe.count;
+  }
+  return supply >= offer.qty;
+}
+
+/** What one unit of a crop is worth once the workshops have had it. */
+function processedValue(farm: Farm, id: CropId, plan: Plan): number {
+  let best = 0;
+  for (const r of RECIPE_IDS) {
+    const recipe = RECIPES[r];
+    if (farm.upgrades[recipe.building] <= 0) continue;
+    const input = recipe.takes.find(([good]) => good === id);
+    if (!input) continue;
+    const others = recipe.takes.reduce(
+      (sum, [good, qty]) => (good === id ? sum : sum + GOODS[good].price * qty),
+      0
+    );
+    const each = (GOODS[recipe.makes].price * recipe.count - others) / input[1];
+    // A workshop only gets through so much: beyond that the crop sells raw.
+    const queued = held(farm, id) + (plan.planted.get(id) ?? 0) * CROPS[id].units;
+    if (queued < input[1] * 9) best = Math.max(best, each * 0.85);
   }
   return best;
 }
@@ -285,6 +370,89 @@ function shop(farm: Farm, act_: (c: Parameters<typeof act>[1]) => boolean) {
   }
 }
 
+/** Someone who does what the screen suggests and otherwise muddles along. */
+function casualDay(
+  farm: Farm,
+  rng: BotRng,
+  act_: (c: Parameters<typeof act>[1]) => boolean
+): void {
+  const tiles = ownedTiles(farm);
+  for (const i of tiles) {
+    const tile = farm.tiles[i];
+    if (isRipe(tile)) act_({ c: 'harvest', tile: i });
+    else if (tile.dead || tile.pest) act_({ c: 'clear', tile: i });
+  }
+  for (const id of ['chicken', 'cow', 'sheep', 'hive'] as const) {
+    if (farm.animals[id] > 0) act_({ c: 'tend', animal: id });
+  }
+  for (const order of [...farm.orders]) act_({ c: 'deliver', id: order.id });
+  for (const offer of [...farm.offers]) {
+    if (held(farm, offer.good) >= offer.qty && rng() < 0.5) {
+      act_({ c: 'accept', id: offer.id });
+      act_({ c: 'deliver', id: offer.id });
+    }
+  }
+
+  // The farm card: taken up most days, missed some.
+  let wanted: CropId | null = null;
+  const advice = rng() < 0.8 ? advise(farm) : null;
+  if (advice) {
+    const step = advice.step;
+    if (step.kind === 'give' && advice.goal) act_({ c: 'give', goal: advice.goal });
+    else if (step.kind === 'pay' && advice.goal) act_({ c: 'pay', goal: advice.goal });
+    else if (step.kind === 'sell') {
+      for (const good of GOOD_IDS) {
+        if (held(farm, good)) act_({ c: 'sell', good, qty: held(farm, good) });
+      }
+    } else if (step.kind === 'sow' || step.kind === 'rest') wanted = step.crop;
+    else if (step.kind === 'make') act_({ c: 'make', recipe: step.recipe });
+    else if (step.kind === 'build' && farm.money >= step.cost + 40) {
+      act_({ c: 'upgrade', id: step.id });
+    } else if (step.kind === 'buy' && farm.money >= step.cost + 40) {
+      act_({ c: 'buyAnimal', animal: step.animal });
+    }
+  }
+
+  // Market: sells what the project does not need, when the barn is looked at.
+  if (rng() < 0.7) {
+    for (const good of GOOD_IDS) {
+      const spare = held(farm, good) - keptBack(farm, good);
+      if (spare > 0) act_({ c: 'sell', good, qty: spare });
+    }
+  }
+  const land = landCost(farm);
+  if (land !== null && farm.money >= land + 150) act_({ c: 'land' });
+
+  const eats = farm.animals.chicken + farm.animals.cow * 2 + farm.animals.sheep;
+  if (eats > 0 && feedInStore(farm) < eats * 2) {
+    act_({ c: 'buyFeed', qty: Math.min(eats * 3, Math.floor(farm.money / 8)) });
+  }
+  for (const i of thirstyTiles(farm)) {
+    if (rng() < 0.9) act_({ c: 'water', tile: i });
+  }
+  let suggested = 0;
+  for (const i of tiles) {
+    const tile = farm.tiles[i];
+    if (tile.crop) continue;
+    let crop: CropId | null = null;
+    // Half the empty beds go to the project's crop, the rest to favourites.
+    if (wanted && canSow(farm, i, wanted) && suggested * 2 <= tiles.length) {
+      crop = wanted;
+    } else {
+      const favourites = CROP_IDS.filter(
+        id => canSow(farm, i, id) && CROPS[id].seed <= farm.money && daysLeft(farm, id, i) > CROPS[id].days
+      ).slice(0, 4);
+      crop = favourites.length ? favourites[Math.floor(rng() * favourites.length)] : null;
+    }
+    if (!crop || CROPS[crop].seed > farm.money) continue;
+    if (!tile.tilled && !act_({ c: 'till', tile: i })) continue;
+    if (act_({ c: 'sow', tile: i, crop })) {
+      if (crop === wanted) suggested++;
+      act_({ c: 'water', tile: i });
+    }
+  }
+}
+
 function playDay(
   farm: Farm,
   options: BotOptions,
@@ -293,6 +461,7 @@ function playDay(
 ): void {
   const s = options.strategy;
   if (s === 'idle') return;
+  if (s === 'casual') return casualDay(farm, rng, act_);
   const lazy = s === 'careless';
   const tiles = ownedTiles(farm);
 
@@ -317,17 +486,36 @@ function playDay(
     for (const goal of openGoals(farm)) {
       act_({ c: 'give', goal });
       const owed = GOALS[goal].money - progressOf(farm, goal).paid;
-      if (owed > 0 && farm.money > owed * 1.5 + 200) act_({ c: 'pay', goal });
+      // Early coins are better spent on the farm; in the last year, pay up.
+      const last = farm.day >= CAMPAIGN_DAYS - SEASON_DAYS * 2;
+      if (owed > 0 && farm.money > (last ? owed : owed * 1.5 + 200)) {
+        act_({ c: 'pay', goal });
+      }
     }
     for (const order of [...farm.orders]) act_({ c: 'deliver', id: order.id });
     for (const offer of [...farm.offers]) {
+      if (s === 'expert') {
+        // In a short challenge a missed promise costs little: reach further.
+        // In a short challenge a missed promise costs little: reach for one
+        // there is money to sow for.
+        const worthTrying =
+          farm.challenge !== null &&
+          isCrop(offer.good) &&
+          inSeason(offer.good, seasonOf(farm.day)) &&
+          CROPS[offer.good].days + 1 < offer.days &&
+          farm.money >= CROPS[offer.good].seed * (offer.qty / 3) &&
+          farm.orders.length < 2;
+        if (canFill(farm, offer) || worthTrying) {
+          act_({ c: 'accept', id: offer.id });
+        } else act_({ c: 'decline', id: offer.id });
+        continue;
+      }
       const crop = isCrop(offer.good) ? offer.good : null;
       const can =
         held(farm, offer.good) >= offer.qty * 0.6 ||
         (crop !== null && inSeason(crop, seasonOf(farm.day))) ||
         (!crop && held(farm, offer.good) > 0);
-      if (can && s === 'expert') act_({ c: 'accept', id: offer.id });
-      else if (can && rng() < 0.4) act_({ c: 'accept', id: offer.id });
+      if (can && rng() < 0.4) act_({ c: 'accept', id: offer.id });
     }
   }
 
@@ -389,6 +577,15 @@ function playDay(
   }
 
   if (careful(s) || s === 'single') {
+    // The expert builds for the next project before anything else.
+    if (s === 'expert' && !farm.challenge) {
+      const step = advise(farm)?.step;
+      if (step?.kind === 'build' && farm.money > step.cost + 100) {
+        act_({ c: 'upgrade', id: step.id });
+      } else if (step?.kind === 'buy' && farm.money > step.cost + 100) {
+        act_({ c: 'buyAnimal', animal: step.animal });
+      }
+    }
     shop(farm, act_);
     for (const helper of ['pip', 'bram', 'nell', 'tilly'] as const) {
       if (farm.helpers.includes(helper) || helperBlock(farm, helper)) continue;
@@ -419,7 +616,6 @@ function playDay(
   const waterAll = () => {
     for (const i of thirstyTiles(farm)) {
       if (lazy && rng() < 0.45) continue;
-      if (s === 'casual' && rng() < 0.15) continue;
       act_({ c: 'water', tile: i });
     }
   };
@@ -466,13 +662,16 @@ export function playFarm(
   days: number
 ): Run {
   const rng = createRng(options.seed ?? 7);
-  const run: Run = { farm, reports: [], income: 0, actions: 0 };
+  const run: Run = { farm, reports: [], income: 0, actions: 0, earned: {} };
   const act_ = (cmd: Parameters<typeof act>[1]): boolean => {
     const result = act(farm, cmd);
     if (result.ok) {
       run.actions++;
       for (const e of result.events) {
-        if (e.t === 'sale' || e.t === 'order') run.income += e.money;
+        if (e.t !== 'sale' && e.t !== 'order') continue;
+        run.income += e.money;
+        const key = e.t === 'sale' ? e.good : 'order';
+        run.earned[key] = (run.earned[key] ?? 0) + e.money;
       }
     }
     return result.ok;

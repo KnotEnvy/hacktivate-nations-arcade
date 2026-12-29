@@ -9,6 +9,7 @@ import {
 } from '../content/farm';
 import { GOODS, GOOD_IDS, isCrop } from '../content/goods';
 import { CHALLENGES } from '../content/modes';
+import { keptBack } from './advice';
 import { held, spoil, take } from './barn';
 import {
   clear,
@@ -33,7 +34,13 @@ import {
   yearOf,
 } from './rules';
 import { addIncome, addPoints, revenuePoints } from './scoring';
-import { expireOrders, goalsDone, producible, refreshOffers } from './town';
+import {
+  expireOrders,
+  goalsDone,
+  producible,
+  refreshOffers,
+  settleGoals,
+} from './town';
 import {
   CAMPAIGN_DAYS,
   SEASON_DAYS,
@@ -133,7 +140,7 @@ function tillysStall(farm: Farm): FarmEvent[] {
       reserved +=
         3 * (farm.animals.chicken + farm.animals.cow * 2 + farm.animals.sheep);
     }
-    let spare = held(farm, good) - reserved;
+    let spare = held(farm, good) - reserved - keptBack(farm, good);
     let qty = 0;
     // Sell only while each unit still fetches a fair price.
     const before = farm.glut[good] ?? 0;
@@ -311,6 +318,7 @@ export function sleep(farm: Farm): Result {
   if (farm.day % 3 === 0 || farm.offers.length === 0) refreshOffers(farm);
   events.push(...morningChores(farm));
   startAutoJobs(farm);
+  events.push(...settleGoals(farm));
   events.push(...rescue(farm), ...checkChallenge(farm));
   return { ok: true, events };
 }

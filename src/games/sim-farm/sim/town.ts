@@ -23,6 +23,13 @@ const done = (events: FarmEvent[]): Result => ({ ok: true, events });
 export const MAX_ORDERS = 3;
 const OFFERS = 3;
 
+/** Extra pay for keeping promises: +15% for each order in a row, up to +75%. */
+export const streakBonus = (farm: Farm): number =>
+  Math.min(5, farm.streak) * 0.15;
+
+export const orderPay = (farm: Farm, order: Order): number =>
+  Math.round(order.pay * (1 + streakBonus(farm)));
+
 /** Goods the farm could plausibly hand over within a fortnight. */
 export function producible(farm: Farm): GoodId[] {
   const out = new Set<GoodId>();
@@ -118,11 +125,13 @@ export function deliver(farm: Farm, id: number): Result {
   take(farm, order.good, order.qty);
   farm.orders = farm.orders.filter(o => o.id !== id);
   farm.rep = clamp(farm.rep + 4, 0, 100);
+  const money = orderPay(farm, order);
+  farm.streak += 1;
   farm.ledger.orders += 1;
   farm.totals.orders += 1;
-  addIncome(farm, order.pay);
-  addPoints(farm, 60 + order.pay * 0.15);
-  return done([{ t: 'order', money: order.pay }]);
+  addIncome(farm, money);
+  addPoints(farm, 80 + money * 0.3);
+  return done([{ t: 'order', money }]);
 }
 
 export function expireOrders(farm: Farm): FarmEvent[] {
@@ -130,6 +139,7 @@ export function expireOrders(farm: Farm): FarmEvent[] {
   if (!late.length) return [];
   farm.orders = farm.orders.filter(o => o.due >= farm.day);
   farm.rep = clamp(farm.rep - 6 * late.length, 0, 100);
+  farm.streak = 0;
   return late.map(o => ({
     t: 'news' as const,
     text: `Missed ${VILLAGERS[o.from].name}'s order`,
@@ -150,6 +160,10 @@ export function openGoals(farm: Farm): GoalId[] {
 export const goalsDone = (farm: Farm): number =>
   GOAL_IDS.filter(id => farm.goals[id]?.done).length;
 
+/** Close any project whose asks are already met. */
+export const settleGoals = (farm: Farm): FarmEvent[] =>
+  openGoals(farm).flatMap(id => finishIfMet(farm, id));
+
 function finishIfMet(farm: Farm, id: GoalId): FarmEvent[] {
   const goal = GOALS[id];
   const progress = farm.goals[id];
@@ -163,7 +177,7 @@ function finishIfMet(farm: Farm, id: GoalId): FarmEvent[] {
   farm.ledger.goals += 1;
   farm.yearGoals += 1;
   farm.totals.goals += 1;
-  addPoints(farm, 600 + (goal.year - 1) * 400);
+  addPoints(farm, 500 + (goal.year - 1) * 900);
   return [
     { t: 'goal', id },
     { t: 'news', text: goal.perk, tone: 'good' },
@@ -181,7 +195,10 @@ export function give(farm: Farm, id: GoalId): Result {
     if (taken) progress.given[good] = given + taken;
     moved += taken;
   }
-  if (!moved) return fail('Nothing to give yet');
+  if (!moved) {
+    const finished = finishIfMet(farm, id);
+    return finished.length ? done(finished) : fail('Nothing to give yet');
+  }
   farm.goals[id] = progress;
   addPoints(farm, moved * 4);
   return done(finishIfMet(farm, id));

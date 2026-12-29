@@ -97,8 +97,8 @@ export const GOALS: Record<GoalId, Goal> = {
     year: 1,
     name: 'School lunches',
     asks: [
-      ['radish', 16],
-      ['carrot', 18],
+      ['radish', 24],
+      ['carrot', 30],
     ],
     money: 0,
     perk: 'Children help: +4 energy',
@@ -108,8 +108,8 @@ export const GOALS: Record<GoalId, Goal> = {
     year: 2,
     name: 'The cheese fair',
     asks: [
-      ['milk', 16],
-      ['egg', 24],
+      ['milk', 14],
+      ['egg', 20],
     ],
     money: 150,
     perk: 'Animal goods +12%',
@@ -127,8 +127,8 @@ export const GOALS: Record<GoalId, Goal> = {
     year: 2,
     name: 'Clinic pantry',
     asks: [
-      ['jam', 6],
-      ['pickles', 6],
+      ['jam', 8],
+      ['pickles', 8],
     ],
     money: 0,
     perk: '+2 compost a day',
@@ -138,11 +138,11 @@ export const GOALS: Record<GoalId, Goal> = {
     year: 3,
     name: 'Valley banquet',
     asks: [
-      ['cake', 4],
-      ['cheese', 6],
-      ['pumpkin', 8],
+      ['cake', 6],
+      ['cheese', 10],
+      ['pumpkin', 12],
     ],
-    money: 0,
+    money: 7000,
     perk: 'Orders pay +20%',
   },
   lanterns: {
@@ -150,10 +150,10 @@ export const GOALS: Record<GoalId, Goal> = {
     year: 3,
     name: 'Lantern night',
     asks: [
-      ['cloth', 6],
-      ['oil', 6],
+      ['cloth', 8],
+      ['oil', 8],
     ],
-    money: 500,
+    money: 6000,
     perk: 'The valley glows',
   },
   granary: {
@@ -161,11 +161,11 @@ export const GOALS: Record<GoalId, Goal> = {
     year: 3,
     name: 'The great granary',
     asks: [
-      ['wheat', 70],
-      ['corn', 50],
-      ['potato', 40],
+      ['wheat', 100],
+      ['corn', 80],
+      ['potato', 60],
     ],
-    money: 1200,
+    money: 14000,
     perk: 'Goods never spoil',
   },
 };

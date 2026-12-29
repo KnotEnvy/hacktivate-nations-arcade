@@ -52,6 +52,8 @@ export interface Challenge {
   helpers?: HelperId[];
   rules: ChallengeRules;
   goal: ChallengeGoal;
+  /** What the farm card suggests buying, in order. */
+  tips: ReadonlyArray<UpgradeId | AnimalId>;
 }
 
 export const CHALLENGES: Record<ChallengeId, Challenge> = {
@@ -65,7 +67,8 @@ export const CHALLENGES: Record<ChallengeId, Challenge> = {
     land: 1,
     soil: 62,
     rules: { noRain: true, wellYield: 7, tankSize: 18 },
-    goal: { money: 800 },
+    goal: { money: 650 },
+    tips: ['barrel', 'chicken', 'chicken', 'hive', 'hive', 'well'],
   },
   tired: {
     id: 'tired',
@@ -77,7 +80,8 @@ export const CHALLENGES: Record<ChallengeId, Challenge> = {
     land: 1,
     soil: 22,
     rules: { noFertiliser: true },
-    goal: { money: 500, soil: 55 },
+    goal: { money: 420, soil: 46 },
+    tips: ['chicken', 'chicken', 'chicken', 'cow', 'hive', 'chicken'],
   },
   onepair: {
     id: 'onepair',
@@ -89,7 +93,8 @@ export const CHALLENGES: Record<ChallengeId, Challenge> = {
     land: 3,
     soil: 60,
     rules: { energy: 10, noHelpers: true },
-    goal: { money: 1000 },
+    goal: { money: 850 },
+    tips: ['chicken', 'chicken', 'chicken', 'hive', 'chicken', 'hive', 'can'],
   },
   frost: {
     id: 'frost',
@@ -103,7 +108,8 @@ export const CHALLENGES: Record<ChallengeId, Challenge> = {
     animals: { chicken: 3 },
     upgrades: { mill: 1, kitchen: 1 },
     rules: {},
-    goal: { money: 1500 },
+    goal: { money: 950 },
+    tips: ['cow', 'chicken', 'chicken', 'cow', 'dairy', 'hive'],
   },
   keeper: {
     id: 'keeper',
@@ -116,7 +122,8 @@ export const CHALLENGES: Record<ChallengeId, Challenge> = {
     soil: 62,
     animals: { hive: 2, chicken: 2 },
     rules: { noRawSales: true },
-    goal: { money: 1500 },
+    goal: { money: 800 },
+    tips: ['chicken', 'chicken', 'mill', 'hive', 'chicken', 'kitchen', 'cow', 'dairy'],
   },
   market: {
     id: 'market',
@@ -129,7 +136,8 @@ export const CHALLENGES: Record<ChallengeId, Challenge> = {
     soil: 60,
     upgrades: { cellar: 1 },
     rules: { wildMarket: true },
-    goal: { money: 850 },
+    goal: { money: 750 },
+    tips: ['hive', 'chicken', 'chicken', 'hive', 'chicken'],
   },
   stamp: {
     id: 'stamp',
@@ -141,6 +149,7 @@ export const CHALLENGES: Record<ChallengeId, Challenge> = {
     land: 0,
     soil: 65,
     rules: { noExpansion: true, orderBonus: 2 },
-    goal: { money: 1900 },
+    goal: { money: 1200 },
+    tips: ['hive', 'chicken', 'chicken', 'hive', 'chicken', 'chicken'],
   },
 };

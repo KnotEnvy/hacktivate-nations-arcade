@@ -264,7 +264,7 @@ export function nightOnField(farm: Farm, weather: Weather): FarmEvent[] {
     const glass = underGlass(farm, i);
     // Rain, worms and weathering slowly give back what crops take.
     for (const key of ['n', 'p', 'k'] as const) {
-      if (tile.soil[key] < 46) tile.soil[key] += 1;
+      if (tile.soil[key] < 46) tile.soil[key] += tile.soil[key] < 32 ? 2 : 1;
     }
     if (!tile.crop) {
       const gain = season === 3 ? 1 : tile.tilled ? 2 : 3;

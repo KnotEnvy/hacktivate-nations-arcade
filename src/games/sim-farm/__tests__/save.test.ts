@@ -1,7 +1,9 @@
 import { newFarm } from '../sim/newFarm';
 import { emptySave, parseSave, type SaveData } from '../sim/save';
+import { goalsDone } from '../sim/town';
 import { CAMPAIGN_DAYS } from '../sim/types';
 import { playFarm } from '../testing/bots';
+import firstRelease from './fixtures/save-v1-first-release.json';
 
 /** A save with all three farms well developed. */
 function fullSave(): SaveData {
@@ -65,5 +67,30 @@ describe('the save', () => {
     expect(loaded.farms.challenge).toBeNull();
     expect(loaded.unpaid).toBe(0);
     expect(() => playFarm(farm, { strategy: 'sensible' }, 10)).not.toThrow();
+  });
+});
+
+describe('a save from the first release', () => {
+  // Written by the build before orders had streaks and projects new asks.
+  const save = reload(firstRelease);
+  const farm = save.farms.campaign!;
+
+  it('loads every farm with what it had', () => {
+    expect(farm).toMatchObject({ day: 62, money: 191, streak: 0 });
+    expect(farm.helpers).toEqual(['pip', 'bram', 'nell']);
+    expect(farm.orders).toHaveLength(2);
+    expect(farm.goals.school!.done).toBe(true);
+    expect(farm.goals.fair).toMatchObject({ done: false, paid: 150 });
+    expect(goalsDone(farm)).toBe(3);
+    expect(save.farms.challenge).toMatchObject({ challenge: 'keeper', day: 14 });
+    expect(save).toMatchObject({ unpaid: 4321, taught: true });
+    expect(save.life).toMatchObject({ harvests: 312, cleared: ['dry'] });
+  });
+
+  it('plays on to the end of the story', () => {
+    const on = reload(firstRelease).farms.campaign!;
+    playFarm(on, { strategy: 'sensible', seed: 5 }, CAMPAIGN_DAYS - on.day);
+    expect(on.over).not.toBeNull();
+    expect(goalsDone(on)).toBeGreaterThanOrEqual(5);
   });
 });

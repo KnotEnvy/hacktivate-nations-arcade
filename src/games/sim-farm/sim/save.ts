@@ -253,6 +253,7 @@ export function parseFarm(raw: unknown): Farm | null {
       };
     }),
     rep: num(f.rep, 0, 0, 100),
+    streak: int(f.streak, 0, 0, 999),
     ledger: ledger(f.ledger),
     yearGoals: int(f.yearGoals, 0, 0, 9),
     totals: record(

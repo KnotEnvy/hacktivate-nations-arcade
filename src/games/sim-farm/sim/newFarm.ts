@@ -81,6 +81,7 @@ export function newFarm(
     nextId: 1,
     goals: {},
     rep: 0,
+    streak: 0,
     ledger: emptyLedger(),
     yearGoals: 0,
     totals: {

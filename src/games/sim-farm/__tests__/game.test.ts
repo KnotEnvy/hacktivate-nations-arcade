@@ -18,9 +18,27 @@ interface Pad {
   shows(id: string): boolean;
 }
 
+/**
+ * The shared canvas stub records every call, which makes a long game crawl.
+ * Nothing here reads the calls, so swap them for plain functions.
+ */
+function quiet(ctx: CanvasRenderingContext2D): void {
+  const stub = ctx as unknown as Record<string, unknown>;
+  const gradient = { addColorStop: () => {} };
+  for (const [name, value] of Object.entries(stub)) {
+    if (typeof value !== 'function') continue;
+    stub[name] = /Gradient$/.test(name)
+      ? () => gradient
+      : name === 'measureText'
+        ? () => ({ width: 0 })
+        : () => undefined;
+  }
+}
+
 /** The real game, driven through the input service it reads. */
 function play(): Pad {
   const h = initGame(new SimFarmGame());
+  quiet(h.ctx);
   const game = h.game as SimFarmGame;
   const state = { x: 0, y: 0, down: false, keys: new Set<string>() };
   const input = h.services.input as unknown as Record<string, unknown>;
