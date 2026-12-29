@@ -46,19 +46,21 @@ export class Fx {
   private mote = 0;
   private floater = 0;
   private spread = 0;
+  /** How much larger than the 4:3 page's the glass and sparks are. */
+  scale = 1;
 
   shatter(x: number, y: number, color: string): void {
     const n = calm() ? 2 : 6;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + (x + y) * 0.13;
-      const v = 60 + ((i * 47 + x) % 90);
+      const v = (60 + ((i * 47 + x) % 90)) * this.scale;
       this.particles.spawn({
         x, y,
         vx: Math.cos(a) * v,
-        vy: Math.sin(a) * v - 70,
-        gravity: 620,
+        vy: Math.sin(a) * v - 70 * this.scale,
+        gravity: 620 * this.scale,
         life: 0.42,
-        size: 4 + (i % 3) * 1.6,
+        size: (4 + (i % 3) * 1.6) * this.scale,
         rotation: a,
         spin: i % 2 ? 9 : -9,
         color,
@@ -79,7 +81,7 @@ export class Fx {
         gravity: 190,
         drag: 1.4,
         life: 0.8 + (i % 4) * 0.12,
-        size: 2.5 + (i % 3),
+        size: (2.5 + (i % 3)) * this.scale,
         spin: 6 + (i % 5),
         color: i % 3 ? GOLD_LIGHT : '#d7a73c',
         kind: FLAKE,
@@ -98,7 +100,7 @@ export class Fx {
         vy: Math.sin(a) * v - 40,
         gravity: 420,
         life: 0.5,
-        size: 2 + (i % 4),
+        size: (2 + (i % 4)) * this.scale,
         color,
         kind: INKDROP,
       });
@@ -179,7 +181,7 @@ export class Fx {
         c.globalAlpha = 0.95 - tail * 0.3;
         c.fillStyle = tail ? m.color : '#fff6dc';
         c.beginPath();
-        c.arc(x, y, 5 - tail, 0, Math.PI * 2);
+        c.arc(x, y, (5 - tail) * this.scale, 0, Math.PI * 2);
         c.fill();
       }
     }

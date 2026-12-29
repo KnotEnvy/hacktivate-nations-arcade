@@ -11,7 +11,17 @@ type Ctx = CanvasRenderingContext2D;
  */
 export const MIN_TEXT = 23;
 
-const sizeOf = (style: TextStyle) => Math.max(style.size ?? MIN_TEXT, MIN_TEXT);
+/** The upright pages are read down to 320 css px wide, so they set it larger. */
+export const TALL_TEXT = 28;
+
+let floor = MIN_TEXT;
+
+/** The game sets this before each frame, to suit the page it is drawing. */
+export const setTextFloor = (px: number): void => {
+  floor = px;
+};
+
+const sizeOf = (style: TextStyle) => Math.max(style.size ?? floor, floor);
 
 export interface TextStyle {
   size?: number;
@@ -69,7 +79,7 @@ export function paragraph(
   let at = y;
   for (const line of lines(c, value, width, style)) {
     text(c, line, x, at, style);
-    at += Math.max(leading, MIN_TEXT * 1.08);
+    at += Math.max(leading, floor * 1.08);
   }
   return at;
 }

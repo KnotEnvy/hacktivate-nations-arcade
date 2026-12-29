@@ -18,7 +18,7 @@ const PETALS = ['#2f6fd6', '#d9391f', '#2f9a50', '#8a4ec4', '#f0b429', '#d9391f'
 let rose: Layer | null = null;
 
 /** A rose window: jewel petals held in lead, ringed in gold. */
-function roseWindow(c: Ctx, cx: number, cy: number): void {
+export function roseWindow(c: Ctx, cx: number, cy: number): void {
   const R = 232;
   rose ??= makeLayer(R * 2, R * 2, p => {
     p.translate(R, R);
@@ -69,7 +69,7 @@ function roseWindow(c: Ctx, cx: number, cy: number): void {
 }
 
 /** A marginal beast standing free of its frame; `flip` turns it to face right. */
-function beast(c: Ctx, id: string, x: number, y: number, w: number, h: number, flip: boolean, time: number): void {
+export function beast(c: Ctx, id: string, x: number, y: number, w: number, h: number, flip: boolean, time: number): void {
   c.save();
   c.translate(x + w / 2, 0);
   if (flip) c.scale(-1, 1);
@@ -114,17 +114,24 @@ export function titleScreen(model: Model, actions: Actions): Screen {
   };
 }
 
-const LEGEND: Array<[GemType, string]> = [
+export const LEGEND: Array<[GemType, string]> = [
   ['ember', 'Colours feed spells'],
   ['skull', 'Skulls hurt'],
   ['florin', 'Florins pay'],
   ['blot', 'Ink: match beside'],
 ];
 
-const RULES: Array<[Special, string, string]> = [
+export const RULES: Array<[Special, string, string]> = [
   ['row', 'Four in a line', 'Clears a line later.'],
   ['burst', 'An L or a T', 'Bursts later.'],
   ['rose', 'Five in a line', 'Clears a colour.'],
+];
+
+export const howtoNotes = (touch: boolean): Array<[string, string]> => [
+  ['Spells', 'One a turn. An hourglass ends your turn.'],
+  ['Chants', 'Hit hard enough to break them.'],
+  ['Candles', 'Each fall costs one. Lose all: the end.'],
+  ['Controls', touch ? 'Tap two gems, or drag. Tap spell cards.' : 'Click or drag. Arrows, Space, 1 to 4.'],
 ];
 
 export function howtoScreen(actions: Actions, touch: boolean): Screen {
@@ -157,12 +164,7 @@ export function howtoScreen(actions: Actions, touch: boolean): Screen {
       text(c, 'All three also move again.', 412, 368, { size: 20, weight: 700, color: VERMILION });
       c.fillStyle = 'rgba(120,80,30,0.35)';
       c.fillRect(70, 384, 660, 2);
-      const notes: Array<[string, string]> = [
-        ['Spells', 'One a turn. An hourglass ends your turn.'],
-        ['Chants', 'Hit hard enough to break them.'],
-        ['Candles', 'Each fall costs one. Lose all: the end.'],
-        ['Controls', touch ? 'Tap two gems, or drag. Tap spell cards.' : 'Click or drag. Arrows, Space, 1 to 4.'],
-      ];
+      const notes = howtoNotes(touch);
       notes.forEach(([name, what], i) => {
         const y = 414 + i * 28;
         text(c, name, 70, y, { size: 20, weight: 800, color: VERMILION });

@@ -19,7 +19,10 @@ import { ALARM, GEM_COLORS, GOLD_LIGHT, INK, VERMILION } from '../render/theme';
 import type { Widget } from '../ui/widgets';
 import { BOARD_PX, BOARD_X, BOARD_Y, BoardView, CELL, cellAt, cellX, cellY } from './boardView';
 import { Fx } from './fx';
-import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, relicNote, relicSpot, ribbon, spellCard, type Shown } from './panels';
+import { TALL_CELL, TALL_GILT, inside, tallDuel, toCanvas, toWindow, type Point, type TallDuel } from './layout';
+import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, relicNote, relicSpot, ribbon, spellCard, type EnemyPanel, type HeroPanel, type Shown, type SpellCard } from './panels';
+import { gemSprite } from '../render/gems';
+import { tallEnemy, tallFace, tallHero, tallIntent, tallManaSpot, tallRelicTap, tallSpeech, tallSpellCard, tallWords } from './tallPanels';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -106,7 +109,10 @@ export class BattleScene {
   private selected: number | null = null;
   private cursor = 27;
   private usingKeys = false;
-  private drag: { from: number; x: number; y: number } | null = null;
+  /** The pane under the press, where it began, and where the finger is now. */
+  private drag: { from: number; x: number; y: number; at: Point; held: number } | null = null;
+  /** The upright page, or null for the 4:3 one. */
+  private tall: TallDuel | null = null;
   /** A swap asked for while the glass was moving, and the panes it meant. */
   private buffered: { a: number; b: number; panes: [number, number] } | null = null;
   private aiming: string | null = null;
@@ -142,7 +148,7 @@ export class BattleScene {
     this.touch = context.touch;
     // A battle resumed mid-way needs no introduction.
     if (state.round > 1 || state.turn === 'enemy') this.speech = 0;
-    this.spellWidgets = state.loadout.map((spellId, i) => ({
+    this.spellWidgets = state.loadout.map((_, i) => ({
       id: `spell:${i}`,
       x: cardX(i),
       y: CARD.y,
@@ -150,25 +156,85 @@ export class BattleScene {
       h: CARD.h,
       enabled: true,
       press: () => this.pressSpell(i),
-      draw: (c: Ctx, focused: boolean) =>
-        spellCard(
-          c,
-          cardX(i),
-          CARD.y,
-          CARD.w,
-          CARD.h,
-          {
-            spellId,
-            key: this.touch ? null : i + 1,
-            cost: costOf(state, 'player', spellId),
-            mana: this.shown.player.mana,
-            usable: canAfford(state, 'player', spellId) && state.player.status.gag === 0 && !(state.turn === 'player' && state.spellCast),
-            note: state.player.status.gag > 0 ? 'Gagged' : null,
-            aiming: this.aiming === spellId,
-          },
-          focused
-        ),
+      draw: (c: Ctx, focused: boolean) => this.drawCard(c, i, focused),
     }));
+  }
+
+  /**
+   * Switches pages when the screen is turned, mid-turn or not. `height` is the
+   * tall canvas's, or null for 4:3.
+   */
+  fit(height: number | null): void {
+    if (height === (this.tall?.height ?? null)) return;
+    this.tall = height ? tallDuel(height) : null;
+    this.drag = null;
+    this.relicTip = null;
+    this.fx.clear();
+    this.fx.scale = this.tall?.scale ?? 1;
+    this.spellWidgets.forEach((w, i) => Object.assign(w, this.tall ? this.tall.cards[i] : { x: cardX(i), y: CARD.y, w: CARD.w, h: CARD.h }));
+  }
+
+  private drawCard(c: Ctx, i: number, focused: boolean): void {
+    const state = this.state;
+    const spellId = state.loadout[i];
+    const card: SpellCard = {
+      spellId,
+      key: this.touch ? null : i + 1,
+      cost: costOf(state, 'player', spellId),
+      mana: this.shown.player.mana,
+      usable: canAfford(state, 'player', spellId) && state.player.status.gag === 0 && !(state.turn === 'player' && state.spellCast),
+      note: state.player.status.gag > 0 ? 'Gagged' : null,
+      aiming: this.aiming === spellId,
+    };
+    if (this.tall) tallSpellCard(c, this.tall.cards[i], card, focused);
+    else spellCard(c, cardX(i), CARD.y, CARD.w, CARD.h, card, focused);
+  }
+
+  /** Where things happen on this page, for the sparks and the numbers. */
+  private spots() {
+    const t = this.tall;
+    const cell = (i: number): Point => toCanvas(t, { x: cellX(i), y: cellY(i) });
+    const middle = toCanvas(t, { x: BOARD_X + BOARD_PX / 2, y: BOARD_Y + BOARD_PX / 2 });
+    if (t) {
+      const enemy = tallFace(t.enemy, true);
+      const hero = tallFace(t.hero, false);
+      return {
+        cell,
+        middle,
+        enemyHit: enemy,
+        heroHit: hero,
+        enemyBlow: enemy,
+        heroBlow: hero,
+        enemyMana: { x: 400, y: t.strip.y + t.strip.h / 2 },
+        purse: { x: t.hero.x + t.hero.w - 120, y: t.hero.y + t.hero.h - 30 },
+        heal: { x: enemy.x, y: enemy.y + 10 },
+        heroHeal: { x: hero.x, y: hero.y + 10 },
+        ward: { x: enemy.x, y: enemy.y + 40 },
+        heroWard: { x: hero.x, y: hero.y + 40 },
+        bind: enemy,
+        ink: enemy,
+        rise: hero,
+        mana: (color: Color) => tallManaSpot(t.hero, color),
+      };
+    }
+    return {
+      cell,
+      middle,
+      enemyHit: { x: RIGHT.x + 86, y: 140 },
+      heroHit: { x: LEFT.x + 86, y: 130 },
+      enemyBlow: { x: RIGHT.x + 86, y: 226 },
+      heroBlow: { x: LEFT.x + 86, y: 216 },
+      enemyMana: { x: RIGHT.x + 86, y: 340 },
+      purse: { x: LEFT.x + 20, y: 460 },
+      heal: { x: RIGHT.x + 86, y: 150 },
+      heroHeal: { x: LEFT.x + 86, y: 150 },
+      ward: { x: RIGHT.x + 86, y: 180 },
+      heroWard: { x: LEFT.x + 86, y: 180 },
+      bind: { x: RIGHT.x + 84, y: 160 },
+      ink: { x: RIGHT.x + 84, y: 170 },
+      rise: { x: LEFT.x + 84, y: 130 },
+      mana: manaSpot,
+    };
   }
 
   /** True while events are still being shown. */
@@ -271,20 +337,22 @@ export class BattleScene {
 
   private readInput(input: PressTracker): void {
     this.touch ||= input.isTouch();
-    const p = input.pointerPosition();
+    const at = input.pointerPosition();
+    // The window keeps its own coordinates on either page.
+    const p = toWindow(this.tall, at);
     const over = cellAt(p.x, p.y);
     if (!input.isTouch()) {
       this.hover = over;
-      this.relicTip = this.relicAt(p.x, p.y);
+      this.relicTip = this.relicAt(at.x, at.y);
     }
     if (input.pointerJustPressed()) {
       this.usingKeys = false;
-      this.relicTip = this.relicAt(p.x, p.y);
+      this.relicTip = this.relicAt(at.x, at.y);
       this.speech = 0;
-      const card = this.spellWidgets.find(w => p.x >= w.x && p.x <= w.x + w.w && p.y >= w.y && p.y <= w.y + w.h);
+      const card = this.spellWidgets.find(w => inside(w, at));
       if (card) card.press();
       else if (over !== null) {
-        this.drag = { from: over, x: p.x, y: p.y };
+        this.drag = { from: over, x: p.x, y: p.y, at, held: 0 };
         this.hover = over;
         this.pressCell(over);
       } else if (this.busy()) {
@@ -297,6 +365,7 @@ export class BattleScene {
     }
     if (!input.pointerDown()) this.drag = null;
     else if (this.drag && !this.aiming) {
+      this.drag.at = at;
       const dx = p.x - this.drag.x;
       const dy = p.y - this.drag.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) > 20) {
@@ -341,6 +410,8 @@ export class BattleScene {
   }
 
   private relicAt(x: number, y: number): number | null {
+    // The tall page has one place for all of them.
+    if (this.tall) return this.state.relics.length && inside(tallRelicTap(this.tall.hero), { x, y }) ? 0 : null;
     const count = Math.min(this.state.relics.length, RELICS_SHOWN);
     for (let i = 0; i < count; i++) {
       if (Math.hypot(x - relicSpot(i).x, y - relicSpot(i).y) <= 18) return i;
@@ -351,6 +422,7 @@ export class BattleScene {
   update(dt: number, input: PressTracker): void {
     this.time += dt;
     this.readInput(input);
+    if (this.drag) this.drag.held += dt;
 
     const rushed = dt * this.rush;
     this.enemyPose.hurt = Math.max(0, this.enemyPose.hurt - dt);
@@ -443,6 +515,7 @@ export class BattleScene {
   /** Shows one event and says how long to dwell on it. */
   private start(ev: BattleEvent): number {
     const { host, fx } = this;
+    const spot = this.spots();
     const enemy = ENEMY_BY_ID[this.state.enemyId];
     const nameOf = (side: Side) => (side === 'player' ? 'You' : enemy.name);
     switch (ev.k) {
@@ -467,20 +540,19 @@ export class BattleScene {
         if (ev.chain >= 3) {
           host.sfx('choir', 1 + (ev.chain - 3) * 0.06, Math.min(1, 0.4 + ev.chain * 0.12));
           this.announce(`Cascade ×${ev.chain}`, '', 0.8);
-          fx.gild(BOARD_X + BOARD_PX / 2, BOARD_Y + BOARD_PX / 2, 8 + ev.chain * 4);
+          fx.gild(spot.middle.x, spot.middle.y, 8 + ev.chain * 4);
         }
         for (const { index, gem } of ev.step.cleared) {
-          const x = cellX(index);
-          const y = cellY(index);
+          const { x, y } = spot.cell(index);
           fx.shatter(x, y, GEM_COLORS[gem.type].main);
           if (gem.type === 'skull') {
-            const to = ev.side === 'player' ? { x: RIGHT.x + 86, y: 226 } : { x: LEFT.x + 86, y: 216 };
+            const to = ev.side === 'player' ? spot.enemyBlow : spot.heroBlow;
             fx.stream(x, y, to.x, to.y, '#fff1c4');
           } else if (gem.type !== 'blot' && gem.type !== 'florin') {
-            const to = ev.side === 'player' ? manaSpot(gem.type as Color) : { x: RIGHT.x + 86, y: 340 };
+            const to = ev.side === 'player' ? spot.mana(gem.type as Color) : spot.enemyMana;
             fx.stream(x, y, to.x, to.y, GEM_COLORS[gem.type].lit);
           } else if (gem.type === 'florin' && ev.side === 'player') {
-            fx.stream(x, y, LEFT.x + 20, 460, '#f0b429');
+            fx.stream(x, y, spot.purse.x, spot.purse.y, '#f0b429');
           }
         }
         return 1;
@@ -488,7 +560,7 @@ export class BattleScene {
       case 'transform':
         this.board.transform(ev.cells);
         host.sfx('pane');
-        for (const { index } of ev.cells) fx.gild(cellX(index), cellY(index), 3);
+        for (const { index } of ev.cells) fx.gild(spot.cell(index).x, spot.cell(index).y, 3);
         break;
       case 'reshuffle':
         this.board.reshuffle(ev.cells);
@@ -499,7 +571,7 @@ export class BattleScene {
         const s = this.shown[ev.side];
         s.hp = ev.hp;
         s.ward = ev.ward;
-        const at = ev.side === 'enemy' ? { x: RIGHT.x + 86, y: 140 } : { x: LEFT.x + 86, y: 130 };
+        const at = ev.side === 'enemy' ? spot.enemyHit : spot.heroHit;
         const through = ev.amount - ev.absorbed;
         if (ev.absorbed) fx.float(at.x, at.y - 30, `ward -${ev.absorbed}`, '#a8c8ff', 20);
         if (through > 0) {
@@ -520,16 +592,20 @@ export class BattleScene {
         }
         return 0;
       }
-      case 'heal':
+      case 'heal': {
         this.shown[ev.side].hp = ev.hp;
-        fx.float(ev.side === 'enemy' ? RIGHT.x + 86 : LEFT.x + 86, 150, `+${ev.amount}`, '#8ff0a8', 22);
+        const to = ev.side === 'enemy' ? spot.heal : spot.heroHeal;
+        fx.float(to.x, to.y, `+${ev.amount}`, '#8ff0a8', 22);
         host.sfx('heal');
         return 0;
-      case 'ward':
+      }
+      case 'ward': {
         this.shown[ev.side].ward = ev.ward;
-        fx.float(ev.side === 'enemy' ? RIGHT.x + 86 : LEFT.x + 86, 180, `ward +${ev.amount}`, '#a8c8ff', 20);
+        const to = ev.side === 'enemy' ? spot.ward : spot.heroWard;
+        fx.float(to.x, to.y, `ward +${ev.amount}`, '#a8c8ff', 20);
         host.sfx('ward');
         return 0;
+      }
       case 'mana':
         this.shown[ev.side].mana[ev.color] = ev.value;
         return 0;
@@ -558,7 +634,7 @@ export class BattleScene {
         host.sfx('interrupt');
         host.shake.add(0.7);
         host.hitStop.trigger(0.12);
-        fx.gild(RIGHT.x + 84, 160, 30);
+        fx.gild(spot.bind.x, spot.bind.y, 30);
         this.enemyPose.hurt = 0.8;
         this.announce('Interrupted!', `${SPELLS[ev.spellId].name} is broken.`, 1.4);
         break;
@@ -585,14 +661,14 @@ export class BattleScene {
       case 'phoenix':
         this.shown.player.hp = ev.hp;
         host.sfx('heal', 0.6);
-        fx.gild(LEFT.x + 84, 130, 40);
+        fx.gild(spot.rise.x, spot.rise.y, 40);
         this.announce('Phoenix Gall', 'You rise from the ash.', 1.6);
         break;
       case 'win':
         if (ev.side === 'player') {
           host.sfx('victory');
-          fx.gild(RIGHT.x + 84, 160, 50);
-          fx.splat(RIGHT.x + 84, 170, '#131f47', 18);
+          fx.gild(spot.bind.x, spot.bind.y, 50);
+          fx.splat(spot.ink.x, spot.ink.y, '#131f47', 18);
           this.announce(`${enemy.name} is bound!`, '', 2.5);
         } else {
           host.sfx('defeat');
@@ -756,7 +832,7 @@ export class BattleScene {
   draw(c: Ctx, over = false): void {
     const s = this.state;
     const hero = this.pose(this.heroPose, 1, 1.7);
-    heroPanel(c, {
+    const mine: HeroPanel = {
       classId: s.classId,
       shown: this.shown.player,
       cap: manaCap(s, 'player'),
@@ -766,11 +842,11 @@ export class BattleScene {
       mood: hero.mood,
       pose: hero,
       time: this.time,
-    });
+    };
     const beast = this.pose(this.enemyPose, -1, 0);
     if (s.winner === 'player' && !this.busy()) this.fade = 1;
     else if (this.current?.ev.k === 'win' && this.current.ev.side === 'player') this.fade = Math.min(1, this.current.t / this.current.dur);
-    enemyPanel(c, {
+    const theirs: EnemyPanel = {
       enemyId: s.enemyId,
       shown: this.shown.enemy,
       elite: this.context.elite,
@@ -780,20 +856,70 @@ export class BattleScene {
       charge: s.charge,
       fade: this.fade,
       speech: this.speech > 0 ? ENEMY_BY_ID[s.enemyId].taunt : null,
-    });
-    this.board.draw(c, this.time);
-    this.overlays(c);
-    if (!over) {
-      const banner = this.ribbonText();
-      ribbon(c, banner.title, banner.detail, banner.warn);
+    };
+    const tall = this.tall;
+    if (tall) {
+      tallHero(c, tall.hero, mine);
+      tallEnemy(c, tall.enemy, theirs);
+      this.drawStrip(c, tall, theirs, over);
+      c.save();
+      c.translate(tall.dx, tall.dy);
+      c.scale(tall.scale, tall.scale);
+      this.board.draw(c, this.time, TALL_GILT);
+      this.overlays(c);
+      c.restore();
+    } else {
+      heroPanel(c, mine);
+      enemyPanel(c, theirs);
+      this.board.draw(c, this.time);
+      this.overlays(c);
+      if (!over) {
+        const banner = this.ribbonText();
+        ribbon(c, banner.title, banner.detail, banner.warn);
+      }
     }
     for (const w of this.spellWidgets) w.draw(c, false);
     this.fx.draw(c);
+    if (tall) this.drawHeld(c);
     if (this.relicTip !== null) {
       // The last spot may be "+N": it stands for every relic it hides.
       const hidden = s.relics.length > RELICS_SHOWN && this.relicTip === RELICS_SHOWN - 1;
       const ids = hidden ? s.relics.slice(this.relicTip) : [s.relics[this.relicTip]];
-      relicNote(c, ids, 40, relicSpot(this.relicTip).y - 24, 320, true);
+      if (!tall) relicNote(c, ids, 40, relicSpot(this.relicTip).y - 24, 320, true);
+      else relicNote(c, s.relics, s.relics.length > 6 ? 20 : 210, tall.strip.y, 380, false, tall.height);
     }
+  }
+
+  /**
+   * The tall page has one band for both the ribbon and the beast's intent:
+   * what needs saying now, and otherwise what the beast will do next.
+   */
+  private drawStrip(c: Ctx, tall: TallDuel, theirs: EnemyPanel, over: boolean): void {
+    const words = this.ribbonText();
+    const urgent = !over && (this.notice || this.aiming || this.turnShown === 'enemy');
+    // The charge card already says what to do about a charge. A tip gives way
+    // to the next move after a few still seconds, except the very first one.
+    const prompt = !over && !this.state.charge && words.detail && (this.teachStep === 0 || this.idle < 5);
+    if (urgent) tallWords(c, tall.strip, words.title, words.detail, words.warn);
+    else if (theirs.speech) tallSpeech(c, tall.strip, theirs.speech);
+    else if (prompt) tallWords(c, tall.strip, words.title, words.detail, words.warn);
+    else tallIntent(c, tall.strip, theirs);
+  }
+
+  /** The pane under a finger, lifted clear of it. */
+  private drawHeld(c: Ctx): void {
+    const drag = this.drag;
+    if (!drag || !this.touch || this.aiming || drag.held < 0.12) return;
+    const gem = this.board.gemAt(drag.from).type;
+    const x = drag.at.x;
+    const y = drag.at.y - TALL_CELL * 1.35;
+    c.fillStyle = INK;
+    c.beginPath();
+    c.arc(x, y, TALL_CELL * 0.62, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = GOLD_LIGHT;
+    c.lineWidth = 4;
+    c.stroke();
+    c.drawImage(gemSprite(gem).canvas, x - TALL_CELL / 2, y - TALL_CELL / 2, TALL_CELL, TALL_CELL);
   }
 }

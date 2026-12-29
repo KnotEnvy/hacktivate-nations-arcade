@@ -31,12 +31,14 @@ import {
 } from './logic/campaign';
 import { SAVE_ID, parseSave, type SaveData } from './state/save';
 import { neighbour, widgetAt, type Direction } from './ui/widgets';
+import { MIN_TEXT, TALL_TEXT, setTextFloor } from './render/text';
 import { BATTLE_KEYS, BattleScene } from './view/battleScene';
 import { surround, type Actions, type Screen } from './view/screens/common';
 import { chapterScreen, defeatScreen, overScreen, victoryScreen } from './view/screens/endings';
 import { endlessScreen, mapScreen, spellbookScreen } from './view/screens/map';
 import { eventScreen, merchantScreen, rewardScreen, shrineScreen } from './view/screens/rooms';
 import { howtoScreen, setupScreen, titleScreen } from './view/screens/title';
+import * as tallPages from './view/screens/tall';
 
 export type Menu = 'title' | 'howto' | 'setup' | 'spellbook' | 'campaign';
 
@@ -86,6 +88,8 @@ export class PuzzleQuestGame extends BaseGame {
   private readonly hitStop = new HitStop();
   private menu: Menu = 'title';
   private screen: Screen | null = null;
+  /** The canvas height on a phone held upright, or null for the 4:3 page. */
+  private tall: number | null = null;
   private screenKey = '';
   private battle: BattleScene | null = null;
   private focus = '';
@@ -193,7 +197,22 @@ export class PuzzleQuestGame extends BaseGame {
       // Someone who has never finished a fight starts gently unless they say otherwise.
       this.draft.difficulty = this.data.meta.taught ? 'journeyman' : 'novice';
     }
+    this.tall = this.canvas.height > 600 ? this.canvas.height : null;
     this.refresh();
+  }
+
+  /**
+   * Switches pages when the screen is turned, mid-turn or not. The shell
+   * resizes the canvas; a taller one than 4:3 means the upright page.
+   */
+  private fitScreen(): void {
+    const height = this.canvas.height > 600 ? this.canvas.height : null;
+    if (height === this.tall) return;
+    this.tall = height;
+    const focus = this.focus;
+    this.battle?.fit(height);
+    this.refresh();
+    if (this.screen?.widgets.some(w => w.id === focus)) this.focus = focus;
   }
 
   /** For tests and tools: where the player is. */
@@ -327,13 +346,14 @@ export class PuzzleQuestGame extends BaseGame {
 
     let screen: Screen;
     let key: string = this.menu;
-    if (this.menu === 'howto') screen = howtoScreen(this.actions, this.touch);
-    else if (this.menu === 'setup') screen = setupScreen(this.setupModel(), this.actions);
-    else if (this.menu === 'spellbook' && run) screen = spellbookScreen(run, this.actions);
+    const tall = this.tall;
+    if (this.menu === 'howto') screen = tall ? tallPages.howtoTall(this.actions, this.touch, tall) : howtoScreen(this.actions, this.touch);
+    else if (this.menu === 'setup') screen = tall ? tallPages.setupTall(this.setupModel(), this.actions, tall) : setupScreen(this.setupModel(), this.actions);
+    else if (this.menu === 'spellbook' && run) screen = tall ? tallPages.spellbookTall(run, this.actions, tall) : spellbookScreen(run, this.actions);
     else if (this.menu === 'campaign' && run) {
       key = run.phase.k;
-      screen = this.campaignScreen(run);
-    } else screen = titleScreen(this.setupModel(), this.actions);
+      screen = tall ? this.tallCampaignScreen(run, tall) : this.campaignScreen(run);
+    } else screen = tall ? tallPages.titleTall(this.setupModel(), this.actions, tall) : titleScreen(this.setupModel(), this.actions);
 
     this.screen = screen;
     if (key !== this.screenKey) this.focus = screen.initial ?? screen.widgets[0]?.id ?? '';
@@ -377,6 +397,31 @@ export class PuzzleQuestGame extends BaseGame {
     }
   }
 
+  private tallCampaignScreen(run: Run, height: number): Screen {
+    const phase = run.phase;
+    const actions = this.actions;
+    switch (phase.k) {
+      case 'reward':
+        return tallPages.rewardTall(run, phase.cards, phase.florins, phase.healed, actions, height);
+      case 'shrine':
+        return tallPages.shrineTall(run, actions, height);
+      case 'merchant':
+        return tallPages.merchantTall(run, phase.stock, actions, height);
+      case 'event':
+        return tallPages.eventTall(run, phase.eventId, phase.result, actions, height);
+      case 'defeat':
+        return tallPages.defeatTall(run, actions, height);
+      case 'chapter':
+        return tallPages.chapterTall(run, actions, height);
+      case 'victory':
+        return tallPages.victoryTall(run, actions, height);
+      case 'over':
+        return tallPages.overTall(run, this.setupModel(), actions, height);
+      default:
+        return run.endless === null ? tallPages.mapTall(run, actions, this.touch, height) : tallPages.endlessTall(run, this.setupModel(), actions, height);
+    }
+  }
+
   private openBattle(run: Run): void {
     const state = run.battle!;
     const node = run.at === null || run.endless !== null ? undefined : nodeById(run, run.at);
@@ -391,6 +436,7 @@ export class PuzzleQuestGame extends BaseGame {
         hitStop: this.hitStop,
       }
     );
+    this.battle.fit(this.tall);
     const boss = node?.kind === 'boss';
     this.services?.audio?.setMusicIntensity?.(boss ? 0.9 : 0.5);
   }
@@ -402,6 +448,7 @@ export class PuzzleQuestGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     this.clock += dt;
     const codes = this.battle ? BATTLE_KEYS : [...MENU_KEYS.map(k => k[0]), 'Space', 'Enter', 'KeyX', 'Backspace'];
     this.input.update(this.services.input, codes, dt);
@@ -471,11 +518,13 @@ export class PuzzleQuestGame extends BaseGame {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
+    setTextFloor(this.tall ? TALL_TEXT : MIN_TEXT);
     const over = !this.isRunning;
     ctx.save();
     this.shake.apply(ctx);
     if (this.battle && this.menu === 'campaign') {
-      surround(ctx);
+      surround(ctx, this.tall ?? 600);
       this.battle.draw(ctx, over);
     } else if (this.screen) {
       const screen = this.screen;
@@ -489,7 +538,7 @@ export class PuzzleQuestGame extends BaseGame {
     if (this.turnFade > 0 && !getPlayerSettings().reducedMotion) {
       // A leaf of vellum sweeping off the new page.
       ctx.fillStyle = `rgba(236,223,186,${this.turnFade * 0.85})`;
-      ctx.fillRect(0, 0, 800 * this.turnFade * this.turnFade, 600);
+      ctx.fillRect(0, 0, 800 * this.turnFade * this.turnFade, this.tall ?? 600);
     }
   }
 }

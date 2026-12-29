@@ -61,8 +61,7 @@ const STATUS: Record<StatusKind, { icon: Icon; color: string; label: string }> =
   fury: { icon: 'fury', color: '#9e1b12', label: 'Fury' },
 };
 
-export function healthBar(c: Ctx, x: number, y: number, w: number, shown: Shown, time: number): void {
-  const h = 24;
+export function healthBar(c: Ctx, x: number, y: number, w: number, shown: Shown, time: number, h = 24): void {
   const frac = Math.max(0, shown.hp / shown.maxHp);
   const ghost = Math.max(0, shown.ghost / shown.maxHp);
   c.fillStyle = INK;
@@ -82,27 +81,27 @@ export function healthBar(c: Ctx, x: number, y: number, w: number, shown: Shown,
     c.fillRect(x, y, w * frac, h);
   }
   icon(c, 'heart', x + 14, y + h / 2, 17, BONE);
-  text(c, `${Math.ceil(shown.hp)}/${shown.maxHp}`, x + w / 2 + 8, y + 20, { size: 23, mono: true, color: '#fff6e0', align: 'center' });
+  text(c, `${Math.ceil(shown.hp)}/${shown.maxHp}`, x + w / 2 + 8, y + h / 2 + 8 + (h - 24) / 4, { size: 23, mono: true, color: '#fff6e0', align: 'center' });
 }
 
 /** Ward and statuses as numbered seals, each with its own shape. */
-function seals(c: Ctx, x: number, y: number, width: number, shown: Shown): void {
+export function seals(c: Ctx, x: number, y: number, width: number, shown: Shown, h = 28, widest = 56): void {
   const items: Array<{ icon: Icon; color: string; value: number }> = [];
   if (shown.ward > 0) items.push({ icon: 'shield', color: '#24438c', value: shown.ward });
   for (const key of Object.keys(STATUS) as StatusKind[]) {
     if (shown.status[key] > 0) items.push({ ...STATUS[key], value: shown.status[key] });
   }
-  const step = Math.min(56, width / Math.max(1, items.length));
+  const step = Math.min(widest, width / Math.max(1, items.length));
   items.forEach((item, i) => {
     const px = x + i * step;
     c.fillStyle = item.color;
-    roundRectPath(c, px, y, step - 3, 28, 7);
+    roundRectPath(c, px, y, step - 3, h, 7);
     c.fill();
     c.strokeStyle = INK;
     c.lineWidth = 1.2;
     c.stroke();
-    icon(c, item.icon, px + 11, y + 14, 15, BONE);
-    text(c, String(item.value), px + step / 2 + 8, y + 21, { size: 20, mono: true, color: '#fff6e0', align: 'center', maxWidth: step - 22 });
+    icon(c, item.icon, px + 11, y + h / 2, 15, BONE);
+    text(c, String(item.value), px + step / 2 + 8, y + h / 2 + 7 + (h - 28) / 4, { size: 20, mono: true, color: '#fff6e0', align: 'center', maxWidth: step - 22 });
   });
 }
 
@@ -226,7 +225,7 @@ export interface EnemyPanel {
   speech: string | null;
 }
 
-function costRow(c: Ctx, cost: Cost, have: Record<Color, number>, x: number, y: number): void {
+export function costRow(c: Ctx, cost: Cost, have: Record<Color, number>, x: number, y: number): void {
   let at = x;
   for (const color of COLORS) {
     const need = cost[color];
@@ -238,7 +237,7 @@ function costRow(c: Ctx, cost: Cost, have: Record<Color, number>, x: number, y: 
   }
 }
 
-function appetite(style: AiStyle): { icon: Icon; words: string } {
+export function appetite(style: AiStyle): { icon: Icon; words: string } {
   if (style.deny >= 1.5) return { icon: 'eye', words: 'Denies you' };
   if (style.skull >= 5) return { icon: 'skull', words: 'Wants skulls' };
   if (style.own >= 2) return { icon: 'purse', words: 'Hoards mana' };
@@ -250,6 +249,23 @@ function appetite(style: AiStyle): { icon: Icon; words: string } {
 const compact = (enemyId: string): number =>
   ENEMY_BY_ID[enemyId].spells.length > 1 ? 46 : 0;
 
+/** How near a spell is to landing: 0 to 1, and 2 once it is announced. */
+export function closeness(p: Pick<EnemyPanel, 'shown' | 'charge'>, id: string): number {
+  if (p.charge?.spellId === id) return 2;
+  let have = 0;
+  let need = 0;
+  for (const color of COLORS) {
+    const cost = SPELLS[id].cost[color] ?? 0;
+    have += Math.min(cost, p.shown.mana[color]);
+    need += cost;
+  }
+  return need ? have / need : 1;
+}
+
+/** The beast's spells, nearest to landing first. */
+export const nearestSpells = (p: Pick<EnemyPanel, 'enemyId' | 'shown' | 'charge'>): string[] =>
+  [...ENEMY_BY_ID[p.enemyId].spells].sort((a, b) => closeness(p, b) - closeness(p, a));
+
 /** What the beast is about: its appetite and the two spells nearest to landing. */
 function intent(c: Ctx, p: EnemyPanel): void {
   const def = ENEMY_BY_ID[p.enemyId];
@@ -259,24 +275,13 @@ function intent(c: Ctx, p: EnemyPanel): void {
   icon(c, hunts.icon, x + 6, top + 287, 19, INK);
   text(c, hunts.words, x + 19, top + 295, { weight: 800, maxWidth: 132 });
 
-  const closeness = (id: string): number => {
-    if (p.charge?.spellId === id) return 2;
-    let have = 0;
-    let need = 0;
-    for (const color of COLORS) {
-      const cost = SPELLS[id].cost[color] ?? 0;
-      have += Math.min(cost, p.shown.mana[color]);
-      need += cost;
-    }
-    return need ? have / need : 1;
-  };
-  const [first, second] = [...def.spells].sort((a, b) => closeness(b) - closeness(a));
+  const [first, second] = nearestSpells(p);
   let at = top + 304;
   [first, second].forEach((id, slot) => {
     if (!id) return;
     const spell = SPELLS[id];
     const charging = p.charge?.spellId === id;
-    const ready = !charging && closeness(id) >= 1;
+    const ready = !charging && closeness(p, id) >= 1;
     const words = lines(c, spell.text, 154, { weight: 500 });
     // Below its words: how to break it, or how near its price is. The second
     // spell drops the price while the first is being written.
@@ -449,7 +454,7 @@ export function ribbon(c: Ctx, title: string, detail: string, warn: boolean): vo
  * What each relic does, in full, in a plaque sized to the words. `edge` is its
  * top, or with `above` its bottom. A long list runs to a second column.
  */
-export function relicNote(c: Ctx, ids: string[], x: number, edge: number, width: number, above = false): void {
+export function relicNote(c: Ctx, ids: string[], x: number, edge: number, width: number, above = false, bottom = 600): void {
   const columns = ids.length > 6 ? 2 : 1;
   const inner = width - 24;
   const blocks = ids.map(id => ({
@@ -461,7 +466,7 @@ export function relicNote(c: Ctx, ids: string[], x: number, edge: number, width:
   const stacks = Array.from({ length: columns }, (_, i) => blocks.slice(i * rows, (i + 1) * rows));
   const height = 16 + Math.max(...stacks.map(stack => stack.reduce((sum, block) => sum + tall(block), 0)));
   const left = Math.min(x, 796 - width * columns);
-  const top = Math.max(4, above ? edge - height : Math.min(edge, 596 - height));
+  const top = Math.max(4, above ? edge - height : Math.min(edge, bottom - 4 - height));
   plaque(c, left, top, width * columns, height, false);
   stacks.forEach((stack, i) => {
     let at = top + 30;
