@@ -310,13 +310,14 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   {
     id: 'puzzle-rpg',
     title: 'Puzzle RPG',
-    thumbnail: '/games/coming-soon-thumb.svg',
-    inputSchema: ['touch'],
+    thumbnail: '/games/puzzle-rpg/puzzle-rpg-thumb.webp',
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 260,
     tier: 4,
     category: 'RPG',
     tagline: 'Solve puzzles, level a party',
-    description: 'Coming soon!',
+    description:
+      'The Unlit Road: draw one brushstroke through the runes, lead four travellers and relight the lanterns of a darkened land.',
   },
   {
     id: 'rhythm-challenge',
