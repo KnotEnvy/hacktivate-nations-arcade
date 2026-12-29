@@ -107,13 +107,13 @@ export const AVAILABLE_GAMES: GameManifest[] = [
     id: 'tower-builder',
     title: 'Tower Builder',
     thumbnail: '/games/tower-builder/tower-builder-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 80,
     tier: 1,
     category: 'Arcade',
     tagline: 'Timing is the whole game',
     description:
-      'Stack blocks with precision timing! Build the tallest tower you can!',
+      'Drop each floor dead centre and climb from a paper street to the stars. Mind the lean, or the whole tower goes.',
   },
   {
     id: 'mini-golf',
@@ -131,13 +131,13 @@ export const AVAILABLE_GAMES: GameManifest[] = [
     id: 'bubble',
     title: 'Bubble Pop',
     thumbnail: '/games/bubble/bubble-thumb.svg',
-    inputSchema: ['keyboard', 'touch'],
+    inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 50,
     tier: 1,
     category: 'Puzzle',
     tagline: 'Match three, clear the board',
     description:
-      'Pop bubbles by matching 3 or more! Chain combos and use power-ups to clear the board!',
+      'Bank shots off the walls, match three soap bubbles and drop whole clusters. Clear 12 tanks, then try open water.',
   },
 
   // Tier 2
