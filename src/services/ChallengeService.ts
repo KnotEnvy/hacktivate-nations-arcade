@@ -9,7 +9,6 @@ import {
   getDayKey,
   pickDailyChallenges,
 } from '@/lib/challenges';
-import { DEFAULT_UNLOCKED_GAME_IDS } from '@/lib/unlocks';
 
 export interface Challenge {
   id: string;
@@ -44,7 +43,8 @@ export class ChallengeService {
   private listeners: Array<(challenges: Challenge[]) => void> = [];
   private completionListeners: Array<(challenge: Challenge) => void> = [];
   private seed = 'guest';
-  private ownedGameIds: readonly string[] = DEFAULT_UNLOCKED_GAME_IDS;
+  /** Until the account is known, the stand-in names no game. */
+  private ownedGameIds: readonly string[] = [];
   /** Whose seed made the local stand-in now held; unset once a set is given. */
   private standInFor: string | undefined;
 

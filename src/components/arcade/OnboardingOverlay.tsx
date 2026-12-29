@@ -14,7 +14,7 @@ const STEPS: Array<{ icon: IconName; title: string; body: string }> = [
   {
     icon: 'play',
     title: 'Play to earn',
-    body: 'Every run pays out coins based on your score and pickups. Endless Runner is free from the start.',
+    body: 'Every run pays out coins based on your score and pickups. Your first game is free: you choose it.',
   },
   {
     icon: 'lock',

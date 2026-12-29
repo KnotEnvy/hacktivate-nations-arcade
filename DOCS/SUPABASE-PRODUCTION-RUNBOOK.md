@@ -6,7 +6,7 @@
 
 1. Confirm which project you are connected to, get the owner's approval, and verify a database backup.
 2. Try the change on a disposable project first.
-3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006`, `007` and `008` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them.
+3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006`, `007` and `008` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them. `009` is applied after the code is deployed (see below).
 4. Run the permission check below.
 
 `005` (rewards, XP, unlock fix) keeps all data and is safe to run again. Run it again after any rerun of `003` or `004`, which restore older functions.
@@ -65,6 +65,24 @@ notify pgrst, 'reload schema';
 commit;
 ```
 
+### Private leaderboards (`009`)
+
+The public leaderboards are off unless the server variable `ARCADE_PUBLIC_LEADERBOARDS` is `on`. Players always see their own bests, and scores are recorded either way. The server reads the scores, so the switch needs no SQL.
+
+`009` closes the other way in: without it, anyone holding the public anon key can still read every score and username from the database. It takes read access to `leaderboard_scores` and `leaderboards_view` away from browsers. It changes no row, deletes nothing, adds no function and is safe to run again.
+
+**Deploy the code before applying `009`.** The release before it reads the view from the browser, and so does a rollback to it. It does not need to be undone to switch the boards on. After a rerun of `002`, run `009` again: `002` recreates the view. To undo it:
+
+```sql
+grant select on public.leaderboard_scores, public.leaderboards_view to anon, authenticated;
+```
+
+### First free game
+
+A new player picks one of the six free games, and the server writes it once to `player_state.unlocked_games` and `settings.firstGame`. It needs no SQL. An account that already holds anything (a game, a tier above the first, coins, XP or a finished run) is never asked and keeps Endless Runner. Someone who closes the tab before choosing is given nothing and is asked again at the next sign-in.
+
+The previous release does not know about the choice: after a rollback to it, a player who picked another game keeps it and is also given Runner, and the old code counts their pick as a bought game, so their next first-shelf game costs 200 instead of 100.
+
 ### When a part is missing
 
 If the database lacks something the code needs, the server log says `[progression] ACTION NEEDED` and names the migration. Nothing is dropped: runs stay queued in the player's browser, or their bonus rewards are held. To see who is owed:
@@ -80,7 +98,7 @@ Change the SQL, the arguments in the progression API route and `src/lib/supabase
 
 ## Permissions
 
-Browsers may only read `wallets`, `player_state`, `achievements`, `challenge_assignments` and `leaderboard_scores`; writes go through the server route with the service role. Don't add browser write policies for them. Postgres lets everyone execute a new function by default, so revoke that and then grant what is needed.
+Browsers may only read `wallets`, `player_state`, `achievements`, `challenge_assignments` and, until `009`, `leaderboard_scores`; writes go through the server route with the service role. Don't add browser write policies for them. Postgres lets everyone execute a new function by default, so revoke that and then grant what is needed.
 
 ```sql
 select p.proname,
@@ -90,11 +108,12 @@ from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prosecdef order by 1;
 ```
 
-Expect thirteen rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_arcade_session_paid`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (twelve before `008`, ten before `007`). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
+Expect thirteen rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_arcade_session_paid`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (twelve before `008`, ten before `007`; `009` adds none). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
 
 ## Deploying
 
 - Vercel deploys `master` to production and other branches as previews. Each environment has its own variables; check that they point at the intended Supabase project.
+- Leave `ARCADE_PUBLIC_LEADERBOARDS` unset unless the owner wants the public boards shown. It is read on the server; never give it a `NEXT_PUBLIC_` name.
 - Allow each domain's `/auth/callback` in Supabase Auth.
 - If a real key was ever exposed, rotate it.
 - **Before inviting anyone outside the team, set up custom SMTP** in Supabase Auth, with a verified sending domain. Without it, hosted Supabase sends email only to members of the project's organization (others get "Email address not authorized") and only about two messages an hour, on every plan. Sign-up confirmation, magic links and invites all depend on it. Then raise the Auth email rate limit and prove each email arrives at an outside address. See [Send emails with custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp).

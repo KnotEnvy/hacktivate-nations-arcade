@@ -30,8 +30,9 @@ export default function InstructionsPage() {
           <h2 className="text-lg font-bold text-ink">Getting started</h2>
           <p className="text-sm leading-relaxed text-ink-muted">
             Play games to earn <span className="font-semibold text-coin">coins</span>.
-            Coins unlock tiers, then the games inside them. Endless Runner is free from
-            the start, so you always have somewhere to begin.
+            Coins unlock tiers, then the games inside them. A new account picks one of
+            the six games on the first shelf and gets it free, so you always have
+            somewhere to begin.
           </p>
         </section>
 

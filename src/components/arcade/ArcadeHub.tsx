@@ -7,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useCallback,
+  useMemo,
   useRef,
 } from 'react';
 import type { GameModule, GameScore } from '@/lib/types';
@@ -25,7 +26,12 @@ import { HubHeader, type ArcadeTab } from './HubHeader';
 import { HubNotifications, type HubNotification } from './HubNotifications';
 import { SaveGate } from './SaveGate';
 import { SyncStatus } from './SyncStatus';
-import { AccountLoading, AuthUnavailable, SignInGate } from './HubGate';
+import { AccountLoading, AccountUnreachable, AuthUnavailable, SignInGate } from './HubGate';
+import { FirstGameChooser } from './FirstGameChooser';
+import { GameLoadDialog } from './GameLoadDialog';
+import { NextGameOffer } from './NextGameOffer';
+import { UnlockDialog, type UnlockRequest } from './UnlockDialog';
+import { readBestScore } from './runRecords';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -42,7 +48,7 @@ import { useArcadeRunRecorder } from '@/hooks/useArcadeRunRecorder';
 import { useDailyChallengeRollover } from '@/hooks/useDailyChallengeRollover';
 import { purchaseName, useArcadePurchases } from '@/hooks/useArcadePurchases';
 import { useSaveGate } from '@/hooks/useSaveGate';
-import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
+import { readDevice, removeDevice } from '@/lib/deviceStorage';
 import { isDailyMultiplierActive } from '@/lib/challenges';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import {
@@ -50,12 +56,17 @@ import {
   hasImplementedGamesInTier,
   isGameImplemented,
 } from '@/lib/gameCatalog';
+import { getTierUnlockCost, isGameUnlocked } from '@/lib/unlocks';
 import {
-  DEFAULT_UNLOCKED_GAME_IDS,
-  getTierUnlockCost,
-  isDefaultUnlockedGame,
-  isGameUnlocked,
-} from '@/lib/unlocks';
+  buildGameEntries,
+  EMPTY_FILTERS,
+  pickNextGame,
+  totalCost,
+  type GameEntry,
+  type LibraryFilters,
+} from '@/lib/gameLibrary';
+import { prefersLightData } from '@/lib/network';
+import { resumePoint, type ResumePoint } from '@/lib/resume';
 
 const AudioSettings = dynamic(
   () => import('./AudioSettings').then(module => module.AudioSettings),
@@ -82,10 +93,9 @@ const DailyChallenges = dynamic(
   { ssr: false }
 );
 
-const LeaderboardsTab = dynamic(
-  () => import('./LeaderboardsTab').then(module => module.LeaderboardsTab),
-  { ssr: false }
-);
+const ScoresTab = dynamic(() => import('./ScoresTab').then(module => module.ScoresTab), {
+  ssr: false,
+});
 
 const OnboardingOverlay = dynamic(
   () => import('./OnboardingOverlay').then(module => module.OnboardingOverlay),
@@ -147,6 +157,21 @@ export function ArcadeHub() {
   const [gameActivity, setGameActivity] = useState<
     Record<string, { plays: number; lastPlayed: number }>
   >({});
+  // Held here so that they are still set after leaving a game.
+  const [libraryFilters, setLibraryFilters] = useState<LibraryFilters>(EMPTY_FILTERS);
+  const [records, setRecords] = useState<{
+    resumes: Record<string, ResumePoint>;
+    bests: Record<string, number>;
+  }>({ resumes: {}, bests: {} });
+  /** The game being fetched, and whether that failed. */
+  const [opening, setOpening] = useState<{ gameId: string; failed: boolean } | null>(null);
+  const openingRef = useRef(0);
+  /** Where the library was when a game was opened from it. */
+  const leftFromRef = useRef<{ scrollY: number; focus: string; gameId: string } | null>(null);
+  const restoreRef = useRef(false);
+  const [unlockRequest, setUnlockRequest] = useState<UnlockRequest | null>(null);
+  const [gettingNext, setGettingNext] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -244,7 +269,7 @@ export function ArcadeHub() {
     return manager;
   }, [getAudioManager]);
 
-  const { unlockedTiers, unlockedGames, unlocksRef, saveUnlockState } =
+  const { unlockedTiers, unlockedGames, starterGame, unlocksRef, saveUnlockState } =
     useArcadeUnlockState({
       achievementService,
       schedulePlayerSync: schedulePlayerSyncAdapter,
@@ -254,9 +279,9 @@ export function ArcadeHub() {
     runWhileHydratingRef.current(() => {
       LOCAL_STORAGE_KEYS.forEach(key => removeDevice(key));
       currencyService.resetCoins();
-      saveUnlockState([0], Array.from(DEFAULT_UNLOCKED_GAME_IDS), {
-        sync: false,
-      });
+      saveUnlockState([0], [], { sync: false, starter: undefined });
+      setLibraryFilters(EMPTY_FILTERS);
+      leftFromRef.current = null;
       challengeService.init();
       achievementService.init();
       userService.resetToDefaults();
@@ -285,6 +310,9 @@ export function ArcadeHub() {
     cancelDelivery,
     refreshAccount,
     accountProblem,
+    chooseFirstGame,
+    accountBests,
+    savesVersion,
     retryPendingSyncs,
     reconcileTrustedBalance,
     pushGameSave,
@@ -369,31 +397,12 @@ export function ArcadeHub() {
     onAchievementsGranted: announceUnlockAchievements,
   };
 
-  useEffect(() => {
-    if (!session || isAccountHydrating || !showHub) {
-      return;
-    }
-
-    const warmGameIds = Array.from(
-      new Set([...DEFAULT_UNLOCKED_GAME_IDS, ...unlockedGames])
-    ).filter(isGameImplemented);
-
-    if (warmGameIds.length === 0) {
-      return;
-    }
-
-    const warmGames = () => {
-      void gameLoader.preloadGames(warmGameIds);
-    };
-
-    if ('requestIdleCallback' in window) {
-      const idleId = window.requestIdleCallback(warmGames, { timeout: 2500 });
-      return () => window.cancelIdleCallback(idleId);
-    }
-
-    const timeoutId = setTimeout(warmGames, 1200);
-    return () => clearTimeout(timeoutId);
-  }, [isAccountHydrating, session, showHub, unlockedGames]);
+  // One game at a time, and none for a player who asked to save data.
+  const warm = useCallback((gameId: string) => {
+    if (prefersLightData()) return;
+    void gameLoader.preloadGame(gameId);
+    void import('./ThemedGameCanvas').catch(() => {});
+  }, []);
 
   useEffect(() => {
     currencyService.init();
@@ -490,14 +499,6 @@ export function ArcadeHub() {
     );
   }, [challenges, currencyService]);
 
-  useEffect(() => {
-    const seen = readDevice('hacktivate-onboarding-shown');
-    if (!seen) {
-      setShowOnboarding(true);
-      writeDevice('hacktivate-onboarding-shown', 'true');
-    }
-  }, []);
-
   // Refresh play history whenever the player returns to the hub, so the
   // library's featured card reflects the run that just finished. Analytics is
   // imported lazily to keep it out of the first-load bundle.
@@ -548,29 +549,40 @@ export function ArcadeHub() {
   const openGame = useCallback(
     async (gameId: string) => {
       const owner = ownerRef.current;
+      const attempt = (openingRef.current += 1);
+      const superseded = () => openingRef.current !== attempt || ownerRef.current !== owner;
+      setOpening({ gameId, failed: false });
       try {
-        const manager = await ensureAudioInitialized();
-        const game = await gameLoader.loadGame(gameId);
-        if (!game || ownerRef.current !== owner) return;
+        const [manager, game] = await Promise.all([
+          ensureAudioInitialized(),
+          gameLoader.loadGame(gameId),
+          import('./ThemedGameCanvas'),
+        ]);
+        if (superseded()) return;
+        if (!game) throw new Error(`${gameId} did not load`);
+        setOpening(null);
         // Both come first: the game reads its save as soon as it is on screen.
         setActiveGame(gameId);
         startPlaying();
         setCurrentGame(game);
         setSelectedGameId(gameId);
         setShowHub(false);
+        window.scrollTo?.(0, 0);
 
         // Stop hub rotation and transition to game-specific music
         manager.stopHubMusicRotation();
         manager.playGameMusic(gameId, 'primary', 2.0);
       } catch (error) {
         console.error('Failed to load game:', error);
-        reportProblem(
-          'That game could not be opened. Check your connection and try again.'
-        );
+        if (!superseded()) setOpening({ gameId, failed: true });
       }
     },
-    [ensureAudioInitialized, reportProblem, setActiveGame, startPlaying]
+    [ensureAudioInitialized, setActiveGame, startPlaying]
   );
+  const cancelOpening = () => {
+    openingRef.current += 1;
+    setOpening(null);
+  };
 
   const saveGate = useSaveGate({
     ownerId,
@@ -584,6 +596,13 @@ export function ArcadeHub() {
     if (!requireSignedIn()) return;
     if (!isGameImplemented(gameId)) return;
     if (!isGameUnlocked(gameId, unlockedTiers, unlockedGames)) return;
+    if (showHub) {
+      leftFromRef.current = {
+        scrollY: window.scrollY,
+        focus: document.activeElement?.getAttribute('data-testid') ?? `game-play-${gameId}`,
+        gameId,
+      };
+    }
     void ensureAudioInitialized()
       .then(manager => manager.playSound('click'))
       .catch(error => console.warn('Audio is not available:', error));
@@ -594,7 +613,7 @@ export function ArcadeHub() {
     if (!requireSignedIn()) return;
     if (!hasImplementedGamesInTier(tier) || unlockedTiers.includes(tier))
       return;
-    void buy({ kind: 'tier', tier, cost });
+    if (cost > 0) setUnlockRequest({ kind: 'tier', tier });
   };
 
   const handleGameUnlock = (gameId: string, cost: number) => {
@@ -603,8 +622,34 @@ export function ArcadeHub() {
     if (!game) return;
     if (!isGameImplemented(gameId)) return;
     if (!unlockedTiers.includes(game.tier)) return;
-    if (unlockedGames.includes(gameId) || isDefaultUnlockedGame(gameId)) return;
+    if (unlockedGames.includes(gameId)) return;
     void buy({ kind: 'game', gameId, cost });
+  };
+
+  /** A game, and its tier first if that is still shut. */
+  const unlockEntry = async (entry: GameEntry): Promise<boolean> => {
+    const { game, tierCost, unlockCost } = entry;
+    if (currentCoins < totalCost(entry)) return false;
+    if (tierCost > 0 && !(await buy({ kind: 'tier', tier: game.tier, cost: tierCost }))) {
+      return false;
+    }
+    const got = await buy({ kind: 'game', gameId: game.id, cost: unlockCost });
+    // The two are bought one after the other, so say when only the first landed:
+    // the refusal above speaks for the game alone.
+    if (!got && tierCost > 0) {
+      reportProblem(
+        `The tier ${game.tier} shelf is now open (${formatCoins(tierCost)} coins), but ${game.title} is not yours yet.`
+      );
+    }
+    return got;
+  };
+
+  const confirmUnlock = () => {
+    const request = unlockRequest;
+    setUnlockRequest(null);
+    if (!request) return;
+    if (request.kind === 'both') void unlockEntry(request.entry);
+    else void buy({ kind: 'tier', tier: request.tier, cost: getTierUnlockCost(request.tier) });
   };
 
   /**
@@ -632,10 +677,10 @@ export function ArcadeHub() {
     if (selectedGameId) {
       pushGameSave(selectedGameId);
     }
+    restoreRef.current = true;
     setShowHub(true);
     setCurrentGame(null);
     setSelectedGameId(null);
-    setActiveTab('games');
   };
 
   const handleBackToHub = () => {
@@ -677,6 +722,39 @@ export function ArcadeHub() {
   useEffect(() => {
     if (showHub) setActiveGame(null);
   }, [setActiveGame, showHub]);
+
+  // Back to the same place on the page, with the same thing in focus.
+  useLayoutEffect(() => {
+    if (!showHub || !restoreRef.current) return;
+    restoreRef.current = false;
+    const left = leftFromRef.current;
+    if (!left) return;
+    const restore = () => {
+      window.scrollTo?.(0, left.scrollY);
+      const target =
+        document.querySelector<HTMLElement>(`[data-testid="${left.focus}"]`) ??
+        document.querySelector<HTMLElement>(`[data-testid="game-play-${left.gameId}"]`);
+      target?.focus({ preventScroll: true });
+    };
+    restore();
+    // A tab that loads its code on the way back is in place a frame later.
+    const frame = window.requestAnimationFrame(restore);
+    return () => window.cancelAnimationFrame(frame);
+  }, [showHub]);
+
+  // What the library leads with: saves and best scores, read on each return.
+  useEffect(() => {
+    if (!ownerId || !showHub) return;
+    const resumes: Record<string, ResumePoint> = {};
+    const bests: Record<string, number> = {};
+    for (const { id } of PLAYABLE_GAME_CATALOG) {
+      const resume = resumePoint(id, ownerId);
+      if (resume) resumes[id] = resume;
+      const best = Math.max(accountBests[id] ?? 0, readBestScore(id));
+      if (best > 0) bests[id] = best;
+    }
+    setRecords({ resumes, bests });
+  }, [accountBests, ownerId, savesVersion, showHub, starterGame]);
 
   const handleGameEnd = (gameData?: GameScore) => {
     if (!gameData || !selectedGameId) return;
@@ -737,7 +815,57 @@ export function ArcadeHub() {
 
   const showAuthGate = !authLoading && !authDisabled && !session;
   const showAuthUnavailable = authDisabled;
-  const showAccountLoading = authLoading || (!!session && isAccountHydrating);
+  // Until the account or this device's copy of it says what is owned, nothing
+  // is guessed.
+  const showAccountLoading =
+    authLoading ||
+    (!!session && (isAccountHydrating || (starterGame === undefined && !accountProblem)));
+  const accountUnknown = !!session && !showAccountLoading && starterGame === undefined;
+  const needsFirstGame = !!session && !showAccountLoading && starterGame === null;
+  const hubReady =
+    !showAuthGate && !showAuthUnavailable && !showAccountLoading && !accountUnknown;
+
+  const handleChooseFirst = async (gameId: string) => {
+    const starter = await chooseFirstGame(gameId);
+    if (!starter) return false;
+    leftFromRef.current = { scrollY: 0, focus: 'featured-play', gameId: starter };
+    await saveGate.check(starter);
+    return true;
+  };
+
+  const retryAccount = () => {
+    setRetrying(true);
+    void retryPendingSyncs();
+    window.setTimeout(() => setRetrying(false), 3000);
+  };
+
+  const nextGame = useMemo(
+    () =>
+      showHub || !session
+        ? null
+        : pickNextGame(
+            buildGameEntries(PLAYABLE_GAME_CATALOG, {
+              unlockedTiers,
+              unlockedGames,
+              starterGame,
+              currentCoins,
+            }),
+            selectedGameId ?? undefined
+          ),
+    [currentCoins, selectedGameId, session, showHub, starterGame, unlockedGames, unlockedTiers]
+  );
+  const getNextGame = async (entry: GameEntry) => {
+    setGettingNext(true);
+    const got = await unlockEntry(entry);
+    setGettingNext(false);
+    if (!got) return;
+    endRun();
+    leaveGame();
+    await saveGate.check(entry.game.id);
+  };
+
+  const playingTitle = (id: string) =>
+    AVAILABLE_GAMES.find(game => game.id === id)?.title ?? 'The game';
 
   const releasedTiers = Array.from(
     new Set(PLAYABLE_GAME_CATALOG.map(g => g.tier))
@@ -776,16 +904,12 @@ export function ArcadeHub() {
             setActiveTab(tab);
           }
         }}
-        showTabs={
-          showHub &&
-          !showAuthGate &&
-          !showAuthUnavailable &&
-          !showAccountLoading
-        }
+        showTabs={showHub && hubReady && !needsFirstGame}
         inGame={!showHub}
         onBackToHub={handleBackToHub}
         signedIn={!!session}
         authDisabled={authDisabled}
+        hideSignIn={showAuthGate}
         playerName={welcomeName}
         onOpenAuth={() => setShowAuthModal(true)}
         onSignOut={handleSignOut}
@@ -874,7 +998,7 @@ export function ArcadeHub() {
             </Button>
           </div>
         )}
-        {accountProblem && showHub && session && !showAccountLoading && (
+        {accountProblem && showHub && session && !showAccountLoading && !accountUnknown && (
           <div
             role="alert"
             className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-3 rounded-control border border-bad/30 bg-bad-dim px-4 py-3 text-sm text-bad"
@@ -901,6 +1025,10 @@ export function ArcadeHub() {
             onOpenAuth={() => setShowAuthModal(true)}
             authError={authError}
           />
+        ) : accountUnknown ? (
+          <AccountUnreachable onRetry={retryAccount} busy={retrying} />
+        ) : showHub && needsFirstGame ? (
+          <FirstGameChooser onChoose={handleChooseFirst} />
         ) : showHub ? (
           <div className="space-y-6">
             {authError && (
@@ -941,92 +1069,97 @@ export function ArcadeHub() {
             ))}
 
             {activeTab === 'games' && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <StatTile
-                    label="Balance"
-                    value={formatCoins(currentCoins)}
-                    suffix="coins"
-                    tone="coin"
-                    footer={
-                      <div className="text-xs text-ink-faint">
-                        {nextUnlockMessage}
-                      </div>
-                    }
-                  />
-                  <StatTile
-                    label="Games unlocked"
-                    value={unlockedGameCount}
-                    suffix={`/ ${PLAYABLE_GAME_CATALOG.length}`}
-                    footer={
-                      <ProgressBar
-                        value={unlockedGameCount}
-                        max={PLAYABLE_GAME_CATALOG.length}
-                        size="sm"
-                        label="Games unlocked"
-                      />
-                    }
-                  />
-                  <StatTile
-                    label="Tiers open"
-                    value={unlockedReleasedTierCount}
-                    suffix={`/ ${releasedTiers.length}`}
-                    footer={
-                      <ProgressBar
-                        value={unlockedReleasedTierCount}
-                        max={releasedTiers.length}
-                        size="sm"
-                        label="Tiers unlocked"
-                      />
-                    }
-                  />
-                  <StatTile
-                    label="Daily challenges"
-                    value={dailyCompleted}
-                    suffix={`/ ${daily.length}`}
-                    tone={
-                      daily.length > 0 && dailyCompleted === daily.length
-                        ? 'good'
-                        : 'ink'
-                    }
-                    footer={
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiSound('click');
-                          setActiveTab('challenges');
-                        }}
-                        className="text-xs font-semibold text-brand-bright underline-offset-4 hover:underline"
-                      >
-                        View challenges
-                      </button>
-                    }
-                  />
-                </div>
-
-                <GameLibrary
-                  games={AVAILABLE_GAMES}
-                  unlockedTiers={unlockedTiers}
-                  unlockedGames={unlockedGames}
-                  currentCoins={currentCoins}
-                  activity={gameActivity}
-                  onGameSelect={handleGameSelect}
-                  onTierUnlock={handleTierUnlock}
-                  onGameUnlock={handleGameUnlock}
-                />
-              </div>
+              <GameLibrary
+                games={AVAILABLE_GAMES}
+                unlockedTiers={unlockedTiers}
+                unlockedGames={unlockedGames}
+                starterGame={starterGame}
+                currentCoins={currentCoins}
+                activity={gameActivity}
+                resumes={records.resumes}
+                bests={records.bests}
+                filters={libraryFilters}
+                onFiltersChange={setLibraryFilters}
+                onWarm={warm}
+                onGameSelect={handleGameSelect}
+                onTierUnlock={handleTierUnlock}
+                onGameUnlock={handleGameUnlock}
+                onUnlockBoth={entry => setUnlockRequest({ kind: 'both', entry })}
+                belowFeatured={
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <StatTile
+                      label="Balance"
+                      value={formatCoins(currentCoins)}
+                      suffix="coins"
+                      tone="coin"
+                      footer={
+                        <div className="text-xs text-ink-faint">
+                          {nextUnlockMessage}
+                        </div>
+                      }
+                    />
+                    <StatTile
+                      label="Games unlocked"
+                      value={unlockedGameCount}
+                      suffix={`/ ${PLAYABLE_GAME_CATALOG.length}`}
+                      footer={
+                        <ProgressBar
+                          value={unlockedGameCount}
+                          max={PLAYABLE_GAME_CATALOG.length}
+                          size="sm"
+                          label="Games unlocked"
+                        />
+                      }
+                    />
+                    <StatTile
+                      label="Tiers open"
+                      value={unlockedReleasedTierCount}
+                      suffix={`/ ${releasedTiers.length}`}
+                      footer={
+                        <ProgressBar
+                          value={unlockedReleasedTierCount}
+                          max={releasedTiers.length}
+                          size="sm"
+                          label="Tiers unlocked"
+                        />
+                      }
+                    />
+                    <StatTile
+                      label="Daily challenges"
+                      value={dailyCompleted}
+                      suffix={`/ ${daily.length}`}
+                      tone={
+                        daily.length > 0 && dailyCompleted === daily.length
+                          ? 'good'
+                          : 'ink'
+                      }
+                      footer={
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playUiSound('click');
+                            setActiveTab('challenges');
+                          }}
+                          className="text-xs font-semibold text-brand-bright underline-offset-4 hover:underline"
+                        >
+                          View challenges
+                        </button>
+                      }
+                    />
+                  </div>
+                }
+              />
             )}
 
             {activeTab === 'leaderboards' && (
-              <LeaderboardsTab
+              <ScoresTab
                 supabaseService={supabaseService}
-                signedIn={!!session}
-                authDisabled={authDisabled}
+                accessToken={session?.access_token}
                 games={PLAYABLE_GAME_CATALOG}
+                bests={records.bests}
                 unlockedTiers={unlockedTiers}
                 unlockedGames={unlockedGames}
                 onPlayGame={gameId => void handleGameSelect(gameId)}
-                onRequestSignIn={() => setShowAuthModal(true)}
               />
             )}
 
@@ -1053,6 +1186,7 @@ export function ArcadeHub() {
           </div>
         ) : audioManager ? (
           <ThemedGameCanvas
+            key={selectedGameId}
             game={currentGame}
             currencyService={currencyService}
             audioManager={audioManager}
@@ -1060,6 +1194,16 @@ export function ArcadeHub() {
             analyticsOwnerId={session?.user.id}
             onGameEnd={handleGameEnd}
             onExit={handleBackToHub}
+            nextGame={
+              nextGame && (
+                <NextGameOffer
+                  entry={nextGame}
+                  coins={currentCoins}
+                  busy={gettingNext}
+                  onGet={() => void getNextGame(nextGame)}
+                />
+              )
+            }
           />
         ) : (
           <div className="flex items-center justify-center gap-3 py-24 text-sm text-ink-muted">
@@ -1079,7 +1223,23 @@ export function ArcadeHub() {
           onPick={side => void saveGate.pick(side)}
         />
       )}
-      {newPrice && session && showHub && (
+      {opening && (
+        <GameLoadDialog
+          title={playingTitle(opening.gameId)}
+          failed={opening.failed}
+          onRetry={() => void openGame(opening.gameId)}
+          onCancel={cancelOpening}
+        />
+      )}
+      {unlockRequest && session && showHub && (
+        <UnlockDialog
+          request={unlockRequest}
+          coins={currentCoins}
+          onConfirm={confirmUnlock}
+          onClose={() => setUnlockRequest(null)}
+        />
+      )}
+      {newPrice && session && (
         <AccessibleDialog
           titleId="new-price-title"
           testId="new-price"
@@ -1091,7 +1251,7 @@ export function ArcadeHub() {
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-muted">
             {purchaseName(newPrice)} now costs {formatCoins(newPrice.cost)}{' '}
-            coins. Nothing has been spent. Do you still want it?
+            coins. Nothing has been spent on it. Do you still want it?
           </p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Button
@@ -1120,6 +1280,9 @@ export function ArcadeHub() {
       {showAuthModal && (
         <AuthModal
           open={showAuthModal}
+          // Written the first time anyone signs in on this device, and kept
+          // after they sign out.
+          initialMode={readDevice('hacktivate-session-owner') ? 'signin' : 'signup'}
           onClose={() => setShowAuthModal(false)}
           onMagicLink={handleEmailSignIn}
           onPasswordSignIn={(email, password) =>

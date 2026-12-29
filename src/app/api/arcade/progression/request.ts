@@ -44,7 +44,8 @@ export type ProgressionAction =
   | { action: 'sync-challenges' }
   | { action: 'claim-challenge'; challenge: ValidatedChallengeSync }
   | { action: 'unlock-tier'; tier: number; expectedCost?: number }
-  | { action: 'unlock-game'; gameId: string; expectedCost?: number };
+  | { action: 'unlock-game'; gameId: string; expectedCost?: number }
+  | { action: 'choose-first-game'; gameId: string };
 
 const MAX_ACHIEVEMENT_IDS = 256;
 const MAX_SYNCED_CHALLENGES = 16;
@@ -138,6 +139,10 @@ export const parseProgressionRequest = (body: unknown): ProgressionAction => {
             gameId: body.gameId,
             ...parseExpectedCost(body.expectedCost),
           }
+        : reject('gameId is required.');
+    case 'choose-first-game':
+      return isId(body.gameId)
+        ? { action: 'choose-first-game', gameId: body.gameId }
         : reject('gameId is required.');
     default:
       return reject('Unsupported progression action.');
