@@ -9,8 +9,9 @@ import type { Rect } from '../render/layout';
 import { INK, INK_SOFT } from '../render/palette';
 import { goalsDone } from '../sim/town';
 import { GOAL_IDS, GOALS } from '../content/town';
-import { SEASON_DAYS, SEASON_NAMES, type Farm } from '../sim/types';
-import { yearOf } from '../sim/rules';
+import { SEASON_NAMES, type Farm } from '../sim/types';
+import { seasonOf, yearOf } from '../sim/rules';
+import type { ModeId } from '../content/modes';
 import type { App, View, Widget } from './app';
 import { art, button, closeButton, paintButton, paintPanel } from './widgets';
 
@@ -50,6 +51,56 @@ export interface TitleHooks {
   time: number;
 }
 
+/** When a farm has got to. A finished story stops on its last day. */
+export function dateOf(farm: Farm): string {
+  const day = farm.mode === 'campaign' && farm.over ? farm.day - 1 : farm.day;
+  return `${SEASON_NAMES[seasonOf(day)]}, year ${yearOf(day)}`;
+}
+
+const SLOT_NAMES: Record<ModeId, string> = {
+  campaign: 'story farm',
+  endless: 'Endless farm',
+  challenge: 'challenge farm',
+};
+
+/** Ask before writing over a farm, saying which one and where it had got to. */
+function askReplace(app: App, farm: Farm, title: string, yes: string, run: () => void): void {
+  const name = farm.challenge ? CHALLENGES[farm.challenge].name : SLOT_NAMES[farm.mode];
+  const what = farm.mode === 'campaign' && farm.over ? 'finished valley' : name;
+  app.ask({
+    title,
+    lines: [`Your ${what} (${dateOf(farm)})`, 'will be replaced. A copy is kept.'],
+    no: 'Keep it',
+    yes,
+    back: app.screen,
+    run,
+  });
+}
+
+function restoreButton(app: App, mode: ModeId, y: number): Widget | null {
+  const kept = app.spare(mode);
+  if (!kept) return null;
+  const current = app.save.farms[mode];
+  return button(
+    `restore-${mode}`,
+    { x: 570, y, w: 96, h: 92 },
+    { label: 'Undo', size: 20 },
+    () =>
+      app.ask({
+        title: 'Bring a farm back?',
+        lines: [
+          `Old ${SLOT_NAMES[mode]} (${dateOf(kept)})`,
+          current ? `swaps with ${dateOf(current)}.` : 'returns to its place.',
+        ],
+        no: 'Not now',
+        yes: 'Bring back',
+        safe: true,
+        back: 'title',
+        run: () => app.restore(mode),
+      })
+  );
+}
+
 export function titleView(app: App, hooks: TitleHooks): View {
   const { campaign, endless } = app.save.farms;
   const entries: Array<[string, string, string, () => void]> = [];
@@ -57,9 +108,7 @@ export function titleView(app: App, hooks: TitleHooks): View {
     entries.push([
       'continue',
       campaign.over ? 'Your valley' : 'Continue',
-      campaign.over
-        ? 'the ending, or keep farming'
-        : `${SEASON_NAMES[Math.floor(campaign.day / SEASON_DAYS) % 4]}, year ${yearOf(campaign.day)}`,
+      campaign.over ? 'the ending, or keep farming' : dateOf(campaign),
       () => app.resumeFarm('campaign'),
     ]);
   }
@@ -67,12 +116,15 @@ export function titleView(app: App, hooks: TitleHooks): View {
     'new',
     'New farm',
     'three-year story',
-    () => (campaign && !campaign.over ? app.go('confirm') : app.start('campaign')),
+    () =>
+      campaign
+        ? askReplace(app, campaign, 'Start a new farm?', 'Start over', () => app.start('campaign'))
+        : app.start('campaign'),
   ]);
   entries.push([
     'endless',
     'Endless',
-    endless ? `resume year ${yearOf(endless.day)}` : 'no deadline',
+    endless ? dateOf(endless) : 'no deadline',
     () => (endless ? app.resumeFarm('endless') : app.start('endless')),
   ]);
   entries.push([
@@ -89,6 +141,11 @@ export function titleView(app: App, hooks: TitleHooks): View {
       press
     )
   );
+  const slotOf: Record<string, ModeId> = { new: 'campaign', endless: 'endless', challenges: 'challenge' };
+  entries.forEach(([id], i) => {
+    const undo = slotOf[id] && restoreButton(app, slotOf[id], 208 + i * 96);
+    if (undo) widgets.push(undo);
+  });
   widgets.push(
     button(
       'help',
@@ -105,29 +162,29 @@ export function titleView(app: App, hooks: TitleHooks): View {
 }
 
 export function confirmView(app: App): View {
+  const question = app.question;
+  if (!question) return { widgets: [] };
   return {
     widgets: [
       button(
         'keep',
-        { x: 200, y: 326, w: 190, h: 92 },
-        { label: 'Keep it', style: 'go' },
-        () => app.go('title')
+        { x: 200, y: 340, w: 190, h: 92 },
+        { label: question.no, style: 'go' },
+        () => app.go(question.back)
       ),
       button(
         'wipe',
-        { x: 410, y: 326, w: 190, h: 92 },
-        { label: 'Start over', style: 'bad' },
-        () => app.start('campaign')
+        { x: 410, y: 340, w: 190, h: 92 },
+        { label: question.yes, style: question.safe ? 'button' : 'bad' },
+        question.run
       ),
     ],
     focus: 'keep',
     paint: ctx => {
-      paintPanel(ctx, 'Start a new farm?', { x: 160, y: 190, w: 480, h: 240 });
-      text(ctx, 'Your story farm will be ploughed under.', 400, 290, {
-        size: 22,
-        align: 'center',
-        max: 440,
-      });
+      paintPanel(ctx, question.title, { x: 140, y: 180, w: 520, h: 270 });
+      question.lines.forEach((line, i) =>
+        text(ctx, line, 400, 268 + i * 34, { size: 22, align: 'center', max: 480 })
+      );
     },
   };
 }
@@ -136,12 +193,17 @@ function challengeCard(app: App, id: ChallengeId, rect: Rect): Widget {
   const def = CHALLENGES[id];
   const saved = app.save.farms.challenge;
   const running = saved?.challenge === id && !saved.over;
+  const other = saved && !saved.over && saved.challenge !== id ? saved : null;
   const cleared = app.save.life.cleared.includes(id);
   return {
     ...rect,
     id: `challenge-${id}`,
-    press: () =>
-      running ? app.resumeFarm('challenge') : app.start('challenge', id),
+    press: () => {
+      const begin = () => app.start('challenge', id);
+      if (running) app.resumeFarm('challenge');
+      else if (other) askReplace(app, other, 'Give up that farm?', 'Give up', begin);
+      else begin();
+    },
     draw: (ctx, state) => {
       paintButton(
         ctx,
@@ -417,6 +479,11 @@ function overBody(ctx: Ctx, farm: Farm): void {
 
 export function overView(app: App, keepFarming: () => void): View {
   const farm = app.farm;
+  const carryOn = (): void => {
+    const endless = app.save.farms.endless;
+    if (!endless) return keepFarming();
+    askReplace(app, endless, 'Replace Endless farm?', 'Replace', keepFarming);
+  };
   const widgets: Widget[] = [
     button(
       'done',
@@ -438,7 +505,7 @@ export function overView(app: App, keepFarming: () => void): View {
           'again',
           { x: 164, y: 462, w: 228, h: 92 },
           { label: 'Keep farming', sub: 'endless valley' },
-          keepFarming
+          carryOn
         ),
   ];
   return {

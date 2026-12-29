@@ -11,7 +11,7 @@ import { dab, place, type Ctx } from '../render/brush';
 import { coinIcon, goodIcon } from '../render/icons';
 import { card, text, textWidth } from '../render/kit';
 import { SPOTS, tileRect, type Rect } from '../render/layout';
-import type { Farm, FarmEvent, Tone } from '../sim/types';
+import { PEST_NEWS, type Farm, type FarmEvent, type Tone } from '../sim/types';
 
 interface Float {
   x: number;
@@ -89,6 +89,14 @@ export class Fx {
     // Old news gives way rather than queueing for ages.
     if (this.queue.length > 4) this.queue.splice(1, this.queue.length - 4);
     if (this.queue.length === 1) this.toastLeft = 2.4;
+  }
+
+  /** Drop news that has stopped being true. */
+  retract(value: string): void {
+    const i = this.queue.findIndex(q => q.text === value);
+    if (i < 0) return;
+    this.queue.splice(i, 1);
+    if (i === 0) this.toastLeft = 2.4;
   }
 
   get toast(): { text: string; tone: Tone } | null {
@@ -192,8 +200,10 @@ export class Fx {
           this.say('A crop withered', 'bad');
           once('nope');
           break;
+        // Sent when a pest is shooed, not when one arrives.
         case 'pest':
-          this.say('Pests in the beds! Tap them away', 'bad');
+          this.burst(x, y, '#9a7048', 6, 0);
+          once('till', 1.2);
           break;
         case 'sprout':
           break;
@@ -247,6 +257,7 @@ export class Fx {
   events(events: FarmEvent[], farm: Farm, at: [number, number]): void {
     const played = new Set<string>();
     for (const event of events) this.handle(event, farm, at, played);
+    if (!farm.tiles.some(t => t.crop && t.pest && !t.dead)) this.retract(PEST_NEWS);
   }
 
   good(x: number, y: number, good: GoodId, qty: number): void {

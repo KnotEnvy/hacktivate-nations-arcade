@@ -129,6 +129,8 @@ export class SimFarmGame extends BaseGame {
   private readonly tracker = new PressTracker();
   private view: View = { widgets: [] };
   private drag: Drag | null = null;
+  /** A seed press that has found nothing to sow yet, but may further along. */
+  private sweeping = false;
   private held: string | null = null;
   private focus: string | null = null;
   private hover: string | null = null;
@@ -153,6 +155,7 @@ export class SimFarmGame extends BaseGame {
     this.fx = new Fx((name, rate) => this.audio.play(name, rate));
     this.session = new Session(
       save,
+      new GameSave<SaveData>('sim-farm-spare', parseSave),
       {
         events: events => this.onFarmEvents(events),
         say: (value, tone) => this.fx.say(value, tone),
@@ -178,6 +181,7 @@ export class SimFarmGame extends BaseGame {
     this.tracker.reset();
     this.primed = false;
     this.drag = null;
+    this.sweeping = false;
     this.held = null;
     this.focus = null;
     this.hover = null;
@@ -236,7 +240,6 @@ export class SimFarmGame extends BaseGame {
     const wants = events.some(
       e =>
         e.t === 'ripe' ||
-        e.t === 'pest' ||
         e.t === 'die' ||
         e.t === 'season' ||
         (e.t === 'news' && e.tone === 'bad') ||
@@ -346,7 +349,11 @@ export class SimFarmGame extends BaseGame {
   private beginDrag(tile: number): void {
     const app = this.session;
     const stroke = strokeFor(app.farm, app, tile);
-    if (!stroke) return;
+    if (!stroke) {
+      // Seed in hand on a sown bed: the job is further along the drag.
+      this.sweeping = app.tool === 'seed';
+      return;
+    }
     if (stroke === 'pick') {
       const out = app.seed !== null && !canSow(app.farm, tile, app.seed);
       if (out) app.say('That seed is out of season', 'info');
@@ -358,6 +365,20 @@ export class SimFarmGame extends BaseGame {
       return;
     }
     this.drag = { stroke, visited: new Set(), warned: false };
+    this.strokeTile(tile);
+  }
+
+  /** A drag has reached a bed, perhaps the first one with anything to do. */
+  private crossTile(tile: number): void {
+    if (this.sweeping) {
+      const app = this.session;
+      const stroke = strokeFor(app.farm, app, tile);
+      // Picking a seed is for a tap; a sweep does not stop to open it.
+      if (!stroke || stroke === 'pick') return;
+      this.sweeping = false;
+      this.held = null;
+      this.drag = { stroke, visited: new Set(), warned: false };
+    }
     this.strokeTile(tile);
   }
 
@@ -509,6 +530,8 @@ export class SimFarmGame extends BaseGame {
       this.session.touch = t.isTouch();
       const widget = this.widgetAt(p.x, p.y);
       this.hover = widget?.id ?? null;
+      // A press on open ground or scenery may be a sweep coming into the field.
+      this.sweeping = this.session.screen === 'farm' && (!widget || widget.spot === true);
       if (widget) {
         if (widget.id !== 'fast') this.session.fast = false;
         this.focus = widget.id;
@@ -521,7 +544,10 @@ export class SimFarmGame extends BaseGame {
       this.hover = this.widgetAt(p.x, p.y)?.id ?? null;
     }
 
-    if (t.pointerDown() && this.drag && moved) {
+    // The path since the last frame of this same press, release included. On
+    // the first frame there is none: a finger may have lifted anywhere.
+    const travelling = t.pointerJustReleased() || (t.pointerDown() && !t.pointerJustPressed());
+    if (travelling && moved && (this.drag || this.sweeping)) {
       // Walk the path so a quick sweep does not skip beds.
       const steps = Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / 20) || 1;
       for (let i = 1; i <= steps; i++) {
@@ -531,7 +557,7 @@ export class SimFarmGame extends BaseGame {
         if (widget?.tile !== undefined) {
           this.focus = widget.id;
           this.hover = widget.id;
-          this.strokeTile(widget.tile);
+          this.crossTile(widget.tile);
         }
       }
     }
@@ -543,6 +569,7 @@ export class SimFarmGame extends BaseGame {
         this.held = null;
         if (widget?.id === id) this.activate(widget);
       }
+      this.sweeping = false;
       this.endDrag();
       if (t.isTouch()) this.hover = null;
     }
@@ -554,7 +581,7 @@ export class SimFarmGame extends BaseGame {
       this.moveFocus(dir);
       this.session.fast = false;
       const widget = this.view.widgets.find(w => w.id === this.focus);
-      if (this.drag && widget?.tile !== undefined) this.strokeTile(widget.tile);
+      if ((this.drag || this.sweeping) && widget?.tile !== undefined) this.crossTile(widget.tile);
     }
 
     if (t.justPressed('Space') || t.justPressed('Enter')) {
@@ -567,7 +594,10 @@ export class SimFarmGame extends BaseGame {
         else this.activate(widget);
       }
     }
-    if (t.justReleased('Space') || t.justReleased('Enter')) this.endDrag();
+    if (t.justReleased('Space') || t.justReleased('Enter')) {
+      this.sweeping = false;
+      this.endDrag();
+    }
 
     this.hotkeys();
   }
@@ -675,7 +705,8 @@ export class SimFarmGame extends BaseGame {
     const widget = this.view.widgets.find(w => w.id === id);
     if (!widget) return;
     if (this.keyboard) {
-      focusRing(ctx, widget.x, widget.y, widget.w, widget.h, this.clock);
+      const ring = widget.ring ?? widget;
+      focusRing(ctx, ring.x, ring.y, ring.w, ring.h, this.clock);
     } else if (widget.tile !== undefined || widget.spot) {
       ctx.strokeStyle = 'rgba(255,246,200,0.95)';
       ctx.lineWidth = 3;
