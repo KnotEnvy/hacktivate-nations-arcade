@@ -1,0 +1,429 @@
+/** The morning-after review: the grade stamped on the poster, then the sums. */
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { Shake } from '@/games/shared/fx/juice';
+import { STAMP } from '../audio/sfx';
+import { SONGS, songById } from '../content/songs';
+import { VENUES } from '../content/tour';
+import type { Palette, SongDef } from '../content/types';
+import { stocked } from '../render/cover';
+import {
+  H,
+  headline,
+  PAPER_WHITE,
+  RED,
+  sheet,
+  star,
+  tooth,
+  type,
+  W,
+} from '../render/print';
+import { starsFor, tourKey, type Reward } from '../state/progress';
+import { accuracy, gradeOf, isFullCombo, judged } from '../systems/score';
+import { MenuScreen, type App, type Outcome } from './app';
+import { button, type Control, type Ink } from './ui';
+
+const STAMP_AT = 0.45;
+const SPREAD = 0.135;
+const BINS = 21;
+
+export class ResultsScreen extends MenuScreen {
+  readonly name = 'results' as const;
+  protected fallback = 'next';
+  private readonly shake = new Shake(12, 0.012, 2.6);
+  private stamped = false;
+
+  constructor(
+    app: App,
+    private readonly outcome: Outcome,
+    private readonly reward: Reward | null
+  ) {
+    super(app);
+    // A strike still coming in must not press a button.
+    this.quiet = 0.9;
+    this.refresh();
+  }
+
+  private get song(): SongDef {
+    const { spec } = this.outcome;
+    return spec.kind === 'endless'
+      ? songById(this.app.progress.lastSong)
+      : songById(spec.songId);
+  }
+
+  private get gig() {
+    const { spec } = this.outcome;
+    return spec.kind === 'song' ? spec.gig : undefined;
+  }
+
+  /** Average accuracy of the set, once its third song is done. */
+  private get setAccuracy(): number | null {
+    const gig = this.gig;
+    if (!gig || gig.index < 2) return null;
+    const all = [...gig.accuracies, accuracy(this.outcome.tally)];
+    return all.reduce((a, b) => a + b, 0) / all.length;
+  }
+
+  protected controls(): Control[] {
+    const { app } = this;
+    const { spec } = this.outcome;
+    const { palette } = this.song;
+    const ink: Ink = { over: palette.over, accent: palette.inkA };
+    const make = (
+      id: string,
+      x: number,
+      label: string,
+      primary: boolean,
+      go: () => void
+    ) =>
+      button({
+        id,
+        x,
+        y: 530,
+        w: 238,
+        h: 52,
+        label,
+        ink,
+        primary,
+        size: 21,
+        onPress: this.choose(go),
+      });
+
+    const retry = () => app.go({ name: 'play', spec });
+    const end = make('end', 544, 'CALL IT A NIGHT', false, () => app.endRun());
+
+    if (spec.kind === 'endless') {
+      return [
+        make('next', 18, 'GO AGAIN', true, retry),
+        make('songs', 281, 'FRONT DOOR', false, () =>
+          app.go({ name: 'title' })
+        ),
+        end,
+      ];
+    }
+    if (spec.kind === 'song' && spec.gig) {
+      const gig = spec.gig;
+      const venue = VENUES.find(v => v.id === gig.venueId) ?? VENUES[0];
+      const last = gig.index >= 2;
+      return [
+        make('next', 18, last ? 'BACK ON TOUR' : 'NEXT SONG', true, () =>
+          last
+            ? app.go({ name: 'tour' })
+            : app.go({
+                name: 'play',
+                spec: {
+                  ...spec,
+                  songId: venue.songs[gig.index + 1],
+                  gig: {
+                    venueId: gig.venueId,
+                    index: gig.index + 1,
+                    accuracies: [
+                      ...gig.accuracies,
+                      accuracy(this.outcome.tally),
+                    ],
+                  },
+                },
+              })
+        ),
+        make('retry', 281, 'PLAY IT AGAIN', false, retry),
+        end,
+      ];
+    }
+    return [
+      make('next', 18, 'PICK ANOTHER', true, () =>
+        app.go({ name: 'songs', mode: 'play' })
+      ),
+      make('retry', 281, 'PLAY IT AGAIN', false, retry),
+      end,
+    ];
+  }
+
+  update(dt: number): void {
+    super.update(dt);
+    this.shake.update(dt);
+    this.app.jukebox.request(this.time > 1.4 ? this.song.id : null);
+    if (!this.stamped && this.time >= STAMP_AT) {
+      this.stamped = true;
+      this.app.rig.sfx(STAMP, 1);
+      this.shake.add(0.55);
+    }
+  }
+
+  private count(
+    ctx: CanvasRenderingContext2D,
+    palette: Palette,
+    y: number,
+    label: string,
+    value: number,
+    total: number,
+    color: string
+  ): void {
+    type(ctx, label, 34, y, { size: 16, weight: 900, color: palette.over });
+    const width = 170;
+    ctx.fillStyle = PAPER_WHITE;
+    ctx.fillRect(136, y - 14, width, 17);
+    ctx.fillStyle = color;
+    const grow = Math.min(1, this.time / 0.6);
+    ctx.fillRect(136, y - 14, (width * value * grow) / Math.max(1, total), 17);
+    headline(ctx, String(value), 376, y + 2, {
+      size: 24,
+      color: palette.over,
+      align: 'right',
+    });
+  }
+
+  private histogram(
+    ctx: CanvasRenderingContext2D,
+    palette: Palette,
+    x: number,
+    y: number,
+    width: number
+  ): void {
+    const bins = new Array<number>(BINS).fill(0);
+    for (const d of this.outcome.tally.deltas) {
+      const k = Math.round(((d / SPREAD + 1) / 2) * (BINS - 1));
+      bins[Math.max(0, Math.min(BINS - 1, k))]++;
+    }
+    const most = Math.max(1, ...bins);
+    const bar = width / BINS;
+    bins.forEach((n, i) => {
+      const h = (n / most) * 58;
+      ctx.fillStyle =
+        Math.abs(i - (BINS - 1) / 2) <= 3 ? palette.inkA : palette.inkB;
+      ctx.fillRect(x + i * bar, y - h, bar - 2, h);
+    });
+    ctx.fillStyle = palette.over;
+    ctx.fillRect(x, y, width, 2);
+    ctx.fillRect(x + width / 2 - 1.5, y - 66, 2, 72);
+    type(ctx, `EARLY ${this.outcome.tally.early}`, x, y + 20, {
+      size: 13,
+      weight: 900,
+      color: palette.over,
+    });
+    type(ctx, 'ON THE BEAT', x + width / 2, y + 20, {
+      size: 13,
+      color: palette.over,
+      align: 'center',
+    });
+    type(ctx, `LATE ${this.outcome.tally.late}`, x + width, y + 20, {
+      size: 13,
+      weight: 900,
+      color: palette.over,
+      align: 'right',
+    });
+  }
+
+  private gradeStamp(
+    ctx: CanvasRenderingContext2D,
+    palette: Palette,
+    grade: string
+  ): void {
+    if (this.time < STAMP_AT - 0.14) return;
+    const settle = Math.max(0, STAMP_AT - this.time) / 0.14;
+    const scale = getPlayerSettings().reducedMotion ? 1 : 1 + settle * 1.6;
+    ctx.save();
+    ctx.translate(590, 188);
+    ctx.rotate(-0.12);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = 1 - settle * 0.6;
+    ctx.strokeStyle = palette.over;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(0, 0, 112, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 99, 0, Math.PI * 2);
+    ctx.stroke();
+    headline(ctx, grade, 0, 40, {
+      size: grade.length > 1 ? 122 : 138,
+      color: palette.over,
+      ghost: palette.inkA,
+      off: 7,
+      align: 'center',
+    });
+    type(ctx, 'GRADE', 0, -62, {
+      size: 16,
+      weight: 900,
+      color: palette.over,
+      align: 'center',
+    });
+    type(
+      ctx,
+      isFullCombo(this.outcome.tally) ? 'FULL COMBO' : 'HOUSE VERDICT',
+      0,
+      76,
+      { size: 15, weight: 900, color: palette.over, align: 'center' }
+    );
+    ctx.restore();
+  }
+
+  protected draw(ctx: CanvasRenderingContext2D): void {
+    const { outcome, app } = this;
+    const { spec, tally } = outcome;
+    const song = this.song;
+    const palette = stocked(song.palette, app.progress.stock);
+    const total = judged(tally);
+    sheet(ctx, palette.paper);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(640, 260, 236, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.globalAlpha = 0.14;
+    app.covers.draw(ctx, song, 400, 20, 480, 8, null);
+    ctx.restore();
+    ctx.save();
+    this.shake.apply(ctx);
+
+    const endless = spec.kind === 'endless';
+    headline(
+      ctx,
+      endless ? 'THE MIX STOPPED' : song.title.toUpperCase(),
+      34,
+      62,
+      { size: 46, color: palette.over, ghost: palette.inkA, max: 420 }
+    );
+    const sub = endless
+      ? `${spec.difficulty.toUpperCase()}  /  reached remix ${outcome.blocks}`
+      : `${song.artist}  /  ${spec.difficulty.toUpperCase()}`;
+    type(ctx, sub, 34, 88, { size: 15, weight: 800, color: palette.over });
+
+    type(ctx, 'ACCURACY', 34, 128, {
+      size: 13,
+      weight: 800,
+      color: palette.over,
+    });
+    headline(ctx, `${accuracy(tally).toFixed(1)}%`, 34, 180, {
+      size: 58,
+      color: palette.over,
+      ghost: palette.inkB,
+    });
+    type(ctx, 'SCORE', 246, 128, {
+      size: 13,
+      weight: 800,
+      color: palette.over,
+    });
+    headline(ctx, Math.round(tally.score).toLocaleString('en-US'), 246, 172, {
+      size: 42,
+      color: palette.over,
+      max: 140,
+    });
+    if (this.reward?.newBest && !endless) {
+      ctx.fillStyle = palette.over;
+      ctx.fillRect(246, 180, 96, 21);
+      type(ctx, 'NEW BEST', 294, 196, {
+        size: 13,
+        weight: 900,
+        color: PAPER_WHITE,
+        align: 'center',
+      });
+    }
+
+    this.count(
+      ctx,
+      palette,
+      230,
+      'PERFECT',
+      tally.perfect,
+      total,
+      palette.over
+    );
+    this.count(ctx, palette, 256, 'GREAT', tally.great, total, palette.inkA);
+    this.count(ctx, palette, 282, 'GOOD', tally.good, total, palette.inkB);
+    this.count(ctx, palette, 308, 'MISS', tally.miss, total, RED);
+    type(ctx, `BEST COMBO ${tally.maxCombo}`, 34, 336, {
+      size: 15,
+      weight: 900,
+      color: palette.over,
+    });
+    type(ctx, `STRAY STRIKES ${tally.strays}`, 376, 336, {
+      size: 15,
+      weight: 900,
+      color: palette.over,
+      align: 'right',
+    });
+
+    this.histogram(ctx, palette, 34, 428, 342);
+    this.gradeStamp(ctx, palette, gradeOf(tally));
+    ctx.restore();
+    this.news(ctx, palette);
+    tooth(ctx);
+  }
+
+  /** What was earned and what comes next. */
+  private news(ctx: CanvasRenderingContext2D, palette: Palette): void {
+    const lines: string[] = [];
+    if (this.reward) {
+      lines.push(`+${this.reward.fans} fans`, ...this.reward.unlocked);
+    }
+    const set = this.setAccuracy;
+    const gig = this.gig;
+    ctx.fillStyle = PAPER_WHITE;
+    ctx.fillRect(424, 340, 340, 172);
+    ctx.strokeStyle = palette.over;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.rect(424, 340, 340, 172);
+    ctx.stroke();
+    let y = 366;
+    if (set !== null && gig) {
+      const venue = VENUES.find(v => v.id === gig.venueId) ?? VENUES[0];
+      type(ctx, `${venue.name.toUpperCase()}: SET DONE`, 440, y, {
+        size: 16,
+        weight: 900,
+        color: palette.over,
+        max: 310,
+      });
+      const stars =
+        this.app.progress.tour[
+          tourKey(venue.id, this.outcome.spec.difficulty)
+        ] ?? starsFor(set);
+      for (let i = 0; i < 3; i++) {
+        star(ctx, 456 + i * 36, y + 26, 15, i < starsFor(set), palette.over);
+      }
+      type(ctx, `${set.toFixed(1)}% across the set`, 572, y + 32, {
+        size: 14,
+        color: palette.over,
+        max: 180,
+      });
+      if (stars) y += 62;
+    } else {
+      type(
+        ctx,
+        gig ? `SET: SONG ${gig.index + 1} OF 3` : 'WHAT YOU EARNED',
+        440,
+        y,
+        { size: 16, weight: 900, color: palette.over }
+      );
+      y += 30;
+    }
+    for (const line of lines.slice(0, 4)) {
+      type(ctx, line, 440, y, { size: 15, color: palette.over, max: 312 });
+      y += 22;
+    }
+    type(ctx, this.next(), 440, 500, {
+      size: 14,
+      weight: 800,
+      color: palette.over,
+      max: 312,
+    });
+    ctx.fillStyle = palette.inkA;
+    ctx.fillRect(0, H - 6, W, 6);
+  }
+
+  private next(): string {
+    const { tally, spec } = this.outcome;
+    const a = accuracy(tally);
+    if (spec.kind === 'endless') {
+      return `Best mix: remix ${this.app.progress.endlessBlocks}. Go further.`;
+    }
+    if (a >= 95 && spec.difficulty !== 'hard') {
+      return `Too comfortable: try ${spec.difficulty === 'easy' ? 'NORMAL' : 'HARD'}.`;
+    }
+    if (a < 70) return 'PRACTICE lets you loop the hard part slowly.';
+    const left = SONGS.filter(
+      s => !this.app.progress.records[`${s.id}:${spec.difficulty}`]
+    ).length;
+    if (left) return `${left} records still unplayed on ${spec.difficulty}.`;
+    return tally.miss ? 'Next: a full combo.' : 'Next: every strike PERFECT.';
+  }
+}

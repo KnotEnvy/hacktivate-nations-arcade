@@ -1,0 +1,269 @@
+/** The two margins of the poster: what is playing and how it is going. */
+import { LANES } from '../chart/types';
+import type { Palette, SongDef } from '../content/types';
+import { Crowd } from './crowd';
+import type { LaneLayout } from './highway';
+import { headline, PAPER_WHITE, polygon, RED, stack, W, type } from './print';
+
+export interface HudView {
+  layout: LaneLayout;
+  palette: Palette;
+  song: SongDef;
+  tag: string;
+  score: number;
+  /** What the first readout is: points, or the loop number in practice. */
+  scoreLabel: string;
+  accuracy: number;
+  combo: number;
+  crowd: number;
+  /** Recent timing errors in seconds, newest last. */
+  deltas: number[];
+  /** Half width of the timing bar in seconds. */
+  window: number;
+  sections: { label: string; state: 'done' | 'now' | 'next' }[];
+  /** 0..1 through the song. */
+  progress: number;
+  beat: number;
+  still: boolean;
+  noFail: boolean;
+  clock: number;
+}
+
+const SECTION_ROWS = 8;
+
+export class Hud {
+  private readonly crowd = new Crowd();
+
+  render(ctx: CanvasRenderingContext2D, view: HudView): void {
+    const { layout, palette } = view;
+    const leftEnd = layout.x - 14;
+    const rightStart = layout.x + layout.w * LANES + 14;
+    this.crowd.render(
+      ctx,
+      0,
+      leftEnd,
+      palette,
+      view.crowd,
+      view.beat,
+      view.still
+    );
+    this.crowd.render(
+      ctx,
+      rightStart,
+      W - rightStart,
+      palette,
+      view.crowd,
+      view.beat + 0.5,
+      view.still
+    );
+    this.progressBar(ctx, view);
+    this.left(ctx, view, leftEnd);
+    this.right(ctx, view, rightStart);
+  }
+
+  private progressBar(ctx: CanvasRenderingContext2D, view: HudView): void {
+    const { layout, palette } = view;
+    const width = layout.w * LANES;
+    ctx.fillStyle = PAPER_WHITE;
+    ctx.fillRect(layout.x, 0, width, 9);
+    ctx.fillStyle = palette.over;
+    ctx.fillRect(layout.x, 0, width * view.progress, 7);
+    ctx.fillRect(layout.x, 7, width, 2);
+  }
+
+  private label(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    palette: Palette
+  ): void {
+    type(ctx, text, x, y, { size: 13, weight: 800, color: palette.over });
+  }
+
+  private left(
+    ctx: CanvasRenderingContext2D,
+    view: HudView,
+    width: number
+  ): void {
+    const { palette, song } = view;
+    const x = 14;
+    const room = width - x - 4;
+    const size = room > 150 ? 38 : 27;
+    let y = 24 + size * 0.7;
+    for (const line of stack(song.title)) {
+      headline(ctx, line, x, y, {
+        size,
+        color: palette.over,
+        ghost: palette.inkA,
+        max: room,
+      });
+      y += size * 0.95;
+    }
+    type(ctx, song.artist, x, y - size * 0.25, {
+      size: 13,
+      color: palette.over,
+      max: room,
+    });
+
+    y += 14;
+    ctx.fillStyle = palette.over;
+    ctx.fillRect(x, y - 14, Math.min(room, 128), 22);
+    type(ctx, view.tag, x + 7, y + 2, {
+      size: 13,
+      weight: 800,
+      color: PAPER_WHITE,
+      max: Math.min(room, 128) - 14,
+    });
+
+    this.label(ctx, view.scoreLabel, x, 214, palette);
+    headline(ctx, Math.round(view.score).toLocaleString('en-US'), x, 248, {
+      size: 36,
+      color: palette.over,
+      max: room,
+    });
+    this.label(ctx, 'ACCURACY', x, 278, palette);
+    headline(ctx, `${view.accuracy.toFixed(1)}%`, x, 308, {
+      size: 30,
+      color: palette.over,
+      max: room,
+    });
+    this.timing(ctx, view, x, 360, Math.min(room, 160));
+  }
+
+  private timing(
+    ctx: CanvasRenderingContext2D,
+    view: HudView,
+    x: number,
+    y: number,
+    width: number
+  ): void {
+    const { palette } = view;
+    const mid = x + width / 2;
+    ctx.fillStyle = PAPER_WHITE;
+    ctx.fillRect(x, y - 13, width, 26);
+    ctx.fillStyle = palette.inkB;
+    ctx.globalAlpha = 0.25;
+    ctx.fillRect(mid - width / 6, y - 13, width / 3, 26);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = palette.over;
+    ctx.fillRect(x, y - 1, width, 2);
+    ctx.fillRect(mid - 1.5, y - 15, 3, 30);
+    const shown = view.deltas.slice(-14);
+    shown.forEach((delta, i) => {
+      const k = Math.max(-1, Math.min(1, delta / view.window));
+      ctx.globalAlpha = 0.2 + (0.8 * (i + 1)) / shown.length;
+      ctx.fillStyle = palette.inkA;
+      ctx.fillRect(mid + (k * width) / 2 - 1.5, y - 10, 3, 20);
+    });
+    ctx.globalAlpha = 1;
+    type(ctx, 'EARLY', x, y + 31, {
+      size: 13,
+      weight: 800,
+      color: palette.over,
+    });
+    type(ctx, 'LATE', x + width, y + 31, {
+      size: 13,
+      weight: 800,
+      color: palette.over,
+      align: 'right',
+    });
+  }
+
+  private right(
+    ctx: CanvasRenderingContext2D,
+    view: HudView,
+    start: number
+  ): void {
+    const { palette } = view;
+    const width = W - start - 12;
+    const cx = start + width / 2;
+
+    if (view.combo >= 4) {
+      const size = width > 150 ? 84 : 56;
+      headline(ctx, String(view.combo), cx, 112, {
+        size,
+        color: palette.over,
+        ghost: view.combo >= 25 ? palette.inkA : palette.inkB,
+        off: view.combo >= 100 ? 6 : 3.5,
+        align: 'center',
+        max: width,
+      });
+      type(ctx, view.combo >= 50 ? 'ON FIRE' : 'IN A ROW', cx, 134, {
+        size: 14,
+        weight: 900,
+        color: palette.over,
+        align: 'center',
+      });
+    }
+
+    // The set, section by section.
+    const now = view.sections.findIndex(s => s.state === 'now');
+    const from = Math.max(
+      0,
+      Math.min(view.sections.length - SECTION_ROWS, now - 3)
+    );
+    view.sections.slice(from, from + SECTION_ROWS).forEach((section, i) => {
+      const y = 170 + i * 22;
+      const active = section.state === 'now';
+      if (active) {
+        ctx.fillStyle = palette.over;
+        ctx.fillRect(start, y - 15, width, 21);
+        ctx.fillStyle = palette.inkA;
+        polygon(ctx, [
+          [start - 9, y - 11],
+          [start - 1, y - 4.5],
+          [start - 9, y + 2],
+        ]);
+        ctx.fill();
+      }
+      ctx.globalAlpha = section.state === 'done' ? 0.75 : 1;
+      type(ctx, section.label.toUpperCase(), start + 8, y, {
+        size: 13,
+        weight: active ? 900 : 700,
+        color: active ? PAPER_WHITE : palette.over,
+        max: width - 14,
+      });
+      if (section.state === 'done') {
+        ctx.fillStyle = palette.over;
+        ctx.fillRect(start + 8, y - 5, 10, 1.5);
+      }
+      ctx.globalAlpha = 1;
+    });
+
+    // Crowd meter.
+    const y = 366;
+    const low = view.crowd < 28 && !view.noFail;
+    const blink = low && !view.still && Math.floor(view.clock * 4) % 2 === 0;
+    this.label(ctx, 'CROWD', start, y, palette);
+    if (view.noFail) {
+      type(ctx, 'NO-FAIL', start + width, y, {
+        size: 13,
+        weight: 800,
+        color: palette.over,
+        align: 'right',
+      });
+    }
+    const cells = 10;
+    const cell = width / cells;
+    for (let i = 0; i < cells; i++) {
+      const lit = view.crowd > i * 10 + 0.5;
+      const height = 14 + i * 2.2;
+      const cx0 = start + i * cell;
+      ctx.fillStyle = lit ? (low ? RED : palette.over) : PAPER_WHITE;
+      ctx.fillRect(cx0, y + 42 - height, cell - 3, height);
+      if (lit && i >= 7) {
+        ctx.fillStyle = palette.inkA;
+        ctx.fillRect(cx0, y + 42 - height, cell - 3, 5);
+      }
+    }
+    if (low) {
+      type(ctx, 'THEY ARE LEAVING', start, y + 62, {
+        size: 13,
+        weight: 900,
+        color: blink ? palette.over : RED,
+        max: width,
+      });
+    }
+  }
+}

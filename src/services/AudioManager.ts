@@ -273,6 +273,17 @@ export class AudioManager {
     return this.context?.outputLatency || this.context?.baseLatency || 0;
   }
 
+  /**
+   * The live context and master bus, for a game that synthesises its own music.
+   * Master volume and mute apply to anything connected there. Null until audio
+   * exists.
+   */
+  getOutput(): { context: AudioContext; destination: AudioNode } | null {
+    return this.context && this.masterGain
+      ? { context: this.context, destination: this.masterGain }
+      : null;
+  }
+
   playSound(name: SoundName, options: AudioOptions = {}): void {
     if (!this.context || !this.masterGain) return;
     if (this.muted) return;
