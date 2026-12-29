@@ -94,8 +94,9 @@ export const INPUT_ALLOWANCE: Record<
   { time: number; score: number; label: string }
 > = {
   mouse: { time: 1, score: 1, label: 'mouse' },
-  touch: { time: 1.1, score: 0.95, label: 'touch' },
-  keys: { time: 1.3, score: 0.86, label: 'keys' },
+  // A finger has the aim assist to lean on, so it is asked the same score.
+  touch: { time: 1.1, score: 1, label: 'touch' },
+  keys: { time: 1.3, score: 0.92, label: 'keys' },
 };
 
 export const STRIKES = 3;

@@ -61,12 +61,10 @@ describe('what a result is worth', () => {
     expect(boothOpen(save, 1)).toBe(true);
   });
 
-  it('asks less of a finger and of keys than of a mouse', () => {
+  it('asks less of keys than of a mouse or a finger', () => {
     const [, mouse] = medalScores('warm-up', 'mouse');
-    expect(medalScores('warm-up', 'touch')[1]).toBeLessThan(mouse);
-    expect(medalScores('warm-up', 'keys')[1]).toBeLessThan(
-      medalScores('warm-up', 'touch')[1]
-    );
+    expect(medalScores('warm-up', 'touch')[1]).toBeLessThanOrEqual(mouse);
+    expect(medalScores('warm-up', 'keys')[1]).toBeLessThan(mouse);
   });
 });
 
