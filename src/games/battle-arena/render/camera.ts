@@ -1,6 +1,7 @@
 // Frames the fight around the player: close on a duel, pulled back for a
 // crowd, closer again as the ring shrinks, and never past the painted edge.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { clamp } from '../sim/math';
 import { alive } from '../sim/fighter';
 import type { World } from '../sim/types';
@@ -86,26 +87,38 @@ export class Camera {
     this.y = clamp(this.y + (y - this.y) * k, halfH, 600 - halfH);
   }
 
+  /** With Reduce motion on the whole arena is held in view: no pan, no zoom. */
+  private get view(): { x: number; y: number; zoom: number } {
+    return getPlayerSettings().reducedMotion
+      ? { x: 400, y: 300, zoom: 1 }
+      : this;
+  }
+
   apply(ctx: CanvasRenderingContext2D): void {
+    const { x, y, zoom } = this.view;
     ctx.translate(400, 300);
-    ctx.scale(this.zoom, this.zoom);
-    ctx.translate(-this.x, -this.y);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-x, -y);
   }
 
   /** Where a point on the canvas falls in the unzoomed picture. */
   viewX(screenX: number): number {
-    return (screenX - 400) / this.zoom + this.x;
+    const { x, zoom } = this.view;
+    return (screenX - 400) / zoom + x;
   }
 
   viewY(screenY: number): number {
-    return (screenY - 300) / this.zoom + this.y;
+    const { y, zoom } = this.view;
+    return (screenY - 300) / zoom + y;
   }
 
   screenX(viewX: number): number {
-    return (viewX - this.x) * this.zoom + 400;
+    const { x, zoom } = this.view;
+    return (viewX - x) * zoom + 400;
   }
 
   screenY(viewY: number): number {
-    return (viewY - this.y) * this.zoom + 300;
+    const { y, zoom } = this.view;
+    return (viewY - y) * zoom + 300;
   }
 }
