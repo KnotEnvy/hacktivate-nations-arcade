@@ -17,6 +17,7 @@ import { Obstacle } from '../entities/Obstacle';
 import { Player } from '../entities/Player';
 import { HoverEnemy } from '../entities/HoverEnemy';
 import { Boss } from '../entities/Boss';
+import { Director, DirectorState, SpawnApi } from '../systems/Director';
 import { initGame, step, Harness } from '@/games/shared/gameTestHarness';
 
 /** The private surface these tests reach through. */
@@ -26,14 +27,11 @@ interface RunnerInternals {
   gameSpeed: number;
   groundY: number;
   lives: number;
-  nextObstacleDistance: number;
   obstacles: Obstacle[];
   player: Player;
   hoverEnemies: HoverEnemy[];
   pickups: number;
   enemiesStomped: number;
-  scheduleNextObstacle(): void;
-  unitsPerSecond(): number;
   spawnObstacle(offset: number, type: string): void;
   stompHoverEnemy(enemy: HoverEnemy): void;
 }
@@ -52,33 +50,58 @@ function startedGame(): { h: Harness; g: RunnerInternals } {
 const GROUND_Y = 550;
 
 describe('spawn timing stays fair as the run speeds up', () => {
+  /**
+   * These target Director directly. The rule they protect lives there, and
+   * driving it in isolation covers the whole plausible range of a run far
+   * more thoroughly than stepping a live game could.
+   */
+  const stateAt = (distance: number): DirectorState => ({
+    distance,
+    gameSpeed: 1 + 2.1 * (1 - Math.exp(-distance / 5200)),
+    tutorial: false,
+    tutorialStep: 0,
+    feature: null,
+  });
+
+  /** A SpawnApi that records nothing — we only care about the clock. */
+  const silentApi = (): SpawnApi => ({
+    spawnObstacle: () => {},
+    spawnCoinArc: () => {},
+    spawnLowCoins: () => {},
+    spawnPowerUp: () => {},
+    spawnFlyingEnemy: () => {},
+    spawnHoverEnemy: () => {},
+    spawnStageFeature: () => {},
+    groundBusy: () => false,
+  });
+
+  /** Seconds between this spawn and the next, at a given distance. */
+  const gapSeconds = (director: Director, state: DirectorState): number => {
+    const api = silentApi();
+    director.update(state, api);
+    const internals = director as unknown as { nextObstacle: number };
+    return (
+      (internals.nextObstacle - state.distance) /
+      director.unitsPerSecond(state.gameSpeed)
+    );
+  };
+
   it('never schedules two hazards less than 0.9s apart, at any distance', () => {
-    const { g } = startedGame();
-
-    // Walk the whole plausible range of a run, not just the start.
     for (let distance = 0; distance <= 40000; distance += 250) {
-      g.distance = distance;
-      g.gameSpeed = 1 + 2.1 * (1 - Math.exp(-distance / 5200));
-
+      const state = stateAt(distance);
       for (let sample = 0; sample < 25; sample++) {
-        g.scheduleNextObstacle();
-        const gapUnits = g.nextObstacleDistance - g.distance;
-        const gapSeconds = gapUnits / g.unitsPerSecond();
-        expect(gapSeconds).toBeGreaterThanOrEqual(0.9);
+        const director = new Director();
+        expect(gapSeconds(director, state)).toBeGreaterThanOrEqual(0.9);
       }
     }
   });
 
   it('holds the interval in SECONDS rather than in distance units', () => {
-    const { g } = startedGame();
-
     const sampleAt = (distance: number): number => {
-      g.distance = distance;
-      g.gameSpeed = 1 + 2.1 * (1 - Math.exp(-distance / 5200));
+      const state = stateAt(distance);
       let total = 0;
       for (let i = 0; i < 400; i++) {
-        g.scheduleNextObstacle();
-        total += (g.nextObstacleDistance - g.distance) / g.unitsPerSecond();
+        total += gapSeconds(new Director(), state);
       }
       return total / 400;
     };
@@ -165,8 +188,7 @@ describe('the tutorial teaches what it claims', () => {
       gameState: string;
       tutorialProgress: { currentStep: number };
       obstacles: Obstacle[];
-      nextObstacleDistance: number;
-      distance: number;
+          distance: number;
     };
     t.gameState = 'tutorial';
     t.tutorialProgress.currentStep = 1;
@@ -301,7 +323,7 @@ describe('stomping a hover drone', () => {
   });
 });
 
-describe('bosses stay inside the jump arc', () => {
+describe('boss fights are dodge-then-punish', () => {
   /** How high a full-hold jump actually lifts the runner, measured not guessed. */
   function measuredJumpPeak(): number {
     const player = new Player(100, GROUND_Y - 32, GROUND_Y, 800);
@@ -315,44 +337,69 @@ describe('bosses stay inside the jump arc', () => {
     return GROUND_Y - (peak + 32);
   }
 
-  it.each([0, 1, 2, 3, 4])(
-    'boss %i dips low enough to be stomped and never sinks into the floor',
-    themeLevel => {
-      const boss = new Boss(900, GROUND_Y, themeLevel);
-      const peak = measuredJumpPeak();
+  /** Walk a boss well past its intro and sample its hover band. */
+  function sample(themeLevel: number) {
+    const boss = new Boss(900, GROUND_Y, themeLevel);
+    let lowestExposedTop = Infinity;
+    let highestGuardedTop = -Infinity;
+    let deepestBottom = -Infinity;
+    let sawExposed = false;
+    let sawGuarded = false;
 
-      let lowestTop = -Infinity;
-      let deepestBottom = -Infinity;
-      // Long enough to cover several full hover cycles past the intro.
-      for (let i = 0; i < 1200; i++) {
-        boss.update(1 / 60, 1);
-        if (boss.getPhase() === 'intro') continue;
-        lowestTop = Math.max(lowestTop, boss.position.y);
-        deepestBottom = Math.max(deepestBottom, boss.position.y + boss.size.y);
+    for (let i = 0; i < 3000; i++) {
+      boss.update(1 / 60, 1);
+      if (boss.getPhase() === 'intro') continue;
+      const top = GROUND_Y - boss.position.y;
+      deepestBottom = Math.max(deepestBottom, boss.position.y + boss.size.y);
+      // `top` is the HEIGHT of the boss's top edge above the ground, so the
+      // most reachable moment is the SMALLEST value, not the largest.
+      if (boss.isExposed()) {
+        sawExposed = true;
+        lowestExposedTop = Math.min(lowestExposedTop, top);
+      } else {
+        sawGuarded = true;
+        highestGuardedTop = Math.max(highestGuardedTop, top);
       }
+    }
 
-      // Reachable: at the bottom of its wave the boss's top edge is within
-      // the arc the player can actually reach.
-      expect(GROUND_Y - lowestTop).toBeLessThan(peak);
-      // And its underside stays clear of a standing runner's head, so there
-      // is somewhere to stand while lining the stomp up.
-      const standingTop = GROUND_Y - 30;
-      expect(deepestBottom).toBeLessThan(standingTop);
+    return {
+      lowestExposedTop,
+      highestGuardedTop,
+      deepestBottom,
+      sawExposed,
+      sawGuarded,
+    };
+  }
+
+  it.each([0, 1, 2, 3, 4])(
+    'boss %i opens up after attacking and is shut otherwise',
+    themeLevel => {
+      const peak = measuredJumpPeak();
+      const s = sample(themeLevel);
+
+      // Both states actually happen — a fight that is always open, or never
+      // open, is not a fight.
+      expect(s.sawExposed).toBe(true);
+      expect(s.sawGuarded).toBe(true);
+
+      // The opening is genuinely reachable: a full-hold jump gets there.
+      expect(s.lowestExposedTop).toBeLessThan(peak);
+      // And a shut boss rides clearly higher, so the drop is a visible tell
+      // rather than a hidden state. (The rule itself is the window, not the
+      // height — see the stomp-gating tests in features.test.ts.)
+      expect(s.highestGuardedTop).toBeGreaterThan(peak);
+      // The bands must not overlap, or the tell is a few pixels of nothing.
+      expect(s.lowestExposedTop).toBeLessThan(s.highestGuardedTop - 60);
     }
   );
 
-  it('keeps part of the wave out of reach, so the fight has timing', () => {
-    const boss = new Boss(900, GROUND_Y, 0);
-    const peak = measuredJumpPeak();
-
-    let highestTop = Infinity;
-    for (let i = 0; i < 1200; i++) {
-      boss.update(1 / 60, 1);
-      if (boss.getPhase() === 'intro') continue;
-      highestTop = Math.min(highestTop, boss.position.y);
+  it.each([0, 1, 2, 3, 4])(
+    'boss %i keeps its underside clear of a standing runner',
+    themeLevel => {
+      // There has to be somewhere to stand while lining the stomp up.
+      expect(sample(themeLevel).deepestBottom).toBeLessThan(GROUND_Y - 30);
     }
-    expect(GROUND_Y - highestTop).toBeGreaterThan(peak);
-  });
+  );
 });
 
 describe('the run holds together end to end', () => {
