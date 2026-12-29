@@ -260,7 +260,8 @@ function tallInfo(ctx: Ctx, model: HudModel, tall: Tall, today: number): void {
   const mood = MOODS[(round.level - 1) % MOODS.length];
   const { combo, afterglow } = round.scorer;
   plaque(ctx, x, y, w, h, afterglow > 0 ? '#ffd1a1' : mood.lamp);
-  label(ctx, MODES[mode].name, x + 18, y + 40, mood.lamp, 32);
+  ctx.textAlign = 'left';
+  label(ctx, MODES[mode].name, x + 22, y + 40, mood.lamp, 32);
   ctx.textAlign = 'right';
   label(
     ctx,
