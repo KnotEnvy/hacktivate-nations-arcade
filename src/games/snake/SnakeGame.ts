@@ -13,7 +13,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { UI } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import {
   BOARD_X,
   BOARD_Y,
@@ -228,6 +228,13 @@ export class SnakeGame extends BaseGame {
 
   protected onRestart(): void {
     this.reset();
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'ready') return 'menu';
+    return this.gameState === 'dying' || this.gameState === 'ended'
+      ? 'decided'
+      : 'play';
   }
 
   protected onUpdate(dt: number): void {

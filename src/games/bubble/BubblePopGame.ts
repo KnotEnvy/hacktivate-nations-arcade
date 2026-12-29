@@ -5,7 +5,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { flashAlpha, HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { SFX } from './audio/sfx';
 import { LEVELS } from './content/levels';
 import { angleTo, clampAngle, trace } from './core/aim';
@@ -172,6 +172,11 @@ export class BubblePopGame extends BaseGame {
   }
 
   // ----------------------------------------------------------------- update
+
+  protected runPhase(): RunPhase {
+    if (this.screen === 'map') return 'menu';
+    return this.run.phase === 'over' ? 'decided' : 'play';
+  }
 
   protected onUpdate(dt: number): void {
     this.clock += dt;

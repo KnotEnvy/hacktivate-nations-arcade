@@ -26,6 +26,13 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: ID,
+  ownTitle: true,
+  // Practice, menus and calibration are not a run; a quit after songs is.
+  runPhase: game => {
+    const { screen } = game as { screen?: { spec?: { kind: string } } };
+    return screen?.spec && screen.spec.kind !== 'practice' ? 'play' : 'menu';
+  },
+  ending: () => 'quit',
   controls: [
     {
       action: 'Strike',

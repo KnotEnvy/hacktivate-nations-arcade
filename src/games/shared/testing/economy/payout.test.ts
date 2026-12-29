@@ -64,7 +64,7 @@ class Earner extends BaseGame {
   earn(score: number, pickups: number, seconds: number): void {
     this.score = score;
     this.pickups = pickups;
-    this.gameTime = seconds;
+    this.playTime = seconds;
   }
 
   decide(): void {

@@ -5,7 +5,7 @@ import { PressTracker } from '@/games/shared/input/PressTracker';
 import { HitStop, ParticlePool, Shake, createRng, flashAlpha } from '@/games/shared/fx/juice';
 import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { play, type SfxName } from './audio/sfx';
 import { BALL_SKINS, type BallSkin } from './content/balls';
 import { HOLES, TOTAL_PAR } from './content/holes';
@@ -213,6 +213,11 @@ export class MiniGolfGame extends BaseGame {
   }
 
   // ------------------------------------------------------------ update --
+
+  protected runPhase(): RunPhase {
+    if (this.state === 'title') return 'menu';
+    return this.state === 'end' ? 'decided' : 'play';
+  }
 
   protected onUpdate(dt: number): void {
     this.clock += dt;
@@ -606,6 +611,7 @@ export class MiniGolfGame extends BaseGame {
     const after = savedMedalPoints(this.save);
     this.unlocked = [...BALL_SKINS].reverse().find(s => s.needs > this.pointsAtStart && s.needs <= after)?.name ?? null;
     this.report(true);
+    this.endGameOutcome = 'completed';
     this.stopRunClock();
     this.setState('end');
     this.sound(t.strokes <= t.par ? 'ace' : 'great');

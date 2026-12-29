@@ -1,5 +1,13 @@
 // ===== src/games/shared/BaseGame.ts =====
-import { GameModule, GameManifest, Services, GameScore } from '@/lib/types';
+import {
+  GameModule,
+  GameManifest,
+  Services,
+  GameScore,
+  type RunEnding,
+  type RunPhase,
+} from '@/lib/types';
+import { getGameDefinition } from '@/games/definitions';
 import type { SoundName } from '@/services/AudioManager';
 import type { SessionOutcome } from '@/services/Analytics';
 import { GAME_CONFIG } from '@/lib/constants';
@@ -11,9 +19,15 @@ export abstract class BaseGame implements GameModule {
 
   protected isRunning: boolean = false;
   protected isPaused: boolean = false;
+  /** Every second the game has been updated, menus included. */
   protected gameTime: number = 0;
-  /** Set once the run is decided; see stopRunClock. */
+  /** Seconds of real play, which is what a run is timed and paid by. */
+  protected playTime = 0;
+  /** Play time when the run was decided; see stopRunClock. */
   private decidedAt: number | null = null;
+  private resultTaken = false;
+  /** Set by a game whose outcome does not say how the run reads. */
+  protected endingWords: RunEnding | null = null;
 
   protected score: number = 0;
   protected pickups: number = 0;
@@ -45,8 +59,6 @@ export abstract class BaseGame implements GameModule {
     // Set canvas size
     this.resize(GAME_CONFIG.CANVAS_WIDTH, GAME_CONFIG.CANVAS_HEIGHT);
 
-    // Track game start
-    this.services?.analytics?.trackGameStart?.(this.manifest.id);
     this.startTime = Date.now();
     this.isRunning = true;
 
@@ -58,7 +70,60 @@ export abstract class BaseGame implements GameModule {
     if (!this.isRunning || this.isPaused) return;
 
     this.gameTime += dt;
+    const before = this.runPhase();
+    if (before === 'play') this.countPlay(dt);
     this.onUpdate(dt);
+    const after = this.runPhase();
+    // The very press that starts play may also settle it.
+    if (before === 'menu' && after !== 'menu') this.countPlay(dt);
+    if (after === 'decided' && this.hasPlayed()) this.stopRunClock();
+  }
+
+  private countPlay(dt: number): void {
+    // A visit becomes a game played here, not when the cabinet is opened.
+    if (this.playTime === 0) {
+      this.services?.analytics?.trackGameStart?.(this.manifest.id);
+    }
+    this.playTime += dt;
+  }
+
+  /**
+   * Where the run stands. A game with a title, menus, training or its own recap
+   * says so here: none of those is play.
+   */
+  protected runPhase(): RunPhase {
+    return getGameDefinition(this.manifest.id)?.runPhase?.(this) ?? 'play';
+  }
+
+  /** False until real play starts: such a visit is never recorded. */
+  hasPlayed(): boolean {
+    return this.playTime > 0;
+  }
+
+  /** The result is settled, whether or not the recap has been closed. */
+  isDecided(): boolean {
+    return this.decidedAt !== null;
+  }
+
+  /** How the run ended, for the shell to word. */
+  getEnding(): RunEnding {
+    if (!this.hasPlayed()) return 'quit';
+    const own =
+      this.endingWords ??
+      getGameDefinition(this.manifest.id)?.ending?.(this);
+    if (own) return own;
+    if (this.endGameOutcome === 'completed') return 'won';
+    return this.endGameOutcome === 'abandoned' ? 'quit' : 'lost';
+  }
+
+  /**
+   * The finished run to record. Handed over once, so no exit can record it
+   * twice, and never for a visit that was not played.
+   */
+  takeRunResult(): GameScore | null {
+    if (this.isRunning || this.resultTaken || !this.hasPlayed()) return null;
+    this.resultTaken = true;
+    return this.getScore();
   }
 
   render(ctx: CanvasRenderingContext2D): void {
@@ -111,10 +176,10 @@ export abstract class BaseGame implements GameModule {
   }
 
   getScore(): GameScore {
-    // gameTime accumulates dt only while running and unpaused — wall clock would
-    // count hidden-tab/idle hours as play.
+    // Play time accumulates dt only while playing — wall clock would count
+    // hidden-tab/idle hours as play.
     const timePlayedMs = this.runTimeMs();
-    const coinsEarned = this.coinsSoFar();
+    const coinsEarned = this.hasPlayed() ? this.coinsSoFar() : 0;
 
     const baseScore = {
       score: this.score,
@@ -156,23 +221,25 @@ export abstract class BaseGame implements GameModule {
    * reading that screen changes neither the play time nor the coins on it.
    */
   protected stopRunClock(): void {
-    this.decidedAt ??= this.gameTime;
+    this.decidedAt ??= this.playTime;
   }
 
   private runTimeMs(): number {
-    return Math.round((this.decidedAt ?? this.gameTime) * 1000);
+    return Math.round((this.decidedAt ?? this.playTime) * 1000);
   }
 
   restart(): void {
     this.score = 0;
     this.pickups = 0;
     this.gameTime = 0;
+    this.playTime = 0;
     this.decidedAt = null;
+    this.resultTaken = false;
+    this.endingWords = null;
     this.startTime = Date.now();
     this.isRunning = true;
     this.isPaused = false;
 
-    this.services.analytics.trackGameStart(this.manifest.id);
     this.onRestart?.();
   }
 
@@ -181,11 +248,27 @@ export abstract class BaseGame implements GameModule {
     this.endGame();
   }
 
+  /** The player chose to stop: the run is over, not lost. */
+  quitRun(): void {
+    if (!this.isRunning) return;
+    if (!this.isDecided()) {
+      this.endingWords = 'quit';
+      this.endGameSound = null;
+    }
+    this.finishRun();
+  }
+
   protected endGame(): void {
     if (!this.isRunning) return;
 
     this.isRunning = false;
     const finalScore = this.getScore();
+
+    // Nothing was played: nothing to sound, pay or report.
+    if (!this.hasPlayed()) {
+      this.onGameEnd?.(finalScore);
+      return;
+    }
 
     // The end-of-run sound (see endGameSound).
     if (this.endGameSound) this.services?.audio?.playSound?.(this.endGameSound);

@@ -21,7 +21,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { UI } from '@/games/shared/hud/canvasUi';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
   Board,
   CellRef,
@@ -291,6 +291,12 @@ export class MinesweeperGame extends BaseGame {
   }
 
   // ========================================================== update ====
+
+  // Like the game's own clock, a run starts at the first reveal.
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'ready') return 'menu';
+    return this.gameState === 'playing' ? 'play' : 'decided';
+  }
 
   protected onUpdate(dt: number): void {
     this.tracker.update(this.services.input, CODES, dt);

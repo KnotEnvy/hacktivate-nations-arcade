@@ -3,7 +3,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { HitStop } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { CavernSound } from './audio/sfx';
 import { TIMER, VIEW_H, VIEW_W, ZOOM } from './core/config';
 import { InputMapper, type Controls } from './core/input';
@@ -231,6 +231,7 @@ export class PlatformGame extends BaseGame {
 
     private takeOwl(session: LevelSession): void {
         this.score = this.run.score;
+        this.endGameOutcome = 'completed';
         this.progress.unlockedLevels = LEVEL_COUNT;
         this.progress.levelBestScores[4] = Math.max(this.progress.levelBestScores[4] ?? 0, this.run.score);
         this.saveAll();
@@ -311,6 +312,12 @@ export class PlatformGame extends BaseGame {
     }
 
     // ===== Update =====
+
+    protected runPhase(): RunPhase {
+        if (this.screen === 'playing') return 'play';
+        const over = ['triumph', 'name', 'victory'].includes(this.screen);
+        return over ? 'decided' : 'menu';
+    }
 
     protected onUpdate(dt: number): void {
         const step = Math.min(dt, 0.05);
@@ -581,6 +588,7 @@ export class PlatformGame extends BaseGame {
             this.run.retryLevel(0);
             this.startLevel(this.session?.index ?? 0, true);
         } else {
+            this.endingWords = 'quit';
             this.conclude(false);
         }
     }

@@ -16,7 +16,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { UI, edgeVignette, withAlpha } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Coin } from './entities/Coin';
 import { Gem } from './entities/Gem';
 import { NEAR_MISS_PX, Obstacle } from './entities/Obstacle';
@@ -220,6 +220,11 @@ export class TapDodgeGame extends BaseGame {
     this.powerKinds.clear();
     this.extendedGameData = null;
     this.soundAt.clear();
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'ready') return 'menu';
+    return this.gameState === 'play' ? 'play' : 'decided';
   }
 
   protected onUpdate(dt: number): void {

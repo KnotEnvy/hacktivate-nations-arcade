@@ -5,7 +5,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SiegeAudio, type SfxName } from './audio/sfx';
 import { BLUEPRINTS, type BlueprintId } from './content/blueprints';
 import { ENEMIES } from './content/enemies';
@@ -794,6 +794,11 @@ export class BlockDefenseGame extends BaseGame {
   }
 
   // ---- Time ----------------------------------------------------------------
+
+  protected runPhase(): RunPhase {
+    if (this.ending) return 'decided';
+    return this.screen === 'battle' && !this.helpOpen ? 'play' : 'menu';
+  }
 
   protected onUpdate(dt: number): void {
     this.time += dt;

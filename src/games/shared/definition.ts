@@ -1,3 +1,4 @@
+import type { RunEnding, RunPhase } from '@/lib/types';
 import type { Achievement } from '@/services/AchievementService';
 
 /** One row in the run shell's controls list. */
@@ -70,4 +71,12 @@ export interface GameDefinition {
    * well, so a short press must not be held over for it: it would act twice.
    */
   ownEvents?: boolean;
+  /**
+   * For a game that does not override these on its class: where its run
+   * stands, and how it ended when the session outcome does not say.
+   */
+  runPhase?: (game: unknown) => RunPhase;
+  ending?: (game: unknown) => RunEnding | null;
+  /** The game has its own start screen, so the shell shows no card over it. */
+  ownTitle?: boolean;
 }

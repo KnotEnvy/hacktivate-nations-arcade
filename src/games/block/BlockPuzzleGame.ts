@@ -6,7 +6,7 @@ import { createRng } from '@/games/shared/fx/juice';
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { displayFont, sansFont } from '@/games/shared/hud/canvasUi';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import { AutoRepeat } from './input/autoRepeat';
 import { CABINET_REACH, Gestures, type Gesture } from './input/gestures';
@@ -183,6 +183,11 @@ export class BlockPuzzleGame extends BaseGame {
 
   private cards(): Rect[] {
     return this.tall ? tallCards(this.tall.height) : MODE_CARDS;
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'menu' || this.gameState === 'ready') return 'menu';
+    return this.gameState === 'playing' ? 'play' : 'decided';
   }
 
   protected onUpdate(dt: number): void {

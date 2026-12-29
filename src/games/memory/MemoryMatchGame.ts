@@ -19,7 +19,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
   BOTTOM_BAND,
   Card,
@@ -279,6 +279,11 @@ export class MemoryMatchGame extends BaseGame {
   }
 
   // =============================================================== update ==
+
+  protected runPhase(): RunPhase {
+    if (this.phase === 'finale') return 'decided';
+    return this.phase === 'play' || this.phase === 'clear' ? 'play' : 'menu';
+  }
 
   protected onUpdate(dt: number): void {
     this.tracker.update(this.services.input, KEYS, dt);

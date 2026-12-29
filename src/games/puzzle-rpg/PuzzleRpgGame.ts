@@ -2,7 +2,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { GameSave } from '@/games/shared/save/GameSave';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Sounds } from './audio/sfx';
 import { levelFor } from './progress/campaign';
 import { parseSave, type SaveData } from './progress/save';
@@ -10,6 +10,8 @@ import { clearSheets, fitSheets, paintAhead, paintSoon } from './render/paint';
 import { Input, type Host, type Screen } from './scenes/common';
 import { screenFor } from './scenes/open';
 import { TitleScreen } from './scenes/title';
+import { BattleScreen } from './scenes/battle';
+import { PuzzleScreen } from './scenes/puzzle';
 
 /** The longest session the server will believe. */
 const MAX_SESSION_MS = (4 * 60 - 1) * 60 * 1000;
@@ -51,6 +53,15 @@ export class PuzzleRpgGame extends BaseGame implements Host {
     this.input.disarm();
     this.clock = 0;
     this.screen = new TitleScreen(this);
+  }
+
+  protected runPhase(): RunPhase {
+    const screen = this.screen;
+    if (screen instanceof BattleScreen || screen instanceof PuzzleScreen) {
+      return 'play';
+    }
+    // Towns and maps count once there has been a fight to go with them.
+    return screen instanceof TitleScreen || !this.hasPlayed() ? 'menu' : 'play';
   }
 
   protected onUpdate(dt: number): void {
@@ -105,6 +116,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
   bank(outcome: 'completed' | 'died'): void {
     this.persist();
     this.endGameOutcome = outcome;
+    if (outcome === 'completed') this.endingWords = 'quit';
     this.endGame();
   }
 

@@ -3,7 +3,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { HitStop } from '@/games/shared/fx/juice';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Sound } from './audio/sound';
 import { draftBoons, type Boon } from './content/boons';
 import {
@@ -301,6 +301,17 @@ export class BattleArenaGame extends BaseGame {
 
   private get skip(): boolean {
     return this.controls.pressed('confirm') || this.controls.clicked;
+  }
+
+  protected runPhase(): RunPhase {
+    const screen = this.screen;
+    if (screen === 'title' || screen === 'select' || screen === 'trials') {
+      return 'menu';
+    }
+    if (screen === 'ending') return 'decided';
+    // A lesson's card offers the next one, so the run is still open there.
+    if (screen === 'results') return this.run?.trial ? 'menu' : 'decided';
+    return 'play';
   }
 
   protected onUpdate(dt: number): void {

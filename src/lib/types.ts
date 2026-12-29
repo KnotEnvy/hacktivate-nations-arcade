@@ -39,6 +39,12 @@ export interface Services {
   achievements: AchievementService;
 }
 
+/** Where a run stands. Only 'play' is timed, and only a played run is recorded. */
+export type RunPhase = 'menu' | 'play' | 'decided';
+
+/** How a finished run is worded: won, lost, or stopped by the player. */
+export type RunEnding = 'won' | 'lost' | 'quit';
+
 export interface GameModule {
   init(canvas: HTMLCanvasElement, services: Services): void;
   update(dt: number): void;

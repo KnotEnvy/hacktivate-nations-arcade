@@ -4,7 +4,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { HitStop, ParticlePool, Shake, createRng } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 
 import { play, type SoundId } from './audio/sfx';
 import { BALLS, BALL_ORDER, type BallId } from './content/balls';
@@ -144,6 +144,11 @@ export class BowlingGame extends BaseGame {
 
   // ---------------------------------------------------------------- update --
 
+  protected runPhase(): RunPhase {
+    if (this.screen !== 'play') return 'menu';
+    return this.phase === 'result' ? 'decided' : 'play';
+  }
+
   protected onUpdate(dt: number): void {
     this.clock += dt;
     this.stateTime += dt;
@@ -270,7 +275,10 @@ export class BowlingGame extends BaseGame {
         break;
       case 'tricks':
         if (id === 'back' || back) this.show('title', 'tricks');
-        else if (id === 'finish') this.finish();
+        else if (id === 'finish') {
+          this.endingWords = 'quit';
+          this.finish();
+        }
         else if (id?.startsWith('trick')) this.startTrick(Number(id.slice(5)));
         break;
       case 'rack':
@@ -753,6 +761,9 @@ export class BowlingGame extends BaseGame {
     this.focus = 'continue';
     this.call = null;
     const won = !league || score > rivalScore;
+    // Decided here, however the run is closed from the card.
+    this.endGameOutcome = 'completed';
+    this.endingWords = won ? 'won' : 'lost';
     this.sound(won ? 'win' : 'lose');
     if (won) this.sound('cheer', 0.8);
   }

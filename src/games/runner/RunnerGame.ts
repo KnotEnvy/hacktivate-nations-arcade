@@ -1,6 +1,6 @@
 // ===== src/games/runner/RunnerGame.ts (ENHANCED) =====
 import { BaseGame } from '@/games/shared/BaseGame';
-import { GameManifest, GameScore } from '@/lib/types';
+import { GameManifest, GameScore, type RunPhase } from '@/lib/types';
 import { Rectangle } from '@/games/shared/utils/Vector2';
 import { Player } from './entities/Player';
 import { Obstacle, ObstacleType } from './entities/Obstacle';
@@ -311,6 +311,15 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Spawn initial content
     this.spawnObstacle();
     this.spawnCoin();
+  }
+
+  // The title and the tutorial are not a run; death decides it.
+  protected runPhase(): RunPhase {
+    const state = this.gameState;
+    if (state === 'menu' || state === 'tutorial') return 'menu';
+    if (state !== 'death-animation' && state !== 'stats-recap') return 'play';
+    // Falling in the tutorial settles nothing: it was never a run.
+    return this.hasPlayed() ? 'decided' : 'menu';
   }
 
   protected onUpdate(dt: number): void {

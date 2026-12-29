@@ -80,6 +80,11 @@ export class PlayScreen implements Screen {
   private paidGoals: number;
   private summary: Summary | null = null;
   private overFor = 0;
+
+  get won(): boolean | null {
+    if (!this.summary || this.match.phase !== 'over') return null;
+    return this.summary.score[0] > this.summary.score[1];
+  }
   private lastSecond = -1;
 
   constructor(

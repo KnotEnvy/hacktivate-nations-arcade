@@ -18,7 +18,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { UI } from '@/games/shared/hud/canvasUi';
-import type { GameManifest, GameScore } from '@/lib/types';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
   ARENA,
   BALL_FLASH_TIME,
@@ -281,6 +281,10 @@ export class BreakoutGame extends BaseGame {
   }
 
   // ========================================================== update ====
+
+  protected runPhase(): RunPhase {
+    return this.gameState === 'gameover' ? 'decided' : 'play';
+  }
 
   protected onUpdate(dt: number): void {
     this.tracker.update(this.services.input, KEYS, dt);

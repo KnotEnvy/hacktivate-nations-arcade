@@ -7,7 +7,7 @@ import { HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import type { ClassId, Difficulty } from './content/types';
 import {
@@ -306,6 +306,7 @@ export class PuzzleQuestGame extends BaseGame {
       this.persist();
     } else {
       this.endGameOutcome = run?.endless != null ? 'completed' : 'abandoned';
+      this.endingWords = 'quit';
     }
     this.sound('page');
     this.finishRun();
@@ -392,6 +393,12 @@ export class PuzzleQuestGame extends BaseGame {
     );
     const boss = node?.kind === 'boss';
     this.services?.audio?.setMusicIntensity?.(boss ? 0.9 : 0.5);
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.menu !== 'campaign') return 'menu';
+    const phase = this.data.run?.phase.k;
+    return phase === 'victory' || phase === 'over' ? 'decided' : 'play';
   }
 
   protected onUpdate(dt: number): void {

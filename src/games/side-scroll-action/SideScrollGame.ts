@@ -4,7 +4,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
-import type { GameManifest } from '@/lib/types';
+import type { GameManifest, RunPhase } from '@/lib/types';
 import { SoundDirector } from './audio/director';
 import { MAX_FRAME, STEP } from './core/constants';
 import { advance, newRun, RUSH, settle, worldFor, type Run, type Tally } from './meta/run';
@@ -219,6 +219,10 @@ export class SideScrollGame extends BaseGame {
     this.menu.open(this.screen);
   }
 
+  protected runPhase(): RunPhase {
+    return this.view === 'play' ? 'play' : 'menu';
+  }
+
   protected onUpdate(dt: number): void {
     this.press.update(this.services.input, CODES, dt);
     const fresh = this.keys.take();
@@ -310,6 +314,14 @@ export class SideScrollGame extends BaseGame {
         }
         break;
       case 'end':
+        // Stopping with stages still ahead is not a completed run.
+        if (
+          this.endGameOutcome === 'completed' &&
+          this.run &&
+          advance(this.run, this.save, 1)
+        ) {
+          this.endingWords = 'quit';
+        }
         this.finishRun();
         break;
     }
