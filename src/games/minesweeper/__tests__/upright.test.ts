@@ -17,7 +17,7 @@ import {
 } from '../systems/Layout';
 import type { Hint } from '../systems/Solver';
 import type { KeyCursor } from '../systems/KeyCursor';
-import { initGame, step, type Harness } from '@/games/shared/gameTestHarness';
+import { initGame, step } from '@/games/shared/gameTestHarness';
 
 jest.mock('../systems/device', () => ({
   isSmallScreen: () => true,
