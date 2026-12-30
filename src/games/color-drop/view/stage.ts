@@ -393,7 +393,7 @@ export class Stage {
       }
       const spin = s.special === 'prism' && !calm ? time * 0.9 : 0;
       drawDrop(ctx, s.color, s.special, x, y, sx, sy, spin);
-      if (s.special) mark(ctx, 'pickup', x, y, CELL * 0.46);
+      if (s.special !== 'none') mark(ctx, 'pickup', x, y, CELL * 0.46);
     }
     // A glint wanders over the tray.
     if (!calm && getPlayerSettings().flashes) {

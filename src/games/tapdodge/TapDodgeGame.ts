@@ -603,7 +603,9 @@ export class TapDodgeGame extends BaseGame {
     if (this.lives <= 0) {
       this.die();
     } else {
-      this.popup(this.player.x, this.player.y - 40, 'HULL', '-1', UI.bad);
+      // A popup that will not rise starts clear of the ring round the ship.
+      const lift = getPlayerSettings().reducedMotion ? 66 : 40;
+      this.popup(this.player.x, this.player.y - lift, 'HULL', '-1', UI.bad);
     }
   }
 
