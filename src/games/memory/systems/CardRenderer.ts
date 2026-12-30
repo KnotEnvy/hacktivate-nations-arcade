@@ -208,7 +208,9 @@ export class CardRenderer {
       return;
     }
     if (c.matched) return;
-    markBox(ctx, c.miss > 0 ? 'danger' : 'player', x, y, c.w, c.h, 2, 3);
+    // A peek or the time-out turns cards too; those are not the player's.
+    if (c.miss > 0) markBox(ctx, 'danger', x, y, c.w, c.h, 2, 3);
+    else if (c.faceUp) markBox(ctx, 'player', x, y, c.w, c.h, 2, 3);
   }
 
   /** Emerald pulse once, then settle: a plum wash and a check badge. */
