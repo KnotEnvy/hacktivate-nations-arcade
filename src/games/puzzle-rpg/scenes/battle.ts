@@ -23,13 +23,14 @@ import { NODE_BY_ID, REGIONS } from '../content/regions';
 import { claim, nodeBattle, oilForBattle } from '../progress/campaign';
 import { paintSoon } from '../render/paint';
 import { Screen, type Button, type Host } from './common';
-import { cellAtPoint, cellCentre, foeSpots, onBoard, slotBox } from './layout';
+import { BOARD, battleFrame, cellAtPoint, foeSpots, onBoard, slotBox, type BattleFrame, type Grid, type Spot } from './layout';
 import { Effects, Playback, snapshot } from './playback';
 import { RewardScreen, rewardLines, type RewardLine } from './reward';
 import { StoryScreen } from './story';
 import { MapScreen } from './map';
 import { TownScreen } from './town';
 import { TowerScreen } from './tower';
+import { drawBattleTall } from './battle-tall';
 import { drawBattle } from './battle-view';
 import { fightJobs } from './warm';
 
@@ -90,12 +91,39 @@ export class BattleScreen extends Screen {
   private after: (() => Screen) | null = null;
   private lastStep: { dx: number; dy: number } | null = null;
   private downAt = { x: 0, y: 0 };
+  /** Where things stand on an upright phone; null on the 4:3 page. */
+  frame: BattleFrame | null = null;
 
   constructor(host: Host) {
     super(host);
     host.save.place = 'battle';
     host.persist();
     this.warm();
+    this.fit();
+  }
+
+  get grid(): Grid {
+    return this.frame?.grid ?? BOARD;
+  }
+
+  /** A point of the 4:3 stage, on this page. */
+  place(x: number, y: number): Spot {
+    const stage = this.frame?.stage;
+    if (!stage) return { x, y };
+    return { x: 400 + (x - 400) * stage.s, y: stage.y + y * stage.s };
+  }
+
+  private fit(): void {
+    this.frame = this.host.tall ? battleFrame(this.host.tall) : null;
+    this.fx.grid = this.grid;
+    this.fx.place = (x, y) => this.place(x, y);
+  }
+
+  override resized(): void {
+    super.resized();
+    this.cancel();
+    this.fx.clear();
+    this.fit();
   }
 
   /** Includes whatever a great foe may call in later. */
@@ -391,10 +419,7 @@ export class BattleScreen extends Screen {
     this.fx.flare[hero] = 1;
     for (const e of events) {
       if (e.t !== 'board') continue;
-      for (const c of e.cells) {
-        const at = cellCentre(c);
-        this.fx.splash(at.x, at.y, '#ffd9a0', 6);
-      }
+      for (const c of e.cells) this.fx.splashCell(c, '#ffd9a0', 6);
     }
     this.host.persist();
   }
@@ -413,49 +438,74 @@ export class BattleScreen extends Screen {
   // --- input ------------------------------------------------------------
 
   buttons(): Button[] {
-    if (this.outcome === 'loss') {
-      const { save } = this.host;
-      return [
-        { id: 'retry', x: 230, y: 340, w: 160, h: 48, label: 'Try again', tone: 'light', run: () => this.retry() },
-        { id: 'map', x: 410, y: 340, w: 160, h: 48, label: 'Back to the map', run: () => this.host.go(new MapScreen(this.host, this.region)) },
-        {
-          id: 'mode', x: 300, y: 404, w: 200, h: 36, label: `Difficulty: ${DIFFICULTY[save.difficulty].name}`,
-          run: () => {
-            const all: Difficulty[] = ['story', 'traveller', 'adept'];
-            save.difficulty = all[(all.indexOf(save.difficulty) + 1) % all.length];
-            this.host.persist();
-          },
-        },
-        { id: 'town', x: 340, y: 450, w: 120, h: 34, label: 'To town', run: () => this.host.go(new TownScreen(this.host)) },
-      ];
-    }
+    const { frame } = this;
+    if (this.outcome === 'loss') return this.lossButtons();
     if (this.playback) return [];
     const list: Button[] = [];
     this.state.heroes.forEach((h, i) => {
+      // Upright, the whole card is the skill's button.
       const at = slotBox(i);
-      list.push({
-        id: `skill:${i}`, x: at.x + 6, y: at.y + 88, w: 188, h: 32, bare: true,
-        disabled: !skillReady(this.state, i), run: () => this.skill(i),
-      });
+      const spot = frame ? frame.party[i] : { x: at.x + 6, y: at.y + 88, w: 188, h: 32 };
+      list.push({ id: `skill:${i}`, ...spot, bare: true, disabled: !skillReady(this.state, i), run: () => this.skill(i) });
     });
     const living = livingFoes(this.state);
     const spots = foeSpots(living.map(f => f.id));
+    const scale = frame?.stage.s ?? 1;
     living.forEach((foe, i) => {
-      const at = spots[i];
+      const at = this.place(spots[i].x, spots[i].y + 36);
       const great = ENEMIES[foe.id].boss;
-      const half = great ? 110 : Math.min(62, 40 * ENEMIES[foe.id].size);
-      const tall = great ? 210 : 136;
+      let half = (great ? 110 : Math.min(62, 40 * ENEMIES[foe.id].size)) * scale;
+      // At least 44px across on the narrowest phone.
+      if (frame) half = Math.max(55, half);
+      const tall = (great ? 210 : 136) * scale;
       // A great foe goes first, so whatever stands in front of it wins the tap.
-      const button: Button = { id: `foe:${foe.uid}`, x: at.x - half, y: at.y + 36 - tall, w: half * 2, h: tall, bare: true, run: () => this.target(foe.uid) };
+      const button: Button = { id: `foe:${foe.uid}`, x: at.x - half, y: at.y - tall, w: half * 2, h: tall, bare: true, run: () => this.target(foe.uid) };
       if (great) list.push(button);
       else list.unshift(button);
     });
     if (this.mode === 'tap' && this.path.length >= 2) {
-      list.push({ id: 'brush', x: 596, y: 548, w: 100, h: 44, label: 'Brush', tone: 'light', run: () => this.commit() });
+      const spot = frame
+        ? { x: 476, y: frame.readout.y, w: 150, h: frame.readout.h }
+        : { x: 596, y: 548, w: 100, h: 44 };
+      list.push({ id: 'brush', ...spot, label: 'Brush', tone: 'light', run: () => this.commit() });
     }
     const word = this.node === 'tower' ? 'Give up' : 'Flee';
-    list.push({ id: 'flee', x: 704, y: 548, w: 88, h: 44, label: this.leaving > 0 ? 'Sure?' : word, run: () => this.flee() });
+    list.push({ id: 'flee', ...(frame ? frame.flee : { x: 704, y: 548, w: 88, h: 44 }), label: this.leaving > 0 ? 'Sure?' : word, run: () => this.flee() });
     return list;
+  }
+
+  private lossButtons(): Button[] {
+    const { save } = this.host;
+    const tall = this.frame?.height;
+    const spots = tall
+      ? (() => {
+          const y = Math.round(tall * 0.5);
+          return {
+            retry: { x: 50, y, w: 340, h: 120 },
+            map: { x: 410, y, w: 340, h: 120 },
+            mode: { x: 150, y: y + 144, w: 500, h: 112 },
+            town: { x: 200, y: y + 280, w: 400, h: 112 },
+          };
+        })()
+      : {
+          retry: { x: 230, y: 340, w: 160, h: 48 },
+          map: { x: 410, y: 340, w: 160, h: 48 },
+          mode: { x: 300, y: 404, w: 200, h: 36 },
+          town: { x: 340, y: 450, w: 120, h: 34 },
+        };
+    return [
+      { id: 'retry', ...spots.retry, label: 'Try again', tone: 'light', run: () => this.retry() },
+      { id: 'map', ...spots.map, label: 'Back to the map', run: () => this.host.go(new MapScreen(this.host, this.region)) },
+      {
+        id: 'mode', ...spots.mode, label: `Difficulty: ${DIFFICULTY[save.difficulty].name}`,
+        run: () => {
+          const all: Difficulty[] = ['story', 'traveller', 'adept'];
+          save.difficulty = all[(all.indexOf(save.difficulty) + 1) % all.length];
+          this.host.persist();
+        },
+      },
+      { id: 'town', ...spots.town, label: 'To town', run: () => this.host.go(new TownScreen(this.host)) },
+    ];
   }
 
   update(dt: number): void {
@@ -519,7 +569,7 @@ export class BattleScreen extends Screen {
   }
 
   private begin(x: number, y: number): void {
-    const cell = cellAtPoint(x, y, 0.5);
+    const cell = cellAtPoint(x, y, 0.5, this.grid);
     this.cancel();
     if (cell === null || !this.extend(cell)) return;
     this.downAt = { x, y };
@@ -530,7 +580,7 @@ export class BattleScreen extends Screen {
   private pointer(): void {
     const { input } = this.host;
     if (input.pressed) {
-      const cell = cellAtPoint(input.x, input.y, 0.5);
+      const cell = cellAtPoint(input.x, input.y, 0.5, this.grid);
       if (cell === null) {
         if (this.mode === 'tap' && !this.buttons().some(b => input.x >= b.x && input.x <= b.x + b.w && input.y >= b.y && input.y <= b.y + b.h)) this.cancel();
         this.handleButtons(false, false);
@@ -561,7 +611,7 @@ export class BattleScreen extends Screen {
       if (input.down) this.sweep(input.prevX, input.prevY, input.x, input.y);
       if (input.released) {
         const moved = Math.hypot(input.x - this.downAt.x, input.y - this.downAt.y) > 12;
-        if (!onBoard(input.x, input.y)) this.cancel();
+        if (!onBoard(input.x, input.y, this.grid)) this.cancel();
         else if (this.path.length >= 2) this.commit();
         else if (!moved) this.mode = 'tap';
         else this.cancel();
@@ -573,9 +623,11 @@ export class BattleScreen extends Screen {
 
   /** Walk the pointer's travel in small steps so a fast stroke skips nothing. */
   private sweep(x0: number, y0: number, x1: number, y1: number): void {
-    const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 7));
+    const grid = this.grid;
+    const stride = (7 * grid.cell) / BOARD.cell;
+    const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / stride));
     for (let i = 1; i <= steps; i++) {
-      const cell = cellAtPoint(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps);
+      const cell = cellAtPoint(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, undefined, grid);
       const end = this.path[this.path.length - 1];
       if (cell !== null && cell !== end && adjacent(cell, end)) this.extend(cell);
     }
@@ -656,6 +708,7 @@ export class BattleScreen extends Screen {
   draw(ctx: CanvasRenderingContext2D): void {
     // A finished run keeps the board on screen, with nothing left to press.
     const buttons = this.host.over ? [] : this.buttons();
-    drawBattle(ctx, this, this.host, buttons, b => this.isHot(b));
+    if (this.frame) drawBattleTall(ctx, this, this.host, this.frame, buttons, b => this.isHot(b));
+    else drawBattle(ctx, this, this.host, buttons, b => this.isHot(b));
   }
 }
