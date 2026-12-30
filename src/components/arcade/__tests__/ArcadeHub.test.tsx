@@ -96,9 +96,11 @@ jest.mock('../ThemedGameCanvas', () => ({
   ThemedGameCanvas: function Stub({
     game,
     nextGame,
+    notice,
   }: {
     game: GameModule;
     nextGame?: import('react').ReactNode;
+    notice?: import('react').ReactNode;
   }) {
     useEffect(() => {
       game.init(null as never, null as never);
@@ -107,6 +109,7 @@ jest.mock('../ThemedGameCanvas', () => ({
     return (
       <div>
         the game is on screen
+        <div data-testid="run-title">{notice}</div>
         {nextGame}
       </div>
     );
@@ -343,6 +346,55 @@ describe('ArcadeHub', () => {
     expect(await screen.findByText(/shelf is now open/)).toHaveTextContent(
       'Bubble Pop is not yours yet'
     );
+  });
+
+  // One purchase can earn several achievements at once.
+  const EARNED = [
+    ['coin_collector', 'Coin Collector'],
+    ['memory_first_match', 'Memory Starter'],
+    ['memory_master', 'Memory Master'],
+    ['memory_perfect_level', 'Perfect Memory'],
+    ['memory_speed_demon', 'Memory Speed Demon'],
+    ['game_explorer', 'Game Explorer'],
+  ];
+  const buySeveralAchievements = async () => {
+    jest.spyOn(service, 'bootstrapTrusted').mockResolvedValue({
+      wallet: { balance: 500 },
+      playerState: row,
+    } as never);
+    jest.spyOn(service, 'unlockGameTrusted').mockResolvedValue({
+      balance: 400,
+      unlockedTiers: [0],
+      unlockedGames: ['runner', 'snake'],
+      achievementIds: EARNED.map(([id]) => id),
+    } as never);
+    await open();
+    await act(async () => {
+      fireEvent.click(screen.getByText('buy snake'));
+    });
+    await screen.findByText('Coin Collector');
+  };
+  const notices = () => screen.queryAllByRole('button', { name: 'Dismiss notification' });
+
+  test('rewards that arrive together are all shown, a few at a time', async () => {
+    jest.useFakeTimers();
+    await buySeveralAchievements();
+    const seen = new Set<string>();
+    for (let second = 0; second < 40; second += 1) {
+      EARNED.forEach(([, title]) => screen.queryByText(title) && seen.add(title));
+      expect(notices().length).toBeLessThanOrEqual(2);
+      await act(() => jest.advanceTimersByTimeAsync(1000));
+    }
+    expect([...seen].sort()).toEqual(EARNED.map(([, title]) => title).sort());
+    expect(notices()).toEqual([]);
+    jest.useRealTimers();
+  });
+
+  test('in a game a reward takes the title’s place, one at a time', async () => {
+    await buySeveralAchievements();
+    await play();
+    expect(notices()).toHaveLength(1);
+    expect(screen.getByTestId('run-title')).toContainElement(notices()[0]);
   });
 
   test('a changed price is asked about, in the hub', async () => {
