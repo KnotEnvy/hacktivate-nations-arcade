@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { DEFAULT_UNLOCKED_GAME_IDS } from '@/lib/unlocks';
+import { ownedGameIds, starterGameOf } from '@/lib/unlocks';
+import type { SaveUnlockOptions, UnlockState } from './useArcadeUnlockState';
 import { setSaveOwner } from '@/games/shared/save/GameSave';
 import { onSlotSaved } from '@/games/shared/save/saveSlot';
 import { readDevice, writeDevice } from '@/lib/deviceStorage';
@@ -48,11 +49,6 @@ const RETRY_INTERVAL_MS = 15_000;
 /** Loading the account longer than this counts as failed; it is tried again. */
 const HYDRATE_TIMEOUT_MS = 15_000;
 
-interface UnlockState {
-  tiers: number[];
-  games: string[];
-}
-
 /** What a replayed outbox operation tells the hub. */
 export interface SyncEvents {
   onSessionRecorded?: (result: TrustedWalletMutationResult) => void;
@@ -75,7 +71,7 @@ interface UseArcadeSupabaseSyncOptions {
   saveUnlockState: (
     tiers: number[],
     games: string[],
-    options?: { sync?: boolean }
+    options?: SaveUnlockOptions
   ) => void;
   resetLocalState: () => void;
 }
@@ -100,6 +96,16 @@ interface UseArcadeSupabaseSyncResult {
   refreshAccount: () => Promise<boolean>;
   /** The account could not be loaded: what is shown may be out of date. */
   accountProblem: boolean;
+  /**
+   * Take a new player's free game. Resolves to the account's free game, which
+   * is another one if it was already chosen elsewhere, or null if the server
+   * could not be asked.
+   */
+  chooseFirstGame: (gameId: string) => Promise<string | null>;
+  /** The account's best score in each game it has played. */
+  accountBests: Record<string, number>;
+  /** Counts the times the account's saves have been brought to this device. */
+  savesVersion: number;
   retryPendingSyncs: () => Promise<void>;
   reconcileTrustedBalance: (balance: number) => void;
   pushGameSave: (gameId?: string) => void;
@@ -149,6 +155,8 @@ export function useArcadeSupabaseSync({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>(EMPTY_SAVE_STATUS);
   const [accountProblem, setAccountProblem] = useState(false);
   const [hydrateAttempt, setHydrateAttempt] = useState(0);
+  const [accountBests, setAccountBests] = useState<Record<string, number>>({});
+  const [savesVersion, setSavesVersion] = useState(0);
 
   const gameSaveSync = useMemo(
     () => (session?.user.id ? new GameSaveSync(session.user.id) : null),
@@ -350,6 +358,9 @@ export function useArcadeSupabaseSync({
       })
       .catch(error => {
         console.warn('Game save reconcile failed:', error);
+      })
+      .finally(() => {
+        if (active) setSavesVersion(version => version + 1);
       });
 
     return () => {
@@ -469,10 +480,11 @@ export function useArcadeSupabaseSync({
       });
       if (readDevice(LOCAL_OWNER_KEY) !== owner) return true;
       reconcileTrustedBalance(wallet.balance);
+      const starter = starterGameOf(playerState, wallet);
       saveUnlockStateRef.current(
-        playerState?.unlocked_tiers ?? [0],
-        playerState?.unlocked_games ?? [],
-        { sync: false }
+        playerState.unlocked_tiers ?? [0],
+        ownedGameIds(starter, playerState.unlocked_games),
+        { sync: false, starter }
       );
       return true;
     } catch (error) {
@@ -480,6 +492,37 @@ export function useArcadeSupabaseSync({
       return false;
     }
   }, [reconcileTrustedBalance, session, supabaseService]);
+
+  const chooseFirstGame = useCallback(
+    async (gameId: string): Promise<string | null> => {
+      if (!supabaseService || !session?.access_token) return null;
+      const owner = session.user.id;
+      const accessToken = session.access_token;
+      const stillSignedIn = () => readDevice(LOCAL_OWNER_KEY) === owner;
+      try {
+        const answer = await supabaseService.chooseFirstGameTrusted(gameId, { accessToken });
+        if (!stillSignedIn()) return null;
+        saveUnlockStateRef.current(answer.unlockedTiers, answer.unlockedGames, {
+          sync: false,
+          starter: answer.starter,
+        });
+      } catch (error) {
+        // The reply may have been lost after the grant, or another tab chose
+        // first: the account says which.
+        console.warn('Choosing the first game was not confirmed:', error);
+        if (!(await refreshAccount()) || !stillSignedIn()) return null;
+      }
+      const { starter, games } = unlocksRef.current;
+      if (!starter) return null;
+      // Today's tasks can now name the game.
+      challengeService.setPlayer(owner, games);
+      void loadDailyChallenges(supabaseService, owner, accessToken).then(rows => {
+        if (stillSignedIn()) showDailyChallenges(challengeService, rows);
+      });
+      return starter;
+    },
+    [challengeService, refreshAccount, session, supabaseService, unlocksRef]
+  );
 
   const retryPendingSyncs = useCallback(async () => {
     if (accountProblem) setHydrateAttempt(attempt => attempt + 1);
@@ -601,6 +644,7 @@ export function useArcadeSupabaseSync({
   useEffect(() => {
     hasHydratedRef.current = false;
     setAccountProblem(false);
+    setAccountBests({});
     setIsAccountHydrating(Boolean(session?.user.id));
   }, [session?.user.id]);
 
@@ -726,13 +770,21 @@ export function useArcadeSupabaseSync({
           };
 
           const tiers = Array.from(new Set([0, ...(hydratedPlayerState.unlocked_tiers ?? [])]));
-          const games = Array.from(
-            new Set([...DEFAULT_UNLOCKED_GAME_IDS, ...(hydratedPlayerState.unlocked_games ?? [])])
-          );
+          const starter = starterGameOf(hydratedPlayerState, hydratedWallet ?? {});
+          const games = ownedGameIds(starter, hydratedPlayerState.unlocked_games);
           if (balancesRef.current === balancesBefore) {
-            saveUnlockState(tiers, games, { sync: false });
+            saveUnlockState(tiers, games, { sync: false, starter });
+          } else {
+            // A purchase confirmed meanwhile is newer, but the free game is
+            // only known from this load.
+            const current = unlocksRef.current;
+            saveUnlockState(current.tiers, current.games, { sync: false, starter });
           }
-          challengeService.setPlayer(userId, games);
+          challengeService.setPlayer(userId, unlocksRef.current.games);
+          const settings = hydratedPlayerState.settings as {
+            bestScoresByGame?: Record<string, number>;
+          } | null;
+          setAccountBests(settings?.bestScoresByGame ?? {});
         }
 
         // A run or purchase confirmed while this loaded has the newer figure.
@@ -837,6 +889,9 @@ export function useArcadeSupabaseSync({
     cancelDelivery,
     refreshAccount,
     accountProblem,
+    chooseFirstGame,
+    accountBests,
+    savesVersion,
     retryPendingSyncs,
     reconcileTrustedBalance,
     pushGameSave,

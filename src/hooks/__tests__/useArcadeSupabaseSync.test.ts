@@ -200,6 +200,7 @@ const renderSupabaseSyncHook = (
       current: {
         tiers: [0],
         games: ['runner'],
+        starter: 'runner',
       },
     },
     saveUnlockState,
@@ -508,6 +509,24 @@ describe('useArcadeSupabaseSync', () => {
     jest
       .spyOn(SupabaseArcadeService.prototype, 'fetchWallet')
       .mockResolvedValue(null as never);
+    // The server has only just made this account: it owns nothing yet.
+    jest
+      .spyOn(SupabaseArcadeService.prototype, 'bootstrapTrusted')
+      .mockResolvedValue({
+        playerState: {
+          user_id: 'user-1',
+          level: 1,
+          experience: 0,
+          total_play_time: 0,
+          games_played: 0,
+          last_active_at: null,
+          unlocked_tiers: [0],
+          unlocked_games: [],
+          stats: {},
+          settings: {},
+        },
+        wallet: { user_id: 'user-1', balance: 0, lifetime_earned: 0 },
+      } as never);
 
     const services = createServices({
       profile: {
@@ -578,11 +597,73 @@ describe('useArcadeSupabaseSync', () => {
         challengesCompleted: 0,
       })
     );
-    expect(saveUnlockState).toHaveBeenCalledWith(
-      [0],
-      expect.arrayContaining(['runner']),
-      { sync: false }
-    );
+    expect(saveUnlockState).toHaveBeenCalledWith([0], [], { sync: false, starter: null });
+  });
+
+  describe('choosing the first game', () => {
+    const setup = async () => {
+      const unlocksRef = {
+        current: { tiers: [0], games: [] as string[], starter: null as string | null },
+      };
+      const saveUnlockState = jest.fn(
+        (tiers: number[], games: string[], options?: { starter?: string | null }) => {
+          unlocksRef.current = { tiers, games, starter: options?.starter ?? null };
+        }
+      );
+      const hook = renderSupabaseSyncHook({ unlocksRef, saveUnlockState });
+      await flushEffects();
+      await waitFor(() => expect(hook.result.current.supabaseService).not.toBeNull());
+      await waitFor(() => expect(hook.result.current.isAccountHydrating).toBe(false));
+      // What hydration found is not what this is about.
+      unlocksRef.current = { tiers: [0], games: [], starter: null };
+      return hook;
+    };
+    const choose = async (hook: Awaited<ReturnType<typeof setup>>, gameId: string) => {
+      let starter: string | null = null;
+      await act(async () => {
+        starter = await hook.result.current.chooseFirstGame(gameId);
+      });
+      return starter;
+    };
+
+    it('takes what the server granted', async () => {
+      jest.spyOn(SupabaseArcadeService.prototype, 'chooseFirstGameTrusted').mockResolvedValue({
+        starter: 'snake',
+        unlockedGames: ['snake'],
+        unlockedTiers: [0],
+        balance: 0,
+      });
+      const hook = await setup();
+      await expect(choose(hook, 'snake')).resolves.toBe('snake');
+      expect(hook.options.saveUnlockState).toHaveBeenLastCalledWith([0], ['snake'], {
+        sync: false,
+        starter: 'snake',
+      });
+    });
+
+    const accountHolding = (games: string[], settings: Record<string, unknown>) =>
+      jest.spyOn(SupabaseArcadeService.prototype, 'bootstrapTrusted').mockResolvedValue({
+        playerState: { unlocked_tiers: [0], unlocked_games: games, settings },
+        wallet: { balance: 0, lifetime_earned: 0 },
+      } as never);
+    const lostReply = () =>
+      jest
+        .spyOn(SupabaseArcadeService.prototype, 'chooseFirstGameTrusted')
+        .mockRejectedValue(new Error('network'));
+
+    it('asks the account when the reply is lost after the grant', async () => {
+      lostReply();
+      const hook = await setup();
+      accountHolding(['memory'], { firstGame: 'memory' });
+      await expect(choose(hook, 'memory')).resolves.toBe('memory');
+    });
+
+    it('chooses nothing when the server never got the request', async () => {
+      lostReply();
+      const hook = await setup();
+      accountHolding([], {});
+      await expect(choose(hook, 'memory')).resolves.toBeNull();
+    });
   });
 
   it("shows the server's set for the day, chosen for the games the account owns", async () => {
@@ -718,6 +799,7 @@ describe('useArcadeSupabaseSync', () => {
         current: {
           tiers: [0],
           games: ['runner'],
+          starter: 'runner',
         },
       },
       resetLocalState: jest.fn(),

@@ -43,7 +43,8 @@ export function drawOrder(
   ctx: Ctx,
   spec: LevelSpec,
   slide: number,
-  prompt: string
+  prompt: string,
+  promptSize = 18
 ): void {
   const y = 150 - (1 - slide) * (1 - slide) * 60;
   ctx.globalAlpha = Math.min(1, slide * 1.6);
@@ -57,7 +58,7 @@ export function drawOrder(
     `in ${spec.moves} moves${spec.prism ? ', with a free prism' : ''}`,
     y + 240
   );
-  line(ctx, prompt, y + 272, '#8a2f55', 18);
+  line(ctx, prompt, y + 272, '#8a2f55', promptSize);
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
 }
@@ -115,6 +116,40 @@ export interface Summary {
   failed: boolean;
   stats: [string, string][];
   next: string;
+}
+
+/**
+ * The upright summary. The shell shrinks the whole picture to fit its results
+ * below, so the lettering is large.
+ */
+export function drawTallSummary(
+  ctx: Ctx,
+  summary: Summary,
+  height: number
+): void {
+  ctx.fillStyle = 'rgba(20, 3, 16, 0.55)';
+  ctx.fillRect(0, 0, 800, height);
+  ticket(ctx, 12, 40, 776, 600);
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(68, 800);
+  ctx.fillStyle = summary.failed ? RED : INK;
+  ctx.fillText(summary.title, 400, 134, 720);
+  summary.stats.forEach(([name, value], i) => {
+    const x = 210 + (i % 2) * 380;
+    const y = 204 + Math.floor(i / 2) * 118;
+    ctx.font = sansFont(42, 800);
+    ctx.fillStyle = '#7a4a68';
+    ctx.fillText(name, x, y, 360);
+    ctx.font = displayFont(56, 800);
+    ctx.fillStyle = INK;
+    ctx.fillText(value, x, y + 58, 360);
+  });
+  ctx.fillStyle = INK;
+  ctx.fillRect(40, 546, 720, 64);
+  ctx.font = sansFont(42, 700);
+  ctx.fillStyle = CREAM;
+  ctx.fillText(summary.next, 400, 592, 700);
+  ctx.textAlign = 'left';
 }
 
 /** Sits high; the shell's results card docks below it. */

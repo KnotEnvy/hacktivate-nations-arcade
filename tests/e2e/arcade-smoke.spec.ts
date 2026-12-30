@@ -16,26 +16,21 @@ test.describe('Arcade browser smoke', () => {
       page.getByRole('heading', { name: /Hacktivate Nations Arcade/i })
     ).toBeVisible();
 
-    const signInGate = page.getByRole('heading', {
-      name: /Sign in to enter the arcade/i,
-    });
+    const signInGate = page.getByRole('heading', { name: /games in your browser/i });
     const authUnavailable = page.getByRole('heading', {
-      name: /This build cannot open the arcade right now/i,
+      name: /The arcade can.t open right now/i,
     });
 
     await expect(signInGate.or(authUnavailable)).toBeVisible();
-    await expect(
-      page.getByText(/Guest play has been retired|Supabase auth is not configured/i)
-    ).toBeVisible();
   });
 
   test('sign-in modal opens when auth is configured', async ({ page }) => {
     await page.goto('/');
 
-    const openSignIn = page.getByRole('button', { name: /Open sign in/i }).first();
-    const authUnavailable = page
-      .getByText(/Supabase auth is not configured|This build cannot open the arcade/i)
-      .first();
+    const openSignIn = page.getByTestId('gate-sign-in').first();
+    const authUnavailable = page.getByRole('heading', {
+      name: /The arcade can.t open right now/i,
+    });
 
     await expect(openSignIn.or(authUnavailable)).toBeVisible({ timeout: 20_000 });
 
@@ -44,8 +39,9 @@ test.describe('Arcade browser smoke', () => {
     }
 
     await openSignIn.click();
+    // A browser that has never had an account starts on sign-up.
     await expect(
-      page.getByRole('heading', { name: /Sign in to Hacktivate Arcade/i })
+      page.getByRole('heading', { name: /Create your arcade account/i })
     ).toBeVisible();
     await expect(page.getByLabel(/Email/i)).toBeVisible();
     await expect(page.getByLabel(/Password/i)).toBeVisible();

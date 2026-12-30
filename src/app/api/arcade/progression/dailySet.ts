@@ -12,8 +12,6 @@ import {
   isSwappedOut,
   pickDailyChallenges,
 } from '@/lib/challenges';
-import { sanitizeUnlockedGameIds } from '@/lib/gameCatalog';
-import { DEFAULT_UNLOCKED_GAME_IDS } from '@/lib/unlocks';
 
 type Client = ReturnType<typeof createSupabaseServerClient>;
 type DbError = { message: string; code?: string };
@@ -21,12 +19,6 @@ type DbError = { message: string; code?: string };
 const check = (step: string, error: DbError | null) => {
   if (error) throw new Error(`${step}: ${error.code ?? ''} ${error.message}`);
 };
-
-/** The games this account may play and be asked to play. */
-export const ownedGameIds = (unlockedGames: string[] | null | undefined): string[] =>
-  Array.from(
-    new Set([...DEFAULT_UNLOCKED_GAME_IDS, ...sanitizeUnlockedGameIds(unlockedGames ?? [])])
-  );
 
 const readDay = async (client: Client, userId: string, dayKey: string) => {
   const { data, error } = await client
@@ -40,15 +32,19 @@ const readDay = async (client: Client, userId: string, dayKey: string) => {
   );
 };
 
-/** Today's assignments, creating whatever is missing of the three. */
+/**
+ * Today's assignments, creating whatever is missing of the three. `ownedGames`
+ * is everything the account may play: with none, there is nothing to ask of it.
+ */
 export const ensureDailyChallenges = async (
   client: Client,
   userId: string,
-  unlockedGames: string[] | null | undefined,
+  ownedGames: string[],
   now: Date = new Date()
 ) => {
+  if (ownedGames.length === 0) return [];
   const dayKey = getDayKey(now);
-  const owned = new Set(ownedGameIds(unlockedGames));
+  const owned = new Set(ownedGames);
   const rows = await readDay(client, userId, dayKey);
 
   // Sets an older page chose can hold tasks for games this account does not

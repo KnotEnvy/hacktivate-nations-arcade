@@ -33,7 +33,7 @@ import {
 const LEFT = { x: 4, w: 142 };
 const RIGHT = { x: 654, w: 142 };
 
-function meter(
+export function meter(
   ctx: Ctx,
   x: number,
   y: number,
@@ -209,31 +209,43 @@ function drawCombo(ctx: Ctx, run: BubbleRun, slipAge: number): void {
   });
 }
 
-/** Pips count misses until the press moves. */
+/**
+ * Pips count misses until the press moves. Waiting costs one too, so the
+ * seconds left before it does are counted down under them.
+ */
 function drawCeiling(ctx: Ctx, run: BubbleRun, time: number): void {
   const r = RIGHT.x + RIGHT.w / 2;
   const left = run.level.patience - run.pressure;
   const urgent = left <= 1 && !run.frozen;
   plaque(ctx, RIGHT.x, 8, RIGHT.w, 134);
-  heading(ctx, run.frozen ? 'FROZEN' : 'PRESS IN', r, 36);
+  heading(ctx, run.frozen ? 'FROZEN' : 'PRESS IN', r, 34);
+  const word = run.frozen ? 'shots safe' : left === 1 ? 'miss' : 'misses';
   figure(
     ctx,
     String(run.frozen || left),
-    r,
-    73,
-    34,
+    run.frozen ? r : r - 30,
+    66,
+    30,
     run.frozen ? '#1178b8' : urgent ? '#d6293f' : NAVY
   );
-  text(ctx, run.frozen ? 'shots safe' : left === 1 ? 'miss' : 'misses', r, 97, {
+  text(ctx, word, run.frozen ? r : r - 14, run.frozen ? 94 : 64, {
     size: 20,
     color: urgent ? '#d6293f' : MUTED,
-    align: 'center',
+    align: run.frozen ? 'center' : 'left',
   });
+  if (!run.frozen) {
+    const wait = Math.ceil(run.idleLeft);
+    text(ctx, `or wait ${wait}s`, r, 94, {
+      size: 20,
+      color: wait <= 5 ? '#d6293f' : NAVY,
+      align: 'center',
+    });
+  }
   const { creep } = run.level;
   if (creep && !run.frozen) {
     // Later tanks also press on a shot count, hit or miss.
     const shots = creep - (run.levelShots % creep);
-    text(ctx, `or ${shots} ${shots === 1 ? 'shot' : 'shots'}`, r, 126, {
+    text(ctx, `or ${shots} ${shots === 1 ? 'shot' : 'shots'}`, r, 124, {
       size: 20,
       color: shots === 1 ? '#d6293f' : NAVY,
       align: 'center',
@@ -289,10 +301,15 @@ export const MAP_NODES = Array.from({ length: LEVELS.length + 1 }, (_, i) =>
 /** The endless button is a pill; the tanks are round. */
 const PILL = { w: 150, h: 44 };
 
-export function mapNodeAt(x: number, y: number): number | null {
+export function mapNodeAt(
+  x: number,
+  y: number,
+  /** Half the height of the endless button's target. */
+  pill = PILL.h / 2 + 6
+): number | null {
   const i = MAP_NODES.findIndex((n, index) =>
     index === LEVELS.length
-      ? Math.abs(x - n.x) <= PILL.w / 2 && Math.abs(y - n.y) <= PILL.h / 2 + 6
+      ? Math.abs(x - n.x) <= PILL.w / 2 && Math.abs(y - n.y) <= pill
       : Math.hypot(x - n.x, y - n.y) <= n.r + 10
   );
   return i < 0 ? null : i;

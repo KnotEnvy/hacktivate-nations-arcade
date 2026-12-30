@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type Ref,
 } from 'react';
 import { useCanvas } from '@/hooks/useCanvas';
@@ -52,6 +53,8 @@ interface ThemedGameCanvasProps {
   onGameEnd?: (stats?: GameScore) => void;
   /** Leave the run and return to the hub. */
   onExit?: () => void;
+  /** Shown under the results of a finished run. */
+  nextGame?: ReactNode;
 }
 
 /** A live value in the run's top bar, written straight to the page each frame. */
@@ -93,6 +96,7 @@ export function ThemedGameCanvas({
   audioManager,
   achievementService,
   analyticsOwnerId,
+  nextGame,
 }: ThemedGameCanvasProps) {
   const { canvasRef, fit, trackFrame } = useCanvas(
     GAME_CONFIG.CANVAS_WIDTH,
@@ -570,6 +574,7 @@ export function ThemedGameCanvas({
             unlocks={unlocks}
             onStart={handleStart}
             onExit={onExit}
+            nextGame={nextGame}
           />
         )}
       </div>

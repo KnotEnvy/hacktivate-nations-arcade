@@ -103,6 +103,9 @@ export class TowerRun {
   widenNext = false;
   autoNext = false;
   netLeft: number;
+  /** The floor just missed is going back on the hook. */
+  rehang = false;
+  private retried = false;
   private timer = 0;
   private buffer = 0;
   private biome = 0;
@@ -288,8 +291,11 @@ export class TowerRun {
 
   private hoist(): void {
     this.phase = 'swing';
-    this.current = this.next;
-    this.next = this.pickType(this.height + 1);
+    if (this.rehang) this.rehang = false;
+    else {
+      this.current = this.next;
+      this.next = this.pickType(this.height + 1);
+    }
     this.holdUsed = false;
     if (this.buffer > 0) this.release();
   }
@@ -396,7 +402,7 @@ export class TowerRun {
       ? 100 + Math.min(this.streak, 10) * 50
       : quality === 'good'
         ? 50
-        : Math.floor(20 * precision);
+        : Math.max(1, Math.floor(20 * precision));
     const points = block.type === 'glass' ? base * 2 : base;
     this.score += points;
     const coins = perfect
@@ -419,6 +425,7 @@ export class TowerRun {
       h,
       block: block.type,
       precision,
+      sliver: quality === 'rough' && precision < C.SLIVER,
     });
     if (grown > 0) {
       this.events.push({ type: 'grow', amount: grown, x: shownX, w, h });
@@ -533,6 +540,17 @@ export class TowerRun {
 
   private miss(block: FallingBlock): void {
     this.streak = 0;
+    // The very first floor gets one more go, and keeps the safety net.
+    if (this.height === 0 && !this.retried) {
+      this.retried = true;
+      this.spill(block);
+      this.falling = null;
+      this.rehang = true;
+      this.events.push({ type: 'retry' });
+      this.phase = 'settle';
+      this.timer = C.RETRY_TIME;
+      return;
+    }
     if (this.netLeft > 0) {
       this.netLeft--;
       this.falling = null;
@@ -543,6 +561,13 @@ export class TowerRun {
       this.next = this.current;
       return;
     }
+    this.spill(block);
+    this.falling = null;
+    this.fail('miss', 1.6);
+  }
+
+  /** A missed floor tumbles off the side it came down on. */
+  private spill(block: FallingBlock): void {
     const side = block.x < this.topX ? -1 : 1;
     this.addPiece({
       x: block.x,
@@ -554,8 +579,6 @@ export class TowerRun {
       type: block.type,
       index: this.floors.length,
     });
-    this.falling = null;
-    this.fail('miss', 1.6);
   }
 
   private collapse(): void {

@@ -6,7 +6,16 @@ import { createRng } from '@/games/shared/fx/juice';
 import * as C from '../core/constants';
 import { POWERUPS } from '../content/blocks';
 import type { PowerUpType, Wind } from '../core/types';
-import { box, cutOut, disc, INK, makeLayer, poly, type Ctx } from './paper';
+import {
+  box,
+  cutOut,
+  disc,
+  INK,
+  makeLayer,
+  poly,
+  type Ctx,
+  type Layer,
+} from './paper';
 
 export type Mood = 'idle' | 'cheer' | 'wince' | 'panic' | 'sad';
 
@@ -73,6 +82,29 @@ export function craneLayer() {
     box(ctx, MAST_X - 4, 72, 8, 24, STEEL, 2, 2);
     box(ctx, 690, JIB_Y - 10, 16, 20, STEEL, 2, 3);
   });
+}
+
+/**
+ * The mast carries on to the foot of a taller sheet, repeating four bays of
+ * the cached crane.
+ */
+export function drawMastFoot(ctx: Ctx, crane: Layer, bottom: number): void {
+  const from = 566;
+  const tile = 136;
+  const scale = crane.canvas.width / crane.w;
+  for (let y = from; y < bottom; y += tile) {
+    ctx.drawImage(
+      crane.canvas,
+      0,
+      (from - tile) * scale,
+      64 * scale,
+      tile * scale,
+      0,
+      y,
+      64,
+      tile
+    );
+  }
 }
 
 /** Hard-hatted operator in the cab, who has opinions about your work. */
@@ -234,9 +266,10 @@ export function drawCrowd(
   crowd: readonly Person[],
   ground: number,
   mood: Mood,
-  time: number
+  time: number,
+  bottom = C.HEIGHT
 ): void {
-  if (ground > C.HEIGHT + 60) return;
+  if (ground > bottom + 60) return;
   for (const p of crowd) {
     const jump =
       mood === 'cheer'

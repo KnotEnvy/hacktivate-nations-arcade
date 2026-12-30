@@ -68,6 +68,8 @@ export interface TextStyle {
   weight?: number;
   /** Dark rim for lettering over the scene. */
   outline?: boolean;
+  /** Squeeze to this width. */
+  max?: number;
 }
 
 export function text(
@@ -84,6 +86,7 @@ export function text(
     display = false,
     weight = 800,
     outline = false,
+    max,
   } = style;
   ctx.font = display ? displayFont(size, weight) : sansFont(size, weight);
   ctx.textAlign = align;
@@ -92,10 +95,10 @@ export function text(
     ctx.strokeStyle = 'rgba(12, 14, 40, 0.92)';
     ctx.lineWidth = Math.max(3, size * 0.18);
     ctx.lineJoin = 'round';
-    ctx.strokeText(value, x, y);
+    ctx.strokeText(value, x, y, max);
   }
   ctx.fillStyle = color;
-  ctx.fillText(value, x, y);
+  ctx.fillText(value, x, y, max);
 }
 
 /** A porcelain sign with a brass rim and two screws. */

@@ -26,4 +26,21 @@ describe('AccessibleDialog', () => {
     expect(trigger).toHaveFocus();
     trigger.remove();
   });
+
+  it('restores focus even when a field inside asked for it first', () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { unmount } = render(
+      <AccessibleDialog titleId="dialog-title" onClose={() => {}}>
+        <h2 id="dialog-title">Sign in</h2>
+        <input autoFocus aria-label="Email" />
+      </AccessibleDialog>
+    );
+
+    unmount();
+    expect(trigger).toHaveFocus();
+    trigger.remove();
+  });
 });

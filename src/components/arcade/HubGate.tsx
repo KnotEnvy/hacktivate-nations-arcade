@@ -1,23 +1,45 @@
 // ===== src/components/arcade/HubGate.tsx =====
 'use client';
 
+import Image from 'next/image';
 import { Button } from '@/components/ui/Button';
-import { Icon, type IconName } from '@/components/ui/Icon';
+import { Icon } from '@/components/ui/Icon';
 import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
+import { STARTER_GAMES } from '@/lib/unlocks';
+import { GamePreview } from './GamePreview';
+import { usePreviewMotion } from './usePreviewMotion';
 
 /** Shown while a signed-in account's wallet, unlocks and progress hydrate. */
 export function AccountLoading() {
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center rounded-panel border border-line bg-surface px-8 py-12 text-center shadow-panel">
+    <div
+      role="status"
+      className="mx-auto flex max-w-md flex-col items-center rounded-panel border border-line bg-surface px-8 py-12 text-center shadow-panel"
+    >
       <div className="loading-spinner mb-5 h-10 w-10" />
-      <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-ink-faint">
-        Account sync
-      </div>
-      <h2 className="mt-2 text-xl font-bold text-ink">Loading your arcade profile</h2>
+      <h2 className="text-xl font-bold text-ink">Getting your games</h2>
       <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-        Pulling down your wallet, unlocks, challenges and achievements before the
-        arcade opens.
+        Loading your coins, games and progress.
       </p>
+    </div>
+  );
+}
+
+/** The account could not be read, and nothing on this device says what it owns. */
+export function AccountUnreachable({ onRetry, busy }: { onRetry: () => void; busy: boolean }) {
+  return (
+    <div
+      role="alert"
+      data-testid="account-unreachable"
+      className="mx-auto max-w-md rounded-panel border border-line bg-surface px-8 py-10 text-center shadow-panel"
+    >
+      <h2 className="text-xl font-bold text-ink">We couldn&rsquo;t load your games</h2>
+      <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+        Check your connection and try again. Nothing has been lost.
+      </p>
+      <Button className="mt-5" onClick={onRetry} disabled={busy}>
+        {busy ? 'Trying…' : 'Try again'}
+      </Button>
     </div>
   );
 }
@@ -29,99 +51,97 @@ export function AuthUnavailable() {
       <span className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-bad-dim text-bad">
         <Icon name="alert" size={20} />
       </span>
-      <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-bad">
-        Authentication unavailable
-      </div>
-      <h2 className="mt-2 text-2xl font-bold text-ink">
-        This build cannot open the arcade right now
-      </h2>
+      <h2 className="text-2xl font-bold text-ink">The arcade can&rsquo;t open right now</h2>
       <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-        Supabase auth is not configured. Production access requires a signed-in
-        account, so the guest path has been removed.
+        Signing in is not set up on this copy of the site, and every game needs an account.
       </p>
     </div>
   );
 }
-
-const GATE_POINTS: Array<{ icon: IconName; title: string; body: string }> = [
-  {
-    icon: 'coin',
-    title: 'One wallet',
-    body: 'Coins, tier unlocks and game unlocks stay tied to your account.',
-  },
-  {
-    icon: 'medal',
-    title: 'Progress that follows you',
-    body: 'Challenges, achievements and stats sync across every device.',
-  },
-  {
-    icon: 'trophy',
-    title: 'Scores that count',
-    body: 'Runs post to the leaderboards under your player identity.',
-  },
-];
 
 interface SignInGateProps {
   onOpenAuth: () => void;
   authError?: string | null;
 }
 
+/** What a visitor sees first: the games themselves, and one way in. */
 export function SignInGate({ onOpenAuth, authError }: SignInGateProps) {
+  const { motion, toggle } = usePreviewMotion();
+  const locked = PLAYABLE_GAME_CATALOG.filter(
+    game => !STARTER_GAMES.some(starter => starter.id === game.id)
+  );
+  const signIn = (
+    <Button size="lg" data-testid="gate-sign-in" onClick={onOpenAuth}>
+      <Icon name="play" size={16} />
+      Sign in and play free
+    </Button>
+  );
+
   return (
-    <div className="mx-auto max-w-5xl">
-      <div className="grid gap-8 rounded-panel border border-line bg-surface p-8 shadow-panel md:p-12 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
-        <div>
-          <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-brand-bright">
-            Production access
-          </div>
-          <h2 className="mt-3 font-display text-3xl font-bold leading-tight text-ink md:text-4xl">
-            Sign in to enter the arcade
+    <div className="mx-auto max-w-6xl space-y-10" data-testid="sign-in-gate">
+      <div className="grid gap-6 pt-2 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)] lg:items-start lg:gap-8">
+        <div className="lg:pt-6">
+          <h2 className="font-display text-3xl font-bold leading-tight text-ink md:text-4xl">
+            {PLAYABLE_GAME_CATALOG.length} games in your browser. Your first is free.
           </h2>
-          <p className="mt-4 max-w-xl text-sm leading-relaxed text-ink-muted md:text-base">
-            Guest play has been retired. Every session runs against an authenticated
-            player record, so your balance, unlocks and scores are always yours.
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted md:text-base">
+            Make a free account, pick one of these {STARTER_GAMES.length} and play. You earn
+            coins by playing, and coins unlock the rest. There is nothing to buy.
           </p>
-
-          <dl className="mt-8 space-y-4">
-            {GATE_POINTS.map(point => (
-              <div key={point.title} className="flex gap-3">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-brand-bright">
-                  <Icon name={point.icon} size={16} />
-                </span>
-                <div>
-                  <dt className="text-sm font-semibold text-ink">{point.title}</dt>
-                  <dd className="mt-0.5 text-sm leading-relaxed text-ink-muted">
-                    {point.body}
-                  </dd>
-                </div>
-              </div>
-            ))}
-          </dl>
-        </div>
-
-        <div className="rounded-panel border border-line bg-surface-2 p-6">
-          <div className="tabular font-display text-3xl font-bold text-ink">
-            {PLAYABLE_GAME_CATALOG.length}
-          </div>
-          <div className="mt-1 text-sm text-ink-muted">
-            games playable right now, with more in development.
-          </div>
-
-          <Button block size="lg" className="mt-6" onClick={onOpenAuth}>
-            Open sign in
-          </Button>
-
-          <p className="mt-3 text-xs leading-relaxed text-ink-faint">
-            Use your assigned account, or create one from the sign-in dialog.
-          </p>
-
+          <div className="mt-5">{signIn}</div>
           {authError && (
-            <p className="mt-4 rounded-control border border-bad/30 bg-bad-dim px-3 py-2 text-sm text-bad">
+            <p
+              role="alert"
+              className="mt-4 max-w-md rounded-control border border-bad/30 bg-bad-dim px-3 py-2 text-sm text-bad"
+            >
               {authError}
             </p>
           )}
         </div>
+
+        <section aria-label="Free first games">
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {STARTER_GAMES.map(game => (
+              <li
+                key={game.id}
+                className="overflow-hidden rounded-card border border-line bg-surface"
+              >
+                <GamePreview gameId={game.id} moving={motion} />
+                <div className="p-3">
+                  <h3 className="text-sm font-bold leading-tight text-ink">{game.title}</h3>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                    {game.tagline ?? game.description}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 flex justify-end">{toggle}</div>
+        </section>
       </div>
+
+      <section aria-labelledby="gate-more">
+        <h2 id="gate-more" className="font-display text-xl font-bold text-ink">
+          {locked.length} more to unlock with coins
+        </h2>
+        <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7">
+          {locked.map(game => (
+            <li key={game.id} className="overflow-hidden rounded-card border border-line bg-surface">
+              <div className="relative aspect-[16/10] bg-surface-2">
+                <Image
+                  src={game.thumbnail}
+                  alt=""
+                  fill
+                  sizes="(max-width: 640px) 30vw, 160px"
+                  className="object-cover"
+                />
+              </div>
+              <h3 className="truncate px-2 py-1.5 text-xs font-semibold text-ink">{game.title}</h3>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-6 flex justify-center">{signIn}</div>
+      </section>
     </div>
   );
 }

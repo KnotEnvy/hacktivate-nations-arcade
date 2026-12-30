@@ -8,10 +8,11 @@ import {
 } from '@/lib/gameCatalog';
 import { GAME_CONFIG, PERFORMANCE, TIER_GAME_COST_INCREMENTS, TIER_UNLOCK_COSTS } from '@/lib/constants';
 import {
-  DEFAULT_UNLOCKED_GAME_IDS,
   getNextGameUnlockCost,
   getTierUnlockCost,
   isGameUnlocked,
+  ownedGameIds,
+  starterGameOf,
 } from '@/lib/unlocks';
 import {
   buildTrustedSessionProgressionState,
@@ -129,8 +130,12 @@ describe('release approval checks', () => {
   });
 
   it('keeps unlock rules aligned with the signed-in progression model', () => {
-    expect(DEFAULT_UNLOCKED_GAME_IDS).toEqual(['runner']);
-    expect(isGameUnlocked('runner', [0], [])).toBe(true);
+    // A new account owns nothing until it picks; an older one keeps Runner.
+    expect(starterGameOf({ unlocked_games: [], unlocked_tiers: [0] }, {})).toBeNull();
+    expect(starterGameOf({ unlocked_games: ['runner'], unlocked_tiers: [0] }, {})).toBe('runner');
+    expect(ownedGameIds(null, [])).toEqual([]);
+    expect(isGameUnlocked('runner', [0], [])).toBe(false);
+    expect(isGameUnlocked('runner', [0], ownedGameIds('runner', []))).toBe(true);
     expect(isGameUnlocked('snake', [0], [])).toBe(false);
     expect(isGameUnlocked('snake', [0], ['snake'])).toBe(true);
     expect(isGameUnlocked('speed-racer', [0, 1, 2], [])).toBe(false);

@@ -6,6 +6,8 @@ import { Icon } from '@/components/ui/Icon';
 
 interface AuthModalProps {
   open: boolean;
+  /** Which tab to start on. A device that has never had an account starts on sign-up. */
+  initialMode?: 'signin' | 'signup';
   onClose: () => void;
   onMagicLink: (email: string) => Promise<void>;
   onPasswordSignIn: (email: string, password: string) => Promise<void>;
@@ -20,6 +22,7 @@ interface AuthModalProps {
 
 export function AuthModal({
   open,
+  initialMode = 'signin',
   onClose,
   onMagicLink,
   onPasswordSignIn,
@@ -34,7 +37,7 @@ export function AuthModal({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
-  const [mode, setMode] = useState<'magic' | 'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'magic' | 'signin' | 'signup'>(initialMode);
   const [localError, setLocalError] = useState<string | null>(null);
 
   if (!open) return null;
@@ -98,8 +101,8 @@ export function AuthModal({
                   ? 'We sent a magic link to finish signing you in.'
                   : 'Use the link to confirm your new account, then start playing.'
                 : mode === 'signup'
-                  ? 'Join the arcade to save coins, achievements, and leaderboard scores.'
-                  : 'Use a magic link or email/password to access the arcade and sync your progress.'}
+                  ? 'It’s free. Your coins, saves and best scores stay with your account.'
+                  : 'Use your email and password, or have a sign-in link sent to you.'}
             </p>
           </div>
           <button
@@ -262,7 +265,7 @@ export function AuthModal({
             )}
 
             <div className="text-xs leading-relaxed text-ink-faint">
-              Tip: Keep this account signed in to sync coins, achievements, and leaderboard entries across devices.
+              Sign in on another device to pick up your coins, saves and best scores there.
             </div>
           </>
         )}

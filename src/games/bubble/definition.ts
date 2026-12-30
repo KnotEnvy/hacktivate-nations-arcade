@@ -18,6 +18,7 @@ export const definition: GameDefinition = {
     },
   ],
   touch: 'native',
+  upright: true,
   gamepad: {
     1: 'KeyX',
     2: 'KeyX',

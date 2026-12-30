@@ -19,13 +19,14 @@ import {
   type ValidatedChallengeSync,
 } from '@/lib/trustedProgression';
 import {
-  DEFAULT_UNLOCKED_GAME_IDS,
   getNextGameUnlockCost,
   getPaidUnlockedCountInTier,
   getTierUnlockCost,
-  isDefaultUnlockedGame,
+  isStarterChoice,
+  ownedGameIds,
+  starterGameOf,
 } from '@/lib/unlocks';
-import { ensureDailyChallenges, ownedGameIds } from './dailySet';
+import { ensureDailyChallenges } from './dailySet';
 import {
   addHeldRewards,
   isEmpty,
@@ -146,7 +147,8 @@ const ensurePlayerStateRow = (client: Client, userId: string) =>
           total_play_time: 0,
           games_played: 0,
           unlocked_tiers: [0],
-          unlocked_games: Array.from(DEFAULT_UNLOCKED_GAME_IDS),
+          // A new account owns nothing until it picks its free game.
+          unlocked_games: [],
           stats: {},
           settings: {},
         },
@@ -177,6 +179,12 @@ const ensureUserRows = async (client: Client, user: User) => {
 };
 
 type Rows = Awaited<ReturnType<typeof ensureUserRows>>;
+
+/** The account's free game and everything it may play. */
+const ownership = ({ playerState, wallet }: Rows) => {
+  const starter = starterGameOf(playerState, wallet);
+  return { starter, owned: ownedGameIds(starter, playerState.unlocked_games) };
+};
 
 /** The commit function answers with JSON. */
 const readCommitResult = (data: unknown) => {
@@ -215,7 +223,8 @@ const loadSnapshot = async (client: Client, userId: string, rows: Rows, since: D
     totalPlayTime: playerState.total_play_time,
     stats: playerState.stats,
     settings: playerState.settings,
-    unlockedGames: playerState.unlocked_games ?? [],
+    unlockedGames: ownership(rows).owned,
+    starter: ownership(rows).starter,
     balance: wallet.balance,
     lifetimeEarned: wallet.lifetime_earned,
     achievementIds: (achievements.data ?? []).map(row => row.achievement_id),
@@ -332,7 +341,7 @@ const recordSession = async (
   const playedAt = new Date(Date.now() - queuedMs);
   // A day's first contact can be a run (a tab left open over midnight, or an
   // older page): its tasks must exist before the run is counted toward them.
-  await ensureDailyChallenges(client, user.id, rows.playerState.unlocked_games);
+  await ensureDailyChallenges(client, user.id, ownership(rows).owned);
   let current = rows;
   for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt += 1) {
     if (attempt > 0) current = await ensureUserRows(client, user);
@@ -475,9 +484,10 @@ const claimChallenge = async (
 const grantUnlockAchievements = async (
   client: Client,
   userId: string,
-  unlockedGames: string[]
+  ownedGames: string[],
+  starter: string | null
 ) => {
-  const totals = getUnlockTotals(unlockedGames);
+  const totals = getUnlockTotals(ownedGames, starter);
   const earned = ACHIEVEMENTS.filter(({ requirement: { type, value } }) =>
     type === 'games_unlocked' || type === 'all_games_unlocked'
       ? (totals[type] ?? 0) >= value
@@ -505,7 +515,8 @@ const purchase = async (
   userId: string,
   cost: number,
   unlockedTiers: number[],
-  unlockedGames: string[]
+  unlockedGames: string[],
+  starter: string | null
 ) => {
   const { data, error } = await client.rpc('apply_trusted_unlock_purchase', {
     _user_id: userId,
@@ -531,12 +542,64 @@ const purchase = async (
   const result = firstRow(data);
   if (!result) throw new Error('Purchase returned no result.');
 
-  const granted = await grantUnlockAchievements(client, userId, result.unlocked_games);
+  const granted = await grantUnlockAchievements(
+    client,
+    userId,
+    ownedGameIds(starter, result.unlocked_games),
+    starter
+  );
   return NextResponse.json({
     balance: granted?.balance ?? result.balance,
     unlockedGames: result.unlocked_games,
     unlockedTiers: result.unlocked_tiers,
     achievementIds: granted?.achievementIds ?? [],
+  });
+};
+
+/**
+ * Grant the free game a new player picked. The write only lands on an account
+ * that still owns nothing, so of two requests at once exactly one succeeds, and
+ * asking again for the same game after a lost reply just succeeds.
+ */
+const chooseFirstGame = async (
+  client: Client,
+  userId: string,
+  gameId: string,
+  rows: Rows
+) => {
+  let { playerState } = rows;
+  const { wallet } = rows;
+  if (starterGameOf(playerState, wallet) === null) {
+    const settings = isPlainObject(playerState.settings) ? playerState.settings : {};
+    const { data, error } = await client
+      .from('player_state')
+      .update({
+        unlocked_games: [gameId],
+        settings: { ...settings, firstGame: gameId } as unknown as Json,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', userId)
+      // Still owning nothing: the condition that makes this happen only once.
+      .filter('unlocked_games', 'eq', '{}')
+      .eq('games_played', 0)
+      .select('*');
+    if (error) fail('choose first game', error);
+    // Nothing changed: another request got there first. See what it chose.
+    playerState = data?.[0] ?? (await ensurePlayerStateRow(client, userId));
+  }
+
+  const starter = starterGameOf(playerState, wallet);
+  if (starter !== gameId) {
+    return NextResponse.json(
+      { error: 'Your first game has already been chosen.', code: 'already_chosen', starter },
+      { status: 409 }
+    );
+  }
+  return NextResponse.json({
+    starter,
+    unlockedGames: ownedGameIds(starter, playerState.unlocked_games),
+    unlockedTiers: playerState.unlocked_tiers ?? [0],
+    balance: wallet.balance,
   });
 };
 
@@ -586,11 +649,15 @@ export async function POST(request: Request) {
     switch (action.action) {
       case 'bootstrap':
         return NextResponse.json({ playerState, wallet });
+      case 'choose-first-game':
+        return isStarterChoice(action.gameId)
+          ? await chooseFirstGame(client, user.id, action.gameId, rows)
+          : jsonError('Choose one of the free games.', 400);
       case 'record-session': {
         const { gameId } = action.session;
         // 409, not 400: the browser keeps the run queued behind an unlock it
         // has not yet delivered, and drops it only if that changes nothing.
-        if (!ownedGameIds(playerState.unlocked_games).includes(gameId)) {
+        if (!ownership(rows).owned.includes(gameId)) {
           const title = AVAILABLE_GAMES.find(entry => entry.id === gameId)?.title ?? gameId;
           return NextResponse.json(
             { error: `${title} is not unlocked on this account.`, code: 'not_unlocked' },
@@ -603,12 +670,7 @@ export async function POST(request: Request) {
         const now = new Date();
         return NextResponse.json({
           day: getDayKey(now),
-          challenges: await ensureDailyChallenges(
-            client,
-            user.id,
-            playerState.unlocked_games,
-            now
-          ),
+          challenges: await ensureDailyChallenges(client, user.id, ownership(rows).owned, now),
         });
       }
       case 'sync-challenges':
@@ -625,6 +687,7 @@ export async function POST(request: Request) {
           new Set([0, ...(playerState.unlocked_tiers ?? [])])
         ).sort((left, right) => left - right);
         const unlockedGames = sanitizeUnlockedGameIds(playerState.unlocked_games ?? []);
+        const { starter } = ownership(rows);
 
         if (unlockedTiers.includes(tier)) {
           return NextResponse.json({ balance: wallet.balance, unlockedGames, unlockedTiers });
@@ -643,7 +706,8 @@ export async function POST(request: Request) {
           user.id,
           cost,
           [...unlockedTiers, tier].sort((left, right) => left - right),
-          unlockedGames
+          unlockedGames,
+          starter
         );
       }
       case 'unlock-game': {
@@ -651,10 +715,6 @@ export async function POST(request: Request) {
         if (!game || !isGameImplemented(game.id)) {
           return jsonError('Game is not registered for unlock purchases.', 400);
         }
-        if (isDefaultUnlockedGame(game.id)) {
-          return jsonError('Default games do not require purchase.', 400);
-        }
-
         const unlockedTiers = Array.from(
           new Set([0, ...(playerState.unlocked_tiers ?? [])])
         ).sort((left, right) => left - right);
@@ -663,13 +723,14 @@ export async function POST(request: Request) {
         }
 
         const unlockedGames = sanitizeUnlockedGameIds(playerState.unlocked_games ?? []);
-        if (unlockedGames.includes(game.id)) {
+        const { starter, owned } = ownership(rows);
+        if (owned.includes(game.id)) {
           return NextResponse.json({ balance: wallet.balance, unlockedGames, unlockedTiers });
         }
 
         const cost = getNextGameUnlockCost(
           game.tier,
-          getPaidUnlockedCountInTier(game.tier, unlockedGames)
+          getPaidUnlockedCountInTier(game.tier, owned, starter)
         );
         if (action.expectedCost !== undefined && action.expectedCost !== cost) {
           return priceChanged(cost);
@@ -683,7 +744,8 @@ export async function POST(request: Request) {
           user.id,
           cost,
           unlockedTiers,
-          sanitizeUnlockedGameIds([...unlockedGames, game.id])
+          sanitizeUnlockedGameIds([...unlockedGames, game.id]),
+          starter
         );
       }
     }
