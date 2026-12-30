@@ -20,6 +20,8 @@ import {
   trackedWidth,
   withAlpha,
 } from '@/games/shared/hud/canvasUi';
+import { cardInk } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { BOTTOM_BAND, bottomBand, isTall, topBand } from '../entities/Card';
 import {
   arrowGlyph,
@@ -88,6 +90,11 @@ export interface Placard {
 }
 
 const LABEL = P.textMuted;
+
+/** The quieter inks on ivory; high contrast writes each one deep. */
+const softInk = () => cardInk(P.inkSoft, P.ink);
+const roseInk = () => cardInk(P.roseDeep, '#6e1f48');
+const goodInk = () => cardInk(P.goodDim, '#0d5138');
 /**
  * The phone's PEEK and HINT, tall in the margins beside the cards: the canvas
  * shows at under half size there, and 44 css px takes about 100 of these.
@@ -181,8 +188,15 @@ export class HudRenderer {
       this.renderBottom(ctx, s);
     }
     if (s.mode === 'timed' && s.seconds < 10 && s.seconds > 0) {
-      const pulse = s.flashes ? 0.5 + 0.5 * Math.sin(s.time * 7) : 0.3;
-      edgeVignette(ctx, this.width, this.height, P.bad, 0.5 + pulse * 0.35);
+      if (s.flashes) {
+        const pulse = 0.5 + 0.5 * Math.sin(s.time * 7);
+        edgeVignette(ctx, this.width, this.height, P.bad, 0.5 + pulse * 0.35);
+      } else {
+        // A steady red frame: no wash over the table.
+        ctx.strokeStyle = P.bad;
+        ctx.lineWidth = 6;
+        ctx.strokeRect(3, 3, this.width - 6, this.height - 6);
+      }
     }
     ctx.restore();
   }
@@ -491,9 +505,10 @@ export class HudRenderer {
       ctx.fillStyle = P.rose;
       const x2 = rx - w2 - 5;
       ctx.fillText('\u00d7', x2, 45);
-      const flicker = s.flashes
-        ? Math.sin(s.time * 13) * 0.6 + Math.sin(s.time * 29) * 0.4
-        : 0;
+      const still = !s.flashes || getPlayerSettings().reducedMotion;
+      const flicker = still
+        ? 0
+        : Math.sin(s.time * 13) * 0.6 + Math.sin(s.time * 29) * 0.4;
       flameMark(
         ctx,
         x2 - 18,
@@ -791,7 +806,7 @@ export class HudRenderer {
     const eh = z.eyebrow + 3;
     ctx.fillStyle = P.ivory;
     ctx.fillRect(this.width / 2 - ew / 2 - 10, ruleY - eh / 2, ew + 20, eh);
-    ctx.fillStyle = rule;
+    ctx.fillStyle = p.problem ? cardInk(P.bad, '#8f0f2b') : roseInk();
     ctx.textAlign = 'left';
     tracked(
       ctx,
@@ -812,14 +827,14 @@ export class HudRenderer {
 
     let ly = y + z.first;
     ctx.font = sansFont(z.line, 600);
-    ctx.fillStyle = P.inkSoft;
+    ctx.fillStyle = softInk();
     for (const l of p.lines) {
       ctx.fillText(l, this.width / 2, ly);
       ly += z.step;
     }
     if (p.bonus) {
       ctx.font = monoFont(z.line, 700);
-      ctx.fillStyle = P.goodDim;
+      ctx.fillStyle = goodInk();
       ctx.fillText(p.bonus, this.width / 2, ly + (this.compact ? 4 : 3));
     }
     if (p.tag) {
@@ -936,7 +951,7 @@ export class HudRenderer {
     ctx.fillStyle = P.ink;
     ctx.font = displayFont(26);
     ctx.fillText('MEMORY MATCH', cx, y + 70);
-    ctx.fillStyle = P.inkSoft;
+    ctx.fillStyle = softInk();
     ctx.font = sansFont(12, 500);
     ctx.fillText(
       'Five tables, each one bigger. Every pair starts face down.',
@@ -969,7 +984,7 @@ export class HudRenderer {
     // How to deal.
     const ly = y + h - 58;
     ctx.font = sansFont(11, 600);
-    ctx.fillStyle = P.inkSoft;
+    ctx.fillStyle = softInk();
     if (touch) {
       ctx.textAlign = 'center';
       ctx.fillText('Tap a mode to deal.', cx, ly);
@@ -985,15 +1000,15 @@ export class HudRenderer {
       sx += pw + 8;
       for (const d of [-1, 1] as const) {
         keycap(ctx, sx, ly - 12, 17, 16, withAlpha(P.ink, 0.45));
-        arrowGlyph(ctx, sx + 8.5, ly - 4.5, d, P.inkSoft);
+        arrowGlyph(ctx, sx + 8.5, ly - 4.5, d, softInk());
         sx += 21;
       }
       sx += 6;
-      ctx.fillStyle = P.inkSoft;
+      ctx.fillStyle = softInk();
       ctx.fillText(after, sx, ly);
     }
     ctx.font = sansFont(11, 500);
-    ctx.fillStyle = withAlpha(P.ink, 0.55);
+    ctx.fillStyle = cardInk(withAlpha(P.ink, 0.55), P.ink);
     ctx.textAlign = 'center';
     ctx.fillText(
       touch
@@ -1030,7 +1045,7 @@ export class HudRenderer {
     ctx.fillStyle = P.ink;
     ctx.font = displayFont(50);
     ctx.fillText('MEMORY MATCH', cx, y + 76);
-    ctx.fillStyle = P.inkSoft;
+    ctx.fillStyle = softInk();
     ctx.font = sansFont(30, 500);
     ctx.fillText('Five tables, each one bigger.', cx, y + 124);
 
@@ -1052,7 +1067,7 @@ export class HudRenderer {
       cx,
       foot + 66
     );
-    ctx.fillStyle = P.inkSoft;
+    ctx.fillStyle = softInk();
     ctx.font = sansFont(30, 500);
     ctx.fillText(
       touch ? 'Tap cards to find the pairs.' : 'Find every pair of cards.',
@@ -1082,7 +1097,7 @@ export class HudRenderer {
     ctx.fillStyle = on ? P.text : P.ink;
     ctx.font = displayFont(z.name);
     ctx.fillText(mode === 'classic' ? 'CLASSIC' : 'TIMED', mx, r.y + z.rows[0]);
-    ctx.fillStyle = on ? P.textMuted : P.inkSoft;
+    ctx.fillStyle = on ? P.textMuted : softInk();
     ctx.font = sansFont(z.line, 600);
     ctx.fillText(
       mode === 'classic' ? 'No clock.' : 'A clock on every table.',
@@ -1094,7 +1109,7 @@ export class HudRenderer {
       mx,
       r.y + z.rows[2]
     );
-    ctx.fillStyle = on ? P.rose : P.roseDeep;
+    ctx.fillStyle = on ? P.rose : roseInk();
     ctx.font = monoFont(z.best, 700);
     ctx.fillText(best, mx, r.y + z.rows[3]);
     ctx.restore();
@@ -1114,7 +1129,7 @@ export class HudRenderer {
     ctx.fillStyle = P.ink;
     ctx.font = displayFont(40);
     ctx.fillText('MEMORY MATCH', cx, y + 62);
-    ctx.fillStyle = P.inkSoft;
+    ctx.fillStyle = softInk();
     ctx.font = sansFont(22, 500);
     ctx.fillText('Five tables, each one bigger.', cx, y + 98);
 
@@ -1135,7 +1150,7 @@ export class HudRenderer {
       cx,
       y + 356
     );
-    ctx.fillStyle = P.inkSoft;
+    ctx.fillStyle = softInk();
     ctx.font = sansFont(22, 500);
     ctx.fillText(
       touch ? 'Tap cards to find the pairs.' : 'Find every pair of cards.',
@@ -1172,7 +1187,7 @@ export class HudRenderer {
       ctx.stroke();
     }
     const ink = selected ? P.text : P.ink;
-    const soft = selected ? P.textMuted : P.inkSoft;
+    const soft = selected ? P.textMuted : softInk();
     if (mode === 'classic')
       cardPairMark(ctx, r.x + 22, r.y + 24, 20, selected ? P.rose : P.roseDeep);
     else
@@ -1193,7 +1208,7 @@ export class HudRenderer {
     ctx.fillText(lines[0], r.x + 16, r.y + 56);
     ctx.fillText(lines[1], r.x + 16, r.y + 72);
     ctx.font = monoFont(10, 600);
-    ctx.fillStyle = selected ? P.rose : P.roseDeep;
+    ctx.fillStyle = selected ? P.rose : roseInk();
     ctx.fillText(best, r.x + 16, r.y + 90);
     ctx.restore();
   }

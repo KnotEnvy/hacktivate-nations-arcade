@@ -6,7 +6,9 @@
 // with a red edge on a miss, fanned away on a table clear. Every number it
 // reads is advanced by the game's update; this only draws.
 
+import { markBox } from '@/games/shared/fx/comfort';
 import { ease, roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { Card, GridLayout } from '../entities/Card';
 import { CardArt, cardRadius } from './CardArt';
 import { checkBadge } from './glyphs';
@@ -83,7 +85,11 @@ export class CardRenderer {
     let y = c.y;
     let rot = 0;
     let alpha = 1;
-    if (c.deal < 1) {
+    const { reducedMotion: calm, flashes } = getPlayerSettings();
+    if (c.deal < 1 && calm) {
+      // Reduce motion: a card is dealt by fading in where it lies.
+      alpha = ease.outCubic(c.deal);
+    } else if (c.deal < 1) {
       const k = ease.outCubic(c.deal);
       const s = v.layout ? this.stackPos(v.layout) : { x: c.x, y: c.y };
       x = s.x + (c.x - s.x) * k;
@@ -92,9 +98,11 @@ export class CardRenderer {
     }
     if (c.leave > 0) {
       const k = ease.inOutSine(c.leave);
-      x += k * 160;
-      y -= k * 24;
-      rot += k * 0.4;
+      if (!calm) {
+        x += k * 160;
+        y -= k * 24;
+        rot += k * 0.4;
+      }
       alpha = 1 - k;
     }
     if (alpha <= 0) return;
@@ -103,9 +111,11 @@ export class CardRenderer {
     }
 
     const edge = Math.sin(c.shown * Math.PI);
-    const lift = c.hover * 2 + edge * 2;
+    const lift = calm ? 0 : c.hover * 2 + edge * 2;
     const pop =
-      c.pop > 0 ? 1 + 0.08 * Math.sin((1 - c.pop / POP_TIME) * Math.PI) : 1;
+      c.pop > 0 && !calm
+        ? 1 + 0.08 * Math.sin((1 - c.pop / POP_TIME) * Math.PI)
+        : 1;
     const squash = Math.max(0.02, Math.abs(Math.cos(c.shown * Math.PI)));
     const hw = c.w / 2;
     const hh = c.h / 2;
@@ -129,7 +139,7 @@ export class CardRenderer {
     ctx.fill();
 
     ctx.translate(0, -lift);
-    ctx.scale(squash * pop, pop * (1 + 0.03 * edge));
+    ctx.scale(squash * pop, pop * (calm ? 1 : 1 + 0.03 * edge));
     const faceSide = c.shown >= 0.5;
     if (faceSide) {
       this.art.drawFace(ctx, c.value, -hw, -hh, c.w, c.h);
@@ -144,7 +154,7 @@ export class CardRenderer {
     }
 
     // Highlight sweep across the card as it passes edge-on.
-    if (edge > 0.15) {
+    if (edge > 0.15 && flashes && !calm) {
       const u = clamp01((c.shown - 0.2) / 0.6);
       const g = ctx.createLinearGradient(-hw, -hh, hw, hh);
       const a = Math.max(0, u - 0.25);
@@ -171,7 +181,32 @@ export class CardRenderer {
       roundRectPath(ctx, -hw + 1, -hh + 1, c.w - 2, c.h - 2, r);
       ctx.stroke();
     }
+    this.outline(ctx, c, faceSide, r);
     ctx.restore();
+  }
+
+  /**
+   * High contrast: a pale edge round every back, a ring round the card you
+   * have turned, brackets round a pair that did not match.
+   */
+  private outline(
+    ctx: CanvasRenderingContext2D,
+    c: Card,
+    faceSide: boolean,
+    r: number
+  ): void {
+    if (!getPlayerSettings().highContrast) return;
+    const x = -c.w / 2;
+    const y = -c.h / 2;
+    if (!faceSide) {
+      ctx.strokeStyle = P.ivory;
+      ctx.lineWidth = 2;
+      roundRectPath(ctx, x + 1, y + 1, c.w - 2, c.h - 2, r);
+      ctx.stroke();
+      return;
+    }
+    if (c.matched) return;
+    markBox(ctx, c.miss > 0 ? 'danger' : 'player', x, y, c.w, c.h, 2, 3);
   }
 
   /** Emerald pulse once, then settle: a plum wash and a check badge. */
@@ -211,8 +246,9 @@ export class CardRenderer {
     const h = c.h + pad * 2;
     const len = Math.min(14, w * 0.25);
     ctx.save();
-    ctx.strokeStyle = P.rose;
-    ctx.lineWidth = 2;
+    const sharp = getPlayerSettings().highContrast;
+    ctx.strokeStyle = sharp ? '#000000' : P.rose;
+    ctx.lineWidth = sharp ? 8 : 2;
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (const [cx, cy, sx, sy] of [
@@ -226,6 +262,11 @@ export class CardRenderer {
       ctx.lineTo(cx + sx * len, cy);
     }
     ctx.stroke();
+    if (sharp) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
