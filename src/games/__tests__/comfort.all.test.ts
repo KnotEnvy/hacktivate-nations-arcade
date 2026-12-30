@@ -1,5 +1,5 @@
 /**
- * The pause card's comfort settings, checked in the fifteen games that were
+ * The pause card's comfort settings, checked in every game that has been
  * fixed for them. Each game is driven to a moment with something to react to
  * (a hit, a flash, decoration in motion), the frame's draw calls are recorded,
  * and every setting has to change them. A setting a game ignores fails here.
@@ -396,6 +396,45 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     });
     g.fx.shake.add(0.8);
     gc.step(5);
+  },
+  tapdodge(gc) {
+    const g = gc.game;
+    gc.step(10);
+    g.startPlay(true);
+    gc.step(90);
+    g.player.invuln = 0;
+    g.takeHit();
+    gc.step(12);
+  },
+  'color-drop'(gc) {
+    const g = gc.game;
+    gc.step(10);
+    gc.press('Enter');
+    gc.step(120);
+    g.fx.blast({ r: 3, c: 3 }, 0, true);
+    g.fx.beam({ r: 2, c: 2 }, false, 1);
+    g.fx.splat(300, 300, 2);
+    g.fx.shake.add(0.8);
+    gc.step(3);
+  },
+  bubble(gc) {
+    const g = gc.game;
+    gc.step(60);
+    g.special('bomb', 400, 200);
+    g.flash = 1;
+    gc.step(3);
+  },
+  'tower-builder'(gc) {
+    const g = gc.game;
+    gc.step(30);
+    for (let i = 0; i < 3; i++) {
+      gc.press('Space');
+      gc.step(80);
+    }
+    g.flash = 1;
+    g.shake.add(0.8);
+    g.fx.confetti(400, 120, 120, 30);
+    gc.step(3);
   },
 };
 
