@@ -284,10 +284,17 @@ describe('the upright field', () => {
         const mine = squares(g.board).find(s => s.cell.mine)!;
         press({ h, g, tap } as Rig, mine.row, mine.col);
         step(h, 200);
-        draw(); // the tag on the finished field
+        draw();
         expect(sizes.length).toBeGreaterThan(20);
         // The ready card's little "2" tile is drawn 2.6 times its size.
         expect(sizes.filter(s => s < TEXT && s !== 12)).toEqual([]);
+        // The results shrink the finished picture: the controls go, and
+        // what is left is lettered at 42 or more.
+        expect(h.game.isGameOver?.()).toBe(true);
+        sizes.length = 0;
+        draw();
+        expect(sizes.length).toBeGreaterThan(2);
+        expect(sizes.filter(s => s < 42)).toEqual([]);
         jest.restoreAllMocks();
       }
     }
@@ -311,10 +318,10 @@ describe('looking round a field too big for the screen', () => {
     // Held well past a long press at the end of the drag.
     drag(
       { x: window.x + 600, y: window.y + 500 },
-      { x: window.x + 200, y: window.y + 300 },
+      { x: window.x + 400, y: window.y + 300 },
       60
     );
-    expect(g.layout.board.x).toBeCloseTo(board.x - 400, 0);
+    expect(g.layout.board.x).toBeCloseTo(board.x - 200, 0);
     expect(g.layout.board.y).toBeCloseTo(board.y - 200, 0);
     expect(counts(g.board)).toEqual(before);
     step(h, 2);

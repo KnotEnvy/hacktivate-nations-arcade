@@ -59,10 +59,12 @@ interface ReadoutType {
   labelDrop: number;
   digitDrop: number;
 }
-const READOUT: Record<'desk' | 'compact' | 'tall', ReadoutType> = {
+const READOUT: Record<'desk' | 'compact' | 'tall' | 'over', ReadoutType> = {
   desk: { label: 9, digits: 20, labelDrop: 3.5, digitDrop: 7 },
   compact: { label: 20, digits: 30, labelDrop: 7, digitDrop: 10.5 },
   tall: { label: 28, digits: 56, labelDrop: 10, digitDrop: 20 },
+  // The shrunk picture behind the results.
+  over: { label: 42, digits: 48, labelDrop: 15, digitDrop: 17 },
 };
 
 export interface HudView {
@@ -116,7 +118,8 @@ export class HudRenderer {
   /** The readout strip. Drawn inside the instrument's shake. */
   renderHeader(ctx: CanvasRenderingContext2D, v: HudView): void {
     const L = v.layout;
-    const type = READOUT[L.tall ? 'tall' : L.compact ? 'compact' : 'desk'];
+    const size = L.tall ? 'tall' : L.compact ? 'compact' : 'desk';
+    const type = READOUT[L.done ? 'over' : size];
     ctx.save();
     ctx.textBaseline = 'alphabetic';
     this.readout(
@@ -922,16 +925,17 @@ export class HudRenderer {
     ctx.save();
     ctx.globalAlpha = k;
     ctx.textBaseline = 'alphabetic';
-    const titleSize = L.tall ? 68 : L.compact ? 46 : 30;
-    const subSize = L.tall ? 34 : L.compact ? 24 : 13;
+    // Upright, the finished picture is shown shrunk: nothing under 42.
+    const titleSize = L.tall ? 80 : L.compact ? 46 : 30;
+    const subSize = L.tall ? 42 : L.compact ? 24 : 13;
     ctx.font = displayFont(titleSize, 800);
     const tw = ctx.measureText(b.title).width;
     ctx.font = monoFont(subSize, 600);
     let sw = 0;
     for (const seg of b.sub) sw += ctx.measureText(seg.text).width;
-    const min = L.tall ? 540 : L.compact ? 380 : 250;
+    const min = L.tall ? 600 : L.compact ? 380 : 250;
     const w = Math.max(min, Math.max(tw, sw) + 120);
-    const h = L.tall ? 196 : L.compact ? 136 : 90;
+    const h = L.tall ? 224 : L.compact ? 136 : 90;
     const cx = L.window.x + L.window.w / 2;
     const cy = L.window.y + L.window.h / 2 + drop;
     const x = cx - w / 2;
@@ -989,7 +993,7 @@ export class HudRenderer {
     ctx.textAlign = 'center';
     ctx.font = displayFont(titleSize, 800);
     ctx.fillStyle = clear ? '#1d1a16' : UI.bad;
-    ctx.fillText(b.title, tx, y + (L.tall ? 96 : L.compact ? 66 : 44));
+    ctx.fillText(b.title, tx, y + (L.tall ? 112 : L.compact ? 66 : 44));
 
     ctx.font = monoFont(subSize, 600);
     let total = 0;
@@ -998,7 +1002,7 @@ export class HudRenderer {
     ctx.textAlign = 'left';
     for (const seg of b.sub) {
       ctx.fillStyle = seg.color ?? (clear ? '#4a453d' : UI.inkMuted);
-      ctx.fillText(seg.text, sx, y + (L.tall ? 156 : L.compact ? 106 : 70));
+      ctx.fillText(seg.text, sx, y + (L.tall ? 180 : L.compact ? 106 : 70));
       sx += ctx.measureText(seg.text).width;
     }
     ctx.restore();

@@ -65,6 +65,8 @@ export interface FieldLayout {
   compact: boolean;
   /** The upright-phone stack. */
   tall: boolean;
+  /** Upright, the run over: the field alone, without the dead controls. */
+  done: boolean;
   /** The field is wider or taller than the window and can be dragged. */
   scroll: boolean;
   /** The part of the canvas the tiles show through: `board` unless scrolling. */
@@ -144,7 +146,7 @@ function tallLayout(
   width: number,
   height: number,
   view: ViewAt | undefined,
-  fit: boolean
+  done: boolean
 ): FieldLayout {
   const { gap, margin } = TALL;
   const headerH = TALL.header;
@@ -152,11 +154,11 @@ function tallLayout(
   const rowH = TALL.row + Math.min(32, Math.floor(spare * 0.1));
   const inner = width - SIDE_GUTTER * 2;
   const fitW = Math.floor((inner - margin * 2) / cols);
-  const scroll = !fit && fitW < TALL_CELL;
+  const scroll = fitW < TALL_CELL;
   const keysH =
     (scroll ? TALL.mapKeys : TALL.keys) +
     Math.min(50, Math.floor(spare * 0.15));
-  const footerH = rowH + keysH + gap * 3;
+  const footerH = done ? gap : rowH + keysH + gap * 3;
   const footer: Rect = { x: 0, y: height - footerH, w: width, h: footerH };
 
   const room = footer.y - gap - headerH - margin * 2;
@@ -169,11 +171,11 @@ function tallLayout(
   const winH = Math.min(boardH, room);
   const housingH = headerH + winH + margin * 2;
   const slack = footer.y - housingH;
-  const noted = slack >= TALL.note + gap * 2;
-  // Sat toward the thumb rather than in the middle of what is left.
+  const noted = !done && slack >= TALL.note + gap * 2;
+  // In play, sat toward the thumb rather than in the middle of what is left.
   const top = Math.max(
     gap,
-    Math.floor((slack - (noted ? TALL.note : 0)) * 0.6)
+    Math.floor((slack - (noted ? TALL.note : 0)) * (done ? 0.5 : 0.6))
   );
 
   const window: Rect = {
@@ -248,6 +250,7 @@ function tallLayout(
   return {
     compact: true,
     tall: true,
+    done,
     scroll,
     window,
     map,
@@ -316,11 +319,11 @@ export function computeLayout(
   height = CANVAS_H,
   compact = false,
   view?: ViewAt,
-  /** Upright only: the whole field at once, for the finished board. */
-  fit = false
+  /** Upright only: the run is over, so the controls go. */
+  done = false
 ): FieldLayout {
   if (isTall(height)) {
-    return tallLayout(cols, rows, width, height, view, fit);
+    return tallLayout(cols, rows, width, height, view, done);
   }
   const footerH = compact ? COMPACT.footer : FOOTER_H;
   const headerH = compact ? COMPACT.header : HEADER_H;
@@ -404,6 +407,7 @@ export function computeLayout(
   return {
     compact,
     tall: false,
+    done: false,
     scroll: false,
     window: board,
     map: null,

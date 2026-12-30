@@ -269,7 +269,7 @@ export class MinesweeperGame extends BaseGame {
   private fieldLayout(
     width = this.canvas.width,
     height = this.canvas.height,
-    fit = false
+    done = false
   ): FieldLayout {
     return computeLayout(
       this.board.cols,
@@ -278,7 +278,7 @@ export class MinesweeperGame extends BaseGame {
       height,
       this.compact,
       this.view,
-      fit
+      done
     );
   }
 
@@ -1085,8 +1085,9 @@ export class MinesweeperGame extends BaseGame {
 
   /** The board as the run ended, dimmed under the shell's summary. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
-    // A field that scrolled shows the whole of itself at the end.
-    const layout = this.layout.scroll
+    // Upright, the shell shrinks this picture, so the dead controls go and
+    // the field and its tag get the room.
+    const layout = this.layout.tall
       ? this.fieldLayout(this.canvas.width, this.canvas.height, true)
       : this.layout;
     this.boardRenderer.renderDesk(ctx);
@@ -1115,7 +1116,7 @@ export class MinesweeperGame extends BaseGame {
       hint: '',
     };
     this.hud.renderHeader(ctx, v);
-    this.hud.renderFooter(ctx, v);
+    if (!layout.done) this.hud.renderFooter(ctx, v);
     this.hud.renderTag(ctx, v);
   }
 
