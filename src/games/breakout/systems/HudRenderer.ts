@@ -305,7 +305,8 @@ export class HudRenderer {
 
     ctx.font = displayFont(28);
     ctx.textAlign = 'center';
-    ctx.fillStyle = s.streak > 0 ? STREAK_COLORS[s.streakMult - 1] : UI.inkFaint;
+    ctx.fillStyle =
+      s.streak > 0 ? STREAK_COLORS[s.streakMult - 1] : UI.inkFaint;
     ctx.fillText(`x${s.streakMult}`, C.streak.x + C.streak.w / 2, 37);
   }
 
@@ -630,21 +631,22 @@ export class HudRenderer {
   banner(
     ctx: CanvasRenderingContext2D,
     b: BannerState,
-    compact = false
+    compact = false,
+    tall = false
   ): void {
     const inT = Math.min(1, b.t / 0.24);
     const outT = Math.max(0, (b.t - (b.dur - 0.22)) / 0.22);
     if (outT >= 1) return;
     ctx.save();
     ctx.textBaseline = 'alphabetic';
-    const titleSize = compact ? 42 : 26;
-    const subSize = compact ? 21 : 11;
+    const titleSize = tall ? 56 : compact ? 42 : 26;
+    const subSize = tall ? 30 : compact ? 21 : 11;
     ctx.font = displayFont(titleSize);
     const tw = ctx.measureText(b.title).width;
     ctx.font = monoFont(subSize, 700);
     const sw = ctx.measureText(b.sub).width;
     const w = Math.max(compact ? 480 : 360, Math.max(tw, sw) + 96);
-    const h = compact ? 104 : 64;
+    const h = tall ? 132 : compact ? 104 : 64;
     const x0 = VIEW_W / 2 - w / 2;
     const y = compact ? 300 : 318;
     const x =
@@ -681,10 +683,10 @@ export class HudRenderer {
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.ink;
     ctx.font = displayFont(titleSize);
-    ctx.fillText(b.title, x + 36, y + (compact ? 52 : 35));
+    ctx.fillText(b.title, x + 36, y + (tall ? 68 : compact ? 52 : 35));
     ctx.font = monoFont(subSize, 700);
     ctx.fillStyle = UI.inkMuted;
-    ctx.fillText(b.sub, x + 38, y + (compact ? 86 : 53));
+    ctx.fillText(b.sub, x + 38, y + (tall ? 112 : compact ? 86 : 53));
     ctx.restore();
   }
 
