@@ -397,6 +397,19 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     g.fx.shake.add(0.8);
     gc.step(5);
   },
+  'puzzle-quest'(gc) {
+    const g = gc.game;
+    gc.step(40); // past the held-key guard on the first page
+    g.actions.newCampaign();
+    g.actions.begin();
+    gc.step(40);
+    g.actions.enter(g.data.run.map[0].id);
+    gc.step(60);
+    const gem = { ...g.battle.board.gemAt(9), special: 'row' };
+    g.battle.board.transform([{ index: 9, gem }]); // new glass lights up
+    g.shake.add(0.8);
+    gc.step(3);
+  },
 };
 
 const mulberry32 = (seed: number) => () => {

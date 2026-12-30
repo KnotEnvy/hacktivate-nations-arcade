@@ -1,6 +1,7 @@
 // What every page of the book shares: the leaded surround, the vellum leaf,
 // buttons and the game's actions.
 
+import { dimScenery } from '@/games/shared/fx/comfort';
 import type { ClassId, Difficulty } from '../../content/types';
 import type { Run, ShrineChoice } from '../../logic/campaign';
 import { CACHE_SCALE, makeLayer, stamp, type Layer } from '../../render/cache';
@@ -94,6 +95,7 @@ export function surround(c: Ctx, height = 600): void {
     p.fillRect(0, 0, 800, height);
   });
   stamp(c, surroundLayer, 0, 0);
+  dimScenery(c, 0, 0, 800, height, 0.65);
 }
 
 const leaves = new Map<string, Layer>();

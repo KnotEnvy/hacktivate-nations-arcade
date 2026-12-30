@@ -2,6 +2,7 @@
 // and the ribbon above. Nothing here that must be read is under 20 px: an
 // upright phone shows this picture at half size.
 
+import { blink, markBox } from '@/games/shared/fx/comfort';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { CLASSES } from '../content/classes';
@@ -77,7 +78,8 @@ export function healthBar(c: Ctx, x: number, y: number, w: number, shown: Shown,
   c.fillStyle = 'rgba(255,255,255,0.18)';
   c.fillRect(x, y + 2, w * frac, 4);
   if (low && !getPlayerSettings().reducedMotion) {
-    c.fillStyle = `rgba(255,210,120,${0.18 + Math.sin(time * 6) * 0.14})`;
+    // Flashes off: the warning light holds instead of pulsing.
+    c.fillStyle = `rgba(255,210,120,${blink(0.18 + Math.sin(time * 6) * 0.14, 0.18)})`;
     c.fillRect(x, y, w * frac, h);
   }
   icon(c, 'heart', x + 14, y + h / 2, 17, BONE);
@@ -146,7 +148,8 @@ export function relicMedal(c: Ctx, id: string, x: number, y: number, r: number):
 
 function manaCell(c: Ctx, color: Color, value: number, x: number, y: number, mine: boolean, capFraction: number): void {
   c.save();
-  c.globalAlpha = mine ? 1 : 0.62;
+  // High contrast keeps every count solid; the fill and rim say which are yours.
+  c.globalAlpha = mine || getPlayerSettings().highContrast ? 1 : 0.62;
   c.fillStyle = mine ? '#fff7e2' : 'rgba(120,90,50,0.14)';
   roundRectPath(c, x, y, 80, 40, 8);
   c.fill();
@@ -293,6 +296,7 @@ function intent(c: Ctx, p: EnemyPanel): void {
     c.strokeStyle = charging || ready ? VERMILION : 'rgba(90,60,30,0.4)';
     c.lineWidth = charging ? 3 : 1.2;
     c.stroke();
+    if (charging) markBox(c, 'danger', x - 4, at, 160, height, 1);
     text(c, spell.name, x, at + 23, { weight: 800, maxWidth: 152 });
     words.forEach((line, i) => text(c, line, x, at + 48 + i * 24, { weight: 500 }));
     const below = at + 32 + words.length * 24;

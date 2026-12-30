@@ -1,6 +1,7 @@
 // The duel on screen. The rules settle each action at once; this replays the
 // events at a readable pace while the player may already be lining up the next.
 
+import { blink } from '@/games/shared/fx/comfort';
 import type { HitStop, Shake } from '@/games/shared/fx/juice';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import type { PressTracker } from '@/games/shared/input/PressTracker';
@@ -759,7 +760,7 @@ export class BattleScene {
 
   private overlays(c: Ctx): void {
     const calm = getPlayerSettings().reducedMotion;
-    const pulse = calm ? 0.5 : (Math.sin(this.time * 7) + 1) / 2;
+    const pulse = calm ? 0.5 : blink((Math.sin(this.time * 7) + 1) / 2, 0.5);
     if (this.aiming) {
       const at = this.usingKeys ? this.cursor : (this.hover ?? this.cursor);
       for (const i of this.targetCells(this.aiming, at)) {
@@ -818,8 +819,8 @@ export class BattleScene {
   }
 
   private pose(p: { hurt: number; attack: number }, toward: number, breathe: number): { mood: Mood; dx: number; scaleY: number } {
-    const calm = getPlayerSettings().reducedMotion;
-    const shake = calm || p.hurt <= 0 ? 0 : Math.sin(p.hurt * 70) * 7 * Math.min(1, p.hurt * 2);
+    const { reducedMotion: calm, screenShake } = getPlayerSettings();
+    const shake = calm || p.hurt <= 0 ? 0 : Math.sin(p.hurt * 70) * 7 * Math.min(1, p.hurt * 2) * screenShake;
     const lunge = calm || p.attack <= 0 ? 0 : Math.sin((Math.min(1, p.attack / 0.45)) * Math.PI) * 16 * toward;
     return {
       mood: p.hurt > 0 ? 'hurt' : p.attack > 0 ? 'attack' : 'calm',
