@@ -591,9 +591,7 @@ export class TowerBuilderGame extends BaseGame {
     const since = this.clock - this.heldAt;
     const calm = getPlayerSettings().reducedMotion;
     const flip =
-      !calm && since < 0.18
-        ? Math.abs(Math.cos((since / 0.18) * Math.PI))
-        : 1;
+      !calm && since < 0.18 ? Math.abs(Math.cos((since / 0.18) * Math.PI)) : 1;
     drawHoist(ctx, run.trolleyX, this.lag, C.HANG_Y, hanging, w);
     if (hanging) {
       // Plumb line down to the top floor, to judge the drop.

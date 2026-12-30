@@ -301,9 +301,7 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   caption(ctx, 'MOVES', x + 16, 344, low ? red() : faint());
   if (low && m.moves > 0) caption(ctx, 'LAST FEW', x + 104, 344, red());
   ctx.textAlign = 'center';
-  const beat = low
-    ? 1 + 0.06 * Math.max(0, Math.sin(idleTime(m.time) * 7))
-    : 1;
+  const beat = low ? 1 + 0.06 * Math.max(0, Math.sin(idleTime(m.time) * 7)) : 1;
   ctx.font = displayFont(Math.round(58 * beat), 800);
   ctx.fillStyle = low ? red() : INK;
   ctx.fillText(String(m.moves), x + w / 2, 404);
@@ -355,9 +353,7 @@ export function drawTallHud(ctx: Ctx, m: HudModel, tall: Tall): void {
   ctx.fillText(String(m.level), mid(level), figure, level.w - 24);
 
   label('MOVES', mid(moves), moves.y + 46, low ? red() : faint());
-  const beat = low
-    ? 1 + 0.06 * Math.max(0, Math.sin(idleTime(m.time) * 7))
-    : 1;
+  const beat = low ? 1 + 0.06 * Math.max(0, Math.sin(idleTime(m.time) * 7)) : 1;
   ctx.font = displayFont(Math.round(84 * beat), 800);
   ctx.fillStyle = low ? red() : INK;
   ctx.fillText(String(m.moves), mid(moves), figure, moves.w - 24);
