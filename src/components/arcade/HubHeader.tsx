@@ -17,7 +17,7 @@ export type ArcadeTab =
 
 export const ARCADE_TABS: Array<{ id: ArcadeTab; label: string; icon: IconName }> = [
   { id: 'games', label: 'Games', icon: 'games' },
-  { id: 'leaderboards', label: 'Leaderboards', icon: 'trophy' },
+  { id: 'leaderboards', label: 'Scores', icon: 'trophy' },
   { id: 'challenges', label: 'Challenges', icon: 'target' },
   { id: 'achievements', label: 'Achievements', icon: 'medal' },
   { id: 'profile', label: 'Profile', icon: 'user' },
@@ -32,6 +32,8 @@ interface HubHeaderProps {
   onBackToHub: () => void;
   signedIn: boolean;
   authDisabled: boolean;
+  /** The page below has its own sign-in button. */
+  hideSignIn?: boolean;
   playerName: string;
   onOpenAuth: () => void;
   onSignOut: () => void;
@@ -89,6 +91,7 @@ export function HubHeader({
   onBackToHub,
   signedIn,
   authDisabled,
+  hideSignIn,
   playerName,
   onOpenAuth,
   onSignOut,
@@ -145,7 +148,7 @@ export function HubHeader({
           {walletSlot}
           {playerSlot}
 
-          {!signedIn && !authDisabled && (
+          {!signedIn && !authDisabled && !hideSignIn && (
             <Button size="sm" onClick={onOpenAuth}>
               Sign in
             </Button>

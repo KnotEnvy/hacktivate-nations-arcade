@@ -37,6 +37,8 @@ interface Stamp {
 const CONFETTI_TONES = ['#f0b429', '#e2534a', '#2f8f8a', '#fff4dd', '#c86f8c'];
 
 export class Effects {
+  /** Lettering is larger on the upright cabinet, which shows it smaller. */
+  textScale = 1;
   private readonly pool = new ParticlePool(260);
   private popups: Popup[] = [];
   private rings: Ring[] = [];
@@ -186,7 +188,8 @@ export class Effects {
     ctx.globalAlpha = 1;
     for (const p of this.popups) {
       ctx.globalAlpha = Math.min(1, p.life * 2.5);
-      cutText(ctx, p.text, p.x, base - p.h, p.size, p.color);
+      const x = Math.max(100, Math.min(C.WIDTH - 100, p.x));
+      cutText(ctx, p.text, x, base - p.h, p.size * this.textScale, p.color);
     }
     ctx.globalAlpha = 1;
   }
@@ -200,7 +203,10 @@ export class Effects {
       ctx.translate(C.CENTER, s.y);
       ctx.scale(pop, pop);
       cutText(ctx, s.title, 0, 0, 40, s.color);
-      if (s.sub) cutText(ctx, s.sub, 0, 30, 22, CREAM);
+      if (s.sub) {
+        const size = 22 * this.textScale;
+        cutText(ctx, s.sub, 0, 30 * this.textScale, size, CREAM);
+      }
       ctx.restore();
     }
   }

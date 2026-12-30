@@ -25,6 +25,8 @@ import { DodgeKind, Player } from './entities/Player';
 import { POWERUP_CONFIG, PowerUp, PowerUpType } from './entities/PowerUp';
 import { Backdrop, rgba } from './systems/Backdrop';
 import { ComboSystem } from './systems/ComboSystem';
+import { renderCompactPopups, renderTallBands } from './systems/CompactHud';
+import { renderTallRecap } from './systems/CompactRecap';
 import { Controls, Intents } from './systems/Controls';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 import { Lesson } from './systems/Lesson';
@@ -55,9 +57,23 @@ import {
   Progression,
   RUSH_LENGTH,
 } from './systems/Progression';
-import { RecapRenderer, RunStats, gradeRun } from './systems/RecapRenderer';
+import {
+  RecapRenderer,
+  RunStats,
+  gradeRun,
+  tipFor,
+} from './systems/RecapRenderer';
 import { ScreenShake } from './systems/ScreenShake';
 import { SFX, SfxName } from './systems/sfx';
+import {
+  SCALE,
+  Upright,
+  fade,
+  lift,
+  toRoadX,
+  toScreen,
+  uprightFor,
+} from './systems/upright';
 
 export type Phase = 'ready' | 'play' | 'dying' | 'recap' | 'done';
 
@@ -140,6 +156,8 @@ export class TapDodgeGame extends BaseGame {
   private activePowerUps: ActivePower[] = [];
 
   private controls = new Controls();
+  /** The taller road, while the canvas is taller than 4:3. */
+  private upright: Upright | null = null;
   private progression = new Progression();
   private spawner = new PatternSpawner();
   private backdrop = new Backdrop();
@@ -182,6 +200,21 @@ export class TapDodgeGame extends BaseGame {
     this.endGameSound = null;
     this.best = parseInt(this.bests.read(BEST_KEY) ?? '', 10) || 0;
     this.resetRun();
+    this.fitScreen();
+  }
+
+  protected onResize(): void {
+    this.fitScreen();
+  }
+
+  /** Draw and read the finger for the canvas as it is; no rule changes. */
+  private fitScreen(): void {
+    const height = this.canvas.height;
+    if ((this.upright?.height ?? VIEW_H) === Math.max(height, VIEW_H)) return;
+    const upright = uprightFor(height);
+    this.upright = upright;
+    this.backdrop.upright = upright;
+    this.controls.roadX = upright ? x => toRoadX(upright, x) : x => x;
   }
 
   protected onRestart(): void {
@@ -236,13 +269,13 @@ export class TapDodgeGame extends BaseGame {
     return Math.round(this.runTime * 1000);
   }
 
-
   protected runPhase(): RunPhase {
     if (this.gameState === 'ready') return 'menu';
     return this.gameState === 'play' ? 'play' : 'decided';
   }
 
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     const intents = this.controls.update(this.services.input, dt);
     this.phaseTime += dt;
     switch (this.gameState) {
@@ -675,7 +708,10 @@ export class TapDodgeGame extends BaseGame {
           o.destroyed = true;
           b.y = -100;
           this.addPoints(DRONE_KILL_POINTS);
-          this.particles.sparks(o.x + o.w / 2, o.y + o.h / 2, HAZARD.signal, 8);
+          // Sparks far up the road go where the hazard is drawn.
+          const up = this.upright;
+          const sparkY = o.y + o.h / 2 + (up ? lift(up, o.y + o.h) : 0);
+          this.particles.sparks(o.x + o.w / 2, sparkY, HAZARD.signal, 8);
           this.sound('zap');
           break;
         }
@@ -909,10 +945,37 @@ export class TapDodgeGame extends BaseGame {
     this.renderWorld(ctx);
   }
 
+  /**
+   * Draw something whose front edge is at `front` on the road: where it is on
+   * the 4:3 highway, or its place on the taller one.
+   */
+  private onRoad(
+    ctx: CanvasRenderingContext2D,
+    front: number,
+    y: number,
+    draw: () => void
+  ): void {
+    const up = this.upright;
+    if (!up) {
+      draw();
+      return;
+    }
+    const alpha = fade(y);
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.translate(0, lift(up, front));
+    ctx.globalAlpha = alpha;
+    draw();
+    ctx.restore();
+  }
+
   private renderWorld(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
     const offset = this.shake.getOffset();
     const { screenShake, flashes } = getPlayerSettings();
     const compact = isSmallScreen();
+    const up = this.upright;
+    const height = up?.height ?? VIEW_H;
     this.backdrop.bigType = compact;
     this.backdrop.steady = !flashes;
     ctx.save();
@@ -925,21 +988,40 @@ export class TapDodgeGame extends BaseGame {
         this.fever.info().color,
         0.01 * this.fever.level
       );
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.fillRect(0, 0, VIEW_W, height);
     }
 
-    for (const c of this.coins) c.render(ctx);
-    for (const g of this.gems) g.render(ctx);
-    for (const p of this.powerUps) p.render(ctx);
+    if (up) {
+      ctx.translate(up.dx, up.dy);
+      ctx.scale(SCALE, SCALE);
+    }
+    for (const c of this.coins) {
+      this.onRoad(ctx, c.y + c.hitbox().h / 2, c.y, () => c.render(ctx));
+    }
+    for (const g of this.gems) {
+      this.onRoad(ctx, g.y + g.hitbox().h / 2, g.y, () => g.render(ctx));
+    }
+    for (const p of this.powerUps) {
+      this.onRoad(ctx, p.y + p.hitbox().h / 2, p.y, () => p.render(ctx));
+    }
+    const hazard = (o: Obstacle) => {
+      const box = o.hitbox();
+      this.onRoad(ctx, box.y + box.h, o.y, () =>
+        o.render(ctx, compact, up !== null)
+      );
+    };
     // HIGH beams hang above the road, so they draw over the ship (a duck
     // reads as passing under); everything else sits on the road beneath it.
     for (const o of this.obstacles) {
-      if (o.band !== 'high') o.render(ctx, compact);
+      if (o.band !== 'high') hazard(o);
     }
 
     if (this.bolts.length > 0) {
       ctx.fillStyle = POWERUP_CONFIG.drone.color;
-      for (const b of this.bolts) ctx.fillRect(b.x - 1.5, b.y - 8, 3, 12);
+      for (const b of this.bolts) {
+        const y = b.y + (up ? lift(up, b.y) : 0);
+        ctx.fillRect(b.x - 1.5, y - 8, 3, 12);
+      }
     }
 
     const alive = this.gameState === 'ready' || this.gameState === 'play';
@@ -962,19 +1044,19 @@ export class TapDodgeGame extends BaseGame {
       });
     }
     for (const o of this.obstacles) {
-      if (o.band === 'high') o.render(ctx, compact);
+      if (o.band === 'high') hazard(o);
     }
     this.particles.render(ctx);
     ctx.restore();
 
     const slow = this.hasPower('slow') ? 0.6 : this.slowMo / NEAR_MISS_SLOWMO;
     if (slow > 0)
-      edgeVignette(ctx, VIEW_W, VIEW_H, this.accentHex(), slow * 0.5);
+      edgeVignette(ctx, VIEW_W, height, this.accentHex(), slow * 0.5);
     if (this.hitFlash > 0) {
       edgeVignette(
         ctx,
         VIEW_W,
-        VIEW_H,
+        height,
         UI.bad,
         Math.min(1, this.hitFlash * 1.8) * (flashes ? 1 : 0.35)
       );
@@ -983,20 +1065,49 @@ export class TapDodgeGame extends BaseGame {
       edgeVignette(
         ctx,
         VIEW_W,
-        VIEW_H,
+        height,
         UI.bad,
         0.3 + (flashes ? 0.12 * Math.sin(this.gameTime * 5) : 0)
       );
     }
   }
 
+  private renderBands(ctx: CanvasRenderingContext2D): void {
+    if (this.upright) {
+      renderTallBands(ctx, this.hudState(), this.upright.height);
+    } else this.hud.renderBands(ctx, this.hudState());
+  }
+
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
-    this.hud.renderPopups(ctx, this.popups, isSmallScreen());
-    this.hud.renderBands(ctx, this.hudState());
+    const up = this.upright;
+    if (up) {
+      const placed = this.popups.map(p => ({
+        ...p,
+        ...toScreen(up, p.x, p.y),
+      }));
+      renderCompactPopups(ctx, placed, 30);
+    } else this.hud.renderPopups(ctx, this.popups, isSmallScreen());
+    this.renderBands(ctx);
     if (this.gameState === 'play') {
-      this.lesson.render(ctx, this.player, this.view());
+      if (up) {
+        ctx.save();
+        ctx.translate(up.dx, up.dy);
+        ctx.scale(SCALE, SCALE);
+        this.lesson.render(ctx, this.player, this.view(), [
+          toRoadX(up, 4),
+          toRoadX(up, VIEW_W - 4),
+        ]);
+        ctx.restore();
+      } else this.lesson.render(ctx, this.player, this.view());
     }
     if (this.gameState === 'ready') {
+      ctx.save();
+      if (up) {
+        // The same card, larger, in the open road above the ship.
+        ctx.translate(VIEW_W / 2, up.height * 0.4);
+        ctx.scale(1.2, 1.2);
+        ctx.translate(-VIEW_W / 2, -287);
+      }
       this.hud.renderReady(
         ctx,
         this.accentHex(),
@@ -1004,40 +1115,66 @@ export class TapDodgeGame extends BaseGame {
         Math.min(this.countIn ? 1 : 0.125, this.phaseTime / READY_SECONDS),
         this.view()
       );
+      ctx.restore();
     } else if (this.gameState === 'recap' && this.stats) {
       this.dimPlayfield(ctx, Math.min(0.5, this.phaseTime * 2));
-      this.recap.render(
+      this.renderRecap(
         ctx,
         this.stats,
-        gradeRun(this.stats),
-        this.accentHex(),
         this.phaseTime,
         this.phaseTime / RECAP_SECONDS,
-        this.view()
+        false
       );
     }
+  }
+
+  private renderRecap(
+    ctx: CanvasRenderingContext2D,
+    stats: RunStats,
+    time: number,
+    hold: number,
+    settled: boolean
+  ): void {
+    const grade = gradeRun(stats);
+    const accent = this.accentHex();
+    if (this.upright) {
+      renderTallRecap(
+        ctx,
+        stats,
+        grade,
+        tipFor(stats),
+        accent,
+        settled ? 10 : time,
+        hold,
+        this.view(),
+        settled,
+        this.upright.height
+      );
+      return;
+    }
+    this.recap.render(
+      ctx,
+      stats,
+      grade,
+      accent,
+      time,
+      hold,
+      this.view(),
+      settled
+    );
   }
 
   /** The finished run, still and dimmed, under the shell's summary. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
     this.renderWorld(ctx);
-    this.hud.renderBands(ctx, this.hudState());
+    this.renderBands(ctx);
     if (this.stats) {
       this.dimPlayfield(ctx, 0.5);
-      this.recap.render(
-        ctx,
-        this.stats,
-        gradeRun(this.stats),
-        this.accentHex(),
-        0,
-        1,
-        this.view(),
-        true
-      );
+      this.renderRecap(ctx, this.stats, 0, 1, true);
     }
     // A light wash only: the run shell dims behind its summary too.
     ctx.fillStyle = 'rgba(4, 6, 12, 0.2)';
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(0, 0, VIEW_W, this.upright?.height ?? VIEW_H);
   }
 
   private view() {
@@ -1050,7 +1187,7 @@ export class TapDodgeGame extends BaseGame {
 
   private dimPlayfield(ctx: CanvasRenderingContext2D, alpha: number): void {
     ctx.fillStyle = `rgba(4, 6, 12, ${alpha.toFixed(3)})`;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(0, 0, VIEW_W, this.upright?.height ?? VIEW_H);
   }
 
   private hudState(): HudState {

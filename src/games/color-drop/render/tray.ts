@@ -6,21 +6,27 @@ import { roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
 import { createRng } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { layer } from './art';
-import { CELL, FLAVOURS, TRAY } from './layout';
+import { CELL, FLAVOURS, TALL_RIM, TRAY, type Tall } from './layout';
 
 type Ctx = CanvasRenderingContext2D;
 
 const RIM = 14;
 
-function paintBench(ctx: Ctx): void {
-  const wall = ctx.createLinearGradient(0, 0, 800, 600);
+/** The tiled wall and its lamp, lit from `(lampX, lampY)`. */
+function paintWall(
+  ctx: Ctx,
+  height: number,
+  lampX: number,
+  lampY: number
+): void {
+  const wall = ctx.createLinearGradient(0, 0, 800, height);
   wall.addColorStop(0, '#3a1030');
   wall.addColorStop(0.55, '#250a22');
   wall.addColorStop(1, '#170612');
   ctx.fillStyle = wall;
-  ctx.fillRect(0, 0, 800, 600);
+  ctx.fillRect(0, 0, 800, height);
   // Glazed wall tiles.
-  for (let y = 0; y < 600; y += 40) {
+  for (let y = 0; y < height; y += 40) {
     for (let x = -40; x < 800; x += 80) {
       const off = (y / 40) % 2 ? 40 : 0;
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
@@ -31,20 +37,22 @@ function paintBench(ctx: Ctx): void {
       ctx.fillRect(x + off + 6, y + 5, 68, 8);
     }
   }
-  const lamp = ctx.createRadialGradient(290, 300, 60, 290, 300, 520);
+  const lamp = ctx.createRadialGradient(lampX, lampY, 60, lampX, lampY, 520);
   lamp.addColorStop(0, 'rgba(255, 140, 90, 0.2)');
   lamp.addColorStop(1, 'rgba(255, 140, 90, 0)');
   ctx.fillStyle = lamp;
-  ctx.fillRect(0, 0, 800, 600);
+  ctx.fillRect(0, 0, 800, height);
+}
 
+function paintTray(ctx: Ctx, rim: number): void {
   const { x, y, size } = TRAY;
   ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
   roundRectPath(
     ctx,
-    x - RIM - 4,
-    y - RIM + 6,
-    size + RIM * 2 + 8,
-    size + RIM * 2 + 6,
+    x - rim - 4,
+    y - rim + 6,
+    size + rim * 2 + 8,
+    size + rim * 2 + 6,
     26
   );
   ctx.fill();
@@ -54,7 +62,7 @@ function paintBench(ctx: Ctx): void {
   copper.addColorStop(0.55, '#e98e64');
   copper.addColorStop(1, '#7a2f22');
   ctx.fillStyle = copper;
-  roundRectPath(ctx, x - RIM, y - RIM, size + RIM * 2, size + RIM * 2, 22);
+  roundRectPath(ctx, x - rim, y - rim, size + rim * 2, size + rim * 2, 22);
   ctx.fill();
   ctx.fillStyle = '#2a0c1e';
   roundRectPath(ctx, x - 4, y - 4, size + 8, size + 8, 12);
@@ -85,11 +93,12 @@ function paintBench(ctx: Ctx): void {
     }
   }
   ctx.fillStyle = '#ffd9bd';
+  const out = rim - 6;
   for (const [rx, ry] of [
-    [x - 8, y - 8],
-    [x + size + 8, y - 8],
-    [x - 8, y + size + 8],
-    [x + size + 8, y + size + 8],
+    [x - out, y - out],
+    [x + size + out, y - out],
+    [x - out, y + size + out],
+    [x + size + out, y + size + out],
   ]) {
     ctx.beginPath();
     ctx.arc(rx, ry, 3.4, 0, Math.PI * 2);
@@ -146,6 +155,7 @@ interface Drip {
 
 export class TrayView {
   private bench: HTMLCanvasElement | null = null;
+  private tallBench: { height: number; art: HTMLCanvasElement } | null = null;
   private readonly crusts: (HTMLCanvasElement | null)[] = [null, null];
   private readonly drips: Drip[];
 
@@ -160,9 +170,26 @@ export class TrayView {
     }));
   }
 
-  drawBench(ctx: Ctx): void {
-    this.bench ??= layer(800, 600, paintBench);
-    ctx.drawImage(this.bench, 0, 0, 800, 600);
+  drawBench(ctx: Ctx, tall: Tall | null = null): void {
+    if (!tall) {
+      this.bench ??= layer(800, 600, x => {
+        paintWall(x, 600, 290, 300);
+        paintTray(x, RIM);
+      });
+      ctx.drawImage(this.bench, 0, 0, 800, 600);
+      return;
+    }
+    const { height, scale, dx, dy, tray } = tall;
+    if (this.tallBench?.height !== height) {
+      const art = layer(800, height, x => {
+        paintWall(x, height, 400, tray.y + tray.h / 2);
+        x.translate(dx, dy);
+        x.scale(scale, scale);
+        paintTray(x, TALL_RIM);
+      });
+      this.tallBench = { height, art };
+    }
+    ctx.drawImage(this.tallBench.art, 0, 0, 800, height);
   }
 
   drawCrust(ctx: Ctx, crust: number[][]): void {
@@ -179,9 +206,9 @@ export class TrayView {
   }
 
   /** Lacquer hanging from the top rim, swelling and drawing back. */
-  drawDrips(ctx: Ctx, time: number): void {
+  drawDrips(ctx: Ctx, time: number, tall: Tall | null = null): void {
     const t = getPlayerSettings().reducedMotion ? 0 : time;
-    const top = TRAY.y - RIM;
+    const top = TRAY.y - (tall ? TALL_RIM : RIM);
     for (const d of this.drips) {
       const swell = 0.5 + 0.5 * Math.sin(t * d.speed + d.phase);
       const len = d.length * (0.55 + swell * 0.45);

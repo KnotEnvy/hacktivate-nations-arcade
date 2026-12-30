@@ -224,6 +224,11 @@ export class BubbleRun {
     return feverLevel(this.meter);
   }
 
+  /** Seconds of waiting left before the press creeps on its own. */
+  get idleLeft(): number {
+    return Math.max(0, IDLE_LIMIT - this.idle);
+  }
+
   fire(angle: number): boolean {
     if (this.phase !== 'aim') {
       if (this.phase === 'flight' || this.phase === 'load') {

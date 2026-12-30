@@ -1,7 +1,7 @@
 // ===== src/components/arcade/GameLibrary.tsx =====
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/Button';
 import { Chip, Tag } from '@/components/ui/Chip';
@@ -11,7 +11,8 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { GameCard } from './GameCard';
 import { neighbour } from './gridNavigation';
 import { TIER_LABELS } from '@/lib/constants';
-import { getTierUnlockCost } from '@/lib/unlocks';
+import { getTierUnlockCost, type Starter } from '@/lib/unlocks';
+import type { ResumePoint } from '@/lib/resume';
 import type { GameManifest } from '@/lib/types';
 import {
   EMPTY_FILTERS,
@@ -32,12 +33,25 @@ interface GameLibraryProps {
   games: GameManifest[];
   unlockedTiers: number[];
   unlockedGames: string[];
+  starterGame: Starter;
   currentCoins: number;
   /** Play history keyed by game id, used for the featured card. */
   activity?: Record<string, { plays: number; lastPlayed: number }>;
+  /** Saves and scores the featured card can lead with. */
+  resumes?: Record<string, ResumePoint>;
+  bests?: Record<string, number>;
+  /** Held by the hub so they are still set after leaving a game. */
+  filters?: LibraryFilters;
+  onFiltersChange?: (filters: LibraryFilters) => void;
+  /** Sits between the featured card and the shelves. */
+  belowFeatured?: ReactNode;
+  /** A game is likely to be opened next: worth fetching its code. */
+  onWarm?: (gameId: string) => void;
   onGameSelect: (gameId: string) => void;
   onTierUnlock: (tier: number, cost: number) => void;
   onGameUnlock: (gameId: string, cost: number) => void;
+  /** A game whose tier is still shut: both are bought, for one total. */
+  onUnlockBoth?: (entry: GameEntry) => void;
 }
 
 const STATUS_TABS: Array<{ id: StatusFilter; label: string }> = [
@@ -67,14 +81,23 @@ function FeaturedGame({
   onPlay: (gameId: string) => void;
   onUnlock: (gameId: string, cost: number) => void;
 }) {
-  const { game, status, plays, lastPlayed } = entry;
+  const { game, status, plays, lastPlayed, resume, best } = entry;
   const returning = plays > 0;
   const eyebrow =
     status === 'playable'
-      ? returning
-        ? 'Jump back in'
-        : 'Start here'
+      ? resume
+        ? 'Where you left off'
+        : returning || best > 0
+          ? 'Jump back in'
+          : 'Start here'
       : 'Next unlock';
+  const playLabel = resume
+    ? `Continue: ${resume.where}`
+    : best > 0
+      ? `Play again · beat ${best.toLocaleString('en')}`
+      : returning
+        ? 'Play again'
+        : 'Play now';
 
   return (
     <section
@@ -82,7 +105,7 @@ function FeaturedGame({
       className="overflow-hidden rounded-panel border border-line bg-surface shadow-panel"
     >
       <div className="grid gap-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-        <div className="relative aspect-[16/9] md:aspect-auto md:min-h-[248px]">
+        <div className="relative aspect-[2/1] md:aspect-auto md:min-h-[248px]">
           <Image
             src={game.thumbnail}
             alt=""
@@ -119,9 +142,9 @@ function FeaturedGame({
 
           <div className="flex flex-wrap items-center gap-3">
             {status === 'playable' ? (
-              <Button size="lg" onClick={() => onPlay(game.id)}>
+              <Button size="lg" data-testid="featured-play" onClick={() => onPlay(game.id)}>
                 <Icon name="play" size={16} />
-                {returning ? 'Continue' : 'Play now'}
+                {playLabel}
               </Button>
             ) : (
               <Button
@@ -252,27 +275,56 @@ export function GameLibrary({
   games,
   unlockedTiers,
   unlockedGames,
+  starterGame,
   currentCoins,
   activity,
+  resumes,
+  bests,
+  filters: heldFilters,
+  onFiltersChange,
+  belowFeatured,
+  onWarm,
   onGameSelect,
   onTierUnlock,
   onGameUnlock,
+  onUnlockBoth,
 }: GameLibraryProps) {
-  const [filters, setFilters] = useState<LibraryFilters>(EMPTY_FILTERS);
+  const [ownFilters, setOwnFilters] = useState<LibraryFilters>(EMPTY_FILTERS);
+  const filters = heldFilters ?? ownFilters;
+  const setFilters = (update: LibraryFilters | ((prev: LibraryFilters) => LibraryFilters)) => {
+    const next = typeof update === 'function' ? update(filters) : update;
+    setOwnFilters(next);
+    onFiltersChange?.(next);
+  };
 
   const entries = useMemo(
     () =>
       buildGameEntries(games, {
         unlockedTiers,
         unlockedGames,
+        starterGame,
         currentCoins,
         activity,
+        resumes,
+        bests,
       }),
-    [games, unlockedTiers, unlockedGames, currentCoins, activity]
+    [games, unlockedTiers, unlockedGames, starterGame, currentCoins, activity, resumes, bests]
   );
 
   const featured = useMemo(() => pickFeatured(entries), [entries]);
   const counts = useMemo(() => countByStatus(entries), [entries]);
+
+  // Only the game the player will most likely press is fetched ahead of time.
+  const likely = featured?.status === 'playable' ? featured.game.id : null;
+  useEffect(() => {
+    if (!likely || !onWarm) return;
+    if (typeof window.requestIdleCallback !== 'function') {
+      const timer = window.setTimeout(() => onWarm(likely), 1200);
+      return () => window.clearTimeout(timer);
+    }
+    const idle = window.requestIdleCallback(() => onWarm(likely), { timeout: 2500 });
+    return () => window.cancelIdleCallback(idle);
+  }, [likely, onWarm]);
   const categories = useMemo(() => listCategories(entries), [entries]);
 
   const groups = useMemo(
@@ -280,10 +332,10 @@ export function GameLibrary({
       groupByTier(
         filterEntries(entries, filters),
         entries,
-        { unlockedTiers, unlockedGames },
+        { unlockedTiers, unlockedGames, starterGame },
         getTierUnlockCost
       ),
-    [entries, filters, unlockedTiers, unlockedGames]
+    [entries, filters, unlockedTiers, unlockedGames, starterGame]
   );
 
   const matchCount = groups.reduce((total, group) => total + group.entries.length, 0);
@@ -301,6 +353,8 @@ export function GameLibrary({
           onUnlock={onGameUnlock}
         />
       )}
+
+      {belowFeatured}
 
       {/* Toolbar */}
       <div className="space-y-3">
@@ -391,8 +445,11 @@ export function GameLibrary({
                   <GameCard
                     key={entry.game.id}
                     entry={entry}
+                    coins={currentCoins}
                     onPlay={onGameSelect}
                     onUnlock={onGameUnlock}
+                    onUnlockBoth={onUnlockBoth}
+                    onWarm={onWarm}
                   />
                 ))}
               </div>

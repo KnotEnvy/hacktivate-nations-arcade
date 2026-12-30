@@ -185,3 +185,58 @@ describe('saved crew', () => {
     });
   });
 });
+
+describe('the first floor', () => {
+  const settle = (run: TowerRun) => {
+    for (let i = 0; i < 2000 && run.phase !== 'swing'; i++) {
+      if (run.phase === 'done') return;
+      run.update(DT);
+    }
+  };
+  const miss = (run: TowerRun) => place(run, C.BASE_WIDTH + 5);
+
+  it('gets one more try, with the same floor and queue', () => {
+    const run = new TowerRun({ seed: 7, rank: 5 });
+    const { current, next, held, netLeft } = run;
+    miss(run);
+    expect(run.phase).toBe('swing');
+    expect(run.failReason).toBeNull();
+    expect(run).toMatchObject({ current, next, held, netLeft, height: 0 });
+    expect(run.events.map(e => e.type)).toContain('retry');
+  });
+
+  it('is only given once', () => {
+    const run = calmRun();
+    miss(run);
+    miss(run);
+    expect(run.failReason).toBe('miss');
+    settle(run);
+    expect(run.phase).toBe('done');
+  });
+
+  it('is not given higher up', () => {
+    const run = calmRun();
+    place(run);
+    miss(run);
+    expect(run.failReason).toBe('miss');
+  });
+});
+
+describe('a sliver', () => {
+  it('pays at least 1 and says it was one', () => {
+    const run = towerAt(C.FOUNDATION_FLOORS);
+    // The floor alone would pay floor(20 × 7/200) = 0.
+    place(run, C.BASE_WIDTH - C.MIN_OVERLAP - 1);
+    const landed = run.events.find(e => e.type === 'land');
+    expect(landed).toMatchObject({ sliver: true, points: 1 });
+  });
+
+  it('is not called one when a good part of the floor is on', () => {
+    const run = towerAt(C.FOUNDATION_FLOORS);
+    place(run, 60);
+    expect(run.events.find(e => e.type === 'land')).toMatchObject({
+      sliver: false,
+      points: 14,
+    });
+  });
+});

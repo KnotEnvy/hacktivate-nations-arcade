@@ -32,13 +32,7 @@ function ArcadeStartupShell() {
 
       <main className="mx-auto flex max-w-md flex-col items-center rounded-panel border border-line bg-surface px-8 py-12 text-center shadow-panel">
         <div className="loading-spinner mb-5 h-10 w-10" />
-        <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-ink-faint">
-          Arcade boot
-        </div>
-        <h2 className="mt-2 text-xl font-bold text-ink">Loading arcade systems</h2>
-        <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-          Preparing auth, sync, games and progression.
-        </p>
+        <h2 className="text-xl font-bold text-ink">Loading the arcade…</h2>
       </main>
     </div>
   );

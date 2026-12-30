@@ -3,7 +3,6 @@
 import { useEffect } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getDailyChallengeExpiresAt, createDailyChallengeId, getDayKey } from '@/lib/challenges';
-import { DEFAULT_UNLOCKED_GAME_IDS } from '@/lib/unlocks';
 import type { ChallengeService } from '@/services/ChallengeService';
 import { showDailyChallenges } from '@/services/dailyChallengeSync';
 import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
@@ -33,10 +32,7 @@ export function useDailyChallengeRollover({
 
   useEffect(() => {
     if (!userId) return;
-    challengeService.setPlayer(
-      userId,
-      Array.from(new Set([...DEFAULT_UNLOCKED_GAME_IDS, ...unlockedGames]))
-    );
+    challengeService.setPlayer(userId, unlockedGames);
   }, [challengeService, unlockedGames, userId]);
 
   useEffect(() => {

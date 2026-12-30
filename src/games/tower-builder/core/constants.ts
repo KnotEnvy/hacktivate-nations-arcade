@@ -18,6 +18,10 @@ export const PERFECT_WINDOW = 6;
 export const GOOD_WINDOW = 16;
 /** A thinner sliver than this slides off. */
 export const MIN_OVERLAP = 6;
+/** A landing with less than this share on the tower is called a sliver. */
+export const SLIVER = 0.1;
+/** The pause before a missed first floor goes back on the hook. */
+export const RETRY_TIME = 0.8;
 
 export const SWING_SPEED = 145;
 export const SWING_SPEED_PER_FLOOR = 9;

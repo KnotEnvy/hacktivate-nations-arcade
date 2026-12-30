@@ -5,7 +5,7 @@ import { cellX, LAUNCH_X, LAUNCH_Y } from '../core/geometry';
 import type { BubbleRun } from '../core/run';
 import type { BubbleArt } from './bubbles';
 import { plaque, starShape, text, type Ctx } from './kit';
-import { DISH, type Scene } from './scene';
+import type { Scene } from './scene';
 
 export const SPECIAL_INFO: Record<Special, { name: string; rule: string }> = {
   bomb: { name: 'BOMB', rule: 'blasts two rings' },
@@ -26,10 +26,28 @@ export interface LauncherState {
   coarse: boolean;
   /** False once the run is over: nothing here answers any more. */
   live: boolean;
+  /** Where the next shot waits. */
+  dish: { x: number; y: number; r: number };
+  /** The upright tank writes over the water above the line. */
+  upright: boolean;
 }
 
-/** Two short lines to the right of the wand. */
-function caption(ctx: Ctx, first: string, second: string): void {
+/** Two short lines to the right of the wand, or one over the upright tank. */
+function caption(
+  ctx: Ctx,
+  first: string,
+  second: string,
+  upright: string | null
+): void {
+  if (upright) {
+    text(ctx, upright, 400, UPRIGHT_LINE, {
+      size: 21,
+      color: '#ffffff',
+      align: 'center',
+      outline: true,
+    });
+    return;
+  }
   for (const [line, y] of [
     [first, 551],
     [second, 574],
@@ -38,38 +56,65 @@ function caption(ctx: Ctx, first: string, second: string): void {
   }
 }
 
+/** Baseline of the upright tank's caption, just above the line. */
+const UPRIGHT_LINE = 470;
+
 export function drawLauncher(
   ctx: Ctx,
   art: BubbleArt,
   scene: Scene,
   state: LauncherState
 ): void {
-  const { run, angle, kick, swapAge, time, coarse, live } = state;
-  scene.drawDish(ctx);
+  const { run, angle, kick, swapAge, time, coarse, live, dish, upright } =
+    state;
+  scene.drawDish(ctx, dish);
   scene.drawWand(ctx, angle, kick);
   const slide = Math.min(1, swapAge / 0.16);
   const lerp = (a: number, b: number) => a + (b - a) * slide;
   const ready = run.phase === 'aim' || run.phase === 'load';
+  // The upright dish is roomier and carries its own name.
+  const waiting = upright ? dish.y - 8 : dish.y;
   if (ready) {
-    art.draw(ctx, run.current, lerp(DISH.x, LAUNCH_X), lerp(DISH.y, LAUNCH_Y), {
-      shimmer: time,
-      strong: true,
-    });
+    art.draw(
+      ctx,
+      run.current,
+      lerp(dish.x, LAUNCH_X),
+      lerp(waiting, LAUNCH_Y),
+      { shimmer: time, strong: true }
+    );
   }
-  art.draw(ctx, run.next, lerp(LAUNCH_X, DISH.x), lerp(LAUNCH_Y, DISH.y), {
+  art.draw(ctx, run.next, lerp(LAUNCH_X, dish.x), lerp(LAUNCH_Y, waiting), {
     scaleX: 0.86,
     scaleY: 0.86,
   });
   if (!live) return;
-  text(ctx, 'SWAP', DISH.x - 40, DISH.y + 6, {
-    size: 20,
-    color: '#ffffff',
-    align: 'right',
-    outline: true,
-  });
+  if (upright) {
+    text(ctx, 'SWAP', dish.x, dish.y + dish.r - 9, {
+      size: 20,
+      color: '#ffffff',
+      align: 'center',
+      outline: true,
+    });
+  } else {
+    text(ctx, 'SWAP', dish.x - 40, dish.y + 6, {
+      size: 20,
+      color: '#ffffff',
+      align: 'right',
+      outline: true,
+    });
+  }
   if (!ready) return;
   if (!isColor(run.current)) {
     const info = SPECIAL_INFO[run.current];
+    if (upright) {
+      text(ctx, `${info.name}: ${info.rule}`, 400, UPRIGHT_LINE, {
+        size: 21,
+        color: '#ffe2a0',
+        align: 'center',
+        outline: true,
+      });
+      return;
+    }
     text(ctx, info.name, 448, 551, {
       size: 22,
       color: '#ffe2a0',
@@ -82,13 +127,16 @@ export function drawLauncher(
       outline: true,
     });
   } else if (run.levelIndex === 0 && run.stats.shots === 0) {
+    const first = coarse ? 'Drag to aim' : 'Click or Space';
+    const second = coarse ? 'lift to fire' : 'to fire';
+    caption(ctx, first, second, upright ? `${first}, ${second}` : null);
+  } else if (run.levelIndex === 0 && run.stats.shots === 1) {
     caption(
       ctx,
-      coarse ? 'Drag to aim' : 'Click or Space',
-      coarse ? 'lift to fire' : 'to fire'
+      'Match three',
+      'to pop them',
+      upright ? 'Match three to pop them' : null
     );
-  } else if (run.levelIndex === 0 && run.stats.shots === 1) {
-    caption(ctx, 'Match three', 'to pop them');
   }
 }
 
