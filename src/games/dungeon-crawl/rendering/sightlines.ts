@@ -20,6 +20,10 @@ export interface WorldView {
   projectiles: ReadonlyArray<Point & { vx: number; vy: number; kind: string }>;
   /** Pickups, chests, urns and traps. */
   things: ReadonlyArray<Point>;
+  /** Upright only: the world's rectangle on the canvas, and the slots' top. */
+  top?: number;
+  bottom?: number;
+  slotsAt?: number;
 }
 
 /** Screen pixels the camera may drop below the map, under the action slots. */
@@ -38,7 +42,7 @@ export function somethingUnder(world: WorldView, x: number, y: number, w: number
   const under = (p: Point): boolean => {
     if (p.alive === false) return false;
     const sx = (p.x - world.camX) * world.zoom;
-    const sy = (p.y - world.camY) * world.zoom;
+    const sy = (p.y - world.camY) * world.zoom + (world.top ?? 0);
     return sx > x - reach && sx < x + w + reach && sy > y - reach && sy < y + h + reach;
   };
   return (
@@ -60,15 +64,20 @@ export interface Threat {
 /** Off-screen wind-ups, and hostile bolts on their way in. */
 export function offscreenThreats(world: WorldView): Threat[] {
   const threats: Threat[] = [];
+  const upright = world.top !== undefined;
+  const top = world.top ?? 0;
+  const bottom = world.bottom ?? VIEW.HEIGHT;
+  const lowest = world.slotsAt !== undefined ? world.slotsAt - EDGE : FLOOR;
   const flag = (p: Point, kind: Threat['kind']): void => {
     const x = (p.x - world.camX) * world.zoom;
-    const y = (p.y - world.camY) * world.zoom;
-    if (x >= 0 && x <= VIEW.WIDTH && y >= 0 && y <= VIEW.HEIGHT) return;
+    const y = (p.y - world.camY) * world.zoom + top;
+    if (x >= 0 && x <= VIEW.WIDTH && y >= top && y <= bottom) return;
     const at = {
       x: Math.max(EDGE, Math.min(VIEW.WIDTH - EDGE, x)),
-      y: Math.max(EDGE, Math.min(FLOOR, y)),
+      y: Math.max(top + EDGE, Math.min(lowest, y)),
     };
-    if (at.x < PANEL_CORNER.x && at.y < PANEL_CORNER.y) at.x = PANEL_CORNER.x;
+    // Upright, the hero panel has its own band; there is nothing to step round.
+    if (!upright && at.x < PANEL_CORNER.x && at.y < PANEL_CORNER.y) at.x = PANEL_CORNER.x;
     threats.push({ ...at, kind });
   };
   for (const enemy of world.enemies) {
@@ -84,9 +93,14 @@ export function offscreenThreats(world: WorldView): Threat[] {
 }
 
 export function drawThreats(ctx: CanvasRenderingContext2D, world: WorldView): void {
+  // A phone shows these units small: the upright markers are drawn half again.
+  const k = world.top !== undefined ? 1.5 : 1;
   for (const threat of offscreenThreats(world)) {
-    const x = Math.round(threat.x);
-    const y = Math.round(threat.y);
+    ctx.save();
+    ctx.translate(Math.round(threat.x), Math.round(threat.y));
+    ctx.scale(k, k);
+    const x = 0;
+    const y = 0;
     ctx.fillStyle = 'rgba(10, 7, 5, 0.9)';
     ctx.fillRect(x - 13, y - 13, 26, 26);
     ctx.strokeStyle = threat.kind === 'bolt' ? '#ff6a5e' : PALETTE.gold;
@@ -100,5 +114,6 @@ export function drawThreats(ctx: CanvasRenderingContext2D, world: WorldView): vo
       ctx.fillRect(x - 3, y - 9, 6, 11);
       ctx.fillRect(x - 3, y + 5, 6, 5);
     }
+    ctx.restore();
   }
 }

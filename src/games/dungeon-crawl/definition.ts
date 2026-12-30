@@ -3,6 +3,8 @@ import type { GameDefinition } from '@/games/shared/definition';
 export const definition: GameDefinition = {
   id: 'dungeon-crawl',
   ownTitle: true,
+  // A closer camera under a band of readouts on an upright phone.
+  upright: true,
   runPhase: game => {
     const g = game as { state: string; inTownWorld(): boolean };
     return g.state === 'recap' ? 'decided' : g.inTownWorld() ? 'menu' : 'play';

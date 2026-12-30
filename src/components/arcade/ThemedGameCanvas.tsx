@@ -595,7 +595,7 @@ export function ThemedGameCanvas({
             className={runState === 'playing' ? undefined : 'invisible'}
             inert={runState !== 'playing'}
           >
-            <TouchPad controls={pad} />
+            <TouchPad controls={pad} compact={!!definition?.upright} />
           </div>
         </div>
       )}

@@ -14,7 +14,6 @@ import {
   COMBAT,
   FLOOR_NAMES,
   JUICE,
-  mixHex,
   OVERLAY,
   PALETTE,
   PICKUPS,
@@ -73,9 +72,10 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { playCue } from './audio/sfx';
 import { UiHits } from './ui/hits';
 import { InputBuffer } from './systems/InputBuffer';
-import { WORLD_ZOOM } from './ui/draw';
 import { drawLastlight } from './rendering/townscape';
-import { HUD_CLEAR } from './rendering/sightlines';
+import { renderChartAndBoss } from './rendering/chart';
+import { TALL_FOOTER } from './ui/tallChoice';
+import { cameraFor, enterWorldRect, SLOTS, View, viewFor } from './rendering/view';
 import { keepTabOnGame, TapInput } from './ui/tapInput';
 import { emitTorchEmbers, renderDarkness } from './rendering/lights';
 import { TileRenderer } from './rendering/TileRenderer';
@@ -128,6 +128,8 @@ export class DungeonCrawlGame extends BaseGame {
   private releaseTab: (() => void) | null = null;
   private camX = 0;
   private camY = 0;
+  /** The canvas height the camera was last placed for. */
+  private camHeight = 600;
 
   // v3 — combat resolution system; the host closes over live run state so the
   // per-floor array/rng reassignments below stay visible to it.
@@ -878,7 +880,10 @@ export class DungeonCrawlGame extends BaseGame {
       pickRumor: pool => this.rng.pick(pool),
       playSound: (name, volume) => this.cue(name, volume),
     };
-    if (!action && this.state === 'town') this.town.tapAt(x / WORLD_ZOOM + this.camX, y / WORLD_ZOOM + this.camY, counter);
+    if (!action && this.state === 'town') {
+      const view = this.view();
+      this.town.tapAt(x / view.zoom + this.camX, (y - view.top) / view.zoom + this.camY, counter);
+    }
     if (!action) return;
     if (action.kind === 'key') return this.pad.press(action.code);
     if (action.kind !== 'select') return;
@@ -1501,16 +1506,16 @@ export class DungeonCrawlGame extends BaseGame {
 
   // ------------------------------------------------------------ camera / ambience / metrics
 
+  /** How this canvas shows the world; see rendering/view.ts. */
+  private view(): View {
+    return viewFor(this.canvas.height, Lighting.playerTorchRadius(this.player.torchBonus()));
+  }
+
   private updateCamera(): void {
-    const worldW = this.map.cols * TILE;
-    const worldH = this.map.rows * TILE;
-    const w = VIEW.WIDTH / WORLD_ZOOM;
-    const h = VIEW.HEIGHT / WORLD_ZOOM;
-    this.camX = Math.max(0, Math.min(worldW - w, this.player.x - w / 2));
-    // The floor's last rows may rise clear of the action slots.
-    this.camY = Math.max(0, Math.min(worldH - h + HUD_CLEAR / WORLD_ZOOM, this.player.y - h / 2));
-    if (worldW <= w) this.camX = (worldW - w) / 2;
-    if (worldH <= h) this.camY = (worldH - h) / 2;
+    const camera = cameraFor(this.view(), this.player, this.map.cols * TILE, this.map.rows * TILE);
+    this.camX = camera.x;
+    this.camY = camera.y;
+    this.camHeight = this.canvas.height;
   }
 
   private updateMusicIntensity(): void {
@@ -1608,9 +1613,13 @@ export class DungeonCrawlGame extends BaseGame {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    // The phone turned while the world stood still: place the camera again.
+    if (this.canvas.height !== this.camHeight) this.updateCamera();
+    const view = this.view();
     const offset = this.shake.getOffset();
-    const zoom = WORLD_ZOOM;
+    const { zoom } = view;
     ctx.save();
+    if (view.tall) enterWorldRect(ctx, view);
     ctx.scale(zoom, zoom);
     // Whole screen pixels, so tiles never show seams.
     ctx.translate(
@@ -1624,7 +1633,7 @@ export class DungeonCrawlGame extends BaseGame {
       this.camX,
       this.camY,
       VIEW.WIDTH / zoom,
-      VIEW.HEIGHT / zoom,
+      view.h / zoom,
       this.gameTime,
       this.stairsLocked,
       this.biome,
@@ -1658,6 +1667,7 @@ export class DungeonCrawlGame extends BaseGame {
     // Darkness + torchlight (screen space) — assembly AND composite live in
     // rendering/lights.ts; the orchestrator only says what is on screen.
     ctx.save();
+    if (view.tall) enterWorldRect(ctx, view);
     ctx.scale(zoom, zoom);
     renderDarkness(ctx, this.lighting, {
       player: this.player,
@@ -1671,8 +1681,9 @@ export class DungeonCrawlGame extends BaseGame {
       flashLights: this.juice.lights(),
       camX: this.camX - offset.x,
       camY: this.camY - offset.y,
-      width: VIEW.WIDTH / zoom,
-      height: VIEW.HEIGHT / zoom,
+      // Whole numbers: the dark's buffer is only resized when these change.
+      width: Math.ceil(VIEW.WIDTH / zoom),
+      height: Math.ceil(view.h / zoom),
       floor: this.floor,
       darkness: this.biome.darkness, // a plane is lit by what it IS
       tint: { shade: this.biome.shade ?? '4, 2, 8', glow: this.biome.flameOuter },
@@ -1682,25 +1693,29 @@ export class DungeonCrawlGame extends BaseGame {
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
     this.hits.clear();
+    this.hits.height = this.canvas.height;
     // Wave K — floor-entry curtain: the world fades in under the HUD chrome.
     const curtain = this.juice.curtainAlpha();
     if (curtain > 0) {
       ctx.fillStyle = `rgba(2, 1, 4, ${curtain.toFixed(3)})`;
-      ctx.fillRect(0, 0, VIEW.WIDTH, VIEW.HEIGHT);
+      ctx.fillRect(0, 0, VIEW.WIDTH, this.hits.height);
     }
     if (this.state === 'playing' || (this.state === 'town' && this.town.overlay === 'none')) {
       this.renderPlayChrome(ctx);
     }
     this.renderScreen(ctx);
     // A purchase or a refusal is answered where it was asked.
-    // 502 is just above the dialog's buttons.
-    if (this.bannerOverDialog && this.dialogOpen()) this.paintBanner(ctx, false, 502);
+    // 502 is just above the dialog's buttons; upright they stand lower.
+    if (this.bannerOverDialog && this.dialogOpen()) {
+      this.paintBanner(ctx, false, this.hits.tall ? this.hits.height - TALL_FOOTER - 8 : 502);
+    }
   }
 
   private paintBanner(ctx: CanvasRenderingContext2D, underBossBar: boolean, bottom?: number): void {
     if (this.bannerTimer <= 0) return;
     const still = getPlayerSettings().reducedMotion;
-    this.hud.renderBanner(ctx, this.bannerText, this.bannerSub, this.bannerTimer, underBossBar, still, this.hits.touch, bottom);
+    const tallTop = this.hits.tall ? this.view().top : undefined;
+    this.hud.renderBanner(ctx, this.bannerText, this.bannerSub, this.bannerTimer, underBossBar, still, this.hits.touch, bottom, tallTop);
   }
 
   /** The HUD and everything that floats over the live world. */
@@ -1708,6 +1723,7 @@ export class DungeonCrawlGame extends BaseGame {
     const inTown = this.inTownWorld();
     const readiedSpell = this.activeSpell();
     const comfort = getPlayerSettings();
+    const view = this.view();
     this.hud.renderHud(ctx, this.hits, {
       score: this.score,
       // In Lastlight the ledger shows the hero's banked treasury.
@@ -1742,7 +1758,8 @@ export class DungeonCrawlGame extends BaseGame {
       world: {
         camX: this.camX,
         camY: this.camY,
-        zoom: WORLD_ZOOM,
+        zoom: view.zoom,
+        ...(view.tall ? { top: view.top, bottom: view.height, slotsAt: view.height - SLOTS } : {}),
         hero: this.player,
         enemies: this.enemies,
         boss: this.boss,
@@ -1750,29 +1767,14 @@ export class DungeonCrawlGame extends BaseGame {
         things: [...this.pickupItems, ...this.chests, ...this.urns, ...this.hazards],
       },
     });
-    this.minimap.render(
-      ctx,
-      this.map,
-      VIEW.WIDTH,
-      this.player.x,
-      this.player.y,
-      this.boss?.alive ? { x: this.boss.x, y: this.boss.y } : null,
-      // Void palettes have near-black "walls": chart their rims by flame.
-      this.biome.style === 'void'
-        ? { wall: mixHex(this.biome.flameOuter, '#000000', 0.55), floor: this.biome.floorA }
-        : { wall: mixHex(this.biome.wallTop, '#ffffff', 0.08), floor: this.biome.floorB },
-    );
-    if (this.boss?.alive) {
-      this.hud.renderBossBar(
-        ctx,
-        this.boss.kit.name,
-        this.boss.hp,
-        this.boss.maxHp,
-        this.boss.enraged,
-        comfort.flashes ? this.boss.flash : 0,
-        comfort.flashes ? this.boss.enrageFlash : 0,
-      );
-    }
+    renderChartAndBoss(ctx, view, {
+      minimap: this.minimap,
+      hud: this.hud,
+      map: this.map,
+      biome: this.biome,
+      player: this.player,
+      boss: this.boss,
+    });
     // Interact prompts (playing only), in E-priority order: shop pedestal >
     // chest/trap (Wave M) > stairs camp (Wave N). Each falls through to the next.
     if (this.state === 'playing' && !this.merchantShop.renderPrompt(ctx, this.hits, this.hud)) {

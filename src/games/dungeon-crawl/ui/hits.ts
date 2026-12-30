@@ -21,6 +21,13 @@ export class UiHits {
   private regions: Region[] = [];
   /** The last pointer was a finger: screens word their hints for touch. */
   touch = false;
+  /** The canvas being drawn on: 600, or taller on an upright phone. */
+  height = 600;
+
+  /** An upright phone: the pages and the HUD take their tall layouts. */
+  get tall(): boolean {
+    return this.height > 600;
+  }
 
   clear(): void {
     this.regions = [];
