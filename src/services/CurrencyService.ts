@@ -24,8 +24,15 @@ export class CurrencyService {
     minCoinsPerGame: 0,
     bonusCoinsPerScore: 0,
   };
+  private readonly persist: boolean;
+
+  /** `persist: false` for a guest, whose coins are not an account's balance. */
+  constructor({ persist = true }: { persist?: boolean } = {}) {
+    this.persist = persist;
+  }
 
   init(): void {
+    if (!this.persist) return;
     // Load from localStorage for now
     const saved = readDevice('hacktivate-coins');
     if (saved) {
@@ -116,6 +123,7 @@ export class CurrencyService {
   }
 
   private saveToStorage(): void {
+    if (!this.persist) return;
     writeDevice('hacktivate-coins', this.currentCoins.toString());
   }
 

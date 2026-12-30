@@ -21,6 +21,8 @@ const RETRY_LIMITED_MS = 20_000;
 const RETRY_MS = 15_000;
 
 export interface MoveAnswer {
+  /** Said when the free game is granted. */
+  starter?: string;
   balance?: number;
   unlockedGames?: string[];
   unlockedTiers?: number[];

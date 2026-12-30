@@ -18,6 +18,8 @@ interface AuthModalProps {
   error?: string | null;
   emailSentMode?: 'magic' | 'signup' | null;
   pendingEmail?: string | null;
+  /** Something to know before signing in. */
+  note?: string;
 }
 
 export function AuthModal({
@@ -33,6 +35,7 @@ export function AuthModal({
   error,
   emailSentMode,
   pendingEmail,
+  note,
 }: AuthModalProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -104,6 +107,9 @@ export function AuthModal({
                   ? 'It’s free. Your coins, saves and best scores stay with your account.'
                   : 'Use your email and password, or have a sign-in link sent to you.'}
             </p>
+            {note && !showEmailScreen && (
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">{note}</p>
+            )}
           </div>
           <button
             onClick={onClose}
