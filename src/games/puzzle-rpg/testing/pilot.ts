@@ -15,7 +15,7 @@ import { solveLanterns, type LanternState } from '../puzzles/lanterns';
 import type { PuzzleSession } from '../puzzles/session';
 import { solveWards } from '../puzzles/wards';
 import type { Button } from '../scenes/common';
-import { cellCentre } from '../scenes/layout';
+import { cellCentre, type Grid } from '../scenes/layout';
 
 export interface Point {
   x: number;
@@ -218,7 +218,7 @@ export class Pilot {
     }
     if (screen.aiming !== null) {
       const cast = this.casts.shift();
-      const c = cellCentre(cast?.cell ?? 0);
+      const c = cellCentre(cast?.cell ?? 0, screen.grid as Grid);
       return { kind: 'click', ...c };
     }
     const cast = this.casts[0];
@@ -242,7 +242,7 @@ export class Pilot {
       if (state.target !== this.target) return press(`foe:${this.target}`);
     }
     if (!this.stroke.length) return { kind: 'wait' };
-    const points = this.stroke.map(cellCentre);
+    const points = this.stroke.map(c => cellCentre(c, screen.grid as Grid));
     this.log[this.at].strokes++;
     this.turn = '';
     return { kind: 'stroke', points };

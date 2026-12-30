@@ -61,12 +61,13 @@ const PANES = ['#1b2f66', '#5e1a10', '#14452a', '#3a1d55', '#6b4a10', '#10404a']
 let surroundLayer: Layer | null = null;
 
 /** Dark jewel glass in lead, the ground every page rests on. */
-export function surround(c: Ctx): void {
-  surroundLayer ??= makeLayer(800, 600, p => {
+export function surround(c: Ctx, height = 600): void {
+  if (surroundLayer && surroundLayer.h !== height) surroundLayer = null;
+  surroundLayer ??= makeLayer(800, height, p => {
     p.fillStyle = LEAD;
-    p.fillRect(0, 0, 800, 600);
+    p.fillRect(0, 0, 800, height);
     const size = 50;
-    for (let row = -1; row * size < 620; row++) {
+    for (let row = -1; row * size < height + 20; row++) {
       for (let col = -1; col * size < 820; col++) {
         const x = col * size + (row % 2 ? size / 2 : 0);
         const y = row * size;
@@ -90,7 +91,7 @@ export function surround(c: Ctx): void {
     }
     // Held back, so whatever rests on it reads first.
     p.fillStyle = 'rgba(8,6,16,0.45)';
-    p.fillRect(0, 0, 800, 600);
+    p.fillRect(0, 0, 800, height);
   });
   stamp(c, surroundLayer, 0, 0);
 }
@@ -178,7 +179,7 @@ export function button(
       const color = enabled ? INK : '#4d4230';
       if (look.detail) {
         text(c, label, x + w / 2, y + h / 2 - 4, { size, weight: 800, align: 'center', color, maxWidth: w - 14 });
-        text(c, look.detail, x + w / 2, y + h / 2 + 22, { size: 23, weight: 500, align: 'center', color: enabled ? INK_SOFT : color, maxWidth: w - 14 });
+        text(c, look.detail, x + w / 2, y + h / 2 + (size >= 30 ? size + 2 : 22), { size: 23, weight: 500, align: 'center', color: enabled ? INK_SOFT : color, maxWidth: w - 14 });
       } else {
         text(c, label, x + w / 2, y + h / 2 + size * 0.36, { size, weight: 800, align: 'center', color, maxWidth: w - 14 });
       }

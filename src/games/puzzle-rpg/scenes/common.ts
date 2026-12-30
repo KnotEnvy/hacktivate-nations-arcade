@@ -142,6 +142,8 @@ export interface Host {
   sounds: Sounds;
   /** Seconds since the game began, for idle motion. */
   readonly clock: number;
+  /** The canvas height when the page stands upright on a phone, else null. */
+  readonly tall: number | null;
   persist(): void;
   go(screen: Screen): void;
   /** Enter wherever the save says the player is. */
@@ -168,6 +170,11 @@ export abstract class Screen {
   update(dt: number): void {
     this.age += dt;
     this.handleButtons();
+  }
+
+  /** The page changed shape: drop whatever was half done at the old one. */
+  resized(): void {
+    this.pressedId = null;
   }
 
   /** True if a button took this frame's input. */
@@ -252,17 +259,19 @@ export abstract class Screen {
       const mid = b.y + b.h / 2;
       // Two lines need a tall button; otherwise the label alone speaks.
       const sub = b.sub && b.h >= 60 ? b.sub : null;
+      // Upright, the same words are set larger for a 320px screen.
+      const tall = this.host.tall !== null;
       if (b.label) {
-        text(ctx, b.label, b.x + b.w / 2, mid + (sub ? -4 : 7), {
-          size: 21,
+        text(ctx, b.label, b.x + b.w / 2, mid + (sub ? (tall ? -6 : -4) : tall ? 11 : 7), {
+          size: tall ? 32 : 21,
           align: 'center',
           color,
           shadow: tone !== 'light',
         });
       }
       if (sub) {
-        text(ctx, sub, b.x + b.w / 2, mid + 21, {
-          size: 20,
+        text(ctx, sub, b.x + b.w / 2, mid + (tall ? 30 : 21), {
+          size: tall ? 28 : 20,
           weight: 500,
           align: 'center',
           color: tone === 'light' ? '#4a4252' : INK.paperDim,

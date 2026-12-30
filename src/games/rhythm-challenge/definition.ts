@@ -45,6 +45,7 @@ export const definition: GameDefinition = {
     { action: 'Menus', keys: 'Arrows, Enter, Backspace', touch: 'Tap' },
   ],
   touch: 'native',
+  upright: true,
   ownEvents: true,
   // The ceiling narrows the gap between easy and hard charts.
   payout: { scorePerCoin: 11.5, coinsPerPickup: 10, maxCoinsPerMinute: 600 },

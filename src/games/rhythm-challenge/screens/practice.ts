@@ -4,7 +4,7 @@ import { songById } from '../content/songs';
 import { stocked } from '../render/cover';
 import { headline, sheet, tooth, type, W } from '../render/print';
 import { MenuScreen, type App } from './app';
-import { button, card, stepper, type Control, type Ink } from './ui';
+import { button, card, stepper, tile, type Control, type Ink } from './ui';
 
 const SPEEDS = [0.5, 0.6, 0.7, 0.8, 0.9, 1];
 
@@ -44,40 +44,175 @@ export class PracticeScreen extends MenuScreen {
     this.refresh();
   }
 
-  protected controls(): Control[] {
+  private slower(dir: -1 | 1): void {
+    this.speed = Math.max(0, Math.min(SPEEDS.length - 1, this.speed + dir));
+    this.refresh();
+  }
+
+  private chart(dir: -1 | 1): void {
+    const { progress } = this.app;
+    const at = DIFFICULTIES.indexOf(progress.difficulty);
+    progress.difficulty = DIFFICULTIES[(at + dir + 3) % 3];
+    this.app.saveProgress();
+    this.refresh();
+  }
+
+  private loop(): void {
+    this.app.go({
+      name: 'play',
+      spec: {
+        kind: 'practice',
+        songId: this.songId,
+        difficulty: this.app.progress.difficulty,
+        from: this.from,
+        to: this.to,
+        rate: SPEEDS[this.speed],
+      },
+    });
+  }
+
+  private section(
+    i: number,
+    label: string,
+    c: { id: string; x: number; y: number; w: number; h: number },
+    size: number
+  ): Control {
+    const { palette } = this.song;
+    const ink: Ink = { over: palette.over, accent: palette.inkA };
+    return {
+      ...c,
+      onPress: this.choose(() => this.pickSection(i)),
+      draw: (ctx, state) => {
+        const on = i >= this.from && i <= this.to;
+        const at = card(ctx, c, state, ink, on ? palette.over : '#fbf8f0');
+        type(
+          ctx,
+          label.toUpperCase(),
+          at.x + 14,
+          at.y + c.h / 2 + size * 0.36,
+          {
+            size,
+            weight: 900,
+            color: on ? '#fbf8f0' : palette.over,
+            max: c.w - 28,
+          }
+        );
+      },
+    };
+  }
+
+  /** The upright page: sections in two columns, then speed and chart. */
+  private tallControls(height: number): Control[] {
     const { app } = this;
     const { palette, arrangement } = this.song;
     const ink: Ink = { over: palette.over, accent: palette.inkA };
-    const step = Math.min(44, 420 / arrangement.length);
-    const sections = arrangement.map((section, i) => {
-      const c = {
-        id: `section:${i}`,
-        x: 34,
-        y: 118 + i * step,
-        w: 300,
-        h: step - 8,
-      };
-      const control: Control = {
-        ...c,
-        onPress: this.choose(() => this.pickSection(i)),
-        draw: (ctx, state) => {
-          const on = i >= this.from && i <= this.to;
-          const at = card(ctx, c, state, ink, on ? palette.over : '#fbf8f0');
-          type(
-            ctx,
-            section.label.toUpperCase(),
-            at.x + 14,
-            at.y + c.h / 2 + 6,
-            {
-              size: 16,
-              weight: 900,
-              color: on ? '#fbf8f0' : palette.over,
-            }
-          );
+    const sections = arrangement.map((s, i) =>
+      this.section(
+        i,
+        s.label,
+        {
+          id: `section:${i}`,
+          x: 16 + (i % 2) * 390,
+          y: 190 + Math.floor(i / 2) * 122,
+          w: 378,
+          h: 112,
         },
-      };
-      return control;
+        34
+      )
+    );
+    return [
+      ...sections,
+      tile({
+        id: 'speed',
+        x: 16,
+        y: height - 396,
+        w: 378,
+        h: 112,
+        label: 'SPEED',
+        value: `${Math.round(SPEEDS[this.speed] * 100)}%`,
+        ink,
+        onAdjust: dir => this.slower(dir),
+      }),
+      tile({
+        id: 'difficulty',
+        x: 406,
+        y: height - 396,
+        w: 378,
+        h: 112,
+        label: 'CHART',
+        value: app.progress.difficulty.toUpperCase(),
+        ink,
+        onAdjust: dir => this.chart(dir),
+      }),
+      button({
+        id: 'start',
+        x: 16,
+        y: height - 272,
+        w: 768,
+        h: 130,
+        label: 'LOOP IT',
+        ink,
+        primary: true,
+        size: 58,
+        onPress: this.choose(() => this.loop()),
+      }),
+      button({
+        id: 'back',
+        x: 16,
+        y: height - 130,
+        w: 240,
+        h: 114,
+        label: 'BACK',
+        ink,
+        size: 36,
+        onPress: () => this.goBack(),
+      }),
+    ];
+  }
+
+  private tallDraw(ctx: CanvasRenderingContext2D, height: number): void {
+    const song = this.song;
+    const palette = stocked(song.palette, this.app.progress.stock);
+    sheet(ctx, palette.paper, height);
+    ctx.fillStyle = palette.inkA;
+    ctx.fillRect(0, 0, W, 10);
+    this.app.covers.draw(ctx, song, 624, 24, 150, 3);
+    headline(ctx, song.title.toUpperCase(), 16, 76, {
+      size: 58,
+      color: palette.over,
+      ghost: palette.inkA,
+      max: 590,
     });
+    const say = (text: string, y: number) =>
+      type(ctx, text, 16, y, { size: 28, color: palette.over, max: 590 });
+    say('Pick the sections to loop.', 122);
+    say(
+      `Never fails, keeps no score.  ${Math.round(song.bpm * SPEEDS[this.speed])} BPM`,
+      160
+    );
+    tooth(ctx, height);
+  }
+
+  protected controls(): Control[] {
+    const { app } = this;
+    if (app.tall) return this.tallControls(app.tall);
+    const { palette, arrangement } = this.song;
+    const ink: Ink = { over: palette.over, accent: palette.inkA };
+    const step = Math.min(44, 420 / arrangement.length);
+    const sections = arrangement.map((section, i) =>
+      this.section(
+        i,
+        section.label,
+        {
+          id: `section:${i}`,
+          x: 34,
+          y: 118 + i * step,
+          w: 300,
+          h: step - 8,
+        },
+        16
+      )
+    );
     const difficulty = app.progress.difficulty;
     return [
       ...sections,
@@ -90,13 +225,7 @@ export class PracticeScreen extends MenuScreen {
         label: 'SPEED',
         value: `${Math.round(SPEEDS[this.speed] * 100)}%`,
         ink,
-        onAdjust: dir => {
-          this.speed = Math.max(
-            0,
-            Math.min(SPEEDS.length - 1, this.speed + dir)
-          );
-          this.refresh();
-        },
+        onAdjust: dir => this.slower(dir),
       }),
       stepper({
         id: 'difficulty',
@@ -107,12 +236,7 @@ export class PracticeScreen extends MenuScreen {
         label: 'CHART',
         value: difficulty.toUpperCase(),
         ink,
-        onAdjust: dir => {
-          const at = DIFFICULTIES.indexOf(difficulty);
-          app.progress.difficulty = DIFFICULTIES[(at + dir + 3) % 3];
-          app.saveProgress();
-          this.refresh();
-        },
+        onAdjust: dir => this.chart(dir),
       }),
       button({
         id: 'start',
@@ -124,19 +248,7 @@ export class PracticeScreen extends MenuScreen {
         ink,
         primary: true,
         size: 30,
-        onPress: this.choose(() =>
-          app.go({
-            name: 'play',
-            spec: {
-              kind: 'practice',
-              songId: this.songId,
-              difficulty: app.progress.difficulty,
-              from: this.from,
-              to: this.to,
-              rate: SPEEDS[this.speed],
-            },
-          })
-        ),
+        onPress: this.choose(() => this.loop()),
       }),
       button({
         id: 'back',
@@ -158,6 +270,10 @@ export class PracticeScreen extends MenuScreen {
   }
 
   protected draw(ctx: CanvasRenderingContext2D): void {
+    if (this.app.tall) {
+      this.tallDraw(ctx, this.app.tall);
+      return;
+    }
     const song = this.song;
     const palette = stocked(song.palette, this.app.progress.stock);
     sheet(ctx, palette.paper);

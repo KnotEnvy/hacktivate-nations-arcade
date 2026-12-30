@@ -8,7 +8,7 @@
 
 A 4:3 picture on an upright phone is about 390 × 290 CSS px. A game can ask for the rest of the screen:
 
-1. Set `upright: true` in the game's `definition.ts`. The shell then makes the canvas 800 wide and 1200 to 1650 tall on a phone held upright, and 800 × 600 everywhere else. It also drops the "Turn your phone sideways" hint.
+1. Set `upright: true` in the game's `definition.ts`. The shell then makes the canvas 800 wide and 1200 to 1650 tall on a phone held upright (from 800 when the game also has the touch pad, which goes compact under it), and 800 × 600 everywhere else. It also drops the "Turn your phone sideways" hint.
 2. Draw from `this.canvas.height`. Above 600 means upright: lay the panels out above or below the play area and draw it larger. Check the height in both `onUpdate` and `onRender` (or in `onResize`), because the phone can turn mid-run, and `onRenderEnded` must handle both shapes too.
 3. Keep the run when it turns: change only layout, gesture distances and sprite detail. Never reset game state.
 4. Touch positions arrive in canvas units, so map them through the same offset and scale you draw with.

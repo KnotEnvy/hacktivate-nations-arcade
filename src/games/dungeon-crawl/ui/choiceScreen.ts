@@ -8,6 +8,7 @@ import { stamp } from '../rendering/figures/sprites';
 import { button, frame, label, paragraph, scrim, TYPE, wrap } from './draw';
 import type { UiHits } from './hits';
 import { drawIcon } from './icons';
+import { drawTallChoice } from './tallChoice';
 
 export interface ChoiceRow {
   name: string;
@@ -228,6 +229,7 @@ export function drawChoiceScreen(
   hits: UiHits,
   spec: ChoiceSpec,
 ): void {
+  if (hits.tall) return drawTallChoice(ctx, hits, spec);
   scrim(ctx);
   frame(ctx, 12, 12, 776, 576);
   header(ctx, spec.title, hits.touch ? spec.touch : spec.keys, spec.gold, spec.accent);

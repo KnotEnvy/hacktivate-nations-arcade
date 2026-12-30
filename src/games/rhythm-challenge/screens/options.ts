@@ -8,7 +8,7 @@ import { SPRITE_H, SPRITE_W, Sprites } from '../render/sprites';
 import { DEFAULT_KEYS, RESERVED_KEYS } from '../state/device';
 import { NOTE_STYLES, STOCKS, type Cosmetic } from '../state/progress';
 import { MenuScreen, type App } from './app';
-import { button, card, stepper, type Control, type Ink } from './ui';
+import { button, card, stepper, tile, type Control, type Ink } from './ui';
 
 export class OptionsScreen extends MenuScreen {
   readonly name = 'options' as const;
@@ -61,17 +61,15 @@ export class OptionsScreen extends MenuScreen {
     label: string,
     items: readonly Cosmetic[],
     y: number,
-    ink: Ink
+    ink: Ink,
+    tall = false
   ): Control {
     const { progress } = this.app;
     const owned = items.filter(i => i.fans <= progress.fans);
     const current = items.find(i => i.id === progress[id]) ?? items[0];
-    return stepper({
+    return (tall ? tile : stepper)({
       id,
-      x: 420,
-      y,
-      w: 344,
-      h: 46,
+      ...(tall ? { x: 16, y, w: 768, h: 112 } : { x: 420, y, w: 344, h: 46 }),
       label,
       value: current.name,
       ink,
@@ -84,15 +82,190 @@ export class OptionsScreen extends MenuScreen {
     });
   }
 
-  protected controls(): Control[] {
+  private set(apply: () => void): void {
+    apply();
+    this.app.saveSettings();
+    this.refresh();
+  }
+
+  private faster(dir: -1 | 1): void {
+    const { settings } = this.app;
+    this.set(
+      () => (settings.speed = Math.max(1, Math.min(10, settings.speed + dir)))
+    );
+  }
+
+  private hitSounds(): void {
+    const { settings } = this.app;
+    this.set(() => (settings.hitSounds = !settings.hitSounds));
+  }
+
+  /** Where the upright page's rows start, spread over a taller phone. */
+  private tallRows(height: number): number[] {
+    const gap = 12 + Math.floor((height - 1200) / 14);
+    const rows: number[] = [];
+    let y = 108;
+    for (let i = 0; i < 5; i++) {
+      rows.push(y);
+      y += 112 + gap;
+    }
+    return [...rows, y];
+  }
+
+  /**
+   * The upright page has no keys to bind: lane keys are set with the phone
+   * turned, or on a computer.
+   */
+  private tallControls(height: number): Control[] {
     const { app } = this;
     const { palette } = this;
     const ink: Ink = { over: palette.over, accent: palette.inkA };
-    const set = (apply: () => void) => {
-      apply();
-      app.saveSettings();
-      this.refresh();
-    };
+    const rows = this.tallRows(height);
+    return [
+      tile({
+        id: 'speed',
+        x: 16,
+        y: rows[0],
+        w: 768,
+        h: 112,
+        label: 'NOTE SPEED',
+        value: String(app.settings.speed),
+        ink,
+        onAdjust: dir => this.faster(dir),
+      }),
+      tile({
+        id: 'hits',
+        x: 16,
+        y: rows[1],
+        w: 768,
+        h: 112,
+        label: 'HIT SOUNDS',
+        value: app.settings.hitSounds ? 'ON' : 'OFF',
+        ink,
+        onAdjust: () => this.hitSounds(),
+      }),
+      button({
+        id: 'calibrate',
+        x: 16,
+        y: rows[2],
+        w: 768,
+        h: 112,
+        label: 'CALIBRATE LATENCY',
+        ink,
+        size: 40,
+        onPress: this.choose(() =>
+          app.go({ name: 'calibrate', from: 'options' })
+        ),
+      }),
+      this.shop('stock', 'PAPER', STOCKS, rows[3], ink, true),
+      this.shop('notes', 'NOTES', NOTE_STYLES, rows[4], ink, true),
+      button({
+        id: 'back',
+        x: 16,
+        y: height - 130,
+        w: 240,
+        h: 114,
+        label: 'BACK',
+        ink,
+        size: 36,
+        onPress: () => this.goBack(),
+      }),
+    ];
+  }
+
+  private tallDraw(ctx: CanvasRenderingContext2D, height: number): void {
+    const { palette } = this;
+    const { progress } = this.app;
+    sheet(ctx, palette.paper, height);
+    ctx.fillStyle = palette.inkB;
+    ctx.fillRect(0, 0, W, 10);
+    headline(ctx, 'OPTIONS', 16, 78, {
+      size: 64,
+      color: palette.over,
+      ghost: palette.inkA,
+    });
+    type(ctx, `${progress.fans.toLocaleString('en-US')} fans`, 784, 76, {
+      size: 32,
+      weight: 800,
+      color: palette.over,
+      align: 'right',
+    });
+    let y = this.tallRows(height)[5];
+    this.noteSamples(
+      ctx,
+      { x: 16, y, w: 768, h: 100 },
+      { x: 66, y: y + 12, step: 192 }
+    );
+    y += 140;
+    const coming = this.coming();
+    type(
+      ctx,
+      coming.length ? 'STILL ON THE SHELF' : 'You own the whole shop.',
+      16,
+      y,
+      { size: 28, weight: 800, color: palette.over }
+    );
+    const lines = Math.floor((height - 140 - y) / 36);
+    for (const item of coming.slice(0, Math.max(0, lines))) {
+      y += 36;
+      type(ctx, `${item.kind}: ${item.name}`, 16, y, {
+        size: 28,
+        color: palette.over,
+        max: 540,
+      });
+      type(ctx, `${item.fans.toLocaleString('en-US')} fans`, 784, y, {
+        size: 28,
+        weight: 800,
+        color: palette.over,
+        align: 'right',
+      });
+    }
+    tooth(ctx, height);
+  }
+
+  /** What the chosen notes look like, on a slip of paper. */
+  private noteSamples(
+    ctx: CanvasRenderingContext2D,
+    slip: { x: number; y: number; w: number; h: number },
+    at: { x: number; y: number; step: number }
+  ): void {
+    ctx.fillStyle = PAPER_WHITE;
+    ctx.fillRect(slip.x, slip.y, slip.w, slip.h);
+    for (let lane = 0; lane < 4; lane++) {
+      const sprite = this.sprites.note(
+        lane,
+        this.palette,
+        this.app.progress.notes,
+        getPlayerSettings().highContrast
+      );
+      if (sprite) {
+        ctx.drawImage(
+          sprite.canvas,
+          at.x + lane * at.step,
+          at.y,
+          SPRITE_W,
+          SPRITE_H
+        );
+      }
+    }
+  }
+
+  /** What fans will buy next, cheapest first. */
+  private coming() {
+    const { fans } = this.app.progress;
+    return [
+      ...STOCKS.map(s => ({ ...s, kind: 'Paper' })),
+      ...NOTE_STYLES.map(s => ({ ...s, kind: 'Notes' })),
+    ]
+      .filter(i => i.fans > fans)
+      .sort((a, b) => a.fans - b.fans);
+  }
+
+  protected controls(): Control[] {
+    const { app } = this;
+    if (app.tall) return this.tallControls(app.tall);
+    const { palette } = this;
+    const ink: Ink = { over: palette.over, accent: palette.inkA };
     const keys = app.settings.keys.map((code, lane) => {
       const c = { id: `key:${lane}`, x: 34 + lane * 86, y: 260, w: 76, h: 62 };
       const control: Control = {
@@ -133,13 +306,7 @@ export class OptionsScreen extends MenuScreen {
         label: 'NOTE SPEED',
         value: String(app.settings.speed),
         ink,
-        onAdjust: dir =>
-          set(() => {
-            app.settings.speed = Math.max(
-              1,
-              Math.min(10, app.settings.speed + dir)
-            );
-          }),
+        onAdjust: dir => this.faster(dir),
       }),
       stepper({
         id: 'hits',
@@ -150,8 +317,7 @@ export class OptionsScreen extends MenuScreen {
         label: 'HIT SOUNDS',
         value: app.settings.hitSounds ? 'ON' : 'OFF',
         ink,
-        onAdjust: () =>
-          set(() => (app.settings.hitSounds = !app.settings.hitSounds)),
+        onAdjust: () => this.hitSounds(),
       }),
       ...keys,
       button({
@@ -164,7 +330,7 @@ export class OptionsScreen extends MenuScreen {
         ink,
         size: 15,
         onPress: this.choose(() =>
-          set(() => (app.settings.keys = [...DEFAULT_KEYS]))
+          this.set(() => (app.settings.keys = [...DEFAULT_KEYS]))
         ),
       }),
       button({
@@ -202,6 +368,10 @@ export class OptionsScreen extends MenuScreen {
   }
 
   protected draw(ctx: CanvasRenderingContext2D): void {
+    if (this.app.tall) {
+      this.tallDraw(ctx, this.app.tall);
+      return;
+    }
     const { palette } = this;
     const { progress } = this.app;
     sheet(ctx, palette.paper);
@@ -243,29 +413,14 @@ export class OptionsScreen extends MenuScreen {
       color: palette.over,
     });
 
-    // What the chosen notes look like.
-    ctx.fillStyle = PAPER_WHITE;
-    ctx.fillRect(420, 250, 344, 90);
-    for (let lane = 0; lane < 4; lane++) {
-      const sprite = this.sprites.note(
-        lane,
-        palette,
-        progress.notes,
-        getPlayerSettings().highContrast
-      );
-      if (sprite) {
-        ctx.drawImage(sprite.canvas, 424 + lane * 85, 258, SPRITE_W, SPRITE_H);
-      }
-    }
+    this.noteSamples(
+      ctx,
+      { x: 420, y: 250, w: 344, h: 90 },
+      { x: 424, y: 258, step: 85 }
+    );
 
-    // What fans will buy next.
     let y = 372;
-    const coming = [
-      ...STOCKS.map(s => ({ ...s, kind: 'Paper' })),
-      ...NOTE_STYLES.map(s => ({ ...s, kind: 'Notes' })),
-    ]
-      .filter(i => i.fans > progress.fans)
-      .sort((a, b) => a.fans - b.fans);
+    const coming = this.coming();
     type(
       ctx,
       coming.length ? 'STILL ON THE SHELF' : 'You own the whole shop.',

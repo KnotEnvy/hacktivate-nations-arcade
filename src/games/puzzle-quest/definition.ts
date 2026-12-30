@@ -39,6 +39,7 @@ export const definition: GameDefinition = {
     { action: 'Menus and map', keys: 'Arrows and Space', touch: 'Tap' },
   ],
   touch: 'native',
+  upright: true,
   // Pad buttons X, Y and the shoulders cast the four spells; B puts one back.
   gamepad: { 1: 'KeyX', 2: 'Digit1', 3: 'Digit2', 4: 'Digit3', 5: 'Digit4' },
   save: true,

@@ -25,12 +25,57 @@ export interface LaneLayout {
   w: number;
   receptorY: number;
   touch: boolean;
+  /** The page's height: 600, or taller on an upright phone. */
+  height: number;
+  /** Where the lanes begin; the upright page prints its readouts above. */
+  top: number;
+  /** How much larger than 4:3's the shapes are printed. */
+  zoom: number;
 }
 
-export const laneLayout = (touch: boolean): LaneLayout =>
-  touch
-    ? { x: 136, w: 132, receptorY: 478, touch }
-    : { x: 216, w: 92, receptorY: 500, touch };
+/** The upright page's readouts end here. */
+export const TALL_TOP = 200;
+/** The upright page's thumb pads: this far off the bottom, this tall. */
+export const TALL_PAD = { from: 230, h: 218 };
+const TOUCH_LINE = 478;
+/** Half a shape's height in its sprite, for when it first shows. */
+const SHAPE_HALF = 27;
+
+export const laneLayout = (touch: boolean, height = H): LaneLayout => {
+  if (height > H) {
+    return {
+      x: 16,
+      w: 192,
+      receptorY: height - 290,
+      touch: true,
+      height,
+      top: TALL_TOP,
+      zoom: 1.7,
+    };
+  }
+  return touch
+    ? {
+        x: 136,
+        w: 132,
+        receptorY: TOUCH_LINE,
+        touch,
+        height: H,
+        top: 0,
+        zoom: 1.18,
+      }
+    : { x: 216, w: 92, receptorY: 500, touch, height: H, top: 0, zoom: 1 };
+};
+
+/**
+ * How much faster shapes travel on a longer highway, so each is in sight for
+ * exactly as long as on the 4:3 touch page: from its first edge showing to
+ * reaching the line.
+ */
+export const travelStretch = (layout: LaneLayout): number =>
+  layout.height > H
+    ? (layout.receptorY - layout.top + SHAPE_HALF * layout.zoom) /
+      (TOUCH_LINE + SHAPE_HALF * 1.18)
+    : 1;
 
 export const laneCenter = (layout: LaneLayout, lane: number): number =>
   layout.x + layout.w * (lane + 0.5);
@@ -43,6 +88,7 @@ export interface HighwayView {
   palette: Palette;
   /** Song time of the line, for drawing. */
   time: number;
+  /** Units a second, already stretched to the layout. */
   speed: number;
   beats: Beat[];
   states: NoteState[];
@@ -133,17 +179,18 @@ export class Highway {
 
   private backdrop(layout: LaneLayout, palette: Palette) {
     const width = layout.w * LANES;
-    const key = `b:${layout.x}:${palette.paper}:${palette.inkB}`;
-    return this.cache.get(key, width + 24, H, ctx => {
+    const { height } = layout;
+    const key = `b:${layout.x}:${height}:${palette.paper}:${palette.inkB}`;
+    return this.cache.get(key, width + 24, height, ctx => {
       ctx.fillStyle = 'rgba(255,253,246,0.62)';
-      ctx.fillRect(12, 0, width, H);
+      ctx.fillRect(12, 0, width, height);
       halftone(ctx, 12, 0, width, 150, palette.inkB, 7, (_u, v) =>
         Math.max(0, 0.3 * (1 - v))
       );
       ctx.fillStyle = palette.over;
       for (let i = 1; i < LANES; i++) {
         ctx.globalAlpha = i === 2 ? 0.5 : 0.22;
-        ctx.fillRect(12 + i * layout.w - 1, 0, 2, H);
+        ctx.fillRect(12 + i * layout.w - 1, 0, 2, height);
       }
       ctx.globalAlpha = 1;
       // Edge rules, with the second ink just off them.
@@ -152,9 +199,9 @@ export class Highway {
         [12 + width, 1],
       ]) {
         ctx.fillStyle = palette.inkA;
-        ctx.fillRect(edge + side * 6 - 2.5, 0, 5, H);
+        ctx.fillRect(edge + side * 6 - 2.5, 0, 5, height);
         ctx.fillStyle = palette.over;
-        ctx.fillRect(edge - 2.5, 0, 5, H);
+        ctx.fillRect(edge - 2.5, 0, 5, height);
       }
       // The strike line.
       ctx.fillStyle = palette.over;
@@ -164,7 +211,7 @@ export class Highway {
         12,
         layout.receptorY + 4,
         width,
-        H - layout.receptorY - 4,
+        height - layout.receptorY - 4,
         palette.inkA,
         6,
         (_u, v) => 0.07 + v * 0.3
@@ -174,11 +221,22 @@ export class Highway {
 
   render(ctx: CanvasRenderingContext2D, view: HighwayView): void {
     const { layout, palette } = view;
+    const tall = layout.height > H;
+    ctx.save();
+    // Nothing shows above the lanes' start, so nothing is seen early.
+    if (tall) {
+      ctx.beginPath();
+      ctx.rect(0, layout.top, 800, layout.height - layout.top);
+      ctx.clip();
+    }
     stamp(ctx, this.backdrop(layout, palette), layout.x - 12, 0);
     if (view.banner) {
       ctx.globalAlpha = view.banner.alpha;
-      headline(ctx, view.banner.text, layout.x + layout.w * 2, 236, {
-        size: 92,
+      const at = tall
+        ? layout.top + (layout.receptorY - layout.top) * 0.42
+        : 236;
+      headline(ctx, view.banner.text, layout.x + layout.w * 2, at, {
+        size: tall ? 140 : 92,
         color: palette.inkA,
         ghost: palette.inkB,
         off: 6,
@@ -192,6 +250,7 @@ export class Highway {
     this.notes(ctx, view);
     this.receptors(ctx, view);
     this.effects(ctx, view);
+    ctx.restore();
   }
 
   private y(view: HighwayView, t: number): number {
@@ -257,7 +316,8 @@ export class Highway {
 
   private noteAlpha(view: HighwayView, y: number): number {
     if (!view.fade) return 1;
-    const left = view.layout.receptorY - y;
+    // In 4:3 units, so the shapes vanish as long before the line.
+    const left = (view.layout.receptorY - y) / travelStretch(view.layout);
     return Math.max(0, Math.min(1, (left - 110) / 90));
   }
 
@@ -269,13 +329,15 @@ export class Highway {
     y: number,
     scale = 1
   ): void {
+    const tall = view.layout.height > H;
     const sprite = this.sprites.note(
       lane,
       view.palette,
       view.noteStyle,
-      getPlayerSettings().highContrast
+      getPlayerSettings().highContrast,
+      tall ? view.layout.zoom : 1
     );
-    const k = (view.layout.w > 100 ? 1.18 : 1) * scale;
+    const k = view.layout.zoom * scale;
     if (sprite) {
       ctx.drawImage(
         sprite.canvas,
@@ -314,7 +376,7 @@ export class Highway {
     const { note } = state;
     const { layout, palette } = view;
     const broken = state.result !== null && state.result !== 'hit';
-    const width = layout.w > 100 ? 44 : 32;
+    const width = layout.w > 150 ? 64 : layout.w > 100 ? 44 : 32;
     const points = this.route(view, note);
     ctx.save();
     // A hold being played is used up from the line.
@@ -352,7 +414,7 @@ export class Highway {
     note.path.forEach((step, i) => {
       if (i < state.step) return;
       const y = this.y(view, step.t);
-      if (y < -40 || y > H) return;
+      if (y < -40 || y > layout.height) return;
       ctx.globalAlpha = broken ? 0.3 : this.noteAlpha(view, y);
       this.head(ctx, view, step.lane, laneCenter(layout, step.lane), y, 0.82);
       ctx.globalAlpha = 1;
@@ -372,7 +434,7 @@ export class Highway {
       const { note } = state;
       if (note.kind !== 'tap') {
         if (state.result === 'hit') continue;
-        if (this.y(view, note.end) > H + 20) continue;
+        if (this.y(view, note.end) > layout.height + 20) continue;
         this.ribbon(ctx, view, state);
       } else if (state.result === 'hit') {
         continue;
@@ -381,7 +443,7 @@ export class Highway {
       const x = laneCenter(layout, note.lane);
       const holding = state.status === 'holding';
       const y = holding ? layout.receptorY : this.y(view, note.t);
-      if (y > H + 40) continue;
+      if (y > layout.height + 40) continue;
 
       // Chord partners are tied together.
       const next = states[i + 1]?.note;
@@ -417,8 +479,13 @@ export class Highway {
     for (let lane = 0; lane < LANES; lane++) {
       const x = laneCenter(layout, lane);
       const down = view.down[lane];
-      const sprite = this.sprites.receptor(lane, palette, down);
-      const k = (layout.w > 100 ? 1.18 : 1) * (down ? 1.06 : 1);
+      const sprite = this.sprites.receptor(
+        lane,
+        palette,
+        down,
+        layout.height > H ? layout.zoom : 1
+      );
+      const k = layout.zoom * (down ? 1.06 : 1);
       // Under the notes' feet: a held note keeps its own head on top.
       const busy = view.states
         .slice(view.cursor, view.cursor + 8)
@@ -439,7 +506,8 @@ export class Highway {
         ctx.strokeStyle = laneInk(palette, lane);
         ctx.lineWidth = 6 * (1 - t) + 1;
         ctx.globalAlpha = 1 - t;
-        laneShape(ctx, lane, x, layout.receptorY, 30 + t * 22);
+        const reach = layout.height > H ? 1.7 : 1;
+        laneShape(ctx, lane, x, layout.receptorY, (30 + t * 22) * reach);
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
@@ -476,18 +544,21 @@ export class Highway {
     lane: number
   ): void {
     const { layout, palette } = view;
+    const tall = layout.height > H;
     const x = layout.x + lane * layout.w;
+    const top = tall ? layout.height - TALL_PAD.from : 524;
+    const h = tall ? TALL_PAD.h : 70;
     ctx.fillStyle = view.down[lane] ? laneInk(palette, lane) : PAPER_WHITE;
     ctx.globalAlpha = view.down[lane] ? 0.9 : 0.75;
-    ctx.fillRect(x + 5, 524, layout.w - 10, 70);
+    ctx.fillRect(x + 5, top, layout.w - 10, h);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = palette.over;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.rect(x + 5, 524, layout.w - 10, 70);
+    ctx.rect(x + 5, top, layout.w - 10, h);
     ctx.stroke();
     ctx.fillStyle = view.down[lane] ? PAPER_WHITE : laneInk(palette, lane);
-    laneShape(ctx, lane, x + layout.w / 2, 559, 17);
+    laneShape(ctx, lane, x + layout.w / 2, top + h / 2, tall ? 42 : 17);
     ctx.fill();
   }
 
@@ -514,10 +585,15 @@ export class Highway {
     const { layout, palette } = view;
     const miss = popup.judgement === 'miss';
     const pop = Math.max(0, 0.1 - popup.age) * 2;
+    const tall = layout.height > H;
     const x = layout.x + layout.w * 2;
-    const y = layout.touch ? 156 : 592;
-    const size = layout.touch ? 28 : 24;
-    const half = layout.touch ? 92 : 104;
+    const y = tall
+      ? layout.top + (layout.receptorY - layout.top) * 0.22
+      : layout.touch
+        ? 156
+        : 592;
+    const size = tall ? 48 : layout.touch ? 28 : 24;
+    const half = tall ? 170 : layout.touch ? 92 : 104;
     ctx.save();
     ctx.globalAlpha = popup.age > 0.4 ? (0.55 - popup.age) / 0.15 : 1;
     ctx.translate(x, y);

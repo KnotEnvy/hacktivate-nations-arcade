@@ -15,6 +15,7 @@ import { MIX_DELAY } from '../audio/synth';
 import { compileChart } from '../chart/compile';
 import type { ChartNote, Difficulty } from '../chart/types';
 import { beatSeconds, compileSong } from '../content/compile';
+import { laneCenter, laneLayout } from '../render/highway';
 import { songById } from '../content/songs';
 import { RhythmGame } from '../RhythmGame';
 
@@ -119,6 +120,8 @@ export class Stage {
   private queue: Strike[] = [];
   private readonly rng = createRng(7);
   private frame = 0;
+  /** Strike the thumb pads instead of the keys. */
+  thumbs = false;
   private readonly audioTime = () =>
     Math.floor((this.perf + EPOCH) / BLOCK) * BLOCK;
 
@@ -145,11 +148,29 @@ export class Stage {
       this.perf += dt;
       while (this.queue.length && this.queue[0].at <= this.perf) {
         const s = this.queue.shift() as Strike;
-        key(s.code, s.down, s.at);
+        if (this.thumbs) this.thumb(s);
+        else key(s.code, s.down, s.at);
       }
       this.game.update(dt);
       if (this.frame++ % 9 === 0) this.game.render(this.ctx);
     }
+  }
+
+  /** A finger on, or off, the pad under a key's lane. */
+  private thumb({ code, down, at }: Strike): void {
+    const lane = LANE_KEYS.indexOf(code);
+    const layout = laneLayout(true, this.canvas.height);
+    const event = new Event(down ? 'touchstart' : 'touchend');
+    const finger = {
+      identifier: lane,
+      clientX: laneCenter(layout, lane),
+      clientY: layout.height - 100,
+    };
+    Object.defineProperties(event, {
+      timeStamp: { value: at * 1000 },
+      changedTouches: { value: [finger] },
+    });
+    this.canvas.dispatchEvent(event);
   }
 
   /** A quick press on a menu, after the screen has settled. */

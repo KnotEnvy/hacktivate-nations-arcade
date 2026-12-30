@@ -199,6 +199,30 @@ html:has(.run-shell.is-immersive) {
   display: none;
 }
 
+/* A game with a tall layout: a lower pad, three buttons to a row. */
+@media (orientation: portrait) and (pointer: coarse) {
+  .run-pad.is-compact {
+    gap: 0.5rem;
+    padding: 0.5rem;
+  }
+
+  .run-pad.is-compact .run-stick {
+    width: 7rem;
+    height: 7rem;
+  }
+
+  .run-pad.is-compact .run-buttons {
+    max-width: 11.5rem;
+    gap: 0.5rem;
+  }
+
+  .run-pad.is-compact .run-buttons button {
+    height: 3.5rem;
+    min-width: 3.5rem;
+    padding-inline: 0.25rem;
+  }
+}
+
 /* Wide and short: the results stand beside the screen, not under it. */
 @media (orientation: landscape) {
   .run-shell.is-immersive.is-ended .run-body {

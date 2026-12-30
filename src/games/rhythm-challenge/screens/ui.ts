@@ -177,6 +177,7 @@ interface ButtonOptions {
   /** Printed solid: the thing to do next. */
   primary?: boolean;
   size?: number;
+  noteSize?: number;
 }
 
 export function button(o: ButtonOptions): Control {
@@ -198,7 +199,9 @@ export function button(o: ButtonOptions): Control {
       const color = o.primary ? PAPER_WHITE : o.ink.over;
       const size = o.size ?? Math.min(28, Math.round(o.h * 0.48));
       const centre = at.x + o.w / 2;
-      const base = at.y + o.h / 2 + size * 0.36 - (o.note ? 8 : 0);
+      const noteSize = o.noteSize ?? 13;
+      const base =
+        at.y + o.h / 2 + size * 0.36 - (o.note ? (noteSize * 8) / 13 : 0);
       type(ctx, o.label, centre, base, {
         size,
         weight: 900,
@@ -208,8 +211,8 @@ export function button(o: ButtonOptions): Control {
         max: o.w - 20,
       });
       if (o.note) {
-        type(ctx, o.note, centre, base + 17, {
-          size: 13,
+        type(ctx, o.note, centre, base + (noteSize * 17) / 13, {
+          size: noteSize,
           color,
           align: 'center',
           max: o.w - 16,
@@ -266,6 +269,68 @@ export function stepper(o: {
         color: o.ink.over,
         align: 'right',
         max: o.w - 62 - used,
+      });
+    },
+  };
+}
+
+/**
+ * The upright page's stepper: the label over its value, between arrows big
+ * enough to aim at. A card too narrow for arrows is tapped to step forward.
+ */
+export function tile(o: {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  value: string;
+  ink: Ink;
+  onAdjust: (dir: -1 | 1) => void;
+  arrows?: boolean;
+}): Control {
+  const arrows = o.arrows ?? true;
+  return {
+    id: o.id,
+    x: o.x,
+    y: o.y,
+    w: o.w,
+    h: o.h,
+    onAdjust: o.onAdjust,
+    onPress: arrows ? undefined : () => o.onAdjust(1),
+    draw(ctx, state) {
+      const at = card(ctx, o, state, o.ink);
+      const mid = at.y + o.h / 2;
+      const centre = at.x + o.w / 2;
+      if (arrows) {
+        ctx.fillStyle = o.ink.over;
+        for (const [tip, side] of [
+          [at.x + 16, 1],
+          [at.x + o.w - 16, -1],
+        ]) {
+          polygon(ctx, [
+            [tip, mid],
+            [tip + side * 24, mid - 22],
+            [tip + side * 24, mid + 22],
+          ]);
+          ctx.fill();
+        }
+      }
+      const room = o.w - (arrows ? 110 : 20);
+      type(ctx, o.label, centre, mid - 10, {
+        size: 28,
+        weight: 800,
+        color: o.ink.over,
+        align: 'center',
+        max: room,
+      });
+      type(ctx, o.value, centre, mid + 32, {
+        size: 36,
+        weight: 900,
+        color: o.ink.over,
+        align: 'center',
+        max: room,
       });
     },
   };

@@ -376,7 +376,13 @@ export class TileRenderer {
     ctx.fillRect(px + 1 + Math.round(drift), py + 9, 5, 2 + Math.round(Math.abs(drift)));
   }
 
-  drawShopItem(ctx: CanvasRenderingContext2D, item: ShopItemPlan, sold: boolean, time: number): void {
+  drawShopItem(
+    ctx: CanvasRenderingContext2D,
+    item: ShopItemPlan,
+    sold: boolean,
+    time: number,
+    minType = 0,
+  ): void {
     const px = Math.round(item.x);
     const py = Math.round(item.y);
     // Pedestal.
@@ -428,13 +434,16 @@ export class TileRenderer {
         break;
       }
     }
-    // Price tag under the pedestal.
+    // Price tag under the pedestal, grown when the type has to be.
+    const size = Math.max(minType, 18);
+    const price = `${item.price}g`;
+    const width = size > 18 ? Math.max(48, Math.ceil(size * 0.6 * price.length) + 8) : 48;
     ctx.fillStyle = 'rgba(8, 5, 3, 0.82)';
-    ctx.fillRect(px - 24, py + 13, 48, 21);
+    ctx.fillRect(px - width / 2, py + 13, width, size + 3);
     ctx.fillStyle = PALETTE.gold;
-    ctx.font = 'bold 18px monospace';
+    ctx.font = `bold ${size}px monospace`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${item.price}g`, px, py + 30);
+    ctx.fillText(price, px, py + 12 + size);
   }
 
   drawUrn(ctx: CanvasRenderingContext2D, urn: Urn, cold = false): void {

@@ -47,14 +47,16 @@ interface Dying {
 
 const cache = new LayerCache(4);
 
-const frameLayer = (): Layer =>
-  cache.get('frame', BOARD_PX + 32, BOARD_PX + 32, c => {
-    goldBorder(c, 1, 1, BOARD_PX + 30, BOARD_PX + 30, 12);
+/** `gilt` is how far the frame reaches past the panes on each side. */
+const frameLayer = (gilt: number): Layer =>
+  cache.get(`frame:${gilt}`, BOARD_PX + gilt * 2, BOARD_PX + gilt * 2, c => {
+    const lead = Math.min(3, Math.floor(gilt / 3));
+    goldBorder(c, 1, 1, BOARD_PX + gilt * 2 - 2, BOARD_PX + gilt * 2 - 2, gilt - lead - 1);
     c.fillStyle = LEAD;
-    c.fillRect(13, 13, BOARD_PX + 6, BOARD_PX + 6);
+    c.fillRect(gilt - lead, gilt - lead, BOARD_PX + lead * 2, BOARD_PX + lead * 2);
     for (let i = 0; i < CELLS; i++) {
-      const x = 16 + colOf(i) * CELL;
-      const y = 16 + rowOf(i) * CELL;
+      const x = gilt + colOf(i) * CELL;
+      const y = gilt + rowOf(i) * CELL;
       const dark = (rowOf(i) + colOf(i)) % 2 === 0;
       c.fillStyle = dark ? '#171d3f' : '#1f2752';
       c.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
@@ -70,6 +72,7 @@ const frameLayer = (): Layer =>
       c.lineWidth = 1;
       c.strokeRect(x + 2.5, y + 2.5, CELL - 5, CELL - 5);
     }
+    if (gilt < 16) return;
     const m = BOARD_PX + 32;
     for (const [x, y] of [[8, 8], [m - 8, 8], [8, m - 8], [m - 8, m - 8]]) quatrefoil(c, x, y, 9, GOLD_LIGHT);
     for (const [x, y] of [[m / 2, 7], [m / 2, m - 7], [7, m / 2], [m - 7, m / 2]]) quatrefoil(c, x, y, 7, GOLD_LIGHT);
@@ -213,8 +216,8 @@ export class BoardView {
     return busy;
   }
 
-  draw(c: Ctx, time: number): void {
-    stamp(c, frameLayer(), BOARD_X - 16, BOARD_Y - 16);
+  draw(c: Ctx, time: number, gilt = 16): void {
+    stamp(c, frameLayer(gilt), BOARD_X - gilt, BOARD_Y - gilt);
     c.save();
     c.beginPath();
     c.rect(BOARD_X, BOARD_Y, BOARD_PX, BOARD_PX);

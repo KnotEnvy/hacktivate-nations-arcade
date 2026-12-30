@@ -17,6 +17,7 @@ import { bar, button, frame, label, paragraph, scrim, wrap } from '../ui/draw';
 import type { UiHits } from '../ui/hits';
 import { drawIcon } from '../ui/icons';
 import { heroFigure } from './figures/heroes';
+import { tallInventory, tallSheet } from './tallRecords';
 
 export const SHEET_PAGES = 3;
 
@@ -156,6 +157,7 @@ export function renderCharacterSheet(
   hits: UiHits,
   view: SheetView,
 ): void {
+  if (hits.tall) return tallSheet(ctx, hits, view);
   const { hero } = view;
   const classDef = CLASSES[hero.classId];
   scrim(ctx, 0.9);
@@ -193,6 +195,7 @@ export function renderInventory(
   hits: UiHits,
   view: InventoryView,
 ): void {
+  if (hits.tall) return tallInventory(ctx, hits, view);
   scrim(ctx, 0.9);
   frame(ctx, 12, 12, 776, 576);
   header(
