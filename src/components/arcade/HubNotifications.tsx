@@ -106,7 +106,11 @@ function Notice({
         type="button"
         aria-label="Dismiss notification"
         onClick={() => onDismiss(notification.id)}
-        className="-mr-1 shrink-0 self-start rounded-lg p-1 text-ink-faint transition-colors hover:text-ink"
+        className={cn(
+          '-mr-1 shrink-0 self-start rounded-lg p-1 text-ink-faint transition-colors hover:text-ink',
+          // In a phone's title bar the words need the room; it leaves by itself.
+          bar && 'max-sm:sr-only'
+        )}
       >
         <Icon name="close" size={bar ? 12 : 14} />
       </button>
