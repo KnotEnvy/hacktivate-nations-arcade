@@ -6,7 +6,7 @@ import { SaveGate } from '../SaveGate';
 const conflict: SaveConflict = {
   gameId: 'dungeon-crawl',
   title: 'Dungeon Crawl',
-  here: { label: 'On this device', savedAt: '2026-05-01T10:00:00.000Z', progress: 'Fighter level 9' },
+  here: { label: 'In this browser', savedAt: '2026-05-01T10:00:00.000Z', progress: 'Fighter level 9' },
   other: { label: 'In your account', savedAt: null, progress: 'Fighter level 2' },
 };
 
@@ -51,7 +51,7 @@ describe('SaveGate', () => {
     expect(screen.getByText('Your saved game could not be checked')).toBeInTheDocument();
     expect(onReady).not.toHaveBeenCalled();
     await press('Retry');
-    await press('Play on this device');
+    await press('Play in this browser');
     expect(onReady).toHaveBeenCalledWith('dungeon-crawl');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -77,9 +77,9 @@ describe('SaveGate', () => {
       ['changed-again', 'no-space']
     );
     await press('Open game');
-    await press('Use this one: On this device');
+    await press('Use this one: In this browser');
     expect(screen.getByRole('alert')).toHaveTextContent('changed again');
-    await press('Use this one: On this device');
+    await press('Use this one: In this browser');
     expect(screen.getByRole('alert')).toHaveTextContent('no room left');
     expect(onReady).not.toHaveBeenCalled();
   });

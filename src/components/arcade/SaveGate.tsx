@@ -73,15 +73,15 @@ export function SaveGate({
     body = (
       <>
         <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-          Your account did not answer, so there may be newer progress in it than on this
-          device. You can try again, or play with what is on this device. If the two turn
+          Your account did not answer, so there may be newer progress in it than in
+          this browser. You can try again, or play with what is here. If the two turn
           out to differ, both are kept and you choose.
         </p>
         <div className="mt-6 flex flex-wrap gap-2">
           <Button onClick={onRetry}>Retry</Button>
           {gate.play && (
             <Button variant="secondary" onClick={onPlayHere}>
-              Play on this device
+              Play in this browser
             </Button>
           )}
           <Button variant="ghost" onClick={onClose}>

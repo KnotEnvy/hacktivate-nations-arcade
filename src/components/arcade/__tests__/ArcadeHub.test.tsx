@@ -163,7 +163,7 @@ describe('ArcadeHub', () => {
     fireEvent.click(screen.getByText('play bubble'));
     await screen.findByText('Your saved game could not be checked');
     expect(game.init).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Play on this device'));
+    fireEvent.click(screen.getByText('Play in this browser'));
     await screen.findByText('the game is on screen', {}, { timeout: 5000 });
     expect(game.init).toHaveBeenCalledTimes(1);
   });

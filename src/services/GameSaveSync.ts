@@ -266,7 +266,7 @@ export class GameSaveSync {
     if (!server) return null;
     return {
       ...base,
-      here: describe('On this device', peekSlot(key), slotTime(key)),
+      here: describe('In this browser', peekSlot(key), slotTime(key)),
       other: {
         label: 'In your account',
         savedAt: server.updated_at,
@@ -735,7 +735,7 @@ export class GameSaveSync {
 
         if (
           raw !== null &&
-          !this.keepCopy(gameId, raw, slotTime(key), 'From this device')
+          !this.keepCopy(gameId, raw, slotTime(key), 'From this browser')
         ) {
           return 'no-space';
         }

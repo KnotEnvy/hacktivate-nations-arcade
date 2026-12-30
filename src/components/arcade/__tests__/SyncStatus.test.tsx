@@ -70,7 +70,7 @@ describe('SyncStatus', () => {
   });
 
   test('two copies and kept copies can be reached from the hub, not from a game', () => {
-    const copy = { label: 'On this device', savedAt: null, progress: 'Level 3' };
+    const copy = { label: 'In this browser', savedAt: null, progress: 'Level 3' };
     const saves = {
       conflicts: [{ gameId: 'bubble', title: 'Bubble Pop', here: copy, other: copy }],
       copies: [{ ...copy, gameId: 'space', title: 'Space', keptAt: 'k1' }],

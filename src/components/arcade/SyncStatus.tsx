@@ -30,7 +30,7 @@ const LEVELS: Record<SaveLevel, { label: string; icon: IconName; style: string }
 
 const PROBLEMS: Record<SaveProblem, string> = {
   unreachable: 'has not reached your account yet.',
-  'too-large': 'is too big for your account, so it stays on this device only.',
+  'too-large': 'is too big for your account, so it stays in this browser only.',
   unreadable: 'is damaged and cannot be sent.',
 };
 
@@ -70,7 +70,7 @@ export function SyncStatus({
     if (pendingCount > 0) {
       lines.push(
         `${pendingCount} ${pendingCount === 1 ? 'update has' : 'updates have'} not reached your account yet.${
-          onlyInMemory ? '' : ' Your runs and purchases are kept on this device until then.'
+          onlyInMemory ? '' : ' Your runs and purchases are kept in this browser until then.'
         }`
       );
     }
@@ -140,7 +140,7 @@ export function SyncStatus({
 
           {!inGame && saves.copies.length > 0 && (
             <div className="border-t border-line pt-3">
-              <div className="text-xs font-semibold text-ink">Copies kept on this device</div>
+              <div className="text-xs font-semibold text-ink">Copies kept in this browser</div>
               {saves.copies.map(copy => (
                 <div key={`${copy.gameId}:${copy.keptAt}`} className="mt-2 rounded-lg bg-surface-3 p-2.5">
                   <div className="text-xs font-semibold text-ink">{copy.title}</div>

@@ -177,7 +177,7 @@ describe.each([
       expect(sync.getStatus().conflicts).toMatchObject([
         {
           gameId: GAME,
-          here: { label: 'On this device', progress: 'Tank 5 open', savedAt: expect.any(String) },
+          here: { label: 'In this browser', progress: 'Tank 5 open', savedAt: expect.any(String) },
           other: { label: 'In your account', progress: 'Tank 21 open', savedAt: expect.any(String) },
         },
       ]);
@@ -252,7 +252,7 @@ describe.each([
     await laptop.use('a', async ({ play, sync, service }) => {
       cloud.failing = 'refuse';
       expect(await sync.prepare(service, TOKEN, GAME)).toEqual({ state: 'unreachable' });
-      play(1); // "Play on this device"
+      play(1); // "Play in this browser"
       cloud.failing = 'no';
       await sync.pushIfChanged(service, TOKEN);
       expect(cloud.tank()).toBe(9);
