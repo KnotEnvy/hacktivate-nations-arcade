@@ -5,6 +5,7 @@ import {
   roundRectPath,
   sansFont,
 } from '@/games/shared/hud/canvasUi';
+import { cardInk, idleTime } from '@/games/shared/fx/comfort';
 import type { Goal } from '../logic/levels';
 import type { Preview } from '../logic/turn';
 import { drawDrop } from './art';
@@ -22,6 +23,12 @@ type Ctx = CanvasRenderingContext2D;
 
 export const RED = '#b80f36';
 const FAINT = '#7a4a68';
+const DONE = '#10703a';
+
+/** The card's three quieter inks, deepened in high contrast. */
+export const red = () => cardInk(RED, '#8c0a2b');
+export const faint = () => cardInk(FAINT, INK);
+const met = () => cardInk(DONE, '#09602d');
 
 export function ticket(
   ctx: Ctx,
@@ -49,7 +56,7 @@ function caption(
   text: string,
   x: number,
   y: number,
-  color = FAINT
+  color = faint()
 ): void {
   ctx.font = sansFont(19, 800);
   ctx.fillStyle = color;
@@ -172,7 +179,7 @@ export function drawGains(
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.5;
     ctx.stroke();
-    ctx.fillStyle = g.value ? RED : FAINT;
+    ctx.fillStyle = g.value ? red() : faint();
     ctx.fillText(text, g.x, g.y + 32, w - 4);
   }
   ctx.textAlign = 'left';
@@ -278,12 +285,12 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   const done = m.have >= m.goal.need;
   ctx.textAlign = 'center';
   ctx.font = displayFont(30, 800);
-  ctx.fillStyle = done ? '#10703a' : INK;
+  ctx.fillStyle = done ? met() : INK;
   ctx.fillText(goalCount(m), x + w / 2, 262, w - 24);
   if (m.gains.length) {
     ctx.textAlign = 'right';
     ctx.font = displayFont(19, 800);
-    ctx.fillStyle = RED;
+    ctx.fillStyle = red();
     ctx.fillText(gainText(m.gains), x + w - 14, 238, w - 28);
   }
   ctx.textAlign = 'left';
@@ -291,12 +298,14 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
 
   const low = m.moves <= 5 && !done;
   ticket(ctx, x, 316, w, 108);
-  caption(ctx, 'MOVES', x + 16, 344, low ? RED : FAINT);
-  if (low && m.moves > 0) caption(ctx, 'LAST FEW', x + 104, 344, RED);
+  caption(ctx, 'MOVES', x + 16, 344, low ? red() : faint());
+  if (low && m.moves > 0) caption(ctx, 'LAST FEW', x + 104, 344, red());
   ctx.textAlign = 'center';
-  const beat = low ? 1 + 0.06 * Math.max(0, Math.sin(m.time * 7)) : 1;
+  const beat = low
+    ? 1 + 0.06 * Math.max(0, Math.sin(idleTime(m.time) * 7))
+    : 1;
   ctx.font = displayFont(Math.round(58 * beat), 800);
-  ctx.fillStyle = low ? RED : INK;
+  ctx.fillStyle = low ? red() : INK;
   ctx.fillText(String(m.moves), x + w / 2, 404);
   ctx.textAlign = 'left';
 
@@ -305,7 +314,7 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
   if (m.best) {
     ctx.textAlign = 'right';
     ctx.font = sansFont(15, 700);
-    ctx.fillStyle = FAINT;
+    ctx.fillStyle = faint();
     ctx.fillText(`best ${m.best.toLocaleString('en-US')}`, x + w - 14, 462);
     ctx.textAlign = 'left';
   }
@@ -324,7 +333,7 @@ export function drawTallHud(ctx: Ctx, m: HudModel, tall: Tall): void {
     text: string,
     x: number,
     y: number,
-    color = FAINT,
+    color = faint(),
     max?: number
   ) => {
     ctx.font = sansFont(29, 800);
@@ -345,13 +354,15 @@ export function drawTallHud(ctx: Ctx, m: HudModel, tall: Tall): void {
   ctx.fillStyle = INK;
   ctx.fillText(String(m.level), mid(level), figure, level.w - 24);
 
-  label('MOVES', mid(moves), moves.y + 46, low ? RED : FAINT);
-  const beat = low ? 1 + 0.06 * Math.max(0, Math.sin(m.time * 7)) : 1;
+  label('MOVES', mid(moves), moves.y + 46, low ? red() : faint());
+  const beat = low
+    ? 1 + 0.06 * Math.max(0, Math.sin(idleTime(m.time) * 7))
+    : 1;
   ctx.font = displayFont(Math.round(84 * beat), 800);
-  ctx.fillStyle = low ? RED : INK;
+  ctx.fillStyle = low ? red() : INK;
   ctx.fillText(String(m.moves), mid(moves), figure, moves.w - 24);
   if (low && m.moves > 0)
-    label('LAST FEW', mid(moves), moves.y + moves.h - 18, RED, moves.w - 16);
+    label('LAST FEW', mid(moves), moves.y + moves.h - 18, red(), moves.w - 16);
 
   label(
     goalTitle(m.goal).toUpperCase(),
@@ -365,7 +376,7 @@ export function drawTallHud(ctx: Ctx, m: HudModel, tall: Tall): void {
   const right = goal.x + 112;
   const room = goal.w - 130;
   ctx.font = displayFont(56, 800);
-  ctx.fillStyle = done ? '#10703a' : INK;
+  ctx.fillStyle = done ? met() : INK;
   ctx.fillText(
     goalCount(m),
     right + room / 2,
@@ -374,7 +385,7 @@ export function drawTallHud(ctx: Ctx, m: HudModel, tall: Tall): void {
   );
   if (m.gains.length) {
     ctx.font = displayFont(32, 800);
-    ctx.fillStyle = RED;
+    ctx.fillStyle = red();
     ctx.fillText(gainText(m.gains), right + room / 2, row + 46, room);
   }
   goalBar(ctx, m, goal.x + 24, goal.y + goal.h - 32, goal.w - 48, 18);
@@ -396,7 +407,7 @@ export function drawTallHud(ctx: Ctx, m: HudModel, tall: Tall): void {
       `best ${m.best.toLocaleString('en-US')}`,
       score.x + 20,
       score.y + 124,
-      FAINT,
+      faint(),
       score.w - 40
     );
 
