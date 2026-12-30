@@ -2,7 +2,8 @@
 // let whatever was hanging from them fall, before the press reaches the line.
 
 import { BaseGame } from '@/games/shared/BaseGame';
-import { flashAlpha, HitStop, Shake } from '@/games/shared/fx/juice';
+import { dimScenery, screenFlash } from '@/games/shared/fx/comfort';
+import { HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
@@ -599,6 +600,11 @@ export class BubblePopGame extends BaseGame {
           floor
         );
       } else this.scene.drawBack(ctx, time, run.tension, lean);
+      // High contrast: the water and wall sink behind everything in play.
+      const scale = tall?.scale ?? 1;
+      const left = -(tall?.dx ?? 0) / scale;
+      const top = -(tall?.dy ?? 0) / scale;
+      dimScenery(ctx, left - 20, top - 20, 800 / scale + 40, floor - top + 40);
       this.scene.drawPress(ctx, this.shownDrop);
       drawBoard(ctx, this.art, run, this.shownDrop, time, this.jolt);
       this.scene.drawLine(ctx, time, run.tension);
@@ -633,7 +639,7 @@ export class BubblePopGame extends BaseGame {
       ctx.restore();
     });
     if (live && this.flash > 0) {
-      ctx.fillStyle = `rgba(220, 245, 255, ${flashAlpha(0.2 * this.flash)})`;
+      ctx.fillStyle = `rgba(220, 245, 255, ${screenFlash(0.2 * this.flash)})`;
       ctx.fillRect(0, 0, 800, height);
     }
   }

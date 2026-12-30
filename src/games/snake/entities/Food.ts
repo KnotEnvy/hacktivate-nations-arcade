@@ -4,7 +4,9 @@
 // breathing a soft glow while it waits. When the snake has gone a while
 // without eating, the glow grows: the "hungry" tell.
 
+import { idleTime, mark } from '@/games/shared/fx/comfort';
 import { ease, withAlpha } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { CELL, PAL } from '../constants';
 import { standUp } from '../systems/Layout';
 
@@ -47,11 +49,13 @@ export class Food {
     if (!this.isPlaced()) return;
     const cx = ox + this.x * CELL + CELL / 2;
     const cy = oy + this.y * CELL + CELL / 2;
-    const pop = ease.outBack(Math.min(1, this.age / 0.32));
-    const breathe = 1 + Math.sin(time * 3.2) * 0.03;
-    const r = (CELL / 2 - 3) * Math.max(0.01, pop) * breathe;
+    const pop = getPlayerSettings().reducedMotion
+      ? 1
+      : ease.outBack(Math.min(1, this.age / 0.32));
+    const pulse = Math.sin(idleTime(time) * 3.2);
+    const r = (CELL / 2 - 3) * Math.max(0.01, pop) * (1 + pulse * 0.03);
 
-    const glow = 0.18 + 0.08 * Math.sin(time * 3.2) + hunger * 0.3;
+    const glow = 0.18 + 0.08 * pulse + hunger * 0.3;
     const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 2.3);
     halo.addColorStop(0, withAlpha(PAL.apple, glow));
     halo.addColorStop(1, withAlpha(PAL.apple, 0));
@@ -66,6 +70,7 @@ export class Food {
     if (turned) standUp(ctx, cx, cy);
     drawApple(ctx, cx, cy, r);
     ctx.restore();
+    mark(ctx, 'pickup', cx, cy, CELL * 0.58);
   }
 }
 

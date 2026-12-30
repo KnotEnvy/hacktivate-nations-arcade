@@ -1,6 +1,7 @@
 // The world behind the tower, cut from paper and layered by altitude. Every
 // layer is drawn once and cached; only the sky is painted per frame.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { mix } from '@/games/shared/hud/canvasUi';
 import { createRng } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -643,7 +644,8 @@ export class Backdrop {
     const stars = this.tall ? [...this.stars, ...this.highStars] : this.stars;
     for (const s of stars) {
       if (s.y < this.view.top) continue;
-      ctx.globalAlpha = alpha * (0.55 + 0.45 * Math.sin(t * 2 + s.phase));
+      const twinkle = blink(Math.sin(t * 2 + s.phase), 0.5);
+      ctx.globalAlpha = alpha * (0.55 + 0.45 * twinkle);
       ctx.fillRect(s.x, s.y, s.r, s.r);
     }
     ctx.globalAlpha = 1;

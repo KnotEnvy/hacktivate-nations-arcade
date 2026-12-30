@@ -1,5 +1,6 @@
 // Cached layers, lettering and the enamel plaques of the soap works.
 
+import { cardInk } from '@/games/shared/fx/comfort';
 import {
   displayFont,
   roundRectPath,
@@ -16,6 +17,17 @@ export const BRASS_HI = '#ffe2a0';
 export const BRASS_LO = '#8b6428';
 export const CORAL = '#ff6f7d';
 export const MUTED = '#5a648c';
+
+/** The signs' quieter inks, each with the deep one high contrast writes in. */
+const DEEP_INK: Record<string, string> = {
+  [MUTED]: NAVY,
+  '#c2410c': '#8a2c05',
+  '#d6293f': '#8f0f2b',
+  '#1178b8': '#0d3d66',
+  '#b35300': '#7a3600',
+  '#b3174a': '#84103a',
+  '#1557b8': '#0d3a80',
+};
 
 export interface Layer {
   canvas: HTMLCanvasElement;
@@ -97,7 +109,8 @@ export function text(
     ctx.lineJoin = 'round';
     ctx.strokeText(value, x, y, max);
   }
-  ctx.fillStyle = color;
+  // Outlined words are over the scene; the rest are on porcelain.
+  ctx.fillStyle = outline ? color : cardInk(color, DEEP_INK[color] ?? color);
   ctx.fillText(value, x, y, max);
 }
 

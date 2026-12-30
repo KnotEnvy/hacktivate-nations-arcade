@@ -17,6 +17,7 @@
 // reveals (peeked), so a peek or hint can never undo a flip the player made.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import { dimScenery } from '@/games/shared/fx/comfort';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -621,7 +622,8 @@ export class MemoryMatchGame extends BaseGame {
     cmp.judged = true;
     const { a, b } = cmp;
     if (!cmp.match) {
-      const still = getPlayerSettings().reducedMotion;
+      // Reduce motion turns the shake down to nothing as well.
+      const still = getPlayerSettings().screenShake === 0;
       for (const c of [a, b]) {
         c.shake = still ? 0 : SHAKE_TIME;
         c.miss = MISMATCH_HOLD;
@@ -878,6 +880,7 @@ export class MemoryMatchGame extends BaseGame {
       this.phase === 'mode' ? null : this.layout,
       this.band()
     );
+    dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
     this.cardRenderer.render(ctx, this.tableView());
     const top = topBand(this.canvas.height);
     this.fx.render(ctx, {
@@ -914,6 +917,7 @@ export class MemoryMatchGame extends BaseGame {
       this.layout,
       this.band()
     );
+    dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
     this.cardRenderer.render(ctx, { ...this.tableView(), cursor: null });
     // Upright, the shell shrinks this picture: the small readouts and the
     // dead plates go, and one large card says how the night went.

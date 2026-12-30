@@ -2,6 +2,7 @@
 // wave by wave: melt, blast, fall, squash.
 
 import { HitStop } from '@/games/shared/fx/juice';
+import { mark } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Grid, Pos, Special } from '../logic/board';
 import type { Effect, Wave } from '../logic/turn';
@@ -358,11 +359,11 @@ export class Stage {
       let sx = 1;
       let sy = 1;
       let { x, y } = s;
-      if (s.falling) {
+      if (s.falling && !calm) {
         const stretch = Math.min(0.16, s.vy / 6000);
         sx = 1 - stretch * 0.6;
         sy = 1 + stretch;
-      } else if (s.squash > 0) {
+      } else if (s.squash > 0 && !calm) {
         const k = Math.sin((s.squash / SQUASH) * Math.PI) * 0.17;
         sx = 1 + k;
         sy = 1 - k;
@@ -370,10 +371,12 @@ export class Stage {
       }
       if (s.melt > 0) {
         const k = s.melt / MELT_TIME;
-        const size = k < 0.3 ? 1 + k * 0.9 : 1.27 * (1 - (k - 0.3) / 0.7);
-        sx = size * (1 + k * 0.25);
-        sy = size * (1 - k * 0.2);
-      } else if (s.age < 0.3) {
+        // Reduce motion: the drop only shrinks away.
+        const swell = k < 0.3 ? 1 + k * 0.9 : 1.27 * (1 - (k - 0.3) / 0.7);
+        const size = calm ? 1 - k : swell;
+        sx = size * (calm ? 1 : 1 + k * 0.25);
+        sy = size * (calm ? 1 : 1 - k * 0.2);
+      } else if (s.age < 0.3 && !calm) {
         const k = 1 + Math.sin((s.age / 0.3) * Math.PI) * 0.34;
         sx *= k;
         sy *= k;
@@ -390,9 +393,10 @@ export class Stage {
       }
       const spin = s.special === 'prism' && !calm ? time * 0.9 : 0;
       drawDrop(ctx, s.color, s.special, x, y, sx, sy, spin);
+      if (s.special !== 'none') mark(ctx, 'pickup', x, y, CELL * 0.46);
     }
     // A glint wanders over the tray.
-    if (!calm) {
+    if (!calm && getPlayerSettings().flashes) {
       const step = Math.floor(time / 0.7);
       const phase = (time % 0.7) / 0.7;
       const cell = {

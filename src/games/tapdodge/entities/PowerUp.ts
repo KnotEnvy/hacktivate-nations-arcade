@@ -5,6 +5,7 @@
 // road like everything else, so a capsule is always in a lane, never
 // drifting between two.
 
+import { idleTime, mark } from '@/games/shared/fx/comfort';
 import { icon, IconName } from '../systems/icons';
 import type { Rect } from '../systems/layout';
 
@@ -57,7 +58,7 @@ export class PowerUp {
     if (this.collected) return;
     const style = POWERUP_CONFIG[this.type];
     const r = POWERUP_RADIUS;
-    const y = this.y + Math.sin(this.bob) * 1.5;
+    const y = this.y + Math.sin(idleTime(this.bob)) * 1.5;
     ctx.save();
     ctx.fillStyle = 'rgba(6, 9, 18, 0.9)';
     ctx.beginPath();
@@ -74,5 +75,6 @@ export class PowerUp {
     ctx.stroke();
     ctx.restore();
     icon(ctx, style.icon, this.x, y, 16, style.color);
+    mark(ctx, 'pickup', this.x, y, r + 8);
   }
 }

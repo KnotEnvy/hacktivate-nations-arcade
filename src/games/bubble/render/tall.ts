@@ -2,6 +2,7 @@
 // tank drawn as wide as the screen, and the swap dish moves to the far corner.
 // The tank keeps its own coordinates, so shots fly exactly as they do sideways.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { isColor } from '../core/board';
 import { LAUNCH_Y, WALL_L, WALL_R } from '../core/geometry';
@@ -283,7 +284,7 @@ function drawPress(ctx: Ctx, run: BubbleRun, b: Box, time: number): void {
   const step = (b.w - 40) / n;
   for (let i = 0; i < n; i++) {
     const used = i < run.pressure;
-    const shake = urgent && used ? Math.sin(time * 30 + i) * 2 : 0;
+    const shake = urgent && used ? Math.sin(idleTime(time) * 30) * 2 : 0;
     disc(
       ctx,
       b.x + 20 + step * (i + 0.5) + shake,

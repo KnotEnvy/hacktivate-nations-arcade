@@ -53,6 +53,7 @@ export class Effects {
 
   /** Particles live in world space: x in canvas px, y as minus the height. */
   dust(x: number, h: number, w: number, color: string, amount = 14): void {
+    if (getPlayerSettings().reducedMotion) return;
     for (let i = 0; i < amount; i++) {
       const side = i % 2 ? 1 : -1;
       this.pool.spawn({
@@ -70,7 +71,7 @@ export class Effects {
   }
 
   confetti(x: number, h: number, w: number, amount: number): void {
-    const count = getPlayerSettings().reducedMotion ? amount / 3 : amount;
+    const count = getPlayerSettings().reducedMotion ? 0 : amount;
     for (let i = 0; i < count; i++) {
       this.pool.spawn({
         x: x + (Math.random() - 0.5) * w,
@@ -90,6 +91,7 @@ export class Effects {
   }
 
   burst(x: number, h: number, color: string): void {
+    if (getPlayerSettings().reducedMotion) return;
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
       this.pool.spawn({
@@ -133,9 +135,10 @@ export class Effects {
 
   update(dt: number): void {
     this.pool.update(dt);
+    const climb = getPlayerSettings().reducedMotion ? 0 : 46;
     for (const p of this.popups) {
       p.life -= dt;
-      p.h += 46 * dt;
+      p.h += climb * dt;
     }
     for (const r of this.rings) r.life -= dt;
     for (const s of this.stamps) s.life -= dt;
@@ -147,9 +150,10 @@ export class Effects {
   /** Effects tied to the tower. */
   drawWorld(ctx: Ctx, cam: number): void {
     const base = C.GROUND_Y + cam;
+    const calm = getPlayerSettings().reducedMotion;
     for (const r of this.rings) {
       const k = 1 - r.life / 0.42;
-      const grow = k * 26;
+      const grow = calm ? 4 : k * 26;
       // Squared, so the outline is gone before it turns muddy on a dark sky.
       ctx.strokeStyle = `rgba(255, 238, 170, ${(1 - k) ** 2})`;
       ctx.lineWidth = 4 * (1 - k) + 1;
@@ -195,9 +199,10 @@ export class Effects {
   }
 
   drawStamps(ctx: Ctx): void {
+    const calm = getPlayerSettings().reducedMotion;
     for (const s of this.stamps) {
       const age = s.max - s.life;
-      const pop = age < 0.16 ? 1.5 - (age / 0.16) * 0.5 : 1;
+      const pop = !calm && age < 0.16 ? 1.5 - (age / 0.16) * 0.5 : 1;
       ctx.save();
       ctx.globalAlpha = Math.min(1, s.life * 3.5);
       ctx.translate(C.CENTER, s.y);

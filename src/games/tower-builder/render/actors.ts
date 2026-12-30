@@ -1,6 +1,8 @@
 // The people and machines: tower crane, its operator, the street crowd, the
 // supply balloon and the windsock.
 
+import { idleTime, mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { createRng } from '@/games/shared/fx/juice';
 import * as C from '../core/constants';
@@ -116,8 +118,9 @@ export function drawOperator(
 ): void {
   const x = 66;
   const y = 128;
-  const hop = mood === 'cheer' ? -Math.abs(Math.sin(time * 14)) * 5 : 0;
-  const shiver = mood === 'panic' ? Math.sin(time * 40) * 2 : 0;
+  const idle = idleTime(time);
+  const hop = mood === 'cheer' ? -Math.abs(Math.sin(idle * 14)) * 5 : 0;
+  const shiver = mood === 'panic' ? Math.sin(idle * 40) * 2 : 0;
 
   box(ctx, x - 40, y - 34, 82, 76, '#f4b942', 8, 5);
   box(ctx, x - 32, y - 27, 66, 56, '#bfe4ee', 5, 0);
@@ -158,7 +161,8 @@ export function drawOperator(
   box(ctx, x - 19, y - 6, 40, 5, '#e2534a', 2, 1);
 
   const eye = Math.max(-2.5, Math.min(2.5, (lookX - C.CENTER) / 90));
-  const blink = time % 3.4 < 0.12 && mood === 'idle';
+  const calm = getPlayerSettings().reducedMotion;
+  const blink = !calm && time % 3.4 < 0.12 && mood === 'idle';
   ctx.strokeStyle = INK;
   ctx.fillStyle = INK;
   ctx.lineWidth = 2;
@@ -273,8 +277,8 @@ export function drawCrowd(
   for (const p of crowd) {
     const jump =
       mood === 'cheer'
-        ? Math.abs(Math.sin(time * 11 + p.phase)) * 11
-        : Math.sin(time * 2 + p.phase) * 0.8;
+        ? Math.abs(Math.sin(idleTime(time) * 11 + p.phase)) * 11
+        : Math.sin(idleTime(time) * 2 + p.phase) * 0.8;
     const y = ground - jump + 4;
     const lean = mood === 'panic' || mood === 'sad' ? (p.x < 400 ? -4 : 4) : 0;
     box(ctx, p.x - 7, y - p.h, 14, p.h - 6, p.shirt, 5, 3);
@@ -345,8 +349,8 @@ export function drawSupplyBalloon(
   y: number,
   time: number
 ): void {
-  const bx = x + Math.sin(time * 1.3) * 7;
-  const by = y + Math.sin(time * 2.1) * 4;
+  const bx = x + Math.sin(idleTime(time) * 1.3) * 7;
+  const by = y + Math.sin(idleTime(time) * 2.1) * 4;
   const color = POWERUPS[type].color;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.2;
@@ -369,6 +373,7 @@ export function drawSupplyBalloon(
   box(ctx, bx - 13, by + 8, 26, 20, '#b98350', 3, 3);
   ctx.fillStyle = '#8a5c34';
   ctx.fillRect(bx - 13, by + 16, 26, 3);
+  mark(ctx, 'pickup', bx, by - 12, 32, 46);
 }
 
 export function drawWindsock(ctx: Ctx, wind: Wind, time: number): void {
@@ -376,7 +381,8 @@ export function drawWindsock(ctx: Ctx, wind: Wind, time: number): void {
   const x = 724;
   const y = 116;
   const d = wind.dir;
-  const full = wind.state === 'blow' ? 1 : 0.55 + Math.sin(time * 18) * 0.25;
+  const flutter = Math.sin(idleTime(time) * 18) * 0.25;
+  const full = wind.state === 'blow' ? 1 : 0.55 + flutter;
   box(ctx, x - 2, y - 10, 4, 42, '#5b4a5e', 1, 2);
   for (let i = 0; i < 4; i++) {
     const a = x + d * i * 13 * full;

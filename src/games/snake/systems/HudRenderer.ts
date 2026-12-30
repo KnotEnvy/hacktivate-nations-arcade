@@ -13,6 +13,7 @@
 // of guidance on the right. The board between them is never drawn over,
 // except by in-board cards and ribbons.
 
+import { blink, idleTime } from '@/games/shared/fx/comfort';
 import {
   UI,
   coinGlyph,
@@ -35,6 +36,7 @@ import {
   PAL,
   READY_AUTO_START,
 } from '../constants';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { drawEgg, drawPowerUpIcon } from '../entities/icons';
 import { drawApple } from '../entities/Food';
 import { POWERUP_CONFIGS, SnakePowerUpType } from '../entities/PowerUp';
@@ -181,7 +183,8 @@ export function drawTopHud(ctx: CanvasRenderingContext2D, s: HudState): void {
     const cx = RIGHT - 8 - (s.maxLives - 1 - i) * 21;
     const alive = i < s.lives;
     const crack = i === s.lives ? Math.min(1, s.lostAge / 0.6) : 1;
-    const wobble = alive && s.lives === 1 ? Math.sin(s.time * 9) * 0.16 : 0;
+    const wobble =
+      alive && s.lives === 1 ? Math.sin(idleTime(s.time) * 9) * 0.16 : 0;
     drawEgg(ctx, cx, 38, 20, alive, crack, wobble);
   }
   ctx.restore();
@@ -246,9 +249,9 @@ function drawPod(
   const w = 128;
   const h = 28;
   const expiring = p.left <= EXPIRY_WARNING;
-  const blink = expiring ? (Math.floor(time * 5) % 2 === 0 ? 1 : 0.35) : 1;
+  const beat = expiring ? blink(Math.floor(time * 5) % 2 === 0 ? 1 : 0.35) : 1;
   ctx.save();
-  ctx.globalAlpha = blink;
+  ctx.globalAlpha = beat;
   roundRectPath(ctx, x, y, w, h, h / 2);
   ctx.fillStyle = withAlpha(cfg.color, 0.13);
   ctx.fill();
@@ -472,7 +475,9 @@ export function drawRibbon(
   const eyebrowSize = tall ? 28 : compact ? 20 : 9;
   const cx = BOARD_X + BOARD_W / 2;
   const cy = tall ? tall.board.y + 140 : BOARD_Y + 74;
-  const open = ease.outBack(Math.min(1, r.age / 0.3));
+  const open = getPlayerSettings().reducedMotion
+    ? 1
+    : ease.outBack(Math.min(1, r.age / 0.3));
   const fade = Math.min(1, (r.life - r.age) / 0.3);
   ctx.save();
   ctx.font = displayFont(titleSize, 800);
@@ -586,7 +591,8 @@ function drawTopHudCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
     const cx = RIGHT - 11 - (s.maxLives - 1 - i) * 26;
     const alive = i < s.lives;
     const crack = i === s.lives ? Math.min(1, s.lostAge / 0.6) : 1;
-    const wobble = alive && s.lives === 1 ? Math.sin(s.time * 9) * 0.16 : 0;
+    const wobble =
+      alive && s.lives === 1 ? Math.sin(idleTime(s.time) * 9) * 0.16 : 0;
     drawEgg(ctx, cx, 41, 26, alive, crack, wobble);
   }
   ctx.restore();
@@ -628,7 +634,8 @@ function drawPodCompact(
   const h = 34;
   const expiring = p.left <= EXPIRY_WARNING;
   ctx.save();
-  ctx.globalAlpha = expiring && Math.floor(time * 5) % 2 !== 0 ? 0.45 : 1;
+  const dim = expiring && Math.floor(time * 5) % 2 !== 0;
+  ctx.globalAlpha = blink(dim ? 0.45 : 1);
   roundRectPath(ctx, x, y, w, h, h / 2);
   ctx.fillStyle = withAlpha(cfg.color, 0.16);
   ctx.fill();
@@ -689,7 +696,8 @@ function drawTopHudTall(ctx: CanvasRenderingContext2D, s: HudState): void {
     const cx = CANVAS_W - EDGE - 17 - (s.maxLives - 1 - i) * 42;
     const alive = i < s.lives;
     const crack = i === s.lives ? Math.min(1, s.lostAge / 0.6) : 1;
-    const wobble = alive && s.lives === 1 ? Math.sin(s.time * 9) * 0.16 : 0;
+    const wobble =
+      alive && s.lives === 1 ? Math.sin(idleTime(s.time) * 9) * 0.16 : 0;
     drawEgg(ctx, cx, 68, 42, alive, crack, wobble);
   }
 
@@ -836,7 +844,8 @@ function drawPodTall(
   const h = 52;
   const expiring = p.left <= EXPIRY_WARNING;
   ctx.save();
-  ctx.globalAlpha = expiring && Math.floor(time * 5) % 2 !== 0 ? 0.45 : 1;
+  const dim = expiring && Math.floor(time * 5) % 2 !== 0;
+  ctx.globalAlpha = blink(dim ? 0.45 : 1);
   roundRectPath(ctx, x, y, w, h, h / 2);
   ctx.fillStyle = withAlpha(cfg.color, 0.16);
   ctx.fill();

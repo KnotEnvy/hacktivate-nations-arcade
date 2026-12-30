@@ -2,7 +2,13 @@
 // the street to the stars.
 
 import { BaseGame } from '@/games/shared/BaseGame';
-import { flashAlpha, HitStop, Shake } from '@/games/shared/fx/juice';
+import {
+  dimScenery,
+  idleTime,
+  markBox,
+  screenFlash,
+} from '@/games/shared/fx/comfort';
+import { HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -446,6 +452,9 @@ export class TowerBuilderGame extends BaseGame {
     );
     const ground = C.GROUND_Y + run.cam;
     drawCrowd(ctx, this.crowd, ground, this.mood, time, view.bottom);
+    // High contrast: sky, city and crowd sink behind the crane and tower.
+    const seen = view.bottom - view.top;
+    dimScenery(ctx, -20, view.top - 20, C.WIDTH + 40, seen + 40, 0.5);
     blit(ctx, this.crane, 0, 0);
     drawMastFoot(ctx, this.crane, view.bottom);
     drawOperator(ctx, this.mood, time, run.trolleyX);
@@ -482,7 +491,7 @@ export class TowerBuilderGame extends BaseGame {
     ctx.restore();
 
     if (this.flash > 0) {
-      ctx.fillStyle = `rgba(255, 230, 150, ${flashAlpha(0.22 * this.flash)})`;
+      ctx.fillStyle = `rgba(255, 230, 150, ${screenFlash(0.22 * this.flash)})`;
       ctx.fillRect(0, 0, C.WIDTH, view.bottom - view.top);
     }
   }
@@ -491,8 +500,9 @@ export class TowerBuilderGame extends BaseGame {
   private drawPlumb(ctx: Ctx, ground: number): void {
     if (this.run.height < 3) return;
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 244, 221, 0.55)';
-    ctx.lineWidth = 1.5;
+    const sharp = getPlayerSettings().highContrast;
+    ctx.strokeStyle = sharp ? CREAM : 'rgba(255, 244, 221, 0.55)';
+    ctx.lineWidth = sharp ? 3 : 1.5;
     ctx.setLineDash([3, 7]);
     ctx.beginPath();
     ctx.moveTo(C.CENTER, 200);
@@ -529,6 +539,10 @@ export class TowerBuilderGame extends BaseGame {
         h,
         { index: i, lit, perfect: floor.perfect }
       );
+      // The floor to build on.
+      if (i === last) {
+        markBox(ctx, 'pickup', x - floor.w / 2, y, floor.w, C.FLOOR_H, 3);
+      }
     }
   }
 
@@ -575,8 +589,9 @@ export class TowerBuilderGame extends BaseGame {
     const hanging = run.phase === 'swing';
     const w = run.hookWidth;
     const since = this.clock - this.heldAt;
+    const calm = getPlayerSettings().reducedMotion;
     const flip =
-      since < 0.18 ? Math.abs(Math.cos((since / 0.18) * Math.PI)) : 1;
+      !calm && since < 0.18 ? Math.abs(Math.cos((since / 0.18) * Math.PI)) : 1;
     drawHoist(ctx, run.trolleyX, this.lag, C.HANG_Y, hanging, w);
     if (hanging) {
       // Plumb line down to the top floor, to judge the drop.
@@ -593,6 +608,8 @@ export class TowerBuilderGame extends BaseGame {
       drawFloor(ctx, run.current, run.trolleyX, C.HANG_Y, w * flip, C.FLOOR_H, {
         index: run.floors.length,
       });
+      const left = run.trolleyX - w / 2;
+      markBox(ctx, 'player', left, C.HANG_Y, w, C.FLOOR_H, 3);
       if (run.autoNext) {
         const size = this.tall ? 30 : 18;
         cutText(ctx, 'AUTO', run.trolleyX, C.HANG_Y - 8, size, '#ffd966');
@@ -601,7 +618,7 @@ export class TowerBuilderGame extends BaseGame {
     const falling = run.falling;
     if (falling) {
       const lift = run.phase === 'release' ? 4 : 0;
-      const stretch = Math.min(0.12, falling.vy / 6000);
+      const stretch = calm ? 0 : Math.min(0.12, falling.vy / 6000);
       const h = C.FLOOR_H * (1 + stretch);
       const y = ground - falling.h - h - lift;
       if (run.phase === 'fall') {
@@ -618,6 +635,7 @@ export class TowerBuilderGame extends BaseGame {
         h,
         { index: run.floors.length }
       );
+      markBox(ctx, 'player', falling.x - falling.w / 2, y, falling.w, h, 3);
     }
   }
 
@@ -638,7 +656,7 @@ export class TowerBuilderGame extends BaseGame {
     ctx.save();
     ctx.translate(0, tall?.dy ?? 0);
     if (this.run.height === 0 && this.run.phase === 'swing') {
-      const bob = Math.sin(this.clock * 4) * 3;
+      const bob = Math.sin(idleTime(this.clock) * 4) * 3;
       const [w, h, size] = tall ? [390, 74, 40] : [300, 62, 30];
       box(ctx, C.CENTER - w / 2, 244 + bob, w, h, CREAM, 10, 5);
       cutText(

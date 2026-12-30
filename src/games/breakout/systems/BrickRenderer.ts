@@ -7,6 +7,8 @@
 // A pane depends only on (colour, size, hp, max hp, steel), so each look is
 // painted once into a small offscreen sprite and blitted after that.
 
+import { blink } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { COURT } from '../constants';
 import type { Brick } from '../entities/types';
 import { ease, roundRectPath } from '@/games/shared/hud/canvasUi';
@@ -178,9 +180,10 @@ export class BrickRenderer {
     let dx = 0;
     let dy = 0;
     let alpha = 1;
-    if (b.shake > 0) dx = Math.sin(b.shake * 90) * 2;
+    const { reducedMotion: calm, screenShake } = getPlayerSettings();
+    if (b.shake > 0) dx = Math.sin(b.shake * 90) * 2 * screenShake;
     if (b.enter < 1) {
-      dy = -(1 - ease.outBack(b.enter)) * DROP;
+      dy = calm ? 0 : -(1 - ease.outBack(b.enter)) * DROP;
       alpha = Math.min(1, b.enter * 3);
     }
     return { dx, dy, alpha };
@@ -191,7 +194,7 @@ export class BrickRenderer {
    * see where to aim. `time` drives the pulse; 0 bricks = off.
    */
   beacon(ctx: CanvasRenderingContext2D, bricks: Brick[], time: number): void {
-    const k = 0.35 + 0.35 * Math.sin(time * 5);
+    const k = blink(0.35 + 0.35 * Math.sin(time * 5), 0.7);
     ctx.save();
     ctx.strokeStyle = rgba(COURT.mintBright, k);
     ctx.lineWidth = 2;
@@ -217,10 +220,16 @@ export class BrickRenderer {
       else this.paintTile(ctx, x, y, b);
       this.drawCracks(ctx, b, x, y);
       if (animate && b.flash > 0) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.7, b.flash * 7)})`;
         roundRectPath(ctx, x, y, b.w, b.h, 4);
-        ctx.fill();
+        if (getPlayerSettings().flashes) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.7, b.flash * 7)})`;
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }

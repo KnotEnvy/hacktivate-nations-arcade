@@ -12,16 +12,33 @@ const TOP = 96;
 const BOTTOM = 556;
 /** Rivals farther than this are pointed to, not framed. */
 const NEAR = 250;
+/** Reduce motion: one fighting distance, never changed. */
+const CALM_ZOOM = 1.6;
+/** Reduce motion: the player moves this far, in screen px, before the view does. */
+const SLACK_X = 110;
+const SLACK_Y = 70;
+
+/** `at`, pulled along only once `to` is more than `slack` away. */
+const trail = (at: number, to: number, slack: number): number =>
+  to - at > slack ? to - slack : at - to > slack ? to + slack : at;
+
+/** A view centre kept inside the painted picture at this zoom. */
+const held = (x: number, y: number, zoom: number) => ({
+  x: clamp(x, 400 / zoom, 800 - 400 / zoom),
+  y: clamp(y, 300 / zoom, 600 - 300 / zoom),
+});
 
 export class Camera {
   x = 400;
   y = 300;
   zoom = 1;
+  private following = false;
 
   reset(): void {
     this.x = 400;
     this.y = 300;
     this.zoom = 1;
+    this.following = false;
   }
 
   /** Eases toward the player and whoever is close, or back to the arena. */
@@ -30,6 +47,11 @@ export class Camera {
     let y = 300;
     let zoom = 1;
     const me = follow ? w.fighters.find(f => f.isPlayer) : undefined;
+    this.following = !!me;
+    if (me && getPlayerSettings().reducedMotion) {
+      this.followCalmly(dt, sx(me.x), sy(me.y));
+      return;
+    }
     if (me) {
       let left = sx(me.x) - 80;
       let right = sx(me.x) + 80;
@@ -81,17 +103,37 @@ export class Camera {
     }
     const k = 1 - Math.exp(-dt * 3.6);
     this.zoom += (zoom - this.zoom) * k;
-    const halfW = 400 / this.zoom;
-    const halfH = 300 / this.zoom;
-    this.x = clamp(this.x + (x - this.x) * k, halfW, 800 - halfW);
-    this.y = clamp(this.y + (y - this.y) * k, halfH, 600 - halfH);
+    const next = held(
+      this.x + (x - this.x) * k,
+      this.y + (y - this.y) * k,
+      this.zoom
+    );
+    this.x = next.x;
+    this.y = next.y;
   }
 
-  /** With Reduce motion on the whole arena is held in view: no pan, no zoom. */
+  /**
+   * Reduce motion: fighters at close to their usual size, and a view that
+   * only drifts after the player, with no framing, zoom or sway.
+   */
+  private followCalmly(dt: number, px: number, py: number): void {
+    const zoom = CALM_ZOOM;
+    // Head and shoulders sit mid-way down the band the HUD leaves clear.
+    const aim = py - 40 - ((TOP + BOTTOM) / 2 - 300) / zoom;
+    const x = trail(this.x, px, SLACK_X / zoom);
+    const y = trail(this.y, aim, SLACK_Y / zoom);
+    const k = 1 - Math.exp(-dt * 3);
+    this.zoom = zoom;
+    this.x += (x - this.x) * k;
+    this.y += (y - this.y) * k;
+    Object.assign(this, held(this.x, this.y, zoom));
+  }
+
+  /** What is drawn: Reduce motion changes apply at once, even while paused. */
   private get view(): { x: number; y: number; zoom: number } {
-    return getPlayerSettings().reducedMotion
-      ? { x: 400, y: 300, zoom: 1 }
-      : this;
+    if (!getPlayerSettings().reducedMotion) return this;
+    if (!this.following) return { x: 400, y: 300, zoom: 1 };
+    return { ...held(this.x, this.y, CALM_ZOOM), zoom: CALM_ZOOM };
   }
 
   apply(ctx: CanvasRenderingContext2D): void {

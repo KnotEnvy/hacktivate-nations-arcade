@@ -15,6 +15,7 @@ import {
   sansFont,
   tracked,
 } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Board, Difficulty } from './Board';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from './Board';
 import type { FieldLayout, Rect } from './Layout';
@@ -114,6 +115,16 @@ const KEY_LEGEND: Record<Difficulty, string> = {
   hard: '3',
 };
 
+/** How far a refused key is off its seat: not at all with shaking off. */
+const nudgeOffset = (nudge: number, reach: number): number =>
+  nudge > 0
+    ? Math.sin(nudge * 28) * reach * nudge * getPlayerSettings().screenShake
+    : 0;
+
+/** With shaking off a locked key says no with a red edge instead. */
+const refused = (nudge: number): boolean =>
+  nudge > 0 && getPlayerSettings().screenShake === 0;
+
 export class HudRenderer {
   /** The readout strip. Drawn inside the instrument's shake. */
   renderHeader(ctx: CanvasRenderingContext2D, v: HudView): void {
@@ -193,8 +204,7 @@ export class HudRenderer {
     }
     ctx.save();
     ctx.textBaseline = 'alphabetic';
-    const wobble =
-      v.keyNudge > 0 ? Math.sin(v.keyNudge * 28) * 3 * v.keyNudge : 0;
+    const wobble = nudgeOffset(v.keyNudge, 3);
     for (const id of DIFFICULTY_ORDER) {
       const spec = DIFFICULTIES[id];
       const r = L.keys[id];
@@ -257,8 +267,7 @@ export class HudRenderer {
     if (v.mapShown && L.map) {
       this.miniMap(ctx, v);
     } else {
-      const wobble =
-        v.keyNudge > 0 ? Math.sin(v.keyNudge * 28) * 6 * v.keyNudge : 0;
+      const wobble = nudgeOffset(v.keyNudge, 6);
       for (const id of DIFFICULTY_ORDER) {
         const spec = DIFFICULTIES[id];
         const r = L.keys[id];
@@ -272,6 +281,7 @@ export class HudRenderer {
           latched || (id === v.keyPressed && !v.keysLocked)
         );
         ctx.strokeStyle = latched ? FIELD.lit : FIELD.housingEdge;
+        if (locked && refused(v.keyNudge)) ctx.strokeStyle = UI.bad;
         ctx.lineWidth = latched ? 4 : 2;
         roundRectPath(ctx, r.x + wobble + 1, y + 1, r.w - 2, r.h - 8, 12);
         ctx.stroke();
@@ -920,7 +930,7 @@ export class HudRenderer {
     const L = v.layout;
     const clear = b.kind === 'clear';
     const k = Math.min(1, b.t);
-    const drop = (1 - k) * -14;
+    const drop = getPlayerSettings().reducedMotion ? 0 : (1 - k) * -14;
 
     ctx.save();
     ctx.globalAlpha = k;

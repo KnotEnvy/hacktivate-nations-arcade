@@ -23,6 +23,8 @@ import {
   tracked,
   trackedWidth,
 } from '@/games/shared/hud/canvasUi';
+import { idleTime, markBox } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Board, CellRef } from './Board';
 import type { FieldLayout, Rect } from './Layout';
 import type { Hint } from './Solver';
@@ -393,6 +395,7 @@ export class BoardRenderer {
     const live = this.syncTiles(ctx, v);
 
     for (const cell of live) this.drawLive(ctx, v, cell.row, cell.col);
+    this.marks(ctx, v);
 
     for (const p of v.pressed) {
       const c = v.board.at(p.row, p.col);
@@ -431,6 +434,38 @@ export class BoardRenderer {
       ctx.save();
       ctx.fillStyle = `rgba(6, 8, 9, ${Math.min(0.85, v.dim)})`;
       ctx.fillRect(L.well.x, L.well.y, L.well.w, L.well.h);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * High contrast: brackets round every flag and every mine that has shown,
+   * since pink on teal is all hue. The mine that ended the run is boxed in red
+   * when it may not strobe.
+   */
+  private marks(ctx: CanvasRenderingContext2D, v: BoardView): void {
+    const { highContrast, flashes } = getPlayerSettings();
+    const L = v.layout;
+    const s = L.cell;
+    if (highContrast) {
+      for (let r = 0; r < L.rows; r++) {
+        for (let c = 0; c < L.cols; c++) {
+          const cell = v.board.cells[r][c];
+          const shown = cell.mine && v.fx[r][c].detonateT <= v.now;
+          if (!cell.flagged && !shown) continue;
+          const x = L.board.x + c * s;
+          const y = L.board.y + r * s;
+          markBox(ctx, 'danger', x, y, s, s, -s * 0.08, L.tall ? 4 : 2);
+        }
+      }
+    }
+    if (v.hit && (highContrast || !flashes)) {
+      ctx.save();
+      ctx.strokeStyle = UI.bad;
+      ctx.lineWidth = L.tall ? 7 : 4;
+      const x = L.board.x + v.hit.col * s;
+      const y = L.board.y + v.hit.row * s;
+      ctx.strokeRect(x - 2, y - 2, s + 4, s + 4);
       ctx.restore();
     }
   }
@@ -565,6 +600,8 @@ export class BoardRenderer {
     const cell = v.board.cells[r][c];
     const fx = v.fx[r][c];
     const now = v.now;
+    // Reduce motion: tiles fade; nothing lifts, pops or springs.
+    const { reducedMotion: calm, flashes } = getPlayerSettings();
 
     if (cell.revealed && !cell.mine && now < fx.revealT + POP_TIME) {
       const k = (now - fx.revealT) / POP_TIME;
@@ -573,15 +610,15 @@ export class BoardRenderer {
         const q = k / 0.55;
         ctx.save();
         ctx.globalAlpha = 1 - q;
-        const sc = 1 - 0.3 * q;
-        ctx.translate(x + s / 2, y + s / 2 - q * s * 0.12);
+        const sc = calm ? 1 : 1 - 0.3 * q;
+        ctx.translate(x + s / 2, y + s / 2 - (calm ? 0 : q * s * 0.12));
         ctx.scale(sc, sc);
         drawKey(ctx, -s / 2, -s / 2, s, 'idle', r * 97 + c);
         ctx.restore();
       }
       // ...and the number underneath pops up to size.
       if (cell.neighbors > 0) {
-        const sc = 0.85 + 0.15 * ease.outBack(k);
+        const sc = calm ? 1 : 0.85 + 0.15 * ease.outBack(k);
         ctx.save();
         ctx.globalAlpha = Math.min(1, k * 2.2);
         ctx.translate(x + s / 2, y + s / 2);
@@ -595,6 +632,16 @@ export class BoardRenderer {
       // A red bloom with a white-hot core that burns out first.
       const k = (now - fx.detonateT) / FLASH_TIME;
       ctx.save();
+      if (!flashes) {
+        // No bloom: a red ring round the mine that just went.
+        ctx.strokeStyle = UI.bad;
+        ctx.lineWidth = L.tall ? 5 : 3;
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2, s * 0.42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
       ctx.globalAlpha = (1 - k) * 0.85;
       ctx.fillStyle = UI.bad;
       ctx.beginPath();
@@ -612,12 +659,12 @@ export class BoardRenderer {
     }
     if (cell.flagged && now < fx.flagT + PLANT_TIME) {
       const k = (now - fx.flagT) / PLANT_TIME;
-      drawFlag(ctx, x, y, s, ease.outBack(k), Math.min(1, k * 3));
+      drawFlag(ctx, x, y, s, calm ? 1 : ease.outBack(k), Math.min(1, k * 3));
       return;
     }
     if (!cell.flagged && now < fx.unflagT + UNPLANT_TIME) {
       const k = (now - fx.unflagT) / UNPLANT_TIME;
-      drawFlag(ctx, x, y, s, 1 - k, 1 - k);
+      drawFlag(ctx, x, y, s, calm ? 1 : 1 - k, 1 - k);
       return;
     }
     if (now >= fx.wrongT && now < fx.wrongT + CROSS_TIME) {
@@ -760,7 +807,7 @@ export class BoardRenderer {
     }
     const { x, y } = corner(hint.safe);
     ctx.fillStyle = HINT_GREEN;
-    ctx.globalAlpha = 0.45 + 0.2 * Math.sin(now * 6);
+    ctx.globalAlpha = 0.45 + 0.2 * Math.sin(idleTime(now) * 6);
     ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
     ctx.globalAlpha = 1;
     box(hint.safe, HINT_GREEN, 3, 1);
@@ -777,11 +824,12 @@ export class BoardRenderer {
     const s = L.cell;
     const x = L.board.x + cell.col * s;
     const y = L.board.y + cell.row * s;
-    const pad = 1.5 + Math.sin(now * 6) * 1;
+    const pad = 1.5 + Math.sin(idleTime(now) * 6) * 1;
+    const sharp = getPlayerSettings().highContrast;
     const arm = Math.max(5, s * 0.28);
     ctx.save();
-    ctx.strokeStyle = FIELD.bone;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = sharp ? '#000000' : FIELD.bone;
+    ctx.lineWidth = sharp ? 8 : 2;
     ctx.lineCap = 'square';
     const x0 = x - pad;
     const y0 = y - pad;
@@ -801,6 +849,11 @@ export class BoardRenderer {
     ctx.lineTo(x0, y1);
     ctx.lineTo(x0, y1 - arm);
     ctx.stroke();
+    if (sharp) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

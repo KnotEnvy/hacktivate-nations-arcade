@@ -4,6 +4,7 @@
 // They spin edge-on and back by scaling their width with cos(spin), keeping
 // a bright rim at the thin point so they flash rather than vanish.
 
+import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
 import { UI } from '@/games/shared/hud/canvasUi';
 import type { Rect } from '../systems/layout';
 
@@ -45,7 +46,7 @@ export class Coin {
   render(ctx: CanvasRenderingContext2D): void {
     if (this.collected) return;
     const r = COIN_RADIUS;
-    const face = Math.cos(this.spin);
+    const face = Math.cos(idleTime(this.spin));
     const w = Math.max(1.6, r * Math.abs(face));
     ctx.save();
     ctx.fillStyle = UI.coinDim;
@@ -71,9 +72,10 @@ export class Coin {
       ctx.fill();
     } else {
       // Edge-on: a bright rim line so the coin flashes.
-      ctx.fillStyle = 'rgba(255, 244, 214, 0.9)';
+      ctx.fillStyle = `rgba(255, 244, 214, ${blink(0.9, 0.35)})`;
       ctx.fillRect(this.x - 0.8, this.y - r + 1, 1.6, r * 2 - 2);
     }
     ctx.restore();
+    mark(ctx, 'pickup', this.x, this.y, r + 5);
   }
 }

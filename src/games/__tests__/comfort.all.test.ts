@@ -1,5 +1,5 @@
 /**
- * The pause card's comfort settings, checked in the fifteen games that were
+ * The pause card's comfort settings, checked in every game that has been
  * fixed for them. Each game is driven to a moment with something to react to
  * (a hit, a flash, decoration in motion), the frame's draw calls are recorded,
  * and every setting has to change them. A setting a game ignores fails here.
@@ -396,6 +396,101 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     });
     g.fx.shake.add(0.8);
     gc.step(5);
+  },
+  tapdodge(gc) {
+    const g = gc.game;
+    gc.step(10);
+    g.startPlay(true);
+    gc.step(90);
+    g.player.invuln = 0;
+    g.takeHit();
+    gc.step(12);
+  },
+  'color-drop'(gc) {
+    const g = gc.game;
+    gc.step(10);
+    gc.press('Enter');
+    gc.step(120);
+    g.fx.blast({ r: 3, c: 3 }, 0, true);
+    g.fx.beam({ r: 2, c: 2 }, false, 1);
+    g.fx.splat(300, 300, 2);
+    g.fx.shake.add(0.8);
+    gc.step(3);
+  },
+  bubble(gc) {
+    const g = gc.game;
+    gc.step(60);
+    g.special('bomb', 400, 200);
+    g.flash = 1;
+    gc.step(3);
+  },
+  'tower-builder'(gc) {
+    const g = gc.game;
+    gc.step(30);
+    for (let i = 0; i < 3; i++) {
+      gc.press('Space');
+      gc.step(80);
+    }
+    g.flash = 1;
+    g.shake.add(0.8);
+    g.fx.confetti(400, 120, 120, 30);
+    gc.step(3);
+  },
+  memory(gc) {
+    const g = gc.game;
+    gc.step(30);
+    gc.press('ArrowRight'); // the timed game, for its low clock
+    gc.press('Space');
+    gc.step(240);
+    g.timeLeft = 8;
+    const [first] = g.cards;
+    const twin = g.cards.find(
+      (c: any) => c !== first && c.value === first.value
+    );
+    g.pick(first);
+    g.pick(twin);
+    gc.step(60);
+    // Then two that differ, caught while they shake.
+    const [a, b] = g.cards.filter(
+      (c: any, i: number, all: any[]) =>
+        !c.matched && all.findIndex(o => o.value === c.value) === i
+    );
+    g.pick(a);
+    g.pick(b);
+    gc.step(20);
+  },
+  snake(gc) {
+    const g = gc.game;
+    gc.step(10);
+    gc.press('ArrowUp');
+    gc.step(30);
+    g.boardFlash = 1;
+    g.invulnerableFor = 1;
+    g.screenShake.shake(6, 1);
+    gc.step(3);
+  },
+  minesweeper(gc) {
+    const g = gc.game;
+    gc.step(30);
+    g.primaryAt(4, 4);
+    gc.step(30);
+    const mines: Array<[number, number]> = [];
+    g.board.cells.forEach((row: any[], r: number) =>
+      row.forEach((cell, c) => cell.mine && mines.push([r, c]))
+    );
+    g.secondaryAt(...mines[0]);
+    g.primaryAt(...mines[1]);
+    gc.step(22); // shaking, with the first of the wave going off
+  },
+  breakout(gc) {
+    const g = gc.game;
+    gc.step(10);
+    gc.press('Space');
+    gc.step(60);
+    g.hurt = 1;
+    g.flash = 1;
+    g.quake(8, 1);
+    gc.step(3);
   },
 };
 

@@ -1,6 +1,7 @@
 // The soap works at night: tiled wall, a glass tank with a brass press for a
 // ceiling, the rinse trough and the bubble wand.
 
+import { blink, idleTime, MARK_COLORS } from '@/games/shared/fx/comfort';
 import { createRng } from '@/games/shared/fx/juice';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -156,9 +157,10 @@ export class Scene {
   drawBack(ctx: Ctx, time: number, tension: number, lean = 0): void {
     blit(ctx, this.back, 0, 0);
     this.drawDepth(ctx, time, lean);
+    const idle = idleTime(time);
     for (const d of this.drifters) {
-      const y = 620 - ((time * d.speed + d.offset) % 700);
-      const x = d.x + Math.sin(time * 0.7 + d.offset) * 8;
+      const y = 620 - ((idle * d.speed + d.offset) % 700);
+      const x = d.x + Math.sin(idle * 0.7 + d.offset) * 8;
       ctx.drawImage(this.soft.canvas, x - d.r, y - d.r, d.r * 2, d.r * 2);
     }
     this.drawAlarm(ctx, time, tension, -20, HEIGHT + 20);
@@ -179,7 +181,7 @@ export class Scene {
     bottom: number
   ): void {
     if (tension <= 0.45) return;
-    const beat = 0.75 + Math.sin(time * 6) * 0.25;
+    const beat = blink(0.75 + Math.sin(idleTime(time) * 6) * 0.25, 0.75);
     ctx.fillStyle = `rgba(255, 60, 90, ${(tension - 0.45) * 0.3 * beat})`;
     ctx.fillRect(-20, top, WIDTH + 40, bottom - top);
   }
@@ -212,13 +214,26 @@ export class Scene {
 
   drawLine(ctx: Ctx, time: number, tension: number): void {
     const alert = tension > 0.45;
+    const sharp = getPlayerSettings().highContrast;
+    const beat = blink(0.65 + Math.sin(idleTime(time) * 8) * 0.35);
     ctx.save();
     ctx.strokeStyle = alert
-      ? `rgba(255, 111, 125, ${0.65 + Math.sin(time * 8) * 0.35})`
+      ? `rgba(255, 111, 125, ${beat})`
       : 'rgba(255, 150, 170, 0.45)';
     ctx.lineWidth = alert ? 3 : 2;
+    if (sharp) {
+      // The line is the danger here: solid colour, thick, over black.
+      ctx.beginPath();
+      ctx.moveTo(WALL_L, LINE_Y);
+      ctx.lineTo(WALL_R, LINE_Y);
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 9;
+      ctx.stroke();
+      ctx.strokeStyle = MARK_COLORS.danger;
+      ctx.lineWidth = 5;
+    }
     ctx.setLineDash([10, 9]);
-    ctx.lineDashOffset = -time * (alert ? 30 : 8);
+    ctx.lineDashOffset = -idleTime(time) * (alert ? 30 : 8);
     ctx.beginPath();
     ctx.moveTo(WALL_L, LINE_Y);
     ctx.lineTo(WALL_R, LINE_Y);
@@ -239,6 +254,7 @@ export class Scene {
 
   /** `floor` is how far down the trough reaches. */
   drawWater(ctx: Ctx, time: number, floor = HEIGHT): void {
+    const idle = idleTime(time);
     for (let layer = 0; layer < 2; layer++) {
       ctx.fillStyle = layer ? '#2e6f9e' : 'rgba(127, 224, 232, 0.55)';
       if (layer && floor > HEIGHT) {
@@ -253,7 +269,7 @@ export class Scene {
       for (let x = 0; x <= WIDTH; x += 20) {
         const y =
           (layer ? 590 : 584) +
-          Math.sin(x * 0.045 + time * (layer ? -1.6 : 2.2)) * 3;
+          Math.sin(x * 0.045 + idle * (layer ? -1.6 : 2.2)) * 3;
         ctx.lineTo(x, y);
       }
       ctx.lineTo(WIDTH, floor);
