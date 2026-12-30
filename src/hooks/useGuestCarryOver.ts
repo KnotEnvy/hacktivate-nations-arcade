@@ -13,9 +13,12 @@ import { isFreshAccount, moveGuestProgress, type MoveAnswer } from '@/services/g
 import {
   accountSlot,
   describeGuestSave,
+  dropSettled,
   guestSaveIds,
   heldSaves,
   heldStatus,
+  isGuestSaveSettled,
+  isHeldSettled,
   keepAccountSave,
   placeAutomatic,
   takeHeldSave,
@@ -73,7 +76,10 @@ export interface GuestCarryOverOptions {
 
 const offerFor = (userId: string, mode: MoveOffer['mode'], owned: string[]): MoveOffer => {
   const guest = readGuest();
-  const saves = guestSaveIds();
+  // A save whose every best the account already has is not worth a question.
+  const saves = guestSaveIds().filter(
+    id => mode === 'all' || !isGuestSaveSettled(userId, id)
+  );
   const taken = (id: string) => peekSlot(accountSlot(id, userId)) !== null;
   return {
     mode,
@@ -88,7 +94,7 @@ const offerFor = (userId: string, mode: MoveOffer['mode'], owned: string[]): Mov
 
 const rowFor = (userId: string, gameId: string, owned: string[]) => {
   const held = heldSaves(userId).find(save => save.gameId === gameId);
-  if (!held) return null;
+  if (!held || isHeldSettled(userId, held)) return null;
   const status = heldStatus(userId, held, owned);
   const own = peekSlot(accountSlot(gameId, userId));
   return {
@@ -256,10 +262,10 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
   // A new account's saves go in as its games arrive.
   useEffect(() => {
     if (!userId || !loaded) return;
+    const dropped = dropSettled(userId);
     const placed = placeAutomatic(userId, unlockedGames);
-    if (placed.length === 0) return;
     placed.forEach(id => latest.current.pushGameSave(id));
-    bump();
+    if (dropped || placed.length > 0) bump();
   }, [bump, loaded, unlockedGames, userId, version]);
 
   const rows = useMemo(() => {

@@ -105,8 +105,9 @@ export function MoveDialog({
       )}
 
       <div className="mt-6 flex flex-wrap gap-2">
+        {/* Two answers to a real question look alike: neither is the right one. */}
         {!nothingToBring && (
-          <Button data-testid="move-bring" disabled={busy} onClick={onBring}>
+          <Button variant="secondary" data-testid="move-bring" disabled={busy} onClick={onBring}>
             {busy ? 'Working…' : offer.mode === 'all' ? 'Bring it with me' : 'Bring the saves'}
           </Button>
         )}
@@ -133,7 +134,12 @@ const Choices = ({
   onKeep: () => void;
 }) => (
   <div className="flex flex-wrap gap-2">
-    <Button size="sm" data-testid={`held-use-${row.gameId}`} onClick={onUse}>
+    <Button
+      size="sm"
+      variant="secondary"
+      data-testid={`held-use-${row.gameId}`}
+      onClick={onUse}
+    >
       {row.status === 'clash' ? 'Use this browser’s' : 'Use it'}
     </Button>
     {row.status === 'clash' && (

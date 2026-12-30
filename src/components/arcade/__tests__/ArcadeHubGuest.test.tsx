@@ -273,7 +273,7 @@ describe('ArcadeHub for a guest', () => {
   test('an account’s own save is not replaced without a choice that shows both', async () => {
     await row('vet');
     Object.assign(server.player('vet'), { unlocked_games: ['runner', 'snake'], games_played: 5 });
-    const own = JSON.stringify({ snake_best: '900' });
+    const own = JSON.stringify({ snake_best: '30' });
     const { view } = await playAsGuest();
     localStorage.setItem(gameSaveKey('snake', 'vet'), own);
     signIn(view, 'vet');
@@ -283,11 +283,32 @@ describe('ArcadeHub for a guest', () => {
     const held = await screen.findByTestId('held-snake');
     expect(held).toHaveAttribute('data-status', 'clash');
     expect(held).toHaveTextContent('Best score 40');
-    expect(held).toHaveTextContent('Best score 900');
+    expect(held).toHaveTextContent('Best score 30');
+    // Neither answer is dressed as the right one.
+    expect(within(held).getByTestId('held-use-snake').className).toBe(
+      within(held).getByTestId('held-keep-snake').className
+    );
     expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
 
     fireEvent.click(within(held).getByTestId('held-keep-snake'));
     await waitFor(() => expect(screen.queryByTestId('held-snake')).toBeNull());
+    expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
+  });
+
+  test('an account with the higher best keeps it without being asked', async () => {
+    await row('vet');
+    Object.assign(server.player('vet'), { unlocked_games: ['runner', 'snake'], games_played: 5 });
+    const own = JSON.stringify({ snake_best: '900' });
+    const { view } = await playAsGuest();
+    localStorage.setItem(gameSaveKey('snake', 'vet'), own);
+    signIn(view, 'vet');
+
+    const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+    expect(dialog).not.toHaveTextContent(/you choose/i);
+    expect(screen.queryByTestId('move-bring')).toBeNull();
+    fireEvent.click(within(dialog).getByTestId('move-leave'));
+    await waitFor(() => expect(screen.queryByTestId('move-dialog')).toBeNull());
+    expect(screen.queryByTestId('held-snake')).toBeNull();
     expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
   });
 });
