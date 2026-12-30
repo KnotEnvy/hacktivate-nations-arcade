@@ -5,11 +5,11 @@
 
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/Button';
-import { Icon } from '@/components/ui/Icon';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import { formatSaveTime } from '@/lib/saveTime';
 import { formatCoins } from '@/lib/utils';
 import type { Arrival, HeldRow, MoveOffer } from '@/hooks/useGuestCarryOver';
+import { PageNotice } from '../PageNotice';
 
 const title = (id: string) => AVAILABLE_GAMES.find(game => game.id === id)?.title ?? id;
 const titles = (ids: string[]) => ids.map(title).join(', ');
@@ -141,10 +141,7 @@ const arrivalWords = ({ stuck, figures }: Arrival): string => {
   return `${what}, ${counted(coins, 'coin')} and ${counted(achievements, 'achievement')} have arrived.`;
 };
 
-/**
- * The one message a move ends with. It sits in the page, above the library, so
- * it never lies over a button the way a pop-up can.
- */
+/** The one message a move ends with. */
 export function ArrivalNotice({
   arrival,
   onDismiss,
@@ -153,28 +150,14 @@ export function ArrivalNotice({
   onDismiss: () => void;
 }) {
   return (
-    <div
-      role="status"
-      data-testid="carry-arrived"
-      className={`flex items-start gap-2 rounded-control border px-4 py-3 text-sm leading-relaxed ${
-        arrival.stuck ? 'border-line bg-surface' : 'border-good/30 bg-good-dim'
-      }`}
+    <PageNotice
+      testId="carry-arrived"
+      good={!arrival.stuck}
+      title={arrival.stuck ? 'Some progress is still waiting.' : 'Your progress is in your account.'}
+      onDismiss={onDismiss}
     >
-      <p className="min-w-0 flex-1 text-ink-muted">
-        <span className="font-semibold text-ink">
-          {arrival.stuck ? 'Some progress is still waiting.' : 'Your progress is in your account.'}
-        </span>{' '}
-        {arrivalWords(arrival)}
-      </p>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        onClick={onDismiss}
-        className="-my-1 -mr-2 rounded-lg p-2 text-ink-faint transition-colors hover:text-ink"
-      >
-        <Icon name="close" size={14} />
-      </button>
-    </div>
+      {arrivalWords(arrival)}
+    </PageNotice>
   );
 }
 

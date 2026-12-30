@@ -2,7 +2,7 @@
 // route and an in-memory database.
 
 import { useEffect } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { deviceKeys, removeDevice } from '@/lib/deviceStorage';
 import { gameSaveKey } from '@/games/shared/save/GameSave';
 import { replaceSlot } from '@/games/shared/save/saveSlot';
@@ -321,6 +321,42 @@ describe('ArcadeHub for a guest', () => {
     await waitFor(() => expect(screen.queryByTestId('move-dialog')).toBeNull());
     expect(screen.queryByTestId('held-snake')).toBeNull();
     expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
+  });
+
+  test('a second guest tab is told which first game the other one picked', async () => {
+    render(<ArcadeHub />);
+    fireEvent.click((await screen.findAllByTestId('gate-guest', {}, { timeout: 5000 }))[0]);
+    await screen.findByTestId('choose-runner');
+
+    // The other tab: its own copy of the store, the same browser storage.
+    let other!: typeof import('@/services/guest/guestStore');
+    jest.isolateModules(() => {
+      other = jest.requireActual('@/services/guest/guestStore');
+    });
+    other.chooseGuestStarter('snake');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'hna-guest' }));
+    });
+
+    expect(await screen.findByTestId('first-game-kept')).toHaveTextContent('Snake was kept.');
+    expect(screen.queryByTestId('first-game-chooser')).toBeNull();
+    expect(screen.queryByText('the game is on screen')).toBeNull();
+  });
+
+  test('an account’s second tab is told which first game was kept', async () => {
+    await row('two');
+    auth.session = { access_token: 'two', user: { id: 'two', email: 'two@qa.test', user_metadata: {} } };
+    render(<ArcadeHub />);
+    const pick = await screen.findByTestId('choose-runner', {}, { timeout: 5000 });
+    // The other tab gets there first.
+    await server.service.chooseFirstGameTrusted('snake', { accessToken: 'two' });
+    fireEvent.click(pick);
+
+    expect(
+      await screen.findByTestId('first-game-kept', {}, { timeout: 5000 })
+    ).toHaveTextContent('Snake was kept.');
+    expect(screen.getByTestId('owns')).toHaveTextContent('snake');
+    expect(screen.queryByText('the game is on screen')).toBeNull();
   });
 
   test('the account’s best comes to a browser that never saw it, ahead of the guest’s', async () => {

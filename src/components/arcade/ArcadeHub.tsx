@@ -24,6 +24,8 @@ import { CurrencyDisplay } from './CurrencyDisplay';
 import { CompactPlayerBadge, UserProfile } from './UserProfiles';
 import { HubHeader, type ArcadeTab } from './HubHeader';
 import { HubNotifications, type HubNotification } from './HubNotifications';
+import { PageNotice } from './PageNotice';
+import { readGuest } from '@/services/guest/guestStore';
 import { SaveGate } from './SaveGate';
 import { SyncStatus } from './SyncStatus';
 import { AccountLoading, AccountUnreachable, AuthUnavailable, SignInGate } from './HubGate';
@@ -981,13 +983,32 @@ export function ArcadeHub() {
   const hubReady =
     !showAuthGate && !showAuthUnavailable && !showAccountLoading && !accountUnknown;
 
+  /** Said when another tab got to the first game before this one. */
+  const [keptFirst, setKeptFirst] = useState<{ who: string; gameId: string } | null>(null);
+  const player = session?.user.id ?? 'guest';
+  const askedGuest = useRef(false);
+  useEffect(() => {
+    if (isGuest && showHub && needsFirstGame) askedGuest.current = true;
+  }, [isGuest, needsFirstGame, showHub]);
+  // A guest's other tab changes this one by itself, taking the question away.
+  useEffect(() => {
+    if (guest.pickedElsewhere && askedGuest.current) {
+      setKeptFirst({ who: 'guest', gameId: guest.pickedElsewhere });
+    }
+  }, [guest.pickedElsewhere]);
+
   const handleChooseFirst = async (gameId: string) => {
     const starter = isGuest
       ? guest.choose(gameId)
         ? gameId
-        : null
+        : readGuest().starter
       : await chooseFirstGame(gameId);
     if (!starter) return false;
+    // Say which was kept, rather than open a game nobody here picked.
+    if (starter !== gameId) {
+      setKeptFirst({ who: player, gameId: starter });
+      return true;
+    }
     leftFromRef.current = { scrollY: 0, focus: 'featured-play', gameId: starter };
     await enterGame(starter);
     return true;
@@ -1261,6 +1282,15 @@ export function ArcadeHub() {
                 Moving your progress into this account: {carry.moving} to go. You can keep
                 playing; it carries on where it left off if you close the page.
               </p>
+            )}
+            {keptFirst?.who === player && (
+              <PageNotice
+                testId="first-game-kept"
+                title={`${AVAILABLE_GAMES.find(game => game.id === keptFirst.gameId)?.title} was kept.`}
+                onDismiss={() => setKeptFirst(null)}
+              >
+                It had already been chosen as your first game.
+              </PageNotice>
             )}
             {carry.arrival && (
               <ArrivalNotice arrival={carry.arrival} onDismiss={carry.dismissArrival} />
