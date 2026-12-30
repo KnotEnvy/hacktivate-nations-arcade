@@ -145,9 +145,12 @@ export function useArcadeRunRecorder({
     [achievementService, keepForGuest, keepReceipt]
   );
 
-  /** Unlock these locally and announce the ones that are new on this device. */
+  /**
+   * Unlock these locally and announce the ones that are new on this device.
+   * With no `describe` they are only recorded, for a caller with its own notice.
+   */
   const unlockAchievements = useCallback(
-    (ids: string[], describe: (reward: number) => string) => {
+    (ids: string[], describe: ((reward: number) => string) | null) => {
       const unlocked = achievementService.getUnlockedAchievements();
       const known = new Set(achievementService.getUnlockedAchievementIds());
       const fresh = ACHIEVEMENTS.filter(a => ids.includes(a.id) && !known.has(a.id));
@@ -163,6 +166,7 @@ export function useArcadeRunRecorder({
         ]);
         userService.updateStats({ achievementsUnlocked: known.size + fresh.length });
       });
+      if (!describe) return fresh;
       fresh.forEach(achievement => {
         playSound('success');
         notify('achievement', achievement.title, describe(achievement.reward));

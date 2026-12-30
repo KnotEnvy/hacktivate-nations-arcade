@@ -6,6 +6,7 @@ import type { Session } from '@supabase/supabase-js';
 import { ownedGameIds, starterGameOf } from '@/lib/unlocks';
 import type { SaveUnlockOptions, UnlockState } from './useArcadeUnlockState';
 import { setSaveOwner } from '@/games/shared/save/GameSave';
+import { raiseAccountBests } from '@/services/bestSaves';
 import { onSlotSaved } from '@/games/shared/save/saveSlot';
 import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import { loadDailyChallenges, showDailyChallenges } from '@/services/dailyChallengeSync';
@@ -785,6 +786,8 @@ export function useArcadeSupabaseSync({
             bestScoresByGame?: Record<string, number>;
           } | null;
           setAccountBests(settings?.bestScoresByGame ?? {});
+          // A new browser starts the free games from the account's bests.
+          raiseAccountBests(userId, settings?.bestScoresByGame ?? {});
         }
 
         // A run or purchase confirmed while this loaded has the newer figure.

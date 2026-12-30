@@ -3,12 +3,14 @@
 // They leave the guest's slots and are held under that account's id, so nobody
 // else on a shared browser is offered them. A held save waits while the account
 // does not own the game, and never replaces the account's own save unless the
-// player picks it.
+// player picks it. A save that is only best figures loses nothing when put
+// together with another, and is asked about only when it holds a better one.
 
 import { deviceKeys, isOnlyInMemory, readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
 import { gameSaveKey } from '@/games/shared/save/GameSave';
 import { peekSlot, replaceSlot, slotTime } from '@/games/shared/save/saveSlot';
 import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
+import { hasBetterBest, isBestOnly, mergeBests } from '@/services/bestSaves';
 import { describeSave } from '@/services/saveProgress';
 
 const HELD_PREFIX = 'hna-guest-held:';
@@ -107,25 +109,50 @@ export const heldSaves = (userId: string): HeldSave[] =>
     .flatMap(parseHeld)
     .sort((a, b) => b.heldAt - a.heldAt);
 
+const settled = (userId: string, gameId: string, raw: string): boolean => {
+  const own = peekSlot(accountSlot(gameId, userId));
+  return own !== null && isBestOnly(gameId) && !hasBetterBest(gameId, raw, own);
+};
+
+/** The account already has every best in the guest's save: nothing to ask. */
+export const isGuestSaveSettled = (userId: string, gameId: string): boolean => {
+  const raw = peekSlot(accountSlot(gameId, GUEST));
+  return raw !== null && settled(userId, gameId, raw);
+};
+
+/** The same for a held save. A new account's goes in by itself either way. */
+export const isHeldSettled = (userId: string, held: HeldSave): boolean =>
+  !held.auto && settled(userId, held.gameId, held.raw);
+
+/** Let go of the held saves there is nothing to ask about. */
+export const dropSettled = (userId: string): boolean => {
+  const done = heldSaves(userId).filter(held => isHeldSettled(userId, held));
+  discardHeld(done.map(held => held.key));
+  return done.length > 0;
+};
+
 export const heldStatus = (userId: string, held: HeldSave, owned: string[]): HeldStatus => {
   if (!owned.includes(held.gameId)) return 'locked';
   const own = peekSlot(accountSlot(held.gameId, userId));
-  return own !== null && own !== held.raw ? 'clash' : 'ready';
+  if (own === null || own === held.raw) return 'ready';
+  return held.auto && isBestOnly(held.gameId) ? 'ready' : 'clash';
 };
 
 /**
  * Put the held save in the account's slot. Only for an empty slot, or when the
- * player picked it over their own, which is then kept beside it.
+ * player picked it over their own, which is then kept beside it. Bests are put
+ * together with the account's, so a better one of theirs stays.
  */
 export const takeHeldSave = (userId: string, gameId: string): boolean => {
   const held = heldSaves(userId).find(save => save.gameId === gameId);
   if (!held) return false;
   const slot = accountSlot(gameId, userId);
   const own = peekSlot(slot);
-  if (own !== null && own !== held.raw) {
+  const next = own !== null && isBestOnly(gameId) ? mergeBests(gameId, own, held.raw) : held.raw;
+  if (own !== null && own !== next) {
     if (!writeDevice(`hna-save-replaced:${gameId}:${userId}`, own)) return false;
   }
-  if (!replaceSlot(slot, held.raw, held.savedAt) && !isOnlyInMemory(held.key)) return false;
+  if (!replaceSlot(slot, next, held.savedAt) && !isOnlyInMemory(held.key)) return false;
   removeDevice(held.key);
   return true;
 };

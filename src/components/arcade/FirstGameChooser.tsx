@@ -74,36 +74,43 @@ export function FirstGameChooser({
         </p>
       )}
 
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      {/* A phone lists them in rows, so all six are in view; wider, they are cards. */}
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 md:grid-cols-3">
         {STARTER_GAMES.map(game => (
           <li
             key={game.id}
-            className="flex flex-col overflow-hidden rounded-card border border-line bg-surface focus-within:border-brand-bright"
+            className="flex min-w-0 items-center gap-3 overflow-hidden rounded-card border border-line bg-surface p-2 focus-within:border-brand-bright sm:flex-col sm:items-stretch sm:gap-0 sm:p-0"
           >
-            <GamePreview gameId={game.id} moving={motion} />
-            <div className="flex flex-1 flex-col gap-2 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-1">
+            <div className="w-20 shrink-0 overflow-hidden rounded-lg sm:w-full sm:rounded-none">
+              <GamePreview gameId={game.id} moving={motion} />
+            </div>
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-col sm:items-stretch sm:p-3">
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <h3 className="text-sm font-bold leading-tight text-ink">{game.title}</h3>
                 <Tag tone="quiet">{UNHURRIED.has(game.id) ? 'Take your time' : 'Quick reflexes'}</Tag>
               </div>
-              <p className="line-clamp-2 text-xs leading-relaxed text-ink-muted">
+              <p className="hidden text-xs leading-relaxed text-ink-muted sm:line-clamp-2">
                 {game.tagline ?? game.description}
               </p>
               <Button
-                block
                 size="sm"
-                className="mt-auto"
+                className="shrink-0 max-sm:h-11 sm:mt-auto sm:w-full"
                 data-testid={`choose-${game.id}`}
                 aria-label={`Play ${game.title} as your free game`}
                 disabled={choosing !== null}
                 onClick={() => void choose(game.id)}
               >
                 {choosing === game.id ? (
-                  'Getting it ready…'
+                  <>
+                    <span className="sm:hidden">Wait…</span>
+                    <span className="max-sm:hidden">Getting it ready…</span>
+                  </>
                 ) : (
                   <>
                     <Icon name="play" size={13} />
-                    Play this
+                    <span>
+                      Play<span className="max-sm:hidden"> this</span>
+                    </span>
                   </>
                 )}
               </Button>

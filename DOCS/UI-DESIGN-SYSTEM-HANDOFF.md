@@ -20,6 +20,8 @@ Do not set the canvas's size or CSS from a game. `src/games/block` is the exampl
 
 - Playing as a guest and signing in are the same size, side by side. A guest has the free tier only.
 - A guest's coins are this browser's count: label them so wherever they are a total, and say "this browser", never "this device". Ask for an account at natural moments (a locked game, the next shelf's price, a new best), once a visit each, never during a run.
+- A question about whose progress to keep highlights neither answer. A free game's save is only best figures (`src/services/bestSaves.ts`): the account's is kept without asking unless this browser holds a better one, and choosing the browser's puts the two together. A server best score raises the account's in-game best when the account loads; Minesweeper's times and Memory's moves are not on the server.
+- A move from guest to account ends with one notice in the page (`PageNotice`), not pop-ups.
 - Play comes before statistics. The featured card leads with a real save ("Continue: Spring, year 2"), then a score to beat. Never invent a score or a sample row.
 - A new account picks its free game, so do not assume it owns `runner`: ask `ownedGameIds` or the unlock state's `starter`.
 - `public/previews/` holds four-second recordings of the six free games. Record them again with `scripts/capture-previews.mjs` (needs the dev server and ffmpeg) after one of those games changes its look. Reduced motion and data saver get the still.

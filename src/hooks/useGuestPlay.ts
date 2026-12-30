@@ -3,7 +3,7 @@
 // Playing without an account. Everything here reads and writes this browser:
 // no request is made for a guest, and nothing an account left behind is shown.
 
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { setSaveOwner } from '@/games/shared/save/GameSave';
 import { NO_PERKS } from '@/lib/payout';
 import { AchievementService } from '@/services/AchievementService';
@@ -34,6 +34,9 @@ export function useGuestPlay(signedIn: boolean, authLoading: boolean) {
   const [view, setView] = useState<GuestView>(NOBODY);
   /** The browser's storage has been read; the server cannot do that. */
   const [ready, setReady] = useState(false);
+  /** A first game that another tab picked while this one had none. */
+  const [pickedElsewhere, setPickedElsewhere] = useState<string | null>(null);
+  const starter = useRef<string | null>(null);
   // The games' own copies of these, kept apart from any account's: a guest
   // counts no coins into an account's cache and earns no achievements.
   const [currency] = useState(() => new CurrencyService({ persist: false }));
@@ -41,12 +44,19 @@ export function useGuestPlay(signedIn: boolean, authLoading: boolean) {
 
   useEffect(() => {
     achievements.init();
-    const read = () => setView(readGuest());
+    const read = () => {
+      const next = readGuest();
+      starter.current = next.starter;
+      setView(next);
+    };
     read();
     setReady(true);
     const stop = onGuestChange(read);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key.startsWith('hna-guest')) read();
+      if (event.key !== null && !event.key.startsWith('hna-guest')) return;
+      const before = starter.current;
+      read();
+      if (before === null && starter.current) setPickedElsewhere(starter.current);
     };
     window.addEventListener('storage', onStorage);
     return () => {
@@ -78,6 +88,7 @@ export function useGuestPlay(signedIn: boolean, authLoading: boolean) {
   return {
     view,
     ready,
+    pickedElsewhere,
     active,
     currency,
     achievements,

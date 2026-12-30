@@ -2,7 +2,7 @@
 // route and an in-memory database.
 
 import { useEffect } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { deviceKeys, removeDevice } from '@/lib/deviceStorage';
 import { gameSaveKey } from '@/games/shared/save/GameSave';
 import { replaceSlot } from '@/games/shared/save/saveSlot';
@@ -200,6 +200,9 @@ describe('ArcadeHub for a guest', () => {
     const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
     expect(server.receipts('new')).toBe(0);
     expect(within(dialog).getByTestId('move-summary')).toHaveTextContent(/Snake/);
+    expect(dialog).toHaveTextContent(
+      'Your account counts your coins again from these runs and adds any achievements, so you may end up with more.'
+    );
 
     const played = readGuest().runs;
     fireEvent.click(within(dialog).getByTestId('move-bring'));
@@ -207,6 +210,14 @@ describe('ArcadeHub for a guest', () => {
     await waitFor(() => expect(screen.queryByTestId('carry-moving')).toBeNull());
     expect(server.player('new').unlocked_games).toEqual(['runner', 'snake']);
     expect(localStorage.getItem(gameSaveKey('snake', 'new'))).toBe(SNAKE_BEST);
+    // One notice says it all: what, how many coins, how many achievements.
+    const notice = await screen.findByTestId('carry-arrived', {}, { timeout: 5000 });
+    const granted = server.data.achievements.filter(row => row.user_id === 'new').length;
+    expect(granted).toBeGreaterThan(1);
+    expect(notice).toHaveTextContent(
+      `Runner and Snake, ${server.wallet('new').balance} coins and ${granted} achievements have arrived.`
+    );
+    expect(screen.queryAllByRole('button', { name: 'Dismiss notification' })).toHaveLength(0);
     // Without a reload, the library leads with the best that came across.
     await waitFor(() => expect(screen.getByTestId('runner-best')).toHaveTextContent('700'));
     expect(screen.queryByTestId('held-saves')).toBeNull();
@@ -273,7 +284,7 @@ describe('ArcadeHub for a guest', () => {
   test('an account’s own save is not replaced without a choice that shows both', async () => {
     await row('vet');
     Object.assign(server.player('vet'), { unlocked_games: ['runner', 'snake'], games_played: 5 });
-    const own = JSON.stringify({ snake_best: '900' });
+    const own = JSON.stringify({ snake_best: '30' });
     const { view } = await playAsGuest();
     localStorage.setItem(gameSaveKey('snake', 'vet'), own);
     signIn(view, 'vet');
@@ -283,11 +294,89 @@ describe('ArcadeHub for a guest', () => {
     const held = await screen.findByTestId('held-snake');
     expect(held).toHaveAttribute('data-status', 'clash');
     expect(held).toHaveTextContent('Best score 40');
-    expect(held).toHaveTextContent('Best score 900');
+    expect(held).toHaveTextContent('Best score 30');
+    // Neither answer is dressed as the right one.
+    expect(within(held).getByTestId('held-use-snake').className).toBe(
+      within(held).getByTestId('held-keep-snake').className
+    );
     expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
 
     fireEvent.click(within(held).getByTestId('held-keep-snake'));
     await waitFor(() => expect(screen.queryByTestId('held-snake')).toBeNull());
     expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
+  });
+
+  test('an account with the higher best keeps it without being asked', async () => {
+    await row('vet');
+    Object.assign(server.player('vet'), { unlocked_games: ['runner', 'snake'], games_played: 5 });
+    const own = JSON.stringify({ snake_best: '900' });
+    const { view } = await playAsGuest();
+    localStorage.setItem(gameSaveKey('snake', 'vet'), own);
+    signIn(view, 'vet');
+
+    const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+    expect(dialog).not.toHaveTextContent(/you choose/i);
+    expect(screen.queryByTestId('move-bring')).toBeNull();
+    fireEvent.click(within(dialog).getByTestId('move-leave'));
+    await waitFor(() => expect(screen.queryByTestId('move-dialog')).toBeNull());
+    expect(screen.queryByTestId('held-snake')).toBeNull();
+    expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
+  });
+
+  test('a second guest tab is told which first game the other one picked', async () => {
+    render(<ArcadeHub />);
+    fireEvent.click((await screen.findAllByTestId('gate-guest', {}, { timeout: 5000 }))[0]);
+    await screen.findByTestId('choose-runner');
+
+    // The other tab: its own copy of the store, the same browser storage.
+    let other!: typeof import('@/services/guest/guestStore');
+    jest.isolateModules(() => {
+      other = jest.requireActual('@/services/guest/guestStore');
+    });
+    other.chooseGuestStarter('snake');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'hna-guest' }));
+    });
+
+    expect(await screen.findByTestId('first-game-kept')).toHaveTextContent('Snake was kept.');
+    expect(screen.queryByTestId('first-game-chooser')).toBeNull();
+    expect(screen.queryByText('the game is on screen')).toBeNull();
+  });
+
+  test('an account’s second tab is told which first game was kept', async () => {
+    await row('two');
+    auth.session = { access_token: 'two', user: { id: 'two', email: 'two@qa.test', user_metadata: {} } };
+    render(<ArcadeHub />);
+    const pick = await screen.findByTestId('choose-runner', {}, { timeout: 5000 });
+    // The other tab gets there first.
+    await server.service.chooseFirstGameTrusted('snake', { accessToken: 'two' });
+    fireEvent.click(pick);
+
+    expect(
+      await screen.findByTestId('first-game-kept', {}, { timeout: 5000 })
+    ).toHaveTextContent('Snake was kept.');
+    expect(screen.getByTestId('owns')).toHaveTextContent('snake');
+    expect(screen.queryByText('the game is on screen')).toBeNull();
+  });
+
+  test('the account’s best comes to a browser that never saw it, ahead of the guest’s', async () => {
+    await row('far');
+    Object.assign(server.player('far'), {
+      unlocked_games: ['runner', 'snake'],
+      games_played: 5,
+      settings: { bestScoresByGame: { snake: 900 } },
+    });
+    const { view } = await playAsGuest();
+    signIn(view, 'far');
+
+    const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+    // The server's figure already beats the guest's 40: nothing to choose.
+    expect(dialog).not.toHaveTextContent(/you choose|comes with you: /i);
+    expect(screen.queryByTestId('move-bring')).toBeNull();
+    expect(localStorage.getItem(gameSaveKey('snake', 'far'))).toBe(
+      JSON.stringify({ snake_best: '900' })
+    );
+    // The guest's own is as it was.
+    expect(localStorage.getItem(gameSaveKey('snake', 'guest'))).toBe(SNAKE_BEST);
   });
 });

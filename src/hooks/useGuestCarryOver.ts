@@ -13,9 +13,12 @@ import { isFreshAccount, moveGuestProgress, type MoveAnswer } from '@/services/g
 import {
   accountSlot,
   describeGuestSave,
+  dropSettled,
   guestSaveIds,
   heldSaves,
   heldStatus,
+  isGuestSaveSettled,
+  isHeldSettled,
   keepAccountSave,
   placeAutomatic,
   takeHeldSave,
@@ -38,6 +41,14 @@ export interface MoveOffer {
   ready: string[];
   locked: string[];
   clash: string[];
+}
+
+/** What a move brought, for the one notice that says so. */
+export interface Arrival {
+  /** Part of it could not go in yet and is kept. */
+  stuck: boolean;
+  /** Left out when the account would not say. */
+  figures?: { games: string[]; coins: number; achievements: number };
 }
 
 export interface HeldRow {
@@ -67,13 +78,17 @@ export interface GuestCarryOverOptions {
   prepareGameSave: (gameId: string) => Promise<PrepareResult>;
   pushGameSave: (gameId?: string) => void;
   declineGuestSave: (gameId: string) => void;
+  /** Record what the move earned, without announcing each one. */
   onAchievements: (ids: string[]) => void;
   notify: (title: string, message: string) => void;
 }
 
 const offerFor = (userId: string, mode: MoveOffer['mode'], owned: string[]): MoveOffer => {
   const guest = readGuest();
-  const saves = guestSaveIds();
+  // A save whose every best the account already has is not worth a question.
+  const saves = guestSaveIds().filter(
+    id => mode === 'all' || !isGuestSaveSettled(userId, id)
+  );
   const taken = (id: string) => peekSlot(accountSlot(id, userId)) !== null;
   return {
     mode,
@@ -88,7 +103,7 @@ const offerFor = (userId: string, mode: MoveOffer['mode'], owned: string[]): Mov
 
 const rowFor = (userId: string, gameId: string, owned: string[]) => {
   const held = heldSaves(userId).find(save => save.gameId === gameId);
-  if (!held) return null;
+  if (!held || isHeldSettled(userId, held)) return null;
   const status = heldStatus(userId, held, owned);
   const own = peekSlot(accountSlot(gameId, userId));
   return {
@@ -99,6 +114,29 @@ const rowFor = (userId: string, gameId: string, owned: string[]) => {
     account: own === null ? '' : describeGuestSave(gameId, own),
     savedAt: held.savedAt,
   };
+};
+
+/** A new account had nothing, so all it has now came across. */
+const arrivalFigures = async (
+  service: SupabaseArcadeService,
+  userId: string,
+  accessToken: string,
+  earned: number
+): Promise<Arrival['figures']> => {
+  try {
+    const [{ playerState, wallet }, achieved] = await Promise.all([
+      service.bootstrapTrusted({ accessToken }),
+      service.fetchAchievements(userId, { accessToken }),
+    ]);
+    return {
+      games: ownedGameIds(starterGameOf(playerState, wallet), playerState.unlocked_games),
+      coins: wallet.balance,
+      achievements: Math.max(achieved.length, earned),
+    };
+  } catch (error) {
+    console.warn('Could not count what arrived:', error);
+    return undefined;
+  }
 };
 
 export function useGuestCarryOver(options: GuestCarryOverOptions) {
@@ -123,8 +161,10 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
   const putOff = useRef(new Set<string>());
   /** The player asked to see the question again. */
   const askAgain = useRef(false);
-  /** Achievements a move has earned, to be announced when it ends. */
+  /** Achievements a move has earned, to be recorded when it ends. */
   const earned = useRef(new Set<string>());
+  const [arrival, setArrival] = useState<Arrival | null>(null);
+  useEffect(() => setArrival(null), [userId]);
 
   // Ask once the account is known, if there is guest play to ask about.
   useEffect(() => {
@@ -208,23 +248,18 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
         setAsked(n => n + 1);
         return;
       }
-      if (result.status === 'done' || result.status === 'stuck') {
-        await latest.current.refreshAccount();
-        latest.current.onAchievements([...earned.current]);
-        earned.current.clear();
-        bump();
-      }
-      if (result.status === 'done') {
-        latest.current.notify(
-          'Your progress is in your account',
-          'Coins and games from this browser have arrived.'
-        );
-      } else if (result.status === 'stuck') {
-        latest.current.notify(
-          'Some progress is still waiting',
-          'A game from this browser could not be unlocked again yet. Its runs are kept until it is.'
-        );
-      }
+      if (result.status !== 'done' && result.status !== 'stuck') return;
+      const count = earned.current.size;
+      await latest.current.refreshAccount();
+      latest.current.onAchievements([...earned.current]);
+      earned.current.clear();
+      bump();
+      const stuck = result.status === 'stuck';
+      const figures = stuck
+        ? undefined
+        : await arrivalFigures(service, userId, latest.current.accessToken!, count);
+      // The effect may have run again by now: only the account matters.
+      if (isCurrent()) setArrival({ stuck, figures });
     });
     const online = () => setAttempt(n => n + 1);
     window.addEventListener('online', online);
@@ -256,10 +291,10 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
   // A new account's saves go in as its games arrive.
   useEffect(() => {
     if (!userId || !loaded) return;
+    const dropped = dropSettled(userId);
     const placed = placeAutomatic(userId, unlockedGames);
-    if (placed.length === 0) return;
     placed.forEach(id => latest.current.pushGameSave(id));
-    bump();
+    if (dropped || placed.length > 0) bump();
   }, [bump, loaded, unlockedGames, userId, version]);
 
   const rows = useMemo(() => {
@@ -337,6 +372,8 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
     problem,
     moving,
     rows,
+    arrival,
+    dismissArrival: useCallback(() => setArrival(null), []),
     /** Changes when saves or bests in this browser have moved. */
     version,
     bring,
