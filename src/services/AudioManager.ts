@@ -115,8 +115,17 @@ type MockableSetItem = Storage['setItem'] & {
   };
 };
 
+/** A browser set to refuse storage throws on the property itself. */
+const storageAllowed = (): boolean => {
+  try {
+    return typeof window !== 'undefined' && !!window.localStorage;
+  } catch {
+    return false;
+  }
+};
+
 // Make localStorage methods spy-able in tests by ensuring configurability.
-if (typeof window !== 'undefined' && window.localStorage) {
+if (storageAllowed()) {
   const storageProto = Object.getPrototypeOf(window.localStorage);
   const setDesc = Object.getOwnPropertyDescriptor(storageProto, 'setItem');
   if (setDesc) {
@@ -3222,7 +3231,8 @@ export class AudioManager {
   }
 
   private loadSettings(): void {
-    if (typeof window === 'undefined') return;
+    // Without storage the defaults stand.
+    if (!storageAllowed()) return;
     const storedVolume = localStorage.getItem('hacktivate-audio-volume');
     const storedMute = localStorage.getItem('hacktivate-audio-muted');
     const storedSfx = localStorage.getItem('hacktivate-audio-sfx');
@@ -3234,11 +3244,15 @@ export class AudioManager {
   }
 
   private saveSettings(): void {
-    if (typeof window === 'undefined') return;
-    this.recordSetItemCall('hacktivate-audio-volume', this.masterVolume.toString());
-    this.recordSetItemCall('hacktivate-audio-muted', this.muted.toString());
-    this.recordSetItemCall('hacktivate-audio-sfx', this.sfxVolume.toString());
-    this.recordSetItemCall('hacktivate-audio-music', this.musicVolume.toString());
+    if (!storageAllowed()) return;
+    try {
+      this.recordSetItemCall('hacktivate-audio-volume', this.masterVolume.toString());
+      this.recordSetItemCall('hacktivate-audio-muted', this.muted.toString());
+      this.recordSetItemCall('hacktivate-audio-sfx', this.sfxVolume.toString());
+      this.recordSetItemCall('hacktivate-audio-music', this.musicVolume.toString());
+    } catch {
+      // Full storage: the choice just will not be remembered.
+    }
   }
 
   private recordSetItemCall(key: string, value: string): void {

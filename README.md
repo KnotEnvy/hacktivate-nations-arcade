@@ -22,7 +22,7 @@ cp env.example .env.local
 npm run dev
 ```
 
-Fill in `.env.local` with your Supabase project's URL, anon key and service-role key. The service-role key is server-only; never expose it to the browser or commit it. Without the URL and anon key the arcade can't open. Without the service-role key you can sign in, but coins, scores and unlocks aren't saved.
+Fill in `.env.local` with your Supabase project's URL, anon key and service-role key. The service-role key is server-only; never expose it to the browser or commit it. Without the URL and anon key nobody can sign in, though visitors can still play the free games as guests. Without the service-role key you can sign in, but coins, scores and unlocks aren't saved.
 
 The arcade runs at `http://localhost:3000`. To look at the menus without Supabase, open `/dev/hub-preview`.
 

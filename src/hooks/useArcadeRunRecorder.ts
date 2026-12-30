@@ -20,6 +20,7 @@ import {
 import type { GameScore } from '@/lib/types';
 import type { AchievementService } from '@/services/AchievementService';
 import type { SoundName } from '@/services/AudioManager';
+import type { GuestRun, RecordedRun } from '@/services/guest/guestStore';
 import type { ChallengeService } from '@/services/ChallengeService';
 import type { CurrencyService } from '@/services/CurrencyService';
 import { onRunDecided } from '@/services/runReceipts';
@@ -43,7 +44,13 @@ export interface ArcadeRunRecorderOptions {
   refreshAccount: () => Promise<boolean>;
   notify: (type: 'achievement' | 'challenge' | 'levelup', title: string, message: string) => void;
   playSound: (sound: SoundName) => void;
+  /** A guest is playing: runs stay in this browser. */
+  guest?: boolean;
+  keepGuestRun?: (run: GuestRun) => RecordedRun;
 }
+
+/** Stands for a guest where an account's id would be. */
+const GUEST = 'guest';
 
 type Run = TrustedGameSessionInput & {
   pickups: number;
@@ -88,6 +95,8 @@ export function useArcadeRunRecorder({
   refreshAccount,
   notify,
   playSound,
+  guest = false,
+  keepGuestRun,
 }: ArcadeRunRecorderOptions) {
   const [problem, setProblem] = useState<string | null>(null);
   const announcedChallenges = useRef(new Set<string>());
@@ -102,10 +111,18 @@ export function useArcadeRunRecorder({
   /** The run a game has announced and the shell has not handed over yet. */
   const openRun = useRef<{ gameId: string; id: string; finishedAt: number } | null>(null);
 
+  const guestNow = useRef(guest);
+  guestNow.current = guest;
   const startPlaying = useCallback(() => {
-    player.current = signedIn.current;
+    player.current = signedIn.current ?? (guestNow.current ? GUEST : undefined);
     openRun.current = null;
   }, []);
+
+  /** A guest's run is kept here and never sent. */
+  const keepForGuest = useCallback(
+    (run: Run) => keepGuestRun?.({ ...run, finishedAt: run.finishedAt ?? Date.now() }),
+    [keepGuestRun]
+  );
 
   useEffect(
     () =>
@@ -115,26 +132,25 @@ export function useArcadeRunRecorder({
         if (openRun.current?.gameId !== gameId) {
           openRun.current = { gameId, id: createMutationId(), finishedAt: Date.now() };
         }
-        keepReceipt(
-          {
-            kind: 'trusted-session-record',
-            payload: buildRun(
-              gameId,
-              data,
-              achievementService.peekRunMetrics(gameId),
-              openRun.current.id,
-              openRun.current.finishedAt
-            ),
-          },
-          owner
+        const run = buildRun(
+          gameId,
+          data,
+          achievementService.peekRunMetrics(gameId),
+          openRun.current.id,
+          openRun.current.finishedAt
         );
+        if (owner === GUEST) keepForGuest(run);
+        else keepReceipt({ kind: 'trusted-session-record', payload: run }, owner);
       }),
-    [achievementService, keepReceipt]
+    [achievementService, keepForGuest, keepReceipt]
   );
 
-  /** Unlock these locally and announce the ones that are new on this device. */
+  /**
+   * Unlock these locally and announce the ones that are new on this device.
+   * With no `describe` they are only recorded, for a caller with its own notice.
+   */
   const unlockAchievements = useCallback(
-    (ids: string[], describe: (reward: number) => string) => {
+    (ids: string[], describe: ((reward: number) => string) | null) => {
       const unlocked = achievementService.getUnlockedAchievements();
       const known = new Set(achievementService.getUnlockedAchievementIds());
       const fresh = ACHIEVEMENTS.filter(a => ids.includes(a.id) && !known.has(a.id));
@@ -150,6 +166,7 @@ export function useArcadeRunRecorder({
         ]);
         userService.updateStats({ achievementsUnlocked: known.size + fresh.length });
       });
+      if (!describe) return fresh;
       fresh.forEach(achievement => {
         playSound('success');
         notify('achievement', achievement.title, describe(achievement.reward));
@@ -387,6 +404,12 @@ export function useArcadeRunRecorder({
       const coins = data.coinsEarned || 0;
       setProblem(null);
 
+      if (owner === GUEST) {
+        const kept = keepForGuest(run);
+        if (kept?.refused) setProblem('That run was not accepted, so it added no coins.');
+        return;
+      }
+
       void deliver({ kind: 'trusted-session-record', payload: run }, owner)
         .then(delivery => {
           // Someone else is signed in: none of this belongs on their screen.
@@ -429,6 +452,7 @@ export function useArcadeRunRecorder({
       applyOffline,
       applySessionResult,
       deliver,
+      keepForGuest,
       localChallengeProgress,
       reportRejected,
     ]

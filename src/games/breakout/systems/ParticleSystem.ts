@@ -87,6 +87,8 @@ export class ParticleSystem {
   private popups: Popup[] = [];
   /** Popup type is enlarged on a phone screen. */
   textScale = 1;
+  /** As textScale, for the coin that flies to the readout. */
+  coinScale = 1;
   private coins: FlyingCoin[] = [];
 
   update(dt: number): void {
@@ -344,7 +346,7 @@ export class ParticleSystem {
       const y =
         (1 - e) * (1 - e) * c.y0 + 2 * (1 - e) * e * midY + e * e * c.y1;
       ctx.globalAlpha = t > 0.85 ? (1 - t) / 0.15 : 1;
-      coinGlyph(ctx, x, y, 5 - t * 1.5);
+      coinGlyph(ctx, x, y, (5 - t * 1.5) * this.coinScale);
     }
     ctx.restore();
   }

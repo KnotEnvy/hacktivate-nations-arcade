@@ -35,6 +35,7 @@ export class CardRenderer {
 
   /** Where the deck sits while it is being dealt. */
   stackPos(l: GridLayout): { x: number; y: number } {
+    if (l.stack) return l.stack;
     return {
       x: Math.max(18, l.originX - l.cardW - 44),
       y: l.originY + l.height / 2 - l.cardH / 2,

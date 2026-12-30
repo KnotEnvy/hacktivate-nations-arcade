@@ -88,8 +88,21 @@ export const BOTTOM_BAND = 60;
 /** A phone keeps only a lip of rail: PEEK and HINT stand beside the cards. */
 export const COMPACT_BOTTOM_BAND = 16;
 
-export const bottomBand = (compact: boolean): number =>
-  compact ? COMPACT_BOTTOM_BAND : BOTTOM_BAND;
+/**
+ * A canvas taller than 600 is a phone held upright: the readouts sit in a
+ * deep top rail, PEEK and HINT in a deeper bottom one, and the cards take
+ * the whole width between them.
+ */
+export const isTall = (canvasH: number): boolean => canvasH > 600;
+export const TALL_TOP = 172;
+export const TALL_BOTTOM = 214;
+const TALL_PAD = 10;
+
+export const topBand = (canvasH: number): number =>
+  isTall(canvasH) ? TALL_TOP : TOP_BAND;
+
+export const bottomBand = (compact: boolean, canvasH = 600): number =>
+  isTall(canvasH) ? TALL_BOTTOM : compact ? COMPACT_BOTTOM_BAND : BOTTOM_BAND;
 
 export interface GridLayout {
   rows: number;
@@ -102,6 +115,8 @@ export interface GridLayout {
   /** The whole grid's bounds, for the table inlay. */
   width: number;
   height: number;
+  /** Where the deck waits while dealing, when not beside the grid. */
+  stack?: { x: number; y: number };
 }
 
 /** Card width over height. A little squarer than a playing card. */
@@ -116,6 +131,7 @@ export function computeLayout(
   canvasH: number,
   bottom: number = BOTTOM_BAND
 ): GridLayout {
+  if (isTall(canvasH)) return tallLayout(rows, cols, canvasW, canvasH);
   const areaW = canvasW - PAD * 2;
   const areaH = canvasH - TOP_BAND - bottom - PAD * 2;
   const gap = rows >= 6 ? 8 : rows >= 5 ? 9 : 12;
@@ -137,6 +153,53 @@ export function computeLayout(
     TOP_BAND + (canvasH - TOP_BAND - bottom - height) / 2
   );
   return { rows, cols, cardW, cardH, gap, originX, originY, width, height };
+}
+
+/**
+ * The upright table. The same rows and columns, so turning the phone moves no
+ * card to a new place in the grid; cards are as wide as the screen allows and
+ * give up some height only where the rows would not fit.
+ */
+function tallLayout(
+  rows: number,
+  cols: number,
+  canvasW: number,
+  canvasH: number
+): GridLayout {
+  const areaH = canvasH - TALL_TOP - TALL_BOTTOM - TALL_PAD * 2;
+  const gap = rows >= 6 ? 8 : rows >= 5 ? 9 : 12;
+  const cardW = Math.floor((canvasW - TALL_PAD * 2 - (cols - 1) * gap) / cols);
+  const cardH = Math.min(
+    Math.floor(cardW / ASPECT),
+    Math.floor((areaH - (rows - 1) * gap) / rows)
+  );
+  const width = cols * cardW + (cols - 1) * gap;
+  const height = rows * cardH + (rows - 1) * gap;
+  const originX = Math.round((canvasW - width) / 2);
+  // A little low of centre, toward the thumb.
+  const originY = Math.round(TALL_TOP + TALL_PAD + (areaH - height) * 0.55);
+  // The deck waits under the table, or in its middle when there is no room.
+  const below = canvasH - TALL_BOTTOM - TALL_PAD - cardH;
+  const stack = {
+    x: Math.round((canvasW - cardW) / 2),
+    y: Math.round(
+      below >= originY + height + TALL_PAD
+        ? below
+        : originY + (height - cardH) / 2
+    ),
+  };
+  return {
+    rows,
+    cols,
+    cardW,
+    cardH,
+    gap,
+    originX,
+    originY,
+    width,
+    height,
+    stack,
+  };
 }
 
 export function placeCard(card: Card, layout: GridLayout): void {
