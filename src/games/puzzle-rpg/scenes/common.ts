@@ -1,6 +1,7 @@
 // What every screen shares: the pointer and keys as edges, a set of buttons
 // that work by click, tap, arrows or pad, and the handle back to the game.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { PressTracker, type InputSource } from '@/games/shared/input/PressTracker';
 import type { Sounds } from '../audio/sfx';
 import { glow, INK, tag, text, type Ctx } from '../render/paint';
@@ -252,7 +253,7 @@ export abstract class Screen {
       }
       const tone = hot ? 'lit' : (b.tone ?? 'dark');
       ctx.save();
-      if (b.disabled) ctx.globalAlpha = 0.45;
+      if (b.disabled) ctx.globalAlpha = getPlayerSettings().highContrast ? 0.75 : 0.45;
       if (hot) glow(ctx, b.x + b.w / 2, b.y + b.h / 2, b.w * 0.6, INK.lamp, 0.3);
       tag(ctx, b.x, b.y, b.w, b.h, tone);
       const color = tone === 'light' ? INK.black : INK.paper;

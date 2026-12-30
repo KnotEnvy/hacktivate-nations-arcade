@@ -410,6 +410,23 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     g.shake.add(0.8);
     gc.step(3);
   },
+  'puzzle-rpg'(gc) {
+    const g = gc.game;
+    const run = (id?: string) => {
+      const all = g.screen.buttons();
+      (all.find((b: any) => b.id === id) ?? all[0]).run();
+      gc.step(20);
+    };
+    gc.step(10);
+    run('go'); // a new journey: the prologue
+    run('skip'); // the region's opening words
+    run('skip'); // the map
+    run(); // the first fight
+    const { fx, state } = g.screen;
+    fx.struck.set(state.foes[0].uid, 0.3);
+    fx.shake.add(0.8);
+    gc.step(3);
+  },
 };
 
 const mulberry32 = (seed: number) => () => {

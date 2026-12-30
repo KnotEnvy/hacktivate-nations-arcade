@@ -1,5 +1,6 @@
 // The Lantern Hall: who walks the road, what they have learned and wear.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { ELEMENT_INFO } from '../content/elements';
 import { CHARMS } from '../content/gear';
 import { HEROES, HERO_IDS, NODE_COST, type HeroId } from '../content/heroes';
@@ -167,7 +168,7 @@ export class HallScreen extends Screen {
         brush(ctx, [[box.x + box.w / 2, box.y - 24], [box.x + box.w / 2 + 3, box.y + 1]], 8, known ? '#ffc477' : 'rgba(239,230,210,0.25)', node.tier * 7 + node.branch, 0.6);
       }
       ctx.save();
-      if (!known && !open) ctx.globalAlpha = 0.55;
+      if (!known && !open) ctx.globalAlpha = getPlayerSettings().highContrast ? 0.85 : 0.55;
       tag(ctx, box.x, box.y, box.w, box.h, known ? 'lit' : 'dark');
       text(ctx, node.name, box.x + 14, box.y + 38, { size: 32, color: known ? INK.lampHot : INK.paper, maxWidth: box.w - 70 });
       paragraph(ctx, node.text, box.x + 14, box.y + 76, box.w - 24, { size: 28, weight: 500, leading: 32, color: known ? INK.paper : INK.paperDim });
@@ -239,7 +240,7 @@ export class HallScreen extends Screen {
         );
       }
       ctx.save();
-      if (!known && !open) ctx.globalAlpha = 0.55;
+      if (!known && !open) ctx.globalAlpha = getPlayerSettings().highContrast ? 0.85 : 0.55;
       tag(ctx, box.x, box.y, box.w, box.h, known ? 'lit' : 'dark');
       text(ctx, node.name, box.x + 10, box.y + 29, { size: 21, color: known ? INK.lampHot : INK.paper });
       paragraph(ctx, node.text, box.x + 10, box.y + 57, box.w - 16, { size: 20, weight: 500, leading: 25, color: known ? INK.paper : INK.paperDim });

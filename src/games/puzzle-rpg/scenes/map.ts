@@ -1,5 +1,6 @@
 // A region as a painted scroll: lanterns along a brush road. Lit ones are won.
 
+import { blink, mark as highlight } from '@/games/shared/fx/comfort';
 import { sansFont } from '@/games/shared/hud/canvasUi';
 import { ENEMIES } from '../content/enemies';
 import { PUZZLE_BY_ID } from '../content/puzzles';
@@ -209,11 +210,14 @@ export class MapScreen extends Screen {
         }
       } else {
         const sway = open ? Math.sin(clock * 2.2 + node.x) * 1.5 : 0;
-        if (open) glow(ctx, x, y, r * 3.2, INK.lamp, 0.55 + Math.sin(clock * 3.4) * 0.2);
+        if (open) glow(ctx, x, y, r * 3.2, INK.lamp, blink(0.55 + Math.sin(clock * 3.4) * 0.2, 0.65));
         paperLantern(ctx, x + sway, y, r, false);
         if (open) glow(ctx, x + sway, y, r * 1.3, INK.lamp, 0.5);
         mark(node, x + sway, y, open ? '#fff1d6' : 'rgba(239,230,210,0.5)');
       }
+      // High contrast: the road on is ringed, the great foe bracketed.
+      if (open) highlight(ctx, 'pickup', x, y, r * 1.6);
+      if (node.kind === 'boss' && status !== 'cleared') highlight(ctx, 'danger', x, y, r * 1.5);
       if (hot) {
         hover = node;
         glow(ctx, x, y, r * 2.4, INK.lampHot, 0.55);

@@ -1,5 +1,6 @@
 // The Paper Stall: charms for one, brushes that change how everyone traces.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { BRUSHES, CHARMS } from '../content/gear';
 import { buy, regionOpen } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
@@ -100,7 +101,7 @@ export class ShopScreen extends Screen {
       const hot = this.isHot(item);
       const held = item.price === 'in hand';
       ctx.save();
-      if (item.disabled && !held && item.price !== 'owned') ctx.globalAlpha = 0.55;
+      if (item.disabled && !held && item.price !== 'owned') ctx.globalAlpha = getPlayerSettings().highContrast ? 0.85 : 0.55;
       tag(ctx, item.x, item.y, item.w, item.h, held || hot ? 'lit' : 'dark');
       const cost = /^\d+$/.test(item.price);
       const title = { color: hot ? INK.lampHot : INK.paper };

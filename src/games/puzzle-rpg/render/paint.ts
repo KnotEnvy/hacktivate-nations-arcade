@@ -3,6 +3,8 @@
 // larger sheet every frame is what a software canvas is slowest at.
 
 import { sansFont, monoFont } from '@/games/shared/hud/canvasUi';
+import { dimScenery } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng } from '@/games/shared/fx/juice';
 
 export type Ctx = CanvasRenderingContext2D;
@@ -74,7 +76,9 @@ let held: { key: string; canvas: HTMLCanvasElement } | null = null;
  */
 export function still(ctx: Ctx, key: string, paint: (g: Ctx) => void, height = 600): void {
   const scale = backingScale(ctx.canvas);
-  const full = `${key}@${scale}x${height}`;
+  // High contrast paints its own copy, with the night laid heavier.
+  const plate = getPlayerSettings().highContrast ? '+hc' : '';
+  const full = `${key}@${scale}x${height}${plate}`;
   if (held?.key !== full) {
     const canvas = held?.canvas ?? document.createElement('canvas');
     canvas.width = Math.round(800 * scale);
@@ -400,6 +404,8 @@ export function darkness(
   }
   // Blit only the darkened part: the rest is clear and still costs fill.
   ctx.drawImage(dark, x, y, w, h, x, y, w, h);
+  // High contrast: the scenery under every lamp drops back too.
+  dimScenery(ctx, x, y, w, h, 0.45);
 }
 
 /** Dark rice paper: fibres, flecks and a deepening toward the edges. */
@@ -546,6 +552,13 @@ export function tag(
   tone: TagTone = 'dark'
 ): void {
   ctx.drawImage(tagSheet(w, h, tone), x - 6, y - 6, w + 12, h + 12);
+  if (!getPlayerSettings().highContrast) return;
+  // High contrast: every slip has a firm edge, so what can be pressed shows.
+  ctx.save();
+  ctx.strokeStyle = tone === 'light' ? INK.black : INK.paper;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.restore();
 }
 
 export interface TextStyle {
