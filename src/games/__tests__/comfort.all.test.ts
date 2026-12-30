@@ -3,8 +3,12 @@
  * fixed for them. Each game is driven to a moment with something to react to
  * (a hit, a flash, decoration in motion), the frame's draw calls are recorded,
  * and every setting has to change them. A setting a game ignores fails here.
+ * Sound cannot show in a frame: it is one mute on the shared player, so a game
+ * only has to have no other way of making noise.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { readdirSync, readFileSync } from 'fs';
+import path from 'path';
 import {
   resetPlayerSettingsCache,
   updatePlayerSettings,
@@ -444,6 +448,18 @@ async function frame(
   }
 }
 
+/** Ways to make a noise that the shared player's mute would not reach. */
+const OWN_AUDIO =
+  /new (window\.)?(Audio|AudioContext)\b|webkitAudioContext|createElement\(['"]audio|<audio/;
+
+const sources = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory())
+      return entry.name === '__tests__' ? [] : sources(full);
+    return /\.tsx?$/.test(entry.name) ? [full] : [];
+  });
+
 // --------------------------------------------------------------- checks -----
 
 describe.each(Object.keys(SCENES))('%s', id => {
@@ -457,6 +473,17 @@ describe.each(Object.keys(SCENES))('%s', id => {
 
   it('draws the same frame twice, so a difference is the setting', async () => {
     expect((await drawn({})) === plain).toBe(true);
+  });
+
+  it('has no sound of its own that Sound off would miss', () => {
+    // Block Puzzle's id is older than its folder's name.
+    const files = sources(
+      path.join(__dirname, '..', id === 'puzzle' ? 'block' : id)
+    );
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      files.filter(file => OWN_AUDIO.test(readFileSync(file, 'utf8')))
+    ).toEqual([]);
   });
 
   it('answers Screen shake off', async () => {
