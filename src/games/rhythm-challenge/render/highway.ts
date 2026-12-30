@@ -1,5 +1,5 @@
 /** The play field: lanes, beat lines, notes, receptors and hit marks. */
-import { createRng, flashAlpha, ParticlePool } from '@/games/shared/fx/juice';
+import { createRng, ParticlePool } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { LANES, type ChartNote } from '../chart/types';
 import type { Beat } from '../content/compile';
@@ -180,16 +180,20 @@ export class Highway {
   private backdrop(layout: LaneLayout, palette: Palette) {
     const width = layout.w * LANES;
     const { height } = layout;
-    const key = `b:${layout.x}:${height}:${palette.paper}:${palette.inkB}`;
+    const plain = getPlayerSettings().highContrast;
+    const key = `b:${layout.x}:${height}:${palette.paper}:${palette.inkB}:${plain}`;
     return this.cache.get(key, width + 24, height, ctx => {
-      ctx.fillStyle = 'rgba(255,253,246,0.62)';
+      // High contrast: bare white lanes, heavier rules and strike line.
+      ctx.fillStyle = plain ? PAPER_WHITE : 'rgba(255,253,246,0.62)';
       ctx.fillRect(12, 0, width, height);
-      halftone(ctx, 12, 0, width, 150, palette.inkB, 7, (_u, v) =>
-        Math.max(0, 0.3 * (1 - v))
-      );
+      if (!plain) {
+        halftone(ctx, 12, 0, width, 150, palette.inkB, 7, (_u, v) =>
+          Math.max(0, 0.3 * (1 - v))
+        );
+      }
       ctx.fillStyle = palette.over;
       for (let i = 1; i < LANES; i++) {
-        ctx.globalAlpha = i === 2 ? 0.5 : 0.22;
+        ctx.globalAlpha = plain ? 0.9 : i === 2 ? 0.5 : 0.22;
         ctx.fillRect(12 + i * layout.w - 1, 0, 2, height);
       }
       ctx.globalAlpha = 1;
@@ -205,7 +209,9 @@ export class Highway {
       }
       // The strike line.
       ctx.fillStyle = palette.over;
-      ctx.fillRect(12, layout.receptorY - 2, width, 4);
+      const strike = plain ? 8 : 4;
+      ctx.fillRect(12, layout.receptorY - strike / 2, width, strike);
+      if (plain) return;
       halftone(
         ctx,
         12,
@@ -231,14 +237,15 @@ export class Highway {
     }
     stamp(ctx, this.backdrop(layout, palette), layout.x - 12, 0);
     if (view.banner) {
-      ctx.globalAlpha = view.banner.alpha;
+      const plain = getPlayerSettings().highContrast;
+      ctx.globalAlpha = view.banner.alpha * (plain ? 0.5 : 1);
       const at = tall
         ? layout.top + (layout.receptorY - layout.top) * 0.42
         : 236;
       headline(ctx, view.banner.text, layout.x + layout.w * 2, at, {
         size: tall ? 140 : 92,
-        color: palette.inkA,
-        ghost: palette.inkB,
+        color: plain ? palette.over : palette.inkA,
+        ghost: plain ? undefined : palette.inkB,
         off: 6,
         align: 'center',
         max: layout.w * LANES - 28,
@@ -268,10 +275,11 @@ export class Highway {
       else high = mid;
     }
     ctx.fillStyle = view.palette.over;
+    const plain = getPlayerSettings().highContrast;
     for (let i = low; i < beats.length; i++) {
       const y = this.y(view, beats[i].t);
       if (y < -4) break;
-      ctx.globalAlpha = beats[i].down ? 0.42 : 0.17;
+      ctx.globalAlpha = beats[i].down ? (plain ? 0.75 : 0.42) : plain ? 0.4 : 0.17;
       ctx.fillRect(
         layout.x,
         y - (beats[i].down ? 1.5 : 0.75),
@@ -284,9 +292,11 @@ export class Highway {
 
   private laneLights(ctx: CanvasRenderingContext2D, view: HighwayView): void {
     const { layout, palette } = view;
+    const { flashes } = getPlayerSettings();
     for (let lane = 0; lane < LANES; lane++) {
       const x = layout.x + lane * layout.w;
-      if (view.down[lane]) {
+      // With flashes off the pad or key alone says it is down.
+      if (view.down[lane] && flashes) {
         const beam = this.cache.get(
           `l:${lane}:${layout.w}:${palette.inkA}:${palette.inkB}`,
           layout.w,
@@ -305,11 +315,17 @@ export class Highway {
         );
         stamp(ctx, beam, x, layout.receptorY - 190);
       }
-      if (this.misses[lane] > 0) {
+      if (this.misses[lane] <= 0) continue;
+      if (flashes) {
         ctx.fillStyle = RED;
-        ctx.globalAlpha = flashAlpha(this.misses[lane] * 0.6);
+        ctx.globalAlpha = this.misses[lane] * 0.6;
         ctx.fillRect(x, layout.receptorY - 120, layout.w, 120);
         ctx.globalAlpha = 1;
+      } else {
+        // A held frame round the foot of the lane instead of a red wash.
+        ctx.strokeStyle = RED;
+        ctx.lineWidth = layout.height > H ? 8 : 5;
+        ctx.strokeRect(x + 5, layout.receptorY - 120, layout.w - 10, 120);
       }
     }
   }
@@ -507,7 +523,9 @@ export class Highway {
         ctx.lineWidth = 6 * (1 - t) + 1;
         ctx.globalAlpha = 1 - t;
         const reach = layout.height > H ? 1.7 : 1;
-        laneShape(ctx, lane, x, layout.receptorY, (30 + t * 22) * reach);
+        // Reduce motion: the ring fades where it is instead of growing.
+        const grown = getPlayerSettings().reducedMotion ? 0.5 : t;
+        laneShape(ctx, lane, x, layout.receptorY, (30 + grown * 22) * reach);
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
@@ -548,16 +566,19 @@ export class Highway {
     const x = layout.x + lane * layout.w;
     const top = tall ? layout.height - TALL_PAD.from : 524;
     const h = tall ? TALL_PAD.h : 70;
-    ctx.fillStyle = view.down[lane] ? laneInk(palette, lane) : PAPER_WHITE;
-    ctx.globalAlpha = view.down[lane] ? 0.9 : 0.75;
+    const { flashes, highContrast } = getPlayerSettings();
+    // Flashes off: a pressed pad gets a thick border, not a new face.
+    const lit = view.down[lane] && flashes;
+    ctx.fillStyle = lit ? laneInk(palette, lane) : PAPER_WHITE;
+    ctx.globalAlpha = lit ? 0.9 : highContrast ? 1 : 0.75;
     ctx.fillRect(x + 5, top, layout.w - 10, h);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = palette.over;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = view.down[lane] && !flashes ? 9 : 3;
     ctx.beginPath();
     ctx.rect(x + 5, top, layout.w - 10, h);
     ctx.stroke();
-    ctx.fillStyle = view.down[lane] ? PAPER_WHITE : laneInk(palette, lane);
+    ctx.fillStyle = lit ? PAPER_WHITE : laneInk(palette, lane);
     laneShape(ctx, lane, x + layout.w / 2, top + h / 2, tall ? 42 : 17);
     ctx.fill();
   }
@@ -584,7 +605,9 @@ export class Highway {
     if (!popup) return;
     const { layout, palette } = view;
     const miss = popup.judgement === 'miss';
-    const pop = Math.max(0, 0.1 - popup.age) * 2;
+    const pop = getPlayerSettings().reducedMotion
+      ? 0
+      : Math.max(0, 0.1 - popup.age) * 2;
     const tall = layout.height > H;
     const x = layout.x + layout.w * 2;
     const y = tall

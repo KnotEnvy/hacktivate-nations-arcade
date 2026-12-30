@@ -427,6 +427,19 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     fx.shake.add(0.8);
     gc.step(3);
   },
+  'rhythm-challenge'(gc) {
+    const g = gc.game;
+    gc.step(10);
+    const spec = { kind: 'song', songId: 'paper-lantern', difficulty: 'easy' };
+    g.go({ name: 'play', spec });
+    gc.step(60);
+    const play = g.screen;
+    play.run.tally.crowd = 10; // the low-crowd warning
+    play.kick = 1; // the pulse across the page
+    play.shake.add(0.8);
+    play.highway.hit(play.layout(), play.song.palette, 0, 'miss', 0);
+    gc.step(3);
+  },
 };
 
 const mulberry32 = (seed: number) => () => {
