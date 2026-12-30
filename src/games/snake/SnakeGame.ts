@@ -362,7 +362,10 @@ export class SnakeGame extends BaseGame {
     const cardFade =
       this.gameState === 'ready' ? 1 : 1 - this.readyFadeAge / 0.25;
     if (cardFade > 0) {
-      const appear = this.gameState === 'ready' ? this.stateTime / 0.35 : 1;
+      // With Reduce motion the card is simply there.
+      const still = getPlayerSettings().reducedMotion;
+      const appear =
+        this.gameState === 'ready' && !still ? this.stateTime / 0.35 : 1;
       drawReadyCard(
         ctx,
         Math.min(1, appear),
@@ -1116,6 +1119,7 @@ export class SnakeGame extends BaseGame {
   /** Everything the in-board painter needs, read-only. */
   private playfieldView(): PlayfieldView {
     const { flashes } = getPlayerSettings();
+    const protectedNow = this.invulnerableFor > 0;
     const moving = this.gameState === 'playing';
     const hunger =
       moving && this.sinceFood > HUNGRY_AFTER
@@ -1136,10 +1140,10 @@ export class SnakeGame extends BaseGame {
       powerUps: this.powerUps,
       morsels: this.morsels,
       hunger,
-      // A protected hatchling blinks; slowly with flashes turned off.
+      // A protected hatchling blinks; with flashes off it wears a ring.
       flash:
-        this.invulnerableFor > 0 &&
-        Math.floor(this.gameTime * (flashes ? 16 : 3)) % 2 === 0,
+        protectedNow && flashes && Math.floor(this.gameTime * 16) % 2 === 0,
+      shielded: protectedNow && !flashes,
       rainbow: this.rainbowTimer / 1.2,
       squash: this.squash,
       hatch: Math.min(1, this.hatchAge / 0.3),
@@ -1150,7 +1154,7 @@ export class SnakeGame extends BaseGame {
       hitCell: this.hitCell,
       shed: this.shed,
       shedAge: this.shedAge,
-      boardFlash: this.boardFlash * (flashes ? 1 : 0.35),
+      boardFlash: this.boardFlash,
       powers: this.activePowerUps.map(p => p.type),
       ended: false,
       turned: this.tall !== null,
@@ -1166,6 +1170,9 @@ export class SnakeGame extends BaseGame {
   }
 
   private hudState(): HudState {
+    // The bursts on the HUD are both a flash and a pop.
+    const { flashes, reducedMotion } = getPlayerSettings();
+    const hudBursts = flashes && !reducedMotion;
     return {
       countdown: this.countdown(),
       score: this.score,
@@ -1174,12 +1181,12 @@ export class SnakeGame extends BaseGame {
       length: this.snake.length,
       paceTier: this.paceTier,
       paceProgress: paceProgress(this.foodEaten),
-      paceFlash: this.paceFlash,
+      paceFlash: hudBursts ? this.paceFlash : 0,
       applesToNext: applesToNextPace(this.foodEaten),
       combo: this.comboSystem.getCombo(),
       comboMultiplier: this.comboSystem.getMultiplier(),
       comboLeft: this.comboSystem.getComboProgress(),
-      comboFlash: this.comboFlash,
+      comboFlash: hudBursts ? this.comboFlash : 0,
       lives: this.lives,
       maxLives: this.maxLives,
       lostAge: this.lostAge,

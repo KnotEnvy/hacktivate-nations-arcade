@@ -3,8 +3,11 @@
 // Five powers, each a drawn icon in its own coloured ring. Colours are
 // Mosslight's own; none of them is amber (currency) or red (a problem).
 
+import { idleTime, mark } from '@/games/shared/fx/comfort';
 import { withAlpha } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { CELL, PAL } from '../constants';
+import { drawRunningOut } from './Coin';
 import { drawPowerUpIcon } from './icons';
 import { standUp } from '../systems/Layout';
 
@@ -105,14 +108,16 @@ export class PowerUp {
   ): void {
     if (this.isExpired()) return;
     const left = this.lifetime - this.age;
-    if (left < this.blinkTime && Math.floor(time * 8) % 2 === 1) return;
+    const leaving = left < this.blinkTime;
+    const { flashes, reducedMotion: calm } = getPlayerSettings();
+    if (leaving && flashes && Math.floor(time * 8) % 2 === 1) return;
 
     const cfg = POWERUP_CONFIGS[this.type];
     const pop = Math.min(1, this.anim / 0.3);
     const scale =
-      pop < 1 ? 0.4 + 0.6 * pop + Math.sin(pop * Math.PI) * 0.25 : 1;
+      pop < 1 && !calm ? 0.4 + 0.6 * pop + Math.sin(pop * Math.PI) * 0.25 : 1;
     // The bob is up and down the screen, whichever way the board is.
-    const bob = Math.sin(time * 3 + this.phase) * 1.2;
+    const bob = calm ? 0 : Math.sin(time * 3 + this.phase) * 1.2;
     const cx = ox + this.x * CELL + CELL / 2 + (turned ? -bob : 0);
     const cy = oy + this.y * CELL + CELL / 2 + (turned ? 0 : bob);
     const r = (CELL / 2 - 1.5) * scale;
@@ -137,7 +142,7 @@ export class PowerUp {
     ctx.stroke();
 
     // A slow orbiting tick on the ring so it reads as alive.
-    const a = time * 2.2 + this.phase;
+    const a = idleTime(time) * 2.2 + this.phase;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(cx, cy, r + 3, a, a + 0.9);
@@ -145,5 +150,7 @@ export class PowerUp {
 
     drawPowerUpIcon(ctx, this.type, cx, cy, r * 0.8, cfg.color);
     ctx.restore();
+    mark(ctx, 'pickup', cx, cy, CELL * 0.62);
+    if (leaving && !flashes) drawRunningOut(ctx, cx, cy, left / this.blinkTime);
   }
 }
