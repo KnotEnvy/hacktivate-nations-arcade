@@ -329,6 +329,8 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
     problem,
     moving,
     rows,
+    /** Changes when saves or bests in this browser have moved. */
+    version,
     bring,
     leave,
     /** Close without answering: asked again on the next visit. */

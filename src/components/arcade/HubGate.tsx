@@ -78,9 +78,9 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
   const locked = PLAYABLE_GAME_CATALOG.filter(
     game => !STARTER_GAMES.some(starter => starter.id === game.id)
   );
-  // Both ways in are the same size and stand side by side.
+  // Both ways in are the same size.
   const ways = (
-    <div className="flex flex-wrap gap-3">
+    <div className="grid gap-3 sm:flex sm:flex-wrap">
       <Button size="lg" data-testid="gate-guest" onClick={onPlayGuest}>
         <Icon name="play" size={16} />
         Play as guest

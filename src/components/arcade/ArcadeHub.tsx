@@ -883,7 +883,7 @@ export function ArcadeHub() {
       if (best > 0) bests[id] = best;
     }
     setRecords({ resumes, bests });
-  }, [accountBests, isGuest, ownerId, savesVersion, showHub, starterGame]);
+  }, [accountBests, carry.version, isGuest, ownerId, savesVersion, showHub, starterGame]);
 
   const handleGameEnd = (gameData?: GameScore) => {
     if (!gameData || !selectedGameId) return;
@@ -1232,7 +1232,7 @@ export function ArcadeHub() {
             )}
             {tierNudge.open && (
               <GuestNudge
-                text={`You have ${formatCoins(getTierUnlockCost(1))} coins, enough to open the ${TIER_LABELS[1]} shelf. It needs a free account.`}
+                text={`You have the ${formatCoins(getTierUnlockCost(1))} coins that open the ${TIER_LABELS[1]} shelf. That shelf needs a free account.`}
                 onSignUp={signUp}
                 onDismiss={tierNudge.close}
               />

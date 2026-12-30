@@ -63,6 +63,7 @@ jest.mock('@/games/registry', () => ({
 }));
 jest.mock('../GameLibrary', () => ({
   GameLibrary: (props: {
+    bests?: Record<string, number>;
     unlockedGames: string[];
     currentCoins: number;
     onGameSelect: (id: string) => void;
@@ -71,6 +72,7 @@ jest.mock('../GameLibrary', () => ({
   }) => (
     <>
       <p data-testid="owns">{props.unlockedGames.join(',')}</p>
+      <p data-testid="runner-best">{props.bests?.runner ?? 0}</p>
       <button onClick={() => props.onGameSelect('runner')}>play runner</button>
       <button onClick={() => props.onGameSelect('snake')}>play snake</button>
       <button onClick={() => props.onGameUnlock('snake', 100)}>buy snake</button>
@@ -191,6 +193,8 @@ describe('ArcadeHub for a guest', () => {
 
   test('a new account is asked, then gets the games, the server’s coins and the save', async () => {
     const { view } = await playAsGuest();
+    // The best the results panel keeps, which the stand-in canvas has none of.
+    localStorage.setItem('hacktivate-best:guest:runner', '700');
     signIn(view, 'new');
 
     const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
@@ -203,6 +207,8 @@ describe('ArcadeHub for a guest', () => {
     await waitFor(() => expect(screen.queryByTestId('carry-moving')).toBeNull());
     expect(server.player('new').unlocked_games).toEqual(['runner', 'snake']);
     expect(localStorage.getItem(gameSaveKey('snake', 'new'))).toBe(SNAKE_BEST);
+    // Without a reload, the library leads with the best that came across.
+    await waitFor(() => expect(screen.getByTestId('runner-best')).toHaveTextContent('700'));
     expect(screen.queryByTestId('held-saves')).toBeNull();
 
     // A second new account here is offered nothing, and nothing is paid again.

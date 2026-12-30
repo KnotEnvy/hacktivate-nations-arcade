@@ -70,8 +70,8 @@ export function MoveDialog({
             </Part>
             <Part heading="How the coins are counted">
               The server adds the runs up again with the normal rules and prices, so your balance
-              is its figure. It can be a little more than this browser counted, never a total the
-              browser sends.
+              is its figure. It can be more than this browser counted, because an account also pays
+              achievements for those runs. The browser never sends a total.
             </Part>
           </>
         ) : (
