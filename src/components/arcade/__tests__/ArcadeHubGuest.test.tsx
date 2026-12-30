@@ -200,6 +200,9 @@ describe('ArcadeHub for a guest', () => {
     const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
     expect(server.receipts('new')).toBe(0);
     expect(within(dialog).getByTestId('move-summary')).toHaveTextContent(/Snake/);
+    expect(dialog).toHaveTextContent(
+      'Your account counts your coins again from these runs and adds any achievements, so you may end up with more.'
+    );
 
     const played = readGuest().runs;
     fireEvent.click(within(dialog).getByTestId('move-bring'));

@@ -66,16 +66,9 @@ export function MoveDialog({
 
       <dl className="mt-4 space-y-3" data-testid="move-summary">
         {offer.mode === 'all' ? (
-          <>
-            <Part heading="Comes with you">
-              {`${titles(offer.games)}, your best scores and saves, and the coins from ${offer.runs} ${offer.runs === 1 ? 'run' : 'runs'}.`}
-            </Part>
-            <Part heading="How the coins are counted">
-              The server adds the runs up again with the normal rules and prices, so your balance
-              is its figure. It can be more than this browser counted, because an account also pays
-              achievement and challenge rewards for those runs. The browser never sends a total.
-            </Part>
-          </>
+          <Part heading="Comes with you">
+            {`${titles(offer.games)}, your best scores and saves, and the coins from ${offer.runs} ${offer.runs === 1 ? 'run' : 'runs'}.`}
+          </Part>
         ) : (
           <>
             {offer.ready.length > 0 && (
@@ -97,6 +90,12 @@ export function MoveDialog({
           </>
         )}
       </dl>
+      {offer.mode === 'all' && (
+        <p className="mt-3 text-sm leading-relaxed text-ink">
+          Your account counts your coins again from these runs and adds any achievements, so you
+          may end up with more.
+        </p>
+      )}
 
       {problem && (
         <p role="alert" className="mt-3 rounded-control bg-bad-dim px-3 py-2 text-sm text-bad">
