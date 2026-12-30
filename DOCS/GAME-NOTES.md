@@ -16,7 +16,8 @@
 
 - Tap Dodge dropped its background effects, obstacle glows, after-images and lane warnings for readability. High and low beams share a color on purpose; tell them apart by shape. It hops on release so a swipe doesn't also hop.
 - Tap Dodge upright keeps every rule on the 800×600 highway and only draws it onto a taller road (`systems/upright.ts`): the road ahead is stretched, so a row still arrives after the same time. Don't move a spawn line or a speed for the tall layout.
-- Memory has no shuffle power-up because it punishes memorizing.
+- Memory has no shuffle power-up because it punishes memorizing. Upright it keeps each table's rows and columns, so a night plays and pays the same.
+- Snake upright is the same 31×19 grid drawn a quarter turn (`systems/Layout.ts`), so the field, speed and odds are untouched. Arrows and swipes follow the screen. Turning the phone mid-run holds the snake for `TURN_HOLD` so the new view can be read.
 - Snake's golden apple is undecided: amber means currency, and it would raise payouts.
 
 ## Standing still
@@ -31,6 +32,11 @@
 ## Minesweeper
 
 - Boards are dealt so they can be finished by reasoning (`systems/Solver.ts`), on all three sizes. The squares the first press opens score only on a clear.
+- Upright, Easy fits the width. Medium and Hard show through a window of 80-unit squares (32 CSS px) that drags; a press that travels past `TALL_DRIFT` moves the field and opens nothing.
+
+## Mini Breakout
+
+- Upright, the 800×600 court is only drawn lower (`systems/upright.ts`), with readouts above and thumb room below. Don't stretch it or move the paddle for the tall layout: flight time is the difficulty.
 
 ## Dungeon Crawl
 
