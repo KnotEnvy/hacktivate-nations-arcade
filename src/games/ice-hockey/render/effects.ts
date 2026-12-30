@@ -1,7 +1,8 @@
 // Snow off the blades, breath in the cold, ice off the boards, confetti and the
 // red lamp.
 
-import { flashAlpha, ParticlePool, Shake } from '@/games/shared/fx/juice';
+import { screenFlash } from '@/games/shared/fx/comfort';
+import { ParticlePool, Shake } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { CY, GOAL_DEPTH, GOAL_LINE, RINK_W, type Side } from '../sim/rink';
 import { INK, makeLayer, type Ctx } from './kit';
@@ -126,7 +127,10 @@ export class Effects {
 
   /** In rink coordinates, over the players. */
   draw(ctx: Ctx): void {
+    // Reduce motion keeps the sparks of a hit; no breath, ice spray or streamers.
+    const calm = getPlayerSettings().reducedMotion;
     this.pool.forEach((p, t) => {
+      if (calm && p.kind !== Kind.Spark) return;
       if (p.kind === Kind.Fog) {
         if (!this.puff) return;
         const r = p.size + (1 - t) * 9;
@@ -169,16 +173,18 @@ export class Effects {
           ? GOAL_LINE - GOAL_DEPTH - 12
           : RINK_W - GOAL_LINE + GOAL_DEPTH + 12;
       const lit = this.lamps[side] > 0;
-      const pulse = lit ? 0.6 + 0.4 * Math.sin(this.time * 14) : 0;
+      // With flashes off the lamp is simply on: no throb, glow or beams.
+      const { flashes, reducedMotion } = getPlayerSettings();
+      const pulse = !lit ? 0 : flashes && !reducedMotion ? 0.6 + 0.4 * Math.sin(this.time * 14) : 1;
       if (lit) {
         const g = ctx.createRadialGradient(x, CY, 4, x, CY, 150);
-        g.addColorStop(0, `rgba(255, 40, 40, ${flashAlpha(0.55) * pulse})`);
+        g.addColorStop(0, `rgba(255, 40, 40, ${screenFlash(0.55) * pulse})`);
         g.addColorStop(1, 'rgba(255, 40, 40, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(x - 150, CY - 150, 300, 300);
         // Two beams sweeping round the lamp.
-        if (!getPlayerSettings().reducedMotion) {
-          ctx.fillStyle = `rgba(255, 60, 50, ${flashAlpha(0.28)})`;
+        if (!reducedMotion) {
+          ctx.fillStyle = `rgba(255, 60, 50, ${screenFlash(0.28)})`;
           for (const turn of [0, Math.PI]) {
             const a = this.time * 5.5 + turn;
             ctx.beginPath();
@@ -203,7 +209,7 @@ export class Effects {
   /** A white-hot blink over the whole picture at the moment of a goal. */
   drawFlash(ctx: Ctx): void {
     if (this.flash <= 0) return;
-    ctx.fillStyle = `rgba(255, 246, 226, ${flashAlpha(this.flash * 0.7)})`;
+    ctx.fillStyle = `rgba(255, 246, 226, ${screenFlash(this.flash * 0.7)})`;
     ctx.fillRect(0, 0, 800, 600);
   }
 }

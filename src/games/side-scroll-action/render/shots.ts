@@ -2,7 +2,8 @@
 // Friendly fire is long cyan streaks; enemy fire is round with a dark ring;
 // anything you can parry is a turning diamond.
 
-import { flashAlpha } from '@/games/shared/fx/juice';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { blink, idleTime } from '@/games/shared/fx/comfort';
 import type { Bullet, Pickup, World, Zone } from '../sim/types';
 import { light, makeSprite, stamp, type Sprite } from './cache';
 import { AMBER, ALLY, BONE, DANGER, FOE, FOE_HOT, INK, PARRY, SODIUM } from './palette';
@@ -159,15 +160,15 @@ export function drawBullets(ctx: Ctx, world: World): void {
 }
 
 function pickup(ctx: Ctx, item: Pickup, t: number): void {
-  const bob = item.key ? Math.sin(t * 3 + item.id) * 4 : 0;
+  const bob = item.key ? Math.sin(idleTime(t) * 3 + item.id) * 4 : 0;
   const x = item.x;
   const y = item.y + bob;
   if (item.kind === 'scrap') {
-    gear(ctx, x, y, 7.5, t * 4 + item.id, AMBER);
+    gear(ctx, x, y, 7.5, idleTime(t) * 4 + item.id, AMBER);
     return;
   }
   if (item.kind === 'health') {
-    if (item.life < 3 && Math.floor(t * 10) % 2) return;
+    if (item.life < 3 && blink(Math.floor(t * 10) % 2, 0)) return;
     light(ctx, x, y, 26, '#5ef2b0', 0.6);
     ctx.fillStyle = INK;
     ctx.beginPath();
@@ -360,7 +361,7 @@ function zone(ctx: Ctx, z: Zone, t: number): void {
     }
     case 'column':
     case 'floor': {
-      ctx.globalAlpha = flashAlpha(0.9);
+      ctx.globalAlpha = getPlayerSettings().flashes ? 0.9 : 0.75;
       ctx.fillStyle = '#ff6a1f';
       ctx.fillRect(z.x, z.y, z.w, z.h);
       ctx.globalAlpha = 1;
@@ -403,5 +404,5 @@ function zone(ctx: Ctx, z: Zone, t: number): void {
 }
 
 export function drawZones(ctx: Ctx, world: World): void {
-  for (const z of world.zones) zone(ctx, z, world.time);
+  for (const z of world.zones) zone(ctx, z, idleTime(world.time));
 }

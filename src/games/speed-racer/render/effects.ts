@@ -1,6 +1,7 @@
 // Sparks, fire, speed lines, floating words and the knock of an impact.
 
-import { flashAlpha, HitStop, ParticlePool, Shake } from '@/games/shared/fx/juice';
+import { HitStop, ParticlePool, Shake } from '@/games/shared/fx/juice';
+import { screenFlash } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { disc, HEIGHT, label, makeLayer, stroke, WIDTH, type Ctx } from './canvas';
 import { puff } from './items';
@@ -45,9 +46,10 @@ export class Effects {
     this.shake.update(dt);
     this.flash = Math.max(0, this.flash - dt * 2.4);
     this.hurt = Math.max(0, this.hurt - dt * 1.3);
+    const rise = getPlayerSettings().reducedMotion ? 0 : 34;
     for (const p of this.popups) {
       p.life -= dt;
-      p.y -= 34 * dt;
+      p.y -= rise * dt;
     }
     while (this.popups.length && this.popups[0].life <= 0) this.popups.shift();
   }
@@ -66,12 +68,8 @@ export class Effects {
     this.hurt = 1;
   }
 
-  private count(n: number): number {
-    return Math.ceil(n * (getPlayerSettings().reducedMotion ? 0.4 : 1));
-  }
-
   explode(x: number, y: number, size: number): void {
-    const n = this.count(14 * Math.min(2, size));
+    const n = Math.ceil(14 * Math.min(2, size));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = (40 + Math.random() * 190) * size;
@@ -86,7 +84,7 @@ export class Effects {
   }
 
   sparks(x: number, y: number, n = 10, colour = '#ffe58a'): void {
-    for (let i = 0; i < this.count(n); i++) {
+    for (let i = 0; i < n; i++) {
       this.pool.spawn({ x, y, vx: (Math.random() - 0.5) * 420, vy: -40 - Math.random() * 220, gravity: 620, life: 0.18 + Math.random() * 0.25, color: colour, kind: SPARK });
     }
   }
@@ -100,7 +98,10 @@ export class Effects {
   }
 
   drawParticles(g: Ctx): void {
+    // Reduce motion keeps the blast and the sparks of a hit; nothing that drifts.
+    const calm = getPlayerSettings().reducedMotion;
     this.pool.forEach((p, t) => {
+      if (calm && p.kind !== FIRE && p.kind !== SPARK) return;
       if (p.kind === FIRE) puff(g, 'blast', p.x, p.y, p.size * (0.4 + t * 0.8));
       else if (p.kind === SMOKE) {
         g.globalAlpha = t * 0.8;
@@ -151,13 +152,13 @@ export class Effects {
         c.fillRect(0, 0, WIDTH, HEIGHT);
       }, 1);
       if (this.edge) {
-        g.globalAlpha = flashAlpha(this.hurt);
+        g.globalAlpha = screenFlash(this.hurt);
         g.drawImage(this.edge, 0, 0, WIDTH, HEIGHT);
         g.globalAlpha = 1;
       }
     }
     if (this.flash > 0) {
-      g.globalAlpha = flashAlpha(this.flash);
+      g.globalAlpha = screenFlash(this.flash);
       g.fillStyle = this.flashColour;
       g.fillRect(0, 0, WIDTH, HEIGHT);
       g.globalAlpha = 1;

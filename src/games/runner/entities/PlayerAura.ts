@@ -1,4 +1,6 @@
 // ===== src/games/runner/entities/PlayerAura.ts =====
+import { idleTime } from '@/games/shared/fx/comfort';
+
 export interface AuraState {
   combo: number;
   hasSpeedBoost: boolean;
@@ -82,7 +84,8 @@ export class PlayerAura {
 
     // Render each layer (inner to outer)
     for (const layer of this.layers) {
-      const pulse = Math.sin(this.time * layer.pulseSpeed) * 0.3 + 0.7;
+      const pulse =
+        Math.sin(idleTime(this.time) * layer.pulseSpeed) * 0.3 + 0.7;
       const size = Math.max(width, height) / 2 + layer.baseSize * pulse;
 
       const gradient = ctx.createRadialGradient(

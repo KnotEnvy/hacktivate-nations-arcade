@@ -1,6 +1,7 @@
 // Composes one frame of the fight and remembers the little things drawing
 // needs between frames: stride, trailing cloth, shake, dust.
 
+import { blink, dimScenery, idleTime, mark } from '@/games/shared/fx/comfort';
 import { Shake } from '@/games/shared/fx/juice';
 import { sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -8,6 +9,7 @@ import { ARENAS } from '../content/arenas';
 import { BOSSES } from '../content/bosses';
 import { KITS } from '../content/fighters';
 import { alive } from '../sim/fighter';
+import { hazardPhase } from '../sim/hazards';
 import { TAU } from '../sim/math';
 import type { Fighter, Hazard, SimEvent, World } from '../sim/types';
 import { animate, type Stance } from './animate';
@@ -143,7 +145,7 @@ export class Scene {
     p[0] = f.x - Math.cos(f.face) * back * f.scale;
     p[1] = f.y - Math.sin(f.face) * back * f.scale;
     p[2] = (down ? 6 : c.z) * BODY;
-    const wind = Math.sin(this.time * 2.3 + f.id) * 9;
+    const wind = Math.sin(idleTime(this.time) * 2.3 + f.id) * 9;
     for (let i = 3; i < p.length; i += 3) {
       p[i] += (wind - Math.cos(f.face) * 16) * dt;
       p[i + 1] -= Math.sin(f.face) * 16 * dt;
@@ -200,7 +202,8 @@ export class Scene {
   }
 
   private hit(x: number, y: number, strength: number): void {
-    if (getPlayerSettings().reducedMotion) return;
+    const { reducedMotion, screenShake } = getPlayerSettings();
+    if (reducedMotion || !screenShake) return;
     this.punch = Math.min(1, strength);
     this.punchX = x;
     this.punchY = y;
@@ -429,7 +432,10 @@ export class Scene {
       x: f.x,
       y: f.y,
       scale: f.scale,
-      palette: f.flash > 0.08 ? WHITE : this.paletteOf(f),
+      palette:
+        f.flash > 0.08 && getPlayerSettings().flashes
+          ? WHITE
+          : this.paletteOf(f),
       silhouette: null,
       grow: 0,
       trail: a.screen,
@@ -448,7 +454,7 @@ export class Scene {
   private fighter(ctx: CanvasRenderingContext2D, f: Fighter): void {
     const a = this.actor(f);
     if (f.state === 'ko' && a.gone > 3.2) return;
-    animate(f, a.phase, this.time, this.pose, this.stance);
+    animate(f, a.phase, idleTime(this.time), this.pose, this.stance);
     const fig = this.figure(f, a);
     if (f.state === 'ko') {
       ctx.globalAlpha = Math.max(0, Math.min(1, (3.2 - a.gone) / 0.9));
@@ -466,7 +472,10 @@ export class Scene {
     fig.x = f.x;
     fig.y = f.y;
     if (f.state !== 'ko') ctx.globalAlpha = 1;
-    if (f.image) ctx.globalAlpha = 0.72 + Math.sin(this.time * 9 + f.id) * 0.12;
+    if (f.image) {
+      ctx.globalAlpha =
+        0.72 + Math.sin(idleTime(this.time) * 9 + f.id) * 0.12;
+    }
     if (f.isPlayer && alive(f)) {
       // The halo: nothing else on the sand is outlined in cream.
       fig.silhouette = CREAM;
@@ -480,7 +489,7 @@ export class Scene {
     fig.silhouette = null;
     fig.grow = 0;
     if (f.invuln > 0 && f.state === 'getup') {
-      ctx.globalAlpha = Math.floor(this.time * 16) % 2 ? 0.45 : 0.85;
+      ctx.globalAlpha = blink(Math.floor(this.time * 16) % 2 ? 0.45 : 0.85, 0.65);
     }
     drawFigure(ctx, fig, this.pose, this.stance);
     ctx.globalAlpha = 1;
@@ -519,18 +528,19 @@ export class Scene {
   private overhead(ctx: CanvasRenderingContext2D, w: World): void {
     ctx.textAlign = 'center';
     ctx.lineCap = 'round';
+    const { highContrast } = getPlayerSettings();
     for (const f of w.fighters) {
       if (!alive(f)) continue;
       const x = sx(f.x);
       const top = sy(f.y) - 92 * f.scale;
       if (f.state === 'stagger') {
         for (let i = 0; i < 3; i++) {
-          const t = this.time * 6 + (i / 3) * TAU;
+          const t = idleTime(this.time) * 6 + (i / 3) * TAU;
           this.spark(ctx, x + Math.cos(t) * 17, top + 14 + Math.sin(t) * 6);
         }
       }
       if (f.isPlayer) {
-        const bob = Math.sin(this.time * 5) * 2.5;
+        const bob = Math.sin(idleTime(this.time) * 5) * 2.5;
         ctx.beginPath();
         ctx.moveTo(x - 9, top - 6 + bob);
         ctx.lineTo(x, top + 4 + bob);
@@ -572,11 +582,22 @@ export class Scene {
       }
       const mood = f.ai?.emote;
       if (mood && mood !== 'none') this.emote(ctx, mood, x + 24, top + 8);
+      // A blow that cannot be blocked. A champion's is told by its red floor
+      // mark, so high contrast gives it the sign too.
       if (
-        !f.boss &&
+        (!f.boss || highContrast) &&
         f.state === 'attack' &&
         f.move?.unblockable &&
         f.t < f.move.startup * f.windup
+      ) {
+        this.danger(ctx, x, top - 14);
+      }
+      if (
+        highContrast &&
+        f.state === 'script' &&
+        f.script?.strikes.some(
+          s => s.hit.unblockable && f.t < s.at && f.t >= s.at - (s.warn ?? 0)
+        )
       ) {
         this.danger(ctx, x, top - 14);
       }
@@ -666,7 +687,7 @@ export class Scene {
       const x = sx(f.x);
       const y = sy(f.y) + 1;
       if (f.isPlayer) {
-        const r = 24 + Math.sin(this.time * 5) * 1.5;
+        const r = 24 + Math.sin(idleTime(this.time) * 5) * 1.5;
         for (const [width, color] of [
           [7, INK],
           [4, CREAM],
@@ -699,7 +720,7 @@ export class Scene {
         ctx.fill();
       } else if (w.lockedId === f.id) {
         const r = f.radius * 1.75;
-        const spin = this.time * 1.8;
+        const spin = idleTime(this.time) * 1.8;
         ctx.strokeStyle = '#2a1a30';
         for (const [width, color] of [
           [6, INK],
@@ -747,12 +768,61 @@ export class Scene {
     }
   }
 
+  /** High contrast: rings you, brackets what can hurt, dashes what helps. */
+  private outline(ctx: CanvasRenderingContext2D, w: World): void {
+    if (!getPlayerSettings().highContrast) return;
+    // Mirages are bracketed like anyone else, or the outline would give them up.
+    for (const f of w.fighters) {
+      if (!alive(f)) continue;
+      const tall = 82 * f.scale;
+      mark(
+        ctx,
+        f.isPlayer ? 'player' : 'danger',
+        sx(f.x),
+        sy(f.y) - tall * 0.45,
+        25 * f.scale,
+        tall * 0.58
+      );
+    }
+    for (const h of w.hazards) {
+      if (h.kind === 'sweeper') {
+        for (const a of [h.angle, h.angle + Math.PI]) {
+          mark(
+            ctx,
+            'danger',
+            CX + Math.cos(a) * h.r,
+            CY + Math.sin(a) * h.r * SQUASH - 20,
+            16
+          );
+        }
+        continue;
+      }
+      const phase = hazardPhase(h);
+      if (phase === 'idle') continue;
+      if (h.kind === 'stone') {
+        if (phase === 'on') {
+          mark(ctx, 'danger', sx(h.x), sy(h.y) - h.r * 0.82, h.r + 4);
+        }
+        continue;
+      }
+      mark(ctx, 'danger', sx(h.x), sy(h.y), h.r + 8, (h.r + 8) * SQUASH);
+    }
+    for (const g of w.gifts) {
+      const height = Math.max(0, g.fall) * 190;
+      mark(ctx, 'pickup', sx(g.x), sy(g.y) - height - 12, 19, 23);
+    }
+    if (w.relic) mark(ctx, 'pickup', sx(w.relic.x), sy(w.relic.y) - 24, 24, 32);
+  }
+
   draw(ctx: CanvasRenderingContext2D, w: World): void {
-    const still = getPlayerSettings().reducedMotion;
+    const settings = getPlayerSettings();
+    const still = settings.reducedMotion;
+    // Traps, banners and badges keep time only for show.
+    const idle = idleTime(this.time);
     ctx.save();
     this.shake.apply(ctx);
     this.camera.apply(ctx);
-    if (this.punch > 0) {
+    if (this.punch > 0 && !still && settings.screenShake) {
       const z = 1 + this.punch * 0.028;
       ctx.translate(this.punchX, this.punchY);
       ctx.scale(z, z);
@@ -760,16 +830,17 @@ export class Scene {
     }
     this.backdrop.draw(ctx, w.arena, this.time, w.favour / 100, still);
     this.fx.drawDecals(ctx);
+    dimScenery(ctx, 0, 0, 800, 600, 0.42);
     drawRing(ctx, w);
-    for (const h of w.hazards) drawHazardFloor(ctx, h, this.time);
-    if (w.relic) drawRelic(ctx, w.relic, this.time);
+    for (const h of w.hazards) drawHazardFloor(ctx, h, idle);
+    if (w.relic) drawRelic(ctx, w.relic, idle);
     drawTelegraphs(ctx, w);
-    for (const f of w.fighters) if (alive(f)) drawBadges(ctx, f, this.time);
+    for (const f of w.fighters) if (alive(f)) drawBadges(ctx, f, idle);
     this.markers(ctx, w);
-    for (const h of w.hazards) drawHazardTop(ctx, h, this.time, false);
+    for (const h of w.hazards) drawHazardTop(ctx, h, idle, false);
 
     // Gifts lie on the sand; standing traps sort in among the fighters.
-    for (const g of w.gifts) drawGift(ctx, g, this.time);
+    for (const g of w.gifts) drawGift(ctx, g, idle);
     if (this.propsOf !== w.hazards || this.props.length !== w.hazards.length) {
       this.propsOf = w.hazards;
       this.props = [...w.hazards].sort((a, b) => depth(a) - depth(b));
@@ -778,15 +849,16 @@ export class Scene {
     let next = 0;
     for (const f of this.order) {
       while (next < this.props.length && depth(this.props[next]) < f.y) {
-        drawHazardTop(ctx, this.props[next++], this.time, true);
+        drawHazardTop(ctx, this.props[next++], idle, true);
       }
       this.fighter(ctx, f);
     }
     while (next < this.props.length) {
-      drawHazardTop(ctx, this.props[next++], this.time, true);
+      drawHazardTop(ctx, this.props[next++], idle, true);
     }
 
     this.fx.draw(ctx);
+    this.outline(ctx, w);
     this.overhead(ctx, w);
     this.fx.drawCallouts(ctx);
     ctx.restore();

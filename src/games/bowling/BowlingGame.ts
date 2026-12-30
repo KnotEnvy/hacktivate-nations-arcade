@@ -829,7 +829,7 @@ export class BowlingGame extends BaseGame {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
-    const t = this.clock;
+    const t = this.decor;
     const buttons = this.buttons();
     switch (this.screen) {
       case 'title': {
@@ -856,6 +856,11 @@ export class BowlingGame extends BaseGame {
     }
   }
 
+  /** The clock for decoration: it stands still with Reduce motion on. */
+  private get decor(): number {
+    return getPlayerSettings().reducedMotion ? 0 : this.clock;
+  }
+
   private renderPlay(ctx: CanvasRenderingContext2D, buttons: Button[]): void {
     const lining =
       this.isRunning && (this.phase === 'setup' || this.phase === 'meter');
@@ -865,18 +870,20 @@ export class BowlingGame extends BaseGame {
     ctx.save();
     this.shake.apply(ctx);
     pinCamera(ctx, this.zoom);
-    drawScene(ctx, { venue: this.venue(), time: this.clock, mood: this.mood, deck, zoom: this.zoom });
+    drawScene(ctx, { venue: this.venue(), time: this.decor, mood: this.mood, deck, zoom: this.zoom });
     if (theirs && this.turn.step === 'ready') {
-      drawHeldBall(ctx, RIVALS[this.rung].bowler.ball, this.turn.stance, 0, this.clock);
+      drawHeldBall(ctx, RIVALS[this.rung].bowler.ball, this.turn.stance, 0, this.decor);
     }
     if (lining) {
       drawTrace(ctx, this.deck.trace);
-      drawAim(ctx, c.stance, c.target, c.hook, this.clock);
+      drawAim(ctx, c.stance, c.target, c.hook, this.decor);
       const back = this.phase === 'meter' ? (c.meter ?? 0) * 9 : 0;
-      drawHeldBall(ctx, this.save.ball, c.stance, back, this.clock);
+      drawHeldBall(ctx, this.save.ball, c.stance, back, this.decor);
     }
+    // Splinters and confetti only drift, so Reduce motion leaves them out.
+    const calm = getPlayerSettings().reducedMotion;
     this.particles.forEach((p, life) => {
-      if (p.kind !== 0) return;
+      if (calm || p.kind !== 0) return;
       ctx.globalAlpha = Math.min(1, life * 2);
       ctx.fillStyle = p.color;
       ctx.fillRect(p.x, p.y, p.size, p.size);
@@ -896,13 +903,13 @@ export class BowlingGame extends BaseGame {
         meter: c.meter,
         lastPower: this.lastPower,
         touch: this.touchUi,
-        time: this.clock,
+        time: this.decor,
       });
       this.renderCorners(ctx);
       if (this.isRunning) this.renderHints(ctx);
     }
     this.particles.forEach((p, life) => {
-      if (p.kind !== 1) return;
+      if (calm || p.kind !== 1) return;
       ctx.save();
       ctx.globalAlpha = Math.min(1, life * 2);
       ctx.translate(p.x, p.y);
@@ -921,14 +928,14 @@ export class BowlingGame extends BaseGame {
     if (this.phase === 'result') {
       menus.drawResult(ctx, {
         ...this.result,
-        time: this.clock,
+        time: this.decor,
         focus: this.focus,
         buttons: this.isRunning ? buttons : [],
         rival: this.mode === 'league' ? RIVALS[this.rung] : null,
       });
     }
     if (this.phase === 'trickResult') {
-      menus.drawTrickResult(ctx, this.focus, buttons, TRICKS[this.trick].name, this.stars, this.clock);
+      menus.drawTrickResult(ctx, this.focus, buttons, TRICKS[this.trick].name, this.stars, this.decor);
     }
   }
 
@@ -960,7 +967,7 @@ export class BowlingGame extends BaseGame {
       });
     }
     const pattern = this.deck.oil.pattern;
-    drawScoreboard(ctx, { rows, note: `${pattern.name} oil, ${pattern.feet} ft. ${pattern.tip}`, time: this.clock });
+    drawScoreboard(ctx, { rows, note: `${pattern.name} oil, ${pattern.feet} ft. ${pattern.tip}`, time: this.decor });
   }
 
   private renderCorners(ctx: CanvasRenderingContext2D): void {

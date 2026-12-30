@@ -1,6 +1,7 @@
 // Things on and above the road that are not cars: fire, hazards, the chopper,
 // section gates and the bridge's ironwork.
 
+import { blink, idleTime } from '@/games/shared/fx/comfort';
 import { STAGES } from '../content/stages';
 import { CHOPPER } from '../sim/tuning';
 import type { Bomb, Chopper, Hazard, Shot } from '../sim/types';
@@ -50,7 +51,7 @@ const tail: Point = { x: 0, y: 0, scale: 0, z: 0, clip: 0 };
 export function drawShot(g: Ctx, camera: Camera, shot: Shot, at: Point, time: number): void {
   if (shot.kind === 'enemy') {
     disc(g, at.x, at.y + 0.8 * at.scale, 0.5 * at.scale, 'rgba(255,60,90,0.35)', 0.14 * at.scale);
-    const r = Math.max(3, at.scale * (0.55 + 0.06 * Math.sin(time * 24)));
+    const r = Math.max(3, at.scale * (0.55 + 0.06 * Math.sin(idleTime(time) * 24)));
     puff(g, 'fire', at.x, at.y, r * 1.7);
     stroke(g, [at.x - r, at.y, at.x + r, at.y], '#fff2f4', Math.max(1, r * 0.14));
     stroke(g, [at.x, at.y - r, at.x, at.y + r], '#fff2f4', Math.max(1, r * 0.14));
@@ -61,7 +62,7 @@ export function drawShot(g: Ctx, camera: Camera, shot: Shot, at: Point, time: nu
     stroke(g, [(back.x + at.x) / 2, (back.y + at.y) / 2, at.x, at.y], '#fff6c0', Math.max(1.5, at.scale * 0.09));
   } else {
     const r = Math.max(3, at.scale * 0.28);
-    puff(g, 'fire', at.x, at.y + r, r * (2.2 + Math.sin(time * 40) * 0.5));
+    puff(g, 'fire', at.x, at.y + r, r * (2.2 + Math.sin(idleTime(time) * 40) * 0.5));
     disc(g, at.x, at.y, r, '#eef0ff');
     disc(g, at.x, at.y, r * 0.5, '#8d3fd0');
     for (const side of [-1, 1]) poly(g, [at.x + side * r * 0.8, at.y, at.x + side * r * 2, at.y + r, at.x + side * r * 0.6, at.y + r * 0.7], '#c9c2e0');
@@ -75,10 +76,10 @@ export function drawHazard(g: Ctx, hazard: Hazard, at: Point, time: number): voi
     case 'mine': {
       const image = orb('mine');
       const size = 1.7 * s;
-      const bob = Math.sin(time * 4 + hazard.z) * 0.08 * s;
+      const bob = Math.sin(idleTime(time) * 4 + hazard.z) * 0.08 * s;
       disc(g, x, y, 0.95 * s, 'rgba(230,250,255,0.3)', 0.22 * s);
       if (image) g.drawImage(image, x - size / 2, y - size * 0.82 + bob, size, size);
-      if (Math.sin(time * 9) > 0) puff(g, 'fire', x, y - size * 0.26 + bob, size * 0.24);
+      if (blink(Math.sin(time * 9) > 0 ? 1 : 0)) puff(g, 'fire', x, y - size * 0.26 + bob, size * 0.24);
       break;
     }
     case 'oil':
@@ -97,7 +98,7 @@ export function drawHazard(g: Ctx, hazard: Hazard, at: Point, time: number): voi
         g.strokeStyle = '#d8fff8';
         g.lineWidth = Math.max(1, s * 0.07);
         g.beginPath();
-        g.ellipse(x, y, (0.6 + i * 0.6) * s, (0.14 + i * 0.16) * s, 0, time * 3 + i * 2, time * 3 + i * 2 + 3.6);
+        g.ellipse(x, y, (0.6 + i * 0.6) * s, (0.14 + i * 0.16) * s, 0, idleTime(time) * 3 + i * 2, idleTime(time) * 3 + i * 2 + 3.6);
         g.stroke();
       }
       break;
@@ -106,7 +107,7 @@ export function drawHazard(g: Ctx, hazard: Hazard, at: Point, time: number): voi
       g.save();
       g.globalAlpha = Math.min(1, hazard.life);
       for (let i = 0; i < 7; i++) {
-        const a = i * 2.4 + time;
+        const a = i * 2.4 + idleTime(time);
         puff(g, 'puff', x + Math.cos(a) * s * grow, y - s * (0.5 + 0.35 * (i % 3)) * grow * 0.6, s * (0.9 + (i % 3) * 0.2) * grow * 0.7);
       }
       g.restore();
@@ -145,12 +146,12 @@ export function drawBomb(g: Ctx, camera: Camera, z: number, bomb: Bomb): void {
 export function chopperPosition(chopper: Chopper, time: number): { x: number; y: number } {
   const rise = chopper.leaving > 0 ? chopper.leaving * 90 : 0;
   const entry = Math.max(0, 1 - chopper.t / 1.4);
-  return { x: 400 + chopper.x * 230, y: 138 + Math.sin(time * 2.3) * 6 - rise - entry * entry * 220 };
+  return { x: 400 + chopper.x * 230, y: 138 + Math.sin(idleTime(time) * 2.3) * 6 - rise - entry * entry * 220 };
 }
 
 export function drawChopper(g: Ctx, chopper: Chopper, time: number, flash: boolean): void {
   const { x, y } = chopperPosition(chopper, time);
-  const tilt = Math.sin(time * 1.1) * 0.06;
+  const tilt = Math.sin(idleTime(time) * 1.1) * 0.06;
   g.save();
   g.translate(x, y);
   g.rotate(tilt);
@@ -168,9 +169,9 @@ export function drawChopper(g: Ctx, chopper: Chopper, time: number, flash: boole
   disc(g, 0, -4, 25, flash ? '#ffffff' : '#ff9a6a', 15);
   disc(g, -9, -8, 8, 'rgba(255,240,220,0.8)', 5);
   box(g, -12, 16, 24, 14, 5, '#171130');
-  disc(g, 0, 23, 4, Math.sin(time * 14) > 0 ? '#ffd23f' : '#ff4a5a');
+  disc(g, 0, 23, 4, blink(Math.sin(time * 14) > 0 ? 1 : 0) ? '#ffd23f' : '#ff4a5a');
   box(g, -4, -36, 8, 12, 2, '#171130');
-  const spin = Math.cos(time * 42);
+  const spin = Math.cos(idleTime(time) * 42);
   stroke(g, [-112 * spin, -36 - 6 * spin, 112 * spin, -36 + 6 * spin], 'rgba(235,230,255,0.85)', 4);
   disc(g, 0, -36, 110, 'rgba(235,230,255,0.13)', 9);
   g.restore();

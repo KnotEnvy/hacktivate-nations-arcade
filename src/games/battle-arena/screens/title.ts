@@ -1,6 +1,7 @@
 // The front poster: four ways in, over a brawl already under way. Lettered
 // large enough to read on an upright phone.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { KITS } from '../content/fighters';
 import { TRIALS } from '../content/trials';
 import { headline, MUTED, slab, TEAL, text } from '../render/ui';
@@ -109,7 +110,7 @@ export function drawTitle(
   CARDS.forEach((c, i) => {
     const box = cardBox(i);
     const on = focus === c.id;
-    const y = box.y + (on ? Math.sin(time * 4) * 1.5 - 2 : 0);
+    const y = box.y + (on ? Math.sin(idleTime(time) * 4) * 1.5 - 2 : 0);
     slab(ctx, box.x, y, box.w, box.h, on ? '#7a2f5c' : INK, on);
     text(ctx, c.name, box.x + 20, y + 40, 32, CREAM, 'left', 900);
     text(ctx, c.line, box.x + 20, y + 72, 22, MUTED, 'left', 600);

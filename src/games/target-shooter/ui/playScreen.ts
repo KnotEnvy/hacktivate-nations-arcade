@@ -1,7 +1,8 @@
 // A show on the range: turns the player's hands into rifle input, turns what
 // happens into sound, sparks and words, and draws the booth around it.
 
-import { HitStop, Shake, flashAlpha } from '@/games/shared/fx/juice';
+import { dimScenery, mark, screenFlash } from '@/games/shared/fx/comfort';
+import { HitStop, Shake } from '@/games/shared/fx/juice';
 import type { Tune } from '../audio/band';
 import { idleInput, type FrameInput } from '../core/drill';
 import { DailyShow, EndlessShow, type Show } from '../core/show';
@@ -623,6 +624,8 @@ export class PlayScreen implements Screen {
     ctx.save();
     if (!still) this.shake.apply(ctx);
     drawSky(ctx, scene);
+    // The booth drops back behind the targets.
+    dimScenery(ctx, 0, 0, 800, 600, 0.4);
     host.effects.drawMarks(ctx);
     drawRange(ctx, {
       run,
@@ -642,11 +645,12 @@ export class PlayScreen implements Screen {
     drawRifle(ctx, id, run.aim, this.recoil, loading);
     drawFlash(ctx, id, run.aim, this.flash, this.turn);
     host.effects.draw(ctx);
+    mark(ctx, 'player', run.aim.x, run.aim.y, 15);
     ctx.restore();
 
     if (this.hurt > 0) {
       ctx.strokeStyle = DECOY_RED;
-      ctx.globalAlpha = flashAlpha(this.hurt);
+      ctx.globalAlpha = screenFlash(this.hurt);
       ctx.lineWidth = 26;
       ctx.strokeRect(0, 0, 800, 600);
       ctx.globalAlpha = 1;

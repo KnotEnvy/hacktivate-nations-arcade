@@ -2,7 +2,7 @@
 // toys will walk, blocks and towers, the toys themselves, then anything the
 // player is aiming.
 
-import { flashAlpha } from '@/games/shared/fx/juice';
+import { dimScenery, idleTime, markBox, screenFlash } from '@/games/shared/fx/comfort';
 import { ENEMIES } from '../content/enemies';
 import { MAPS } from '../content/maps';
 import { canSee } from '../sim/battle';
@@ -122,8 +122,10 @@ export class BoardArt {
   }
 
   draw(ctx: Ctx, world: World, view: BoardView, effects: Effects): void {
-    const { time } = view;
+    // Belts, fans, flags and steam only decorate, so Reduce motion stills them.
+    const time = idleTime(view.time);
     blit(ctx, this.paper(world), 0, 0);
+    dimScenery(ctx, BOARD.x, BOARD.y, BOARD.w, BOARD.h, 0.25);
     drawBelts(ctx, world.layout, time);
     this.drawRoutes(ctx, world, view);
     this.blocks.draw(ctx, world);
@@ -172,7 +174,7 @@ export class BoardArt {
     ctx.lineCap = 'round';
     const heavy = view.bold ? 2 : 1;
     ctx.setLineDash([3, 11]);
-    ctx.lineDashOffset = -(view.time * 26) % 14;
+    ctx.lineDashOffset = -(idleTime(view.time) * 26) % 14;
     ctx.lineWidth = (building ? 4 : 3) * heavy;
     ctx.strokeStyle = preview
       ? 'rgba(219,233,255,0.28)'
@@ -190,7 +192,7 @@ export class BoardArt {
         for (const way of ways) this.line(ctx, way);
       }
       ctx.setLineDash(view.bold ? [13, 11] : [10, 7]);
-      ctx.lineDashOffset = -(view.time * 34) % (view.bold ? 24 : 17);
+      ctx.lineDashOffset = -(idleTime(view.time) * 34) % (view.bold ? 24 : 17);
       ctx.lineWidth = view.bold ? 9 : 5;
       ctx.strokeStyle = '#ffe27a';
       for (const way of ways) this.line(ctx, way);
@@ -263,14 +265,14 @@ export class BoardArt {
     for (const { what } of this.order) {
       if ('across' in what) {
         const [x, y] = poleAt(world, what) as [number, number];
-        pennant(ctx, what.crest, x, y, time);
+        pennant(ctx, what.crest, x, y, idleTime(time));
       } else if ('level' in what) {
         this.towers.draw(
           ctx,
           what,
           cellX(colOf(what.cell)) + CELL / 2,
           cellY(rowOf(what.cell)) + CELL / 2 - liftAt(world, what.cell),
-          time
+          idleTime(time)
         );
       } else {
         const seen = this.crowd.of(what, time);
@@ -291,6 +293,14 @@ export class BoardArt {
     }
     for (const e of world.enemies) {
       if (e.alive && e.under <= 0) this.drawStatus(ctx, e, view);
+    }
+    // High contrast: square corners round every toy that is marching on you.
+    for (const e of world.enemies) {
+      if (!e.alive || e.under > 0) continue;
+      const seen = this.crowd.of(e, time);
+      const r = toyRadius(e.kind);
+      const y = down(e, seen.oy) - flightHeight(e.kind);
+      markBox(ctx, 'danger', across(e, seen.ox) - r, y - r, r * 2, r * 2, 3, 2);
     }
     if (view.hovered?.alive) {
       const e = view.hovered;
@@ -350,7 +360,7 @@ export class BoardArt {
       ctx.lineWidth = 2;
       ctx.beginPath();
       for (let i = 0; i < 4; i++) {
-        const a = (i * Math.PI) / 2 + (e.bull ? time * 2 : 0);
+        const a = (i * Math.PI) / 2 + (e.bull ? idleTime(time) * 2 : 0);
         ctx.moveTo(x + Math.cos(a) * (r + 1), y + Math.sin(a) * (r + 1));
         ctx.lineTo(x + Math.cos(a) * (r + 8), y + Math.sin(a) * (r + 8));
       }
@@ -358,7 +368,7 @@ export class BoardArt {
     }
     if (e.stunT > 0) {
       for (let i = 0; i < 3; i++) {
-        const a = time * 7 + (i * Math.PI * 2) / 3;
+        const a = idleTime(time) * 7 + (i * Math.PI * 2) / 3;
         disc(
           ctx,
           x + Math.cos(a) * r * 0.8,
@@ -458,7 +468,7 @@ export class BoardArt {
   /** A red edge when the box takes a bite. */
   drawHurt(ctx: Ctx, hurt: number): void {
     if (hurt <= 0) return;
-    ctx.globalAlpha = flashAlpha(Math.min(0.55, hurt));
+    ctx.globalAlpha = screenFlash(Math.min(0.55, hurt));
     frame(ctx, BOARD.x - 2, BOARD.y - 2, BOARD.w + 4, BOARD.h + 4, 4, C.bad, 8);
     ctx.globalAlpha = 1;
   }

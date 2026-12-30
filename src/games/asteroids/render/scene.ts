@@ -1,4 +1,6 @@
 // Everything that moves: drawn onto the phosphor so it leaves a trace.
+import { idleTime, mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { MINE, MOTHERSHIP, POWERS, SHIP, VIEW, WELL } from '../data/constants';
 import { WARN_AT } from '../sim/camper';
 import { nodeAt } from '../sim/hazards';
@@ -9,6 +11,11 @@ import { INK } from './palette';
 
 /** Hit timers start at 0.1; only the first frames go white. */
 const BLINK = 0.07;
+const flashing = () => getPlayerSettings().flashes;
+const struck = (timer: number) => timer > BLINK && flashing();
+/** A strobe: the off beats are skipped only while flashes are on. */
+const offBeat = (rate: number, time: number) =>
+  flashing() && Math.floor(time * rate) % 2 !== 0;
 
 export const SHIP_LINES: Point[] = [
   [17, 0],
@@ -35,7 +42,7 @@ function drawTrait(beam: Beam, rock: Rock, w: World, time: number): void {
   const r = rock.r;
   if (rock.trait === 'volatile') {
     // a throbbing core with four spokes
-    const core = r * (0.34 + Math.sin(time * 9) * 0.07);
+    const core = r * (0.34 + Math.sin(idleTime(time) * 9) * 0.07);
     beam.circle(rock.x, rock.y, core, INK.mine, 2.2);
     for (let i = 0; i < 4; i++) {
       beam.shape(
@@ -96,12 +103,11 @@ function drawRock(beam: Beam, rock: Rock, w: World, time: number): void {
     return;
   }
   if (rock.trait !== 'plain') drawTrait(beam, rock, w, time);
-  const color =
-    rock.flash > BLINK
-      ? '#ffffff'
-      : rock.kind === 'crystal'
-        ? INK.crystal
-        : INK.rock;
+  const color = struck(rock.flash)
+    ? '#ffffff'
+    : rock.kind === 'crystal'
+      ? INK.crystal
+      : INK.rock;
   const points = outline(rock);
   const heavy =
     rock.kind === 'monolith' ? 2.8 : rock.size === 'large' ? 2.3 : 1.9;
@@ -234,13 +240,13 @@ const SAUCER_LINES: Record<Saucer['kind'], Point[][]> = {
 };
 
 function drawSaucer(beam: Beam, s: Saucer): void {
-  const color = s.flash > BLINK ? '#ffffff' : INK.saucer;
+  const color = struck(s.flash) ? '#ffffff' : INK.saucer;
   for (const run of SAUCER_LINES[s.kind]) {
     beam.shape(run, s.x, s.y, 0, color, false);
   }
   if (s.kind === 'drifter') {
     for (let i = -1; i <= 1; i++) {
-      const on = Math.floor(s.t * 6 + i) % 3 === 0;
+      const on = Math.floor(idleTime(s.t) * 6 + i) % 3 === 0;
       beam.circle(s.x + i * 9, s.y + 3, on ? 2 : 1, color, 1.2);
     }
   }
@@ -264,7 +270,7 @@ function drawSaucer(beam: Beam, s: Saucer): void {
 function drawMothership(beam: Beam, w: World, time: number): void {
   const m = w.mothership;
   if (!m) return;
-  const color = m.flash > BLINK ? '#ffffff' : INK.saucer;
+  const color = struck(m.flash) ? '#ffffff' : INK.saucer;
   const r = MOTHERSHIP.r;
   beam.shape(ring(6, r), m.x, m.y, 0, color, true, 2.6);
   beam.shape(ring(6, r * 0.66), m.x, m.y, Math.PI / 6, color);
@@ -276,7 +282,7 @@ function drawMothership(beam: Beam, w: World, time: number): void {
   const open = m.nodes.length === 0;
   // the eye: shuttered while sealed, wide and pulsing once exposed
   if (open) {
-    const pulse = 14 + Math.sin(time * 8) * 3;
+    const pulse = 14 + Math.sin(idleTime(time) * 8) * 3;
     beam.circle(m.x, m.y, pulse, INK.foe, 2.4);
     beam.circle(m.x, m.y, pulse * 0.45, INK.foe, 2);
   } else {
@@ -297,7 +303,7 @@ function drawMothership(beam: Beam, w: World, time: number): void {
   }
   for (const node of m.nodes) {
     const at = nodeAt(m, node);
-    const ink = node.flash > BLINK ? '#ffffff' : INK.crystal;
+    const ink = struck(node.flash) ? '#ffffff' : INK.crystal;
     beam.line(
       [
         [m.x + (at.x - m.x) * 0.55, m.y + (at.y - m.y) * 0.55],
@@ -335,14 +341,15 @@ function drawMothership(beam: Beam, w: World, time: number): void {
 
 function drawMine(beam: Beam, m: Mine): void {
   const armed = m.fuse >= 0;
-  const lit = armed && Math.floor(m.fuse * 12) % 2 === 0;
+  // Armed: strobing white, or steady white with flashes off.
+  const lit = armed && !offBeat(12, m.fuse);
   const color = lit ? '#ffffff' : INK.mine;
   const spikes: Point[] = Array.from({ length: 12 }, (_, i) => {
     const a = (i / 12) * Math.PI * 2;
     const r = i % 2 ? MINE.r * 0.55 : MINE.r * 1.35;
     return [Math.cos(a) * r, Math.sin(a) * r];
   });
-  beam.shape(spikes, m.x, m.y, m.t * 0.6, color);
+  beam.shape(spikes, m.x, m.y, idleTime(m.t) * 0.6, color);
   beam.circle(m.x, m.y, 2, color);
   if (armed) {
     // the blast to come, drawn as a broken circle
@@ -363,38 +370,51 @@ function drawMine(beam: Beam, m: Mine): void {
 function drawWell(beam: Beam, w: World): void {
   const well = w.well;
   if (!well) return;
+  const spin = idleTime(well.t);
   for (let i = 0; i < 6; i++) {
-    const k = 1 - ((well.t * 0.28 + i / 6) % 1);
+    const k = 1 - ((spin * 0.28 + i / 6) % 1);
     const r = WELL.core + k * (WELL.reach - 90);
     beam.circle(well.x, well.y, r, INK.well, 1, (1 - k) * 0.6 + 0.08);
   }
   for (let arm = 0; arm < 4; arm++) {
     const points: Point[] = Array.from({ length: 14 }, (_, i) => {
       const r = WELL.core + i * 9;
-      const a = (arm / 4) * Math.PI * 2 + well.t * 0.9 + i * 0.22;
+      const a = (arm / 4) * Math.PI * 2 + spin * 0.9 + i * 0.22;
       return [well.x + Math.cos(a) * r, well.y + Math.sin(a) * r];
     });
     beam.line(points, INK.well, false, 1, 0.45);
   }
   beam.circle(well.x, well.y, WELL.core, INK.well, 3);
-  beam.shape(ring(3, WELL.core * 0.55), well.x, well.y, well.t * 3, INK.well);
+  beam.shape(ring(3, WELL.core * 0.55), well.x, well.y, spin * 3, INK.well);
 }
 
 export const hexagon = (r: number): Point[] => ring(6, r, -Math.PI / 2);
 
 function drawDrop(beam: Beam, d: Drop): void {
-  // the last three seconds blink
-  if (d.life < 3 && Math.floor(d.life * 8) % 2) return;
-  const bob = 1 + Math.sin(d.t * 5) * 0.08;
+  // the last three seconds blink, or shrink with flashes off
+  if (d.life < 3 && offBeat(8, d.life)) return;
+  const fading = d.life < 3 && !flashing() ? 0.55 + d.life * 0.15 : 1;
+  const bob = fading * (1 + Math.sin(idleTime(d.t) * 5) * 0.08);
   beam.shape(hexagon(19), d.x, d.y, 0, INK.power, true, 1.7, bob);
   beam.text(POWERS[d.kind].letter, d.x, d.y, 20, INK.text);
 }
 
+/** Blinking while nothing can touch it. */
+const blinkedOut = (p: Ship, time: number) =>
+  p.invulnerable > 0 && flashing() && Math.floor(time * 10) % 2 === 0;
+
 function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
   if (!p.alive) return;
-  // blinking while nothing can touch it
-  const hidden = p.invulnerable > 0 && Math.floor(time * 10) % 2 === 0;
-  if (!hidden) {
+  // With flashes off the ship stays put, inside a broken ring that says so.
+  if (p.invulnerable > 0 && !flashing()) {
+    for (let i = 0; i < 8; i++) {
+      beam.ctx.beginPath();
+      const a = (i / 8) * Math.PI * 2;
+      beam.ctx.arc(p.x, p.y, SHIP.radius + 16, a, a + 0.35);
+      beam.ink(INK.ship, 1.2, 0.8);
+    }
+  }
+  if (!blinkedOut(p, time)) {
     beam.shape(SHIP_LINES, p.x, p.y, p.angle, INK.ship, true, 2);
     beam.shape(
       [
@@ -439,12 +459,20 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
       );
     }
   }
-  if (p.shield > 0 && (p.shield > 2 || Math.floor(p.shield * 8) % 2 === 0)) {
-    beam.shape(hexagon(SHIP.radius + 13), p.x, p.y, time, INK.crystal);
+  if (p.shield > 0 && (p.shield > 2 || !offBeat(8, p.shield))) {
+    // Running out: it blinks, or closes in with flashes off.
+    const reach = !flashing() && p.shield <= 2 ? 4 + p.shield * 4.5 : 13;
+    beam.shape(
+      hexagon(SHIP.radius + reach),
+      p.x,
+      p.y,
+      idleTime(time),
+      INK.crystal
+    );
   }
   if (w.upgrades.deflector && p.deflectorClock <= 0) {
     for (let i = 0; i < 3; i++) {
-      const a = time * 2 + (i / 3) * Math.PI * 2;
+      const a = idleTime(time) * 2 + (i / 3) * Math.PI * 2;
       beam.ctx.beginPath();
       beam.ctx.arc(p.x, p.y, SHIP.radius + 9, a, a + 0.7);
       beam.ink(INK.crystal, 1.2, 0.8);
@@ -454,7 +482,7 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
 
 /** Chevrons at the edge, a beat before something comes through it. */
 function drawIncoming(beam: Beam, i: Incoming, time: number): void {
-  if (Math.floor(time * 8) % 2) return;
+  if (offBeat(8, time)) return;
   const dir = i.left ? 1 : -1;
   const edge = i.left ? 6 : VIEW.w - 6;
   const color = i.what === 'meteor' ? INK.rock : INK.saucer;
@@ -563,8 +591,7 @@ export function drawCraft(beam: Beam, w: World, time: number): void {
   }
 
   const p = w.ship;
-  const blinkedOut = p.invulnerable > 0 && Math.floor(time * 10) % 2 === 0;
-  if (p.alive && !blinkedOut) {
+  if (p.alive && !blinkedOut(p, time)) {
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
     ctx.beginPath();
@@ -579,4 +606,21 @@ export function drawCraft(beam: Beam, w: World, time: number): void {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** High contrast: the ship ringed, what hurts cornered, what pays dashed. */
+export function drawMarks(beam: Beam, w: World): void {
+  const ctx = beam.ctx;
+  if (w.ship.alive) mark(ctx, 'player', w.ship.x, w.ship.y, SHIP.radius + 14);
+  for (const s of w.foeShots) mark(ctx, 'danger', s.x, s.y, 10);
+  for (const m of w.mines) mark(ctx, 'danger', m.x, m.y, MINE.r * 1.35 + 5);
+  for (const s of w.saucers) mark(ctx, 'danger', s.x, s.y, s.r + 8);
+  for (const r of w.rocks) {
+    if (r.birth <= 0) mark(ctx, 'danger', r.x, r.y, r.r + 4);
+  }
+  if (w.mothership) {
+    const m = w.mothership;
+    mark(ctx, 'danger', m.x, m.y, MOTHERSHIP.r + 6);
+  }
+  for (const d of w.drops) mark(ctx, 'pickup', d.x, d.y, 27);
 }

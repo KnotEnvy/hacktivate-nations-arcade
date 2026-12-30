@@ -1,5 +1,6 @@
 // The rifle on the counter, its flash, the sights and the reload gauge.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { RifleId } from '../content/rifles';
 import type { Rifle } from '../core/rifle';
 import type { Vec } from '../core/types';
@@ -162,7 +163,7 @@ export function drawFlash(
   strength: number,
   turn: number
 ): void {
-  if (strength <= 0) return;
+  if (strength <= 0 || !getPlayerSettings().flashes) return;
   const m = muzzleAt(id, at);
   const size = (id === 'salt' ? 46 : id === 'longcase' ? 40 : 30) * strength;
   const g = ctx.createRadialGradient(

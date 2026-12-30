@@ -1,5 +1,6 @@
 // The beds: soil, plants, pests, frost cloth, glass and the two lenses.
 
+import { markBox } from '@/games/shared/fx/comfort';
 import { sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { CROPS, type CropId } from '../content/crops';
@@ -239,6 +240,21 @@ function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
 }
 
 /** A glazed frame over the top row once the glasshouse is up. */
+/** High contrast: brackets the beds in trouble, dashes the ones ready. */
+function outline(ctx: Ctx, farm: Farm, i: number): void {
+  const tile = farm.tiles[i];
+  if (!tile.crop) return;
+  const thirsty = tile.water === 0 && !isRipe(tile) && !underGlass(farm, i);
+  const kind =
+    tile.dead || tile.pest || thirsty
+      ? 'danger'
+      : isRipe(tile)
+        ? 'pickup'
+        : null;
+  if (!kind) return;
+  markBox(ctx, kind, tileX(i), tileY(i), TILE_W, TILE_H, -3);
+}
+
 function glasshouse(ctx: Ctx, farm: Farm): void {
   if (farm.upgrades.glass < 1) return;
   const cols: number[] = [];
@@ -280,6 +296,7 @@ export function drawField(ctx: Ctx, farm: Farm, look: FieldLook): void {
     if (look.lens === 'water') waterLens(ctx, tile, i);
     else if (look.lens === 'soil') soilLens(ctx, tile, i);
     else {
+      outline(ctx, farm, i);
       badges(ctx, farm, i, look.time);
       if (look.seed && canSow(farm, i, look.seed)) {
         outlookMark(ctx, tile, i, look.seed);

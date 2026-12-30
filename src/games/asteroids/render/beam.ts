@@ -1,5 +1,7 @@
 // The electron beam: every shape is a stroke with a soft halo round a bright
 // core. No shadowBlur, so it costs two strokes.
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { INK } from './palette';
 import { glyph, textWidth } from './vectorFont';
 
 export type Ctx = CanvasRenderingContext2D;
@@ -109,6 +111,23 @@ export class Beam {
       }
       left += size;
     }
-    this.ink(color, Math.max(1.4, size / 11), alpha);
+    const weight = Math.max(1.4, size / 11);
+    if (getPlayerSettings().highContrast) this.cut(color, weight, alpha);
+    else this.ink(color, weight, alpha);
+  }
+
+  /** High contrast lettering: no halo, a solid black keyline, full strength. */
+  private cut(color: string, width: number, alpha: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha >= 0.35 ? 1 : alpha;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = width + 4;
+    ctx.stroke();
+    ctx.strokeStyle = color === INK.dim ? INK.text : color;
+    ctx.lineWidth = width * 1.2;
+    ctx.stroke();
+    ctx.restore();
   }
 }

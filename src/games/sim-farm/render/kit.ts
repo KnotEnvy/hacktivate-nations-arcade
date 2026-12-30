@@ -1,5 +1,6 @@
 // Paper cards, wooden buttons and lettering for every screen.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { sansFont } from '@/games/shared/hud/canvasUi';
 import {
   blend,
@@ -168,7 +169,7 @@ export function focusRing(
   h: number,
   time: number
 ): void {
-  const grow = 2 + Math.sin(time * 5) * 1.2;
+  const grow = 2 + Math.sin(idleTime(time) * 5) * 1.2;
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.strokeStyle = INK;

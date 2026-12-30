@@ -297,7 +297,8 @@ export function drawLife(
   hens(ctx, farm, t);
   herd(ctx, farm, t);
   const awake = state.wag > 0;
-  stamp(ctx, dog(!awake, awake && Math.floor(time * 8) % 2 === 0), 84, 196);
+  const wag = awake && !still && Math.floor(time * 8) % 2 === 0;
+  stamp(ctx, dog(!awake, wag), 84, 196);
   helpers(ctx, farm, time, still);
   if (!still && season !== 3) {
     // A couple of swallows, or butterflies in the warm months.

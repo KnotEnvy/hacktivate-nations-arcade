@@ -3,6 +3,7 @@
 
 import type { ExpressKind, VehicleKind } from '../content/places';
 import { box, ellipse, line, makeLayer, poly, type Ctx } from './draw';
+import { blink } from '@/games/shared/fx/comfort';
 
 const PAINTS = [
   ['#e0563f', '#a8321f'],
@@ -158,7 +159,7 @@ export function drawExpress(g: Ctx, kind: ExpressKind, x: number, y: number, w: 
     }
   });
   place(g, sprite, x, y, w, h, leftward);
-  const lit = Math.floor(time * 9) % 2 === 0;
+  const lit = blink(Math.floor(time * 9) % 2, 0) === 0;
   const cab = leftward ? x + 34 : x + w - 40;
   ellipse(g, cab, y - 8, 5, 5, kind === 'fire' ? (lit ? '#7fd0ff' : '#ff4a3a') : lit ? '#ffe37a' : '#c98a10');
   ellipse(g, cab, y + 8, 5, 5, kind === 'fire' ? (lit ? '#ff4a3a' : '#7fd0ff') : lit ? '#c98a10' : '#ffe37a');

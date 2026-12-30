@@ -1,6 +1,7 @@
 // Everything a shot leaves behind: wrecked targets tumbling away, glass and
 // clay, smoke, brass, pellet marks, ricochet streaks and score pops.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng, ParticlePool } from '@/games/shared/fx/juice';
 import type { Target, TargetKind, Vec } from '../core/types';
 import { BRASS, BRASS_HI, INK, PAINT, text, type Ctx } from './kit';
@@ -264,9 +265,10 @@ export class Effects {
       w.tilt += w.spin * dt;
     }
     prune(this.wrecks);
+    const rise = getPlayerSettings().reducedMotion ? 0 : 60;
     for (const f of this.floaters) {
       f.life -= dt;
-      f.y -= (f.life / f.max) * 60 * dt;
+      f.y -= (f.life / f.max) * rise * dt;
     }
     prune(this.floaters);
     for (const m of this.marks) m.life -= dt;
@@ -282,7 +284,8 @@ export class Effects {
       ctx.strokeStyle = `rgba(246, 231, 200, ${0.8 * k})`;
       ctx.lineWidth = 1 + 2 * k;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, 4 + (1 - k) * 16, 0, Math.PI * 2);
+      const spread = getPlayerSettings().reducedMotion ? 0.5 : 1 - k;
+      ctx.arc(m.x, m.y, 4 + spread * 16, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = `rgba(16, 6, 16, ${0.7 * k})`;
       ctx.beginPath();
@@ -293,6 +296,8 @@ export class Effects {
 
   /** Falling targets pass behind the counter. */
   drawWrecks(ctx: Ctx): void {
+    // With Reduce motion a hit target is simply gone; the score says where.
+    if (getPlayerSettings().reducedMotion) return;
     for (const w of this.wrecks) {
       if (!w.target) continue;
       const k = w.life / w.max;
@@ -323,7 +328,10 @@ export class Effects {
       ctx.stroke();
     }
 
+    // Reduce motion keeps the sparks of a hit; no smoke, shards or casings.
+    const calm = getPlayerSettings().reducedMotion;
     this.bits.forEach((p, t) => {
+      if (calm && p.kind !== Bit.Spark) return;
       switch (p.kind) {
         case Bit.Spark: {
           ctx.strokeStyle = p.color;

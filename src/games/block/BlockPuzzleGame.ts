@@ -2,6 +2,7 @@
 // class runs the cabinet's screens and turns input into commands; the rules
 // live in logic/, the pictures in render/.
 
+import { blink, dimScenery, screenFlash } from '@/games/shared/fx/comfort';
 import { createRng } from '@/games/shared/fx/juice';
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
@@ -352,7 +353,8 @@ export class BlockPuzzleGame extends BaseGame {
     if (!this.round || this.gameState !== 'playing') return 0;
     const height = stackHeight(this.round.board);
     if (height < DANGER_HEIGHT) return 0;
-    return 0.5 + 0.5 * Math.sin(this.time * 7);
+    // The lamps pulse; with flashes off they stay lit.
+    return blink(0.5 + 0.5 * Math.sin(this.time * 7), 0.8);
   }
 
   private warn(dt: number): void {
@@ -542,7 +544,7 @@ export class BlockPuzzleGame extends BaseGame {
       danger: this.dangerLevel(),
       time: this.time,
       darkRows: Math.max(0, Math.min(20, dark)),
-      flare: this.fx.flare,
+      flare: screenFlash(this.fx.flare),
     };
   }
 
@@ -605,6 +607,8 @@ export class BlockPuzzleGame extends BaseGame {
       ctx.scale(cover, cover);
     }
     this.backdrop.draw(ctx);
+    // High contrast: the room behind the well and cards is darkened.
+    dimScenery(ctx, 0, 0, WIDTH, HEIGHT, 0.55);
     ctx.restore();
   }
 

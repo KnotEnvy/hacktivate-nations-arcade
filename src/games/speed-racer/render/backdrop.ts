@@ -1,6 +1,7 @@
 // Sky and the two skylines behind the road, painted once per section and then
 // scrolled with the bends.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng } from '@/games/shared/fx/juice';
 import { STAGES, type Look } from '../content/stages';
 import { HORIZON } from './camera';
@@ -225,7 +226,8 @@ export class Backdrop {
   }
 
   update(dt: number, stage: number, turn: number): void {
-    this.scroll = (((this.scroll + turn * dt) % (SPAN * 100)) + SPAN * 100) % (SPAN * 100);
+    const drift = getPlayerSettings().reducedMotion ? 0 : turn * dt;
+    this.scroll = (((this.scroll + drift) % (SPAN * 100)) + SPAN * 100) % (SPAN * 100);
     if (stage !== this.current) {
       this.previous = this.current;
       this.current = stage;

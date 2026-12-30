@@ -1,6 +1,8 @@
 // Enemy figures. Every one shares the crimson edge and carries one shape that
 // says what it does: a shield, a tank, a sight line, a rotor.
 
+import { blink, idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Enemy, World } from '../sim/types';
 import { light } from './cache';
 import { BONE, DANGER, FOE, FOE_HOT, INK, SODIUM, STEEL } from './palette';
@@ -54,7 +56,8 @@ const shape = (ctx: Ctx, points: number[], fill: string, edge: string | null, ed
 function sightLine(ctx: Ctx, x: number, y: number, angle: number, locked: boolean, t: number): void {
   const len = 620;
   ctx.save();
-  ctx.strokeStyle = locked && Math.floor(t * 16) % 2 === 0 ? BONE : FOE;
+  // Locked is wider and solid as well as blinking.
+  ctx.strokeStyle = locked && blink(Math.floor(t * 16) % 2, 0) === 0 ? BONE : FOE;
   ctx.lineWidth = locked ? 2.5 : 1.4;
   ctx.globalAlpha = locked ? 0.95 : 0.7;
   if (!locked) ctx.setLineDash([9, 7]);
@@ -341,7 +344,7 @@ function machine(ctx: Ctx, e: Enemy, t: number, rim: string): void {
       circle(ctx, 0, -15, 13.8, rim);
       circle(ctx, 0, -15, 12, INK);
       const charging = e.state === 'charge';
-      circle(ctx, 0, -15, charging ? 4 + e.t * 7 : 3.5, charging && Math.floor(t * 20) % 2 ? BONE : FOE_HOT);
+      circle(ctx, 0, -15, charging ? 4 + e.t * 7 : 3.5, charging && blink(Math.floor(t * 20) % 2, 1) ? BONE : FOE_HOT);
       if (charging) light(ctx, 0, -15, 30, FOE, 0.9);
       break;
     }
@@ -407,7 +410,8 @@ function machine(ctx: Ctx, e: Enemy, t: number, rim: string): void {
 }
 
 export function drawFoes(ctx: Ctx, world: World, contrast: boolean): void {
-  const t = world.time;
+  const t = idleTime(world.time);
+  const { flashes } = getPlayerSettings();
   const rim = contrast ? '#ff8ab0' : FOE;
   for (const e of world.enemies) {
     if (e.x < world.cam.x - 80 || e.x > world.cam.x + 880) continue;
@@ -419,8 +423,9 @@ export function drawFoes(ctx: Ctx, world: World, contrast: boolean): void {
       sightLine(ctx, e.x + Math.cos(e.aim) * 26, e.y - 44 + Math.sin(e.aim) * 26, e.aim, e.state === 'lock', t);
     }
 
-    const edge = e.flash > 0 ? BONE : rim;
-    const fill = e.flash > 0 ? BONE : INK;
+    const struck = flashes && e.flash > 0;
+    const edge = struck ? BONE : rim;
+    const fill = struck ? BONE : INK;
     ctx.save();
     ctx.translate(e.x, e.y);
     const h = humanoid(e, t);
@@ -428,12 +433,12 @@ export function drawFoes(ctx: Ctx, world: World, contrast: boolean): void {
       ctx.scale(e.facing * h.build.scale * 1.12, h.build.scale * 1.12);
       paintBody(ctx, h.pose, h.build, { rim: edge, fill, behind: h.behind, front: h.front });
       paintFrontArm(ctx, h.pose, h.build, edge, fill);
-      if (e.flash <= 0) h.details(ctx);
+      if (!struck) h.details(ctx);
     } else {
       // Turrets aim in world angles, so they are not mirrored.
       if (e.type !== 'turret') ctx.scale(e.facing, 1);
       machine(ctx, e, t, edge);
-      if (e.flash > 0) {
+      if (struck) {
         ctx.globalAlpha = 0.6;
         circle(ctx, 0, -e.h / 2, Math.min(e.w, e.h) * 0.5, BONE);
         ctx.globalAlpha = 1;

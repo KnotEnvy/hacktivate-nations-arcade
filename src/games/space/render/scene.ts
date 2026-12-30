@@ -1,5 +1,7 @@
 // Draws the world as it stands. Reads only.
 import { VIEW } from '../data/constants';
+import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { coreArmoured, partX, partY, whaleSegments } from '../sim/bosses';
 import type { Boss, Enemy, PickupKind } from '../sim/types';
 import type { World } from '../sim/world';
@@ -8,12 +10,16 @@ import type { SpriteSheet } from './sprites';
 
 type Ctx = CanvasRenderingContext2D;
 
+const IVORY_RING = 'rgba(232, 244, 255, 0.9)';
+
 const TAU = Math.PI * 2;
+
+const flashing = () => getPlayerSettings().flashes;
 
 /** Brightens a sprite for the frames after it is hit. */
 function flashed(ctx: Ctx, flash: number, paint: () => void): void {
   paint();
-  if (flash <= 0) return;
+  if (flash <= 0 || !flashing()) return;
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 0.85;
   paint();
@@ -122,11 +128,13 @@ function drawHulk(ctx: Ctx, w: World): void {
   ctx.lineTo(-30, -86);
   ctx.stroke();
   for (let i = 0; i < 22; i++) {
-    ctx.fillStyle = (i + Math.floor(h.t * 3)) % 7 ? '#d99052' : '#5a3a30';
+    const lit = (i + Math.floor(idleTime(h.t) * 3)) % 7;
+    ctx.fillStyle = lit ? '#d99052' : '#5a3a30';
     ctx.fillRect(-140 + i * 13, -16 + (i % 3) * 5, 5, 2);
   }
-  dab(ctx, -168, 30, 34 + Math.sin(h.t * 9) * 4, '255, 110, 30', 0.6);
-  dab(ctx, 120, -30, 24 + Math.sin(h.t * 7) * 3, '255, 150, 50', 0.45);
+  const burn = idleTime(h.t);
+  dab(ctx, -168, 30, 34 + Math.sin(burn * 9) * 4, '255, 110, 30', 0.6);
+  dab(ctx, 120, -30, 24 + Math.sin(burn * 7) * 3, '255, 150, 50', 0.45);
   ctx.restore();
 }
 
@@ -135,7 +143,7 @@ function drawHazards(ctx: Ctx, w: World, time: number): void {
     const left = h.x - h.width / 2;
     if (h.warn > 0) {
       const on = Math.floor(time * 10) % 2;
-      ctx.fillStyle = `rgba(255, 90, 120, ${on ? 0.17 : 0.09})`;
+      ctx.fillStyle = `rgba(255, 90, 120, ${blink(on ? 0.17 : 0.09, 0.13)})`;
       ctx.fillRect(left, h.fromY, h.width, VIEW.h - h.fromY);
       ctx.fillStyle = '#ffd3dc';
       for (let y = h.fromY; y < VIEW.h; y += 22) {
@@ -163,7 +171,8 @@ function drawHazards(ctx: Ctx, w: World, time: number): void {
       ctx.beginPath();
       ctx.moveTo(h.x, h.fromY);
       for (let y = h.fromY + 30; y < VIEW.h + 30; y += 30) {
-        ctx.lineTo(h.x + Math.sin(y * 0.7 + time * 60) * h.width * 0.28, y);
+        const jag = Math.sin(y * 0.7 + idleTime(time) * 60);
+        ctx.lineTo(h.x + jag * h.width * 0.28, y);
       }
       ctx.stroke();
     }
@@ -293,7 +302,7 @@ export function pickupGlyph(ctx: Ctx, kind: PickupKind): void {
 
 function drawPickups(ctx: Ctx, w: World): void {
   for (const item of w.items) {
-    const pulse = 1 + Math.sin(item.t * 6) * 0.07;
+    const pulse = 1 + Math.sin(idleTime(item.t) * 6) * 0.07;
     ctx.save();
     ctx.translate(item.x, item.y);
     ctx.scale(pulse, pulse);
@@ -320,13 +329,14 @@ function drawPickups(ctx: Ctx, w: World): void {
 }
 
 function eliteMark(ctx: Ctx, e: Enemy, time: number): void {
-  ctx.strokeStyle = `rgba(226, 190, 255, ${0.65 + Math.sin(time * 7) * 0.2})`;
+  ctx.strokeStyle = `rgba(226, 190, 255, ${0.65 + Math.sin(idleTime(time) * 7) * 0.2})`;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(0, 0, e.r + 7, time, time + TAU * 0.3);
+  const turn = idleTime(time);
+  ctx.arc(0, 0, e.r + 7, turn, turn + TAU * 0.3);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(0, 0, e.r + 7, time + TAU * 0.5, time + TAU * 0.8);
+  ctx.arc(0, 0, e.r + 7, turn + TAU * 0.5, turn + TAU * 0.8);
   ctx.stroke();
   // ace chevrons above the craft
   ctx.strokeStyle = '#f0dcff';
@@ -349,7 +359,7 @@ function drawEnemy(ctx: Ctx, art: SpriteSheet, e: Enemy, time: number): void {
     ctx.strokeStyle = `rgba(255, 130, 110, ${0.25 + e.telegraph * 0.6})`;
     ctx.lineWidth = 1 + e.telegraph * 2;
     ctx.setLineDash([9, 7]);
-    ctx.lineDashOffset = -time * 80;
+    ctx.lineDashOffset = -idleTime(time) * 80;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo((e.aimX - e.x) * 1.25, (e.aimY - e.y) * 1.25);
@@ -436,7 +446,8 @@ function drawBoss(ctx: Ctx, art: SpriteSheet, b: Boss, time: number): void {
     stamp(ctx, art.boss[b.kind], b.x, b.y)
   );
 
-  const beat = 1 + Math.sin(time * (2 + b.phase * 2)) * 0.05 * b.phase;
+  const breath = Math.sin(idleTime(time) * (2 + b.phase * 2));
+  const beat = 1 + breath * 0.05 * b.phase;
   if (b.kind !== 'gatekeeper' && b.kind !== 'stormwhale') {
     flashed(ctx, b.core.flash, () =>
       stamp(ctx, art.core[b.kind], b.x, b.y + 6, 144 * beat, 144 * beat)
@@ -451,7 +462,7 @@ function drawBoss(ctx: Ctx, art: SpriteSheet, b: Boss, time: number): void {
     ctx.strokeStyle = 'rgba(200, 220, 255, 0.7)';
     ctx.lineWidth = 3;
     for (let i = 0; i < 4; i++) {
-      const a = time * 0.8 + (i * Math.PI) / 2;
+      const a = idleTime(time) * 0.8 + (i * Math.PI) / 2;
       ctx.beginPath();
       ctx.arc(b.x, b.y + 4, b.core.r + 6, a, a + 0.9);
       ctx.stroke();
@@ -463,14 +474,15 @@ function drawBoss(ctx: Ctx, art: SpriteSheet, b: Boss, time: number): void {
     const y = partY(b, p);
     if (p.hp <= 0) {
       dab(ctx, x, y, 26, '20, 10, 10', 0.9);
-      dab(ctx, x, y, 14 + Math.sin(time * 20 + p.id) * 4, '255, 120, 40', 0.7);
+      const fire = 14 + Math.sin(idleTime(time) * 20 + p.id) * 4;
+      dab(ctx, x, y, fire, '255, 120, 40', 0.7);
       continue;
     }
     ctx.save();
     ctx.translate(x, y);
     if (p.role === 'turret') {
       flashed(ctx, p.flash, () => stamp(ctx, art.enemy.turret, 0, 0, 58, 58));
-      ctx.rotate(Math.sin(time * 1.3 + p.id) * 0.3);
+      ctx.rotate(Math.sin(idleTime(time) * 1.3 + p.id) * 0.3);
       flashed(ctx, p.flash, () => stamp(ctx, art.turretGun, 0, 0, 76, 76));
     } else {
       flashed(ctx, p.flash, () =>
@@ -499,7 +511,7 @@ function drawPlayer(ctx: Ctx, art: SpriteSheet, w: World, time: number): void {
   ctx.translate(p.x, p.y);
 
   const boost = p.speed > 0 ? 1.7 : 1;
-  const flicker = 0.85 + Math.sin(time * 47) * 0.15;
+  const flicker = 0.85 + Math.sin(idleTime(time) * 47) * 0.15;
   ctx.globalCompositeOperation = 'lighter';
   for (const s of [-1, 1]) {
     const x = s * 11.3 * (1 - Math.abs(p.bank) * 0.2);
@@ -515,12 +527,24 @@ function drawPlayer(ctx: Ctx, art: SpriteSheet, w: World, time: number): void {
   }
   ctx.globalCompositeOperation = 'source-over';
 
-  const blink = p.invulnerable > 0 && Math.floor(time * 14) % 2 === 0;
+  // Untouchable: the ship strobes, or sits steady in a broken ring.
+  const safe = p.invulnerable > 0;
+  const faded = safe && flashing() && Math.floor(time * 14) % 2 === 0;
+  if (safe && !flashing()) {
+    ctx.save();
+    ctx.strokeStyle = IVORY_RING;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 36, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.save();
   // banking foreshortens the wings
   ctx.scale(1 - Math.abs(p.bank) * 0.24, 1);
   ctx.rotate(p.bank * 0.07);
-  ctx.globalAlpha = blink ? 0.45 : 1;
+  ctx.globalAlpha = faded ? 0.45 : 1;
   stamp(ctx, art.player, 0, 0);
   ctx.restore();
 
@@ -529,7 +553,13 @@ function drawPlayer(ctx: Ctx, art: SpriteSheet, w: World, time: number): void {
   disc(ctx, 0, 2, 3.8, '#ffffff');
   disc(ctx, 0, 2, 1.6, '#39c8ff');
 
-  if (p.shield > 0 && (p.shield > 1.5 || Math.floor(time * 8) % 2)) {
+  if (
+    p.shield > 0 &&
+    (p.shield > 1.5 || !flashing() || Math.floor(time * 8) % 2)
+  ) {
+    // Running out: it strobes, or closes in with flashes off.
+    const reach = !flashing() && p.shield <= 1.5 ? 26 + p.shield * 10 : 41;
+    const turn = idleTime(time) * 1.4;
     ctx.strokeStyle = 'rgba(140, 190, 255, 0.9)';
     ctx.lineWidth = 2;
     poly(
@@ -537,8 +567,8 @@ function drawPlayer(ctx: Ctx, art: SpriteSheet, w: World, time: number): void {
       Array.from(
         { length: 6 },
         (_, i): Point => [
-          Math.cos(time * 1.4 + (i / 6) * TAU) * 41,
-          Math.sin(time * 1.4 + (i / 6) * TAU) * 41,
+          Math.cos(turn + (i / 6) * TAU) * reach,
+          Math.sin(turn + (i / 6) * TAU) * reach,
         ]
       )
     );
@@ -569,7 +599,7 @@ function drawFoeShots(ctx: Ctx, art: SpriteSheet, w: World): void {
       stamp(ctx, layer, 0, 0);
       ctx.restore();
     } else {
-      const k = 1 + Math.sin(s.t * 14) * 0.08;
+      const k = 1 + Math.sin(idleTime(s.t) * 14) * 0.08;
       stamp(ctx, layer, s.x, s.y, 44 * k, 44 * k);
     }
   }
@@ -593,7 +623,8 @@ export function drawBattle(
       // breaking up: it shudders and tips while the charges go off
       ctx.save();
       const sink = 2.8 - w.phaseClock;
-      ctx.translate(Math.sin(time * 70) * 4, sink * 22);
+      const shudder = Math.sin(time * 70) * 4 * getPlayerSettings().screenShake;
+      ctx.translate(idleTime(shudder), sink * 22);
       ctx.globalAlpha = Math.max(0, 1 - sink * 0.7);
       drawBoss(ctx, art, w.boss, time);
       ctx.restore();
@@ -602,4 +633,25 @@ export function drawBattle(
   drawShots(ctx, art, w);
   drawPlayer(ctx, art, w, time);
   drawFoeShots(ctx, art, w);
+}
+
+/** High contrast: the ship ringed, what hurts cornered, what pays dashed. */
+export function drawMarks(ctx: Ctx, w: World): void {
+  if (!getPlayerSettings().highContrast) return;
+  if (w.phase !== 'dying' && w.phase !== 'over') {
+    mark(ctx, 'player', w.player.x, w.player.y, 34, 36);
+  }
+  for (const item of w.items) mark(ctx, 'pickup', item.x, item.y, 27);
+  for (const e of w.enemies) {
+    if (e.delay <= 0) mark(ctx, 'danger', e.x, e.y, e.r + 6);
+  }
+  if (w.boss && w.phase !== 'boss-down') {
+    const b = w.boss;
+    mark(ctx, 'danger', b.x, b.y, b.core.r + 10);
+    for (const p of b.parts) {
+      if (p.hp > 0) mark(ctx, 'danger', partX(b, p), partY(b, p), p.r + 4);
+    }
+  }
+  for (const s of w.foeShots)
+    mark(ctx, 'danger', s.x, s.y, s.r + 6, s.r + 6, 2);
 }

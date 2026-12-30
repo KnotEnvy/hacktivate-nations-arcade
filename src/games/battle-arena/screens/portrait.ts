@@ -1,6 +1,7 @@
 // Fighters posed for the menus: the same figures the arena draws, placed by
 // screen position and played through their moves.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { KITS } from '../content/fighters';
 import { animate, type Stance } from '../render/animate';
 import { drawFigure, type Figure } from '../render/figure';
@@ -74,12 +75,14 @@ export function portrait(
 ): void {
   const f = model(kind);
   f.face = face;
-  if (animated) rehearse(f, time);
+  // Reduce motion: the fighter stands for the picture.
+  const moving = animated && !getPlayerSettings().reducedMotion;
+  if (moving) rehearse(f, time);
   else {
     f.state = 'free';
     f.t = 0;
   }
-  animate(f, 0, animated ? time : 0, pose, stance);
+  animate(f, 0, moving ? time : 0, pose, stance);
   const figure: Figure = {
     kind,
     x: x - CX,
