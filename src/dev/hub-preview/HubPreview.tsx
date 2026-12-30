@@ -198,7 +198,7 @@ export default function HubPreview() {
             onExit={() => setScenario('mid')}
           />
         ) : scenario === 'gate' ? (
-          <SignInGate onOpenAuth={() => {}} />
+          <SignInGate onPlayGuest={() => {}} onOpenAuth={() => {}} />
         ) : scenario === 'choose' ? (
           <FirstGameChooser onChoose={async () => false} />
         ) : (

@@ -804,7 +804,12 @@ export class BlockDefenseGame extends BaseGame {
   private pressFocused(): void {
     const widget = this.widgets.find(w => w.id === this.focus);
     if (widget?.press) this.press(widget);
-    else this.focus = this.widgets.find(w => w.press)?.id ?? null;
+    else {
+      // The first press shows where the keys are: on the way into play, not on "?".
+      const open = this.widgets.filter(w => w.press).map(w => w.id);
+      this.focus =
+        ['resume', 'start'].find(id => open.includes(id)) ?? open[0] ?? null;
+    }
   }
 
   // ---- Time ----------------------------------------------------------------

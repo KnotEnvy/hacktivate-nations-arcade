@@ -105,6 +105,18 @@ describe('Block Defense', () => {
     delete (window as { matchMedia?: unknown }).matchMedia;
   }, 60000);
 
+  it('starts from the keyboard with Enter alone', () => {
+    const r = rig();
+    r.frames(2);
+    for (let i = 0; i < 2; i++) {
+      r.hands.key('Enter', true);
+      r.frames(2);
+      r.hands.key('Enter', false);
+      r.frames(2);
+    }
+    expect(r.eyes().screen).toBe('battle');
+  });
+
   it('keeps a half-built sheet when the run is left, and pays nothing', () => {
     const r = rig();
     r.frames(2);
