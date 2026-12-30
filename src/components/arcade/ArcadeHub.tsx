@@ -24,6 +24,8 @@ import { CurrencyDisplay } from './CurrencyDisplay';
 import { CompactPlayerBadge, UserProfile } from './UserProfiles';
 import { HubHeader, type ArcadeTab } from './HubHeader';
 import { HubNotifications, type HubNotification } from './HubNotifications';
+import { useKeptFirstGame } from './useKeptFirstGame';
+import { readGuest } from '@/services/guest/guestStore';
 import { SaveGate } from './SaveGate';
 import { SyncStatus } from './SyncStatus';
 import { AccountLoading, AccountUnreachable, AuthUnavailable, SignInGate } from './HubGate';
@@ -34,7 +36,7 @@ import {
   GuestWallet,
   NeedsAccount,
 } from './guest/GuestPanels';
-import { HeldSaveDialog, HeldSaves, MoveDialog } from './guest/CarryOver';
+import { ArrivalNotice, HeldSaveDialog, HeldSaves, MoveDialog } from './guest/CarryOver';
 import { useGuestNudge } from './guest/useGuestNudge';
 import { useGuestPlay } from '@/hooks/useGuestPlay';
 import { useGuestCarryOver } from '@/hooks/useGuestCarryOver';
@@ -657,7 +659,7 @@ export function ArcadeHub() {
     prepareGameSave,
     pushGameSave,
     declineGuestSave: gameId => resolveGuestSaveOffer(gameId, false),
-    onAchievements: announceUnlockAchievements,
+    onAchievements: ids => void unlockAchievements(ids, null),
     notify: (title, message) => addNotification('achievement', title, message),
   });
 
@@ -981,13 +983,24 @@ export function ArcadeHub() {
   const hubReady =
     !showAuthGate && !showAuthUnavailable && !showAccountLoading && !accountUnknown;
 
+  const keptFirst = useKeptFirstGame({
+    player: session?.user.id ?? 'guest',
+    guestAsking: isGuest && showHub && needsFirstGame,
+    pickedElsewhere: guest.pickedElsewhere,
+  });
+
   const handleChooseFirst = async (gameId: string) => {
     const starter = isGuest
       ? guest.choose(gameId)
         ? gameId
-        : null
+        : readGuest().starter
       : await chooseFirstGame(gameId);
     if (!starter) return false;
+    // Say which was kept, rather than open a game nobody here picked.
+    if (starter !== gameId) {
+      keptFirst.say(starter);
+      return true;
+    }
     leftFromRef.current = { scrollY: 0, focus: 'featured-play', gameId: starter };
     await enterGame(starter);
     return true;
@@ -1262,6 +1275,10 @@ export function ArcadeHub() {
                 playing; it carries on where it left off if you close the page.
               </p>
             )}
+            {keptFirst.notice}
+            {carry.arrival && (
+              <ArrivalNotice arrival={carry.arrival} onDismiss={carry.dismissArrival} />
+            )}
             <HeldSaves
               rows={carry.rows}
               onUse={gameId => void carry.use(gameId)}
@@ -1278,19 +1295,20 @@ export function ArcadeHub() {
                     Local {offer.title} save found.
                   </span>{' '}
                   <span className="text-ink-muted">
-                    Bring it into your account, or leave it on this device?
+                    Bring it into your account, or leave it in this browser?
                   </span>
                 </div>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
+                    variant="secondary"
                     onClick={() => resolveGuestSaveOffer(offer.gameId, true)}
                   >
                     Bring it with me
                   </Button>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="secondary"
                     onClick={() => resolveGuestSaveOffer(offer.gameId, false)}
                   >
                     Leave it

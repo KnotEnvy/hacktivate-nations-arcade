@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/Button';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import { formatSaveTime } from '@/lib/saveTime';
 import { formatCoins } from '@/lib/utils';
-import type { HeldRow, MoveOffer } from '@/hooks/useGuestCarryOver';
+import type { Arrival, HeldRow, MoveOffer } from '@/hooks/useGuestCarryOver';
+import { PageNotice } from '../PageNotice';
 
 const title = (id: string) => AVAILABLE_GAMES.find(game => game.id === id)?.title ?? id;
 const titles = (ids: string[]) => ids.map(title).join(', ');
@@ -66,16 +67,9 @@ export function MoveDialog({
 
       <dl className="mt-4 space-y-3" data-testid="move-summary">
         {offer.mode === 'all' ? (
-          <>
-            <Part heading="Comes with you">
-              {`${titles(offer.games)}, your best scores and saves, and the coins from ${offer.runs} ${offer.runs === 1 ? 'run' : 'runs'}.`}
-            </Part>
-            <Part heading="How the coins are counted">
-              The server adds the runs up again with the normal rules and prices, so your balance
-              is its figure. It can be more than this browser counted, because an account also pays
-              achievement and challenge rewards for those runs. The browser never sends a total.
-            </Part>
-          </>
+          <Part heading="Comes with you">
+            {`${titles(offer.games)}, your best scores and saves, and the coins from ${offer.runs} ${offer.runs === 1 ? 'run' : 'runs'}.`}
+          </Part>
         ) : (
           <>
             {offer.ready.length > 0 && (
@@ -97,6 +91,12 @@ export function MoveDialog({
           </>
         )}
       </dl>
+      {offer.mode === 'all' && (
+        <p className="mt-3 text-sm leading-relaxed text-ink">
+          Your account counts your coins again from these runs and adds any achievements, so you
+          may end up with more.
+        </p>
+      )}
 
       {problem && (
         <p role="alert" className="mt-3 rounded-control bg-bad-dim px-3 py-2 text-sm text-bad">
@@ -105,8 +105,9 @@ export function MoveDialog({
       )}
 
       <div className="mt-6 flex flex-wrap gap-2">
+        {/* Two answers to a real question look alike: neither is the right one. */}
         {!nothingToBring && (
-          <Button data-testid="move-bring" disabled={busy} onClick={onBring}>
+          <Button variant="secondary" data-testid="move-bring" disabled={busy} onClick={onBring}>
             {busy ? 'Working…' : offer.mode === 'all' ? 'Bring it with me' : 'Bring the saves'}
           </Button>
         )}
@@ -123,6 +124,43 @@ export function MoveDialog({
   );
 }
 
+const counted = (count: number, word: string) =>
+  `${formatCoins(count)} ${word}${count === 1 ? '' : 's'}`;
+
+const arrivalWords = ({ stuck, figures }: Arrival): string => {
+  if (stuck) {
+    return 'A game from this browser could not be unlocked again yet. Its runs are kept until it is.';
+  }
+  if (!figures) return 'Coins and games from this browser have arrived.';
+  const { games, coins, achievements } = figures;
+  const names = games.map(title);
+  const what =
+    names.length > 3
+      ? `${names.length} games`
+      : [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' and ');
+  return `${what}, ${counted(coins, 'coin')} and ${counted(achievements, 'achievement')} have arrived.`;
+};
+
+/** The one message a move ends with. */
+export function ArrivalNotice({
+  arrival,
+  onDismiss,
+}: {
+  arrival: Arrival;
+  onDismiss: () => void;
+}) {
+  return (
+    <PageNotice
+      testId="carry-arrived"
+      good={!arrival.stuck}
+      title={arrival.stuck ? 'Some progress is still waiting.' : 'Your progress is in your account.'}
+      onDismiss={onDismiss}
+    >
+      {arrivalWords(arrival)}
+    </PageNotice>
+  );
+}
+
 const Choices = ({
   row,
   onUse,
@@ -133,7 +171,12 @@ const Choices = ({
   onKeep: () => void;
 }) => (
   <div className="flex flex-wrap gap-2">
-    <Button size="sm" data-testid={`held-use-${row.gameId}`} onClick={onUse}>
+    <Button
+      size="sm"
+      variant="secondary"
+      data-testid={`held-use-${row.gameId}`}
+      onClick={onUse}
+    >
       {row.status === 'clash' ? 'Use this browser’s' : 'Use it'}
     </Button>
     {row.status === 'clash' && (

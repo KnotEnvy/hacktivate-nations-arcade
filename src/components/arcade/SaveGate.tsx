@@ -91,7 +91,7 @@ export function SaveGate({
       </>
     );
   } else if (gate.step === 'offer') {
-    title = `${gate.title} progress found on this device`;
+    title = `${gate.title} progress found in this browser`;
     body = (
       <>
         <p className="mt-2 text-sm leading-relaxed text-ink-muted">
@@ -99,7 +99,9 @@ export function SaveGate({
           where it is?
         </p>
         <div className="mt-6 flex flex-wrap gap-2">
-          <Button onClick={() => onAnswerOffer(true)}>Bring it with me</Button>
+          <Button variant="secondary" onClick={() => onAnswerOffer(true)}>
+            Bring it with me
+          </Button>
           <Button variant="secondary" onClick={() => onAnswerOffer(false)}>
             Leave it
           </Button>
