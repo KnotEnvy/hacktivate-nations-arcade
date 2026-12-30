@@ -1,6 +1,7 @@
 // The paper-cut kit: cached layers, cut edges with drop shadows, grain and
 // this cabinet's lettering.
 
+import { cardInk } from '@/games/shared/fx/comfort';
 import { createRng } from '@/games/shared/fx/juice';
 import { roundRectPath, sansFont } from '@/games/shared/hud/canvasUi';
 
@@ -143,6 +144,16 @@ export function ridge(
   cutOut(ctx, () => poly(ctx, points), fill, 0, -4);
 }
 
+/** The cards' quieter inks, each with the deep one high contrast writes in. */
+const DEEP_INK: Record<string, string> = {
+  '#7b5a6a': '#4a3340',
+  '#2f6f86': '#164a5c',
+  '#b3551f': '#7a3506',
+};
+
+export const deepInk = (color: string): string =>
+  cardInk(color, DEEP_INK[color] ?? color);
+
 export function label(
   ctx: Ctx,
   value: string,
@@ -156,7 +167,7 @@ export function label(
   ctx.font = sansFont(size, weight);
   ctx.textAlign = align;
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = color;
+  ctx.fillStyle = deepInk(color);
   ctx.fillText(value, x, y);
 }
 
