@@ -915,11 +915,17 @@ export class MemoryMatchGame extends BaseGame {
       this.band()
     );
     this.cardRenderer.render(ctx, { ...this.tableView(), cursor: null });
-    this.hud.renderRails(ctx, this.hudState());
+    // Upright, the shell shrinks this picture: the small readouts and the
+    // dead plates go, and one large card says how the night went.
+    const tall = isTall(this.canvas.height);
+    if (!tall) this.hud.renderRails(ctx, this.hudState());
     ctx.fillStyle = 'rgba(8, 3, 7, 0.55)';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const placard = this.finalePlacard(1);
-    if (placard) this.hud.renderPlacard(ctx, placard);
+    const placard = this.finalePlacard(1, tall);
+    if (placard) {
+      const middle = tall ? this.canvas.height / 2 : undefined;
+      this.hud.renderPlacard(ctx, placard, middle);
+    }
   }
 
   private tableView(): TableView {
@@ -1030,7 +1036,7 @@ export class MemoryMatchGame extends BaseGame {
     return null;
   }
 
-  private finalePlacard(alpha: number): Placard | null {
+  private finalePlacard(alpha: number, big = false): Placard | null {
     if (!this.finale) return null;
     const def = TABLES[this.tableIndex];
     const totalTime = this.results.reduce((s, r) => s + r.seconds, 0);
@@ -1052,16 +1058,24 @@ export class MemoryMatchGame extends BaseGame {
           ),
         ],
         tag: perfect ? 'EVERY TABLE AT PAR' : undefined,
+        big,
         alpha,
       };
     }
     const found = this.cards.filter(c => c.matched).length / 2;
+    // At the large size the table's number moves off the title to fit.
     return {
       eyebrow: 'OUT OF TIME',
-      title: `TABLE ${def.number}  ·  ${def.name.toUpperCase()}`,
+      title: big
+        ? def.name.toUpperCase()
+        : `TABLE ${def.number}  ·  ${def.name.toUpperCase()}`,
       lines: [
         ...rows(
-          [`${found} of ${def.pairs} pairs found`],
+          [
+            big
+              ? `table ${def.number}  ·  ${found} of ${def.pairs} pairs`
+              : `${found} of ${def.pairs} pairs found`,
+          ],
           [`final score ${this.score.toLocaleString('en-US')}`]
         ),
         ...rows(
@@ -1073,6 +1087,7 @@ export class MemoryMatchGame extends BaseGame {
         ),
       ],
       problem: true,
+      big,
       alpha,
     };
   }

@@ -52,6 +52,7 @@ import {
   drawReadyCard,
   drawRibbon,
   drawTallBands,
+  drawTallEnd,
   drawTopHud,
   HudState,
   Ribbon,
@@ -391,6 +392,10 @@ export class SnakeGame extends BaseGame {
     ctx.restore();
     this.drawBands(ctx, tall);
     const hud = this.hudState();
+    if (tall) {
+      drawTallEnd(ctx, tall, hud);
+      return;
+    }
     drawTopHud(ctx, hud);
     drawBottomBand(ctx, hud);
   }

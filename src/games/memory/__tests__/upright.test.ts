@@ -32,8 +32,9 @@ interface Internals {
   compare: unknown;
   hintCooldown: number;
   tableIndex: number;
+  timeLeft: number;
   startTable(index: number): void;
-  beginRun(mode: 'classic', keyboard: boolean): void;
+  beginRun(mode: 'classic' | 'timed', keyboard: boolean): void;
   layout: { originY: number; height: number; width: number; cardW: number };
   hud: {
     plates(): Record<'peek' | 'hint', Box>;
@@ -182,6 +183,23 @@ describe('the upright table', () => {
     step(h, 30);
     expect(sizes.length).toBeGreaterThan(20);
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it('letters the shrunk end of a night at 42 or more', () => {
+    const { h, g } = rig(1240);
+    const sizes: number[] = [];
+    Object.defineProperty(h.ctx, 'font', {
+      set: (font: string) => sizes.push(Number(/(\d+)px/.exec(font)?.[1])),
+      get: () => '',
+    });
+    g.beginRun('timed', false);
+    until(h, () => g.phase === 'play');
+    g.timeLeft = 0.1;
+    until(h, () => h.game.isGameOver?.() === true);
+    sizes.length = 0;
+    h.game.render(h.ctx);
+    expect(sizes.length).toBeGreaterThan(3);
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(42);
   });
 });
 

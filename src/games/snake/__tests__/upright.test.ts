@@ -172,6 +172,17 @@ describe('the upright board', () => {
     expect(g.gameState).toBe('playing');
     expect(sizes.length).toBeGreaterThan(20);
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(TEXT);
+
+    // Run into the wall on the last life. The results shrink the picture,
+    // so what is left on it is lettered at 42 or more.
+    keys.clear();
+    g.lives = 1;
+    for (let i = 0; i < 1200 && !h.game.isGameOver?.(); i++) step(h, 1);
+    expect(h.game.isGameOver?.()).toBe(true);
+    sizes.length = 0;
+    h.game.render(h.ctx);
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(42);
   });
 });
 

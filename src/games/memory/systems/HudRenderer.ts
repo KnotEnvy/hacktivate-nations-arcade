@@ -79,6 +79,11 @@ export interface Placard {
   tag?: string;
   /** Problem placards carry a red rule instead of a rose one. */
   problem?: boolean;
+  /**
+   * Upright, behind the results: the shell shows that picture shrunk, so
+   * nothing on the card is set under 42.
+   */
+  big?: boolean;
   alpha: number;
 }
 
@@ -687,11 +692,13 @@ export class HudRenderer {
   }
 
   private placardHeight(p: Placard): number {
-    const z = this.tall
-      ? { base: 136, step: 42, bonus: 46, tag: 52 }
-      : this.compact
-        ? { base: 100, step: 30, bonus: 34, tag: 40 }
-        : { base: 70, step: 19, bonus: 22, tag: 28 };
+    const z = p.big
+      ? { base: 186, step: 58, bonus: 58, tag: 74 }
+      : this.tall
+        ? { base: 136, step: 42, bonus: 46, tag: 52 }
+        : this.compact
+          ? { base: 100, step: 30, bonus: 34, tag: 40 }
+          : { base: 70, step: 19, bonus: 22, tag: 28 };
     return (
       z.base +
       p.lines.length * z.step +
@@ -713,42 +720,52 @@ export class HudRenderer {
     ctx.textBaseline = 'alphabetic';
 
     // Type and spacing, at desk size or phone size.
-    const z = this.tall
+    const z = p.big
       ? {
-          title: 46,
-          line: 30,
-          eyebrow: 28,
-          step: 42,
-          first: 142,
-          bonus: 46,
-          min: 560,
+          title: 64,
+          line: 42,
+          eyebrow: 42,
+          step: 58,
+          first: 208,
+          bonus: 58,
+          min: 660,
         }
-      : this.compact
+      : this.tall
         ? {
-            title: 34,
-            line: 22,
-            eyebrow: 20,
-            step: 30,
-            first: 108,
-            bonus: 34,
-            min: 440,
+            title: 46,
+            line: 30,
+            eyebrow: 28,
+            step: 42,
+            first: 142,
+            bonus: 46,
+            min: 560,
           }
-        : {
-            title: 20,
-            line: 12,
-            eyebrow: 9,
-            step: 19,
-            first: 76,
-            bonus: 22,
-            min: 260,
-          };
+        : this.compact
+          ? {
+              title: 34,
+              line: 22,
+              eyebrow: 20,
+              step: 30,
+              first: 108,
+              bonus: 34,
+              min: 440,
+            }
+          : {
+              title: 20,
+              line: 12,
+              eyebrow: 9,
+              step: 19,
+              first: 76,
+              bonus: 22,
+              min: 260,
+            };
     ctx.font = displayFont(z.title);
     let w = ctx.measureText(p.title).width;
     // Upright, a long table name is set smaller rather than run off the card.
     const room = this.width - 64;
     const title =
       this.tall && w > room
-        ? Math.max(30, Math.floor((z.title * room) / w))
+        ? Math.max(p.big ? 46 : 30, Math.floor((z.title * room) / w))
         : z.title;
     w = Math.min(w, room);
     ctx.font = sansFont(z.line, 600);
@@ -766,20 +783,21 @@ export class HudRenderer {
     this.paper(ctx, x, y, w, h);
 
     const rule = p.problem ? P.bad : P.roseDeep;
+    const ruleY = y + (p.big ? 42 : 22);
     ctx.fillStyle = rule;
-    ctx.fillRect(x + 22, y + 22, w - 44, 1);
+    ctx.fillRect(x + 22, ruleY, w - 44, 1);
     ctx.font = sansFont(z.eyebrow, 800);
     const ew = trackedWidth(ctx, p.eyebrow, 2);
     const eh = z.eyebrow + 3;
     ctx.fillStyle = P.ivory;
-    ctx.fillRect(this.width / 2 - ew / 2 - 10, y + 22 - eh / 2, ew + 20, eh);
+    ctx.fillRect(this.width / 2 - ew / 2 - 10, ruleY - eh / 2, ew + 20, eh);
     ctx.fillStyle = rule;
     ctx.textAlign = 'left';
     tracked(
       ctx,
       p.eyebrow,
       this.width / 2 - ew / 2,
-      y + 22 + z.eyebrow * 0.4,
+      ruleY + z.eyebrow * 0.4,
       2
     );
 
@@ -789,7 +807,7 @@ export class HudRenderer {
     ctx.fillText(
       p.title,
       this.width / 2,
-      y + (this.tall ? 94 : this.compact ? 70 : 54)
+      y + (p.big ? 136 : this.tall ? 94 : this.compact ? 70 : 54)
     );
 
     let ly = y + z.first;
@@ -805,7 +823,7 @@ export class HudRenderer {
       ctx.fillText(p.bonus, this.width / 2, ly + (this.compact ? 4 : 3));
     }
     if (p.tag) {
-      const size = this.tall ? 28 : this.compact ? 20 : 9;
+      const size = p.big ? 42 : this.tall ? 28 : this.compact ? 20 : 9;
       const th = size + 7;
       ctx.font = sansFont(size, 800);
       const tw = trackedWidth(ctx, p.tag, 1.6) + 16;

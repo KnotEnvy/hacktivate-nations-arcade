@@ -913,6 +913,39 @@ function drawReadyCardTall(
   ctx.restore();
 }
 
+/**
+ * The end of a run, upright. The shell shrinks this picture to fit the
+ * results, so the small readouts go and one card says how far the run got,
+ * at 42 units and up.
+ */
+export function drawTallEnd(
+  ctx: CanvasRenderingContext2D,
+  tall: Tall,
+  s: HudState
+): void {
+  const w = 600;
+  const h = 300;
+  const x = (CANVAS_W - w) / 2;
+  const y = Math.round(tall.height / 2 - h / 2);
+  const mid = CANVAS_W / 2;
+  ctx.save();
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(3, 22, 21, 0.93)';
+  roundRectPath(ctx, x, y, w, h, 18);
+  ctx.fill();
+  ctx.fillStyle = PAL.sage;
+  ctx.fillRect(x + 24, y, w - 48, 4);
+  label(ctx, 'SHED AT', mid, y + 76, 'center', PAL.lichen, 42);
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(84, 800);
+  ctx.fillStyle = PAL.bone;
+  ctx.fillText(`LENGTH ${s.length}`, mid, y + 176);
+  ctx.font = sansFont(42, 700);
+  ctx.fillStyle = PAL.sage;
+  ctx.fillText(`Pace: ${PACE_TIERS[s.paceTier].name}`, mid, y + 252);
+  ctx.restore();
+}
+
 /** The band behind the upright readouts. */
 export function drawTallBands(ctx: CanvasRenderingContext2D, tall: Tall): void {
   ctx.save();
