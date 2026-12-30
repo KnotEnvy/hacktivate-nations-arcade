@@ -140,6 +140,9 @@ function lunge(t: number, distance: number): { moved: number; done: boolean } {
 
 const BOSS_TYPE_BY_THEME: BossType[] = ['sun', 'phoenix', 'shadow', 'sandworm', 'treant'];
 
+/** The arrival banner's name line, clear of the health bar and the cards. */
+const BANNER_Y = 118;
+
 export class Boss {
   position: Vector2;
   size: Vector2;
@@ -1469,15 +1472,12 @@ export class Boss {
     ctx.textBaseline = 'middle';
 
     const text = this.config.name.toUpperCase();
-    // Clamp to the viewport: the boss enters from off the right edge, and a
-    // banner anchored to it was being cut in half on arrival.
-    const viewWidth = ctx.canvas?.width ?? 800;
-    const cx = Math.max(
-      viewWidth * 0.3,
-      Math.min(viewWidth * 0.7, this.position.x + this.size.x / 2)
-    );
-    const textY = Math.max(64, this.position.y - 44);
-    const size = 30 * this.introTextScale;
+    // Centred under the health bar, in the band above every hint card: tied to
+    // the boss, it ran off the edge and sat on the "JUMP!" card.
+    const cx = (ctx.canvas?.width ?? 800) / 2;
+    const textY = BANNER_Y;
+    const zoom = getPlayerSettings().reducedMotion ? 1 : this.introTextScale;
+    const size = 30 * zoom;
 
     ctx.font = `bold ${size}px Arial`;
     const width = ctx.measureText(text).width;
