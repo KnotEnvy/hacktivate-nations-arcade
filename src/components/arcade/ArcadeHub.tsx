@@ -1599,6 +1599,7 @@ export function ArcadeHub() {
           audioManager={audioManager}
           isOpen={showAudioSettings}
           onClose={() => setShowAudioSettings(false)}
+          achievementService={runAchievements}
         />
       )}
       {showAuthModal && (
