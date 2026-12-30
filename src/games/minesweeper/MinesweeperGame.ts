@@ -1147,7 +1147,8 @@ export class MinesweeperGame extends BaseGame {
 
     let sheen: number | null = null;
     let dim = 0;
-    if (this.gameState === 'won' && !getPlayerSettings().reducedMotion) {
+    const still = getPlayerSettings();
+    if (this.gameState === 'won' && !still.reducedMotion && still.flashes) {
       const k = (this.beatT - 0.2) / 0.9;
       sheen = k >= 0 && k <= 1 ? k : null;
     } else if (this.gameState === 'dying') {
