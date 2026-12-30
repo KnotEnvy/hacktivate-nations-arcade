@@ -83,6 +83,17 @@ A new player picks one of the six free games, and the server writes it once to `
 
 The previous release does not know about the choice: after a rollback to it, a player who picked another game keeps it and is also given Runner, and the old code counts their pick as a bought game, so their next first-shelf game costs 200 instead of 100.
 
+### Guest play
+
+A visitor can play with no email. Their first game, purchases, runs and saves stay in the browser (`hna-guest*` keys); nothing about them reaches the server and no row is made. It needs no SQL and no new variable. Leave Supabase anonymous sign-ins off.
+
+When they sign up in the same browser they are asked first, and the browser then replays what it holds through the ordinary progression actions (`choose-first-game`, `unlock-game`, `record-session`), so the server prices and checks everything and the browser's coin count is never sent. An account that already holds anything gets the saves only.
+
+- Runs are recorded at the normal limit of 30 a minute. A full guest record (200 runs) takes about seven minutes to arrive, and carries on after a reload.
+- Each run keeps its id, so a lost reply or a second tab cannot pay it twice.
+- A confirmation link opened in a different browser leaves the guest play where it was made. It is offered at the next sign-in there; if the account has played in the meantime, it counts as an existing one.
+- After a rollback to a release without guest play, the browser keeps those keys untouched. Anything accepted and not yet sent goes when the newer release is back.
+
 ### When a part is missing
 
 If the database lacks something the code needs, the server log says `[progression] ACTION NEEDED` and names the migration. Nothing is dropped: runs stay queued in the player's browser, or their bonus rewards are held. To see who is owed:
@@ -118,4 +129,4 @@ Expect thirteen rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`
 - If a real key was ever exposed, rotate it.
 - **Before inviting anyone outside the team, set up custom SMTP** in Supabase Auth, with a verified sending domain. Without it, hosted Supabase sends email only to members of the project's organization (others get "Email address not authorized") and only about two messages an hour, on every plan. Sign-up confirmation, magic links and invites all depend on it. Then raise the Auth email rate limit and prove each email arrives at an outside address. See [Send emails with custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
 - Passing sign-in tests on a local Supabase does not prove hosted Auth: email delivery, redirect addresses, rate limits and session settings differ. Repeat them on the hosted test project.
-- Before promoting, check by hand on a preview that uses a disposable project: one finished game pays once and survives a reload, an unlock purchase survives a reload, a queued offline result replays once, a second account doesn't inherit the first one's queue or saves, two devices that both changed a save are asked which to keep, and direct browser writes to the read-only tables are refused.
+- Before promoting, check by hand on a preview that uses a disposable project: one finished game pays once and survives a reload, an unlock purchase survives a reload, a queued offline result replays once, a second account doesn't inherit the first one's queue or saves, a guest who buys a second game and signs up finds both games, the coins and the bests once each, a guest who signs in to an existing account changes nothing there without choosing to, two devices that both changed a save are asked which to keep, and direct browser writes to the read-only tables are refused.

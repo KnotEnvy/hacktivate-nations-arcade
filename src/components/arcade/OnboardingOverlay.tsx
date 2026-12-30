@@ -26,12 +26,12 @@ const STEPS: Array<{ icon: IconName; title: string; body: string }> = [
   {
     icon: 'target',
     title: 'Challenges and achievements',
-    body: 'Three daily challenges pay bonus coins, and clearing all of them applies a 1.5× multiplier. Achievements pay out once.',
+    body: 'With a free account, three daily challenges pay bonus coins, and clearing all of them applies a 1.5× multiplier. Achievements pay out once.',
   },
   {
     icon: 'user',
-    title: 'Your profile follows you',
-    body: 'Level, play time and stats live on your account and sync across devices.',
+    title: 'Guest or account',
+    body: 'As a guest, with no email, coins and scores are kept in this browser. A free account opens the other shelves and keeps your level, stats and coins on every device you sign in on.',
   },
 ];
 

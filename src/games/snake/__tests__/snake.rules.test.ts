@@ -782,6 +782,8 @@ describe('run lifecycle', () => {
       'snake_length',
     ]);
     expect(new OwnedBests('snake').read('snake_best')).toBe('50');
+    // Kept for whoever played, not under one name for the whole browser.
+    expect(localStorage.getItem('snake_best')).toBeNull();
   });
 
   it('restart returns to READY with three lives and a fresh board', () => {

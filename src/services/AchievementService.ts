@@ -24,9 +24,19 @@ export class AchievementService {
   private unlockedAchievements: Set<string> = new Set();
   private listeners: Array<(achievements: Achievement[]) => void> = [];
   private runMetrics = new Map<string, Record<string, number>>();
+  private readonly tracksOnly: boolean;
+
+  /**
+   * `tracksOnly` for a guest: a run's figures are collected, but nothing is
+   * unlocked, read or stored, because achievements are kept with an account.
+   */
+  constructor({ tracksOnly = false }: { tracksOnly?: boolean } = {}) {
+    this.tracksOnly = tracksOnly;
+  }
 
   init(): void {
     this.setupAchievements();
+    if (this.tracksOnly) return;
     this.loadProgress();
     AchievementService.current = this;
   }
@@ -61,6 +71,7 @@ export class AchievementService {
 
   checkAchievement(type: string, value: number, gameId?: string): Achievement[] {
     const newlyUnlocked: Achievement[] = [];
+    if (this.tracksOnly) return newlyUnlocked;
 
     this.achievements.forEach(achievement => {
       if (achievement.unlocked) return;

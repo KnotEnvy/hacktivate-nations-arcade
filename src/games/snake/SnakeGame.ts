@@ -338,7 +338,7 @@ export class SnakeGame extends BaseGame {
     try {
       if (this.score > this.highScore) {
         this.highScore = this.score;
-        localStorage.setItem('snake_best', String(this.highScore));
+        this.bests.write('snake_best', String(this.highScore));
       }
     } catch {
       /* storage can be unavailable; the run still counts */

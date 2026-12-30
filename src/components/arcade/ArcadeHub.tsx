@@ -27,6 +27,18 @@ import { HubNotifications, type HubNotification } from './HubNotifications';
 import { SaveGate } from './SaveGate';
 import { SyncStatus } from './SyncStatus';
 import { AccountLoading, AccountUnreachable, AuthUnavailable, SignInGate } from './HubGate';
+import {
+  AccountDialog,
+  GuestNotice,
+  GuestNudge,
+  GuestWallet,
+  NeedsAccount,
+} from './guest/GuestPanels';
+import { HeldSaveDialog, HeldSaves, MoveDialog } from './guest/CarryOver';
+import { useGuestNudge } from './guest/useGuestNudge';
+import { useGuestPlay } from '@/hooks/useGuestPlay';
+import { useGuestCarryOver } from '@/hooks/useGuestCarryOver';
+import { guestSaveIds } from '@/services/guest/guestSaves';
 import { FirstGameChooser } from './FirstGameChooser';
 import { GameLoadDialog } from './GameLoadDialog';
 import { NextGameOffer } from './NextGameOffer';
@@ -57,6 +69,7 @@ import {
   isGameImplemented,
 } from '@/lib/gameCatalog';
 import { getTierUnlockCost, isGameUnlocked } from '@/lib/unlocks';
+import { TIER_LABELS } from '@/lib/constants';
 import {
   buildGameEntries,
   EMPTY_FILTERS,
@@ -106,6 +119,11 @@ const ThemedGameCanvas = dynamic(
   () => import('./ThemedGameCanvas').then(module => module.ThemedGameCanvas),
   { ssr: false }
 );
+
+/** A guest has the free tier and nothing above it. */
+const GUEST_TIERS = [0];
+const GUEST_NOTE =
+  'What you earned as a guest stays in this browser. After you sign in you are asked before any of it moves into the account.';
 
 const LOCAL_STORAGE_KEYS = [
   'hacktivate-unlocks-v2',
@@ -246,6 +264,36 @@ export function ArcadeHub() {
     }
   }, [session, showAuthModal]);
 
+  const guest = useGuestPlay(Boolean(session), authLoading);
+  const isGuest = guest.active;
+  // A guest's games count and earn with services of their own.
+  const runCurrency = isGuest ? guest.currency : currencyService;
+  const runAchievements = isGuest ? guest.achievements : achievementService;
+  /** Sign up or sign in, opened from somewhere that knows which is meant. */
+  const [authMode, setAuthMode] = useState<'signin' | 'signup' | null>(null);
+  const openAuth = useCallback(
+    (mode: 'signin' | 'signup' | null = null) => {
+      // A guest can be playing where there are no accounts to sign in to.
+      if (authDisabled) {
+        addNotification(
+          'achievement',
+          'Signing in is not available',
+          'Accounts are not set up on this copy of the site.'
+        );
+        return;
+      }
+      setAuthMode(mode);
+      setShowAuthModal(true);
+    },
+    [addNotification, authDisabled]
+  );
+  const signUp = useCallback(() => openAuth('signup'), [openAuth]);
+  /** What a guest pressed that needs an account. */
+  const [accountFor, setAccountFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (session) setAccountFor(null);
+  }, [session]);
+
   const ensureAudioInitialized = useCallback(async () => {
     const manager = await getAudioManager();
 
@@ -351,7 +399,7 @@ export function ArcadeHub() {
     dismissProblem,
   } = useArcadeRunRecorder({
     session,
-    achievementService,
+    achievementService: runAchievements,
     challengeService,
     currencyService,
     userService,
@@ -362,6 +410,8 @@ export function ArcadeHub() {
     refreshAccount,
     notify: addNotification,
     playSound: playUiSound,
+    guest: isGuest,
+    keepGuestRun: guest.record,
   });
   const announceUnlockAchievements = useCallback(
     (ids: string[]) => {
@@ -503,14 +553,15 @@ export function ArcadeHub() {
   // library's featured card reflects the run that just finished. Analytics is
   // imported lazily to keep it out of the first-load bundle.
   useEffect(() => {
-    if (!session || !showHub) {
+    const player = session?.user.id ?? (isGuest ? 'guest' : null);
+    if (!player || !showHub) {
       return;
     }
 
     let cancelled = false;
     void import('@/services/Analytics')
       .then(async ({ Analytics }) => {
-        const analytics = new Analytics(session.user.id);
+        const analytics = new Analytics(player);
         await analytics.init();
         if (cancelled) return;
         setGameActivity(
@@ -531,17 +582,18 @@ export function ArcadeHub() {
     return () => {
       cancelled = true;
     };
-  }, [session, showHub]);
+  }, [isGuest, session, showHub]);
 
-  const requireSignedIn = useCallback(() => {
-    if (session) {
+  /** Someone who may play: signed in, or a guest. */
+  const requirePlayer = useCallback(() => {
+    if (session || isGuest) {
       return true;
     }
 
     playUiSound('click');
-    setShowAuthModal(true);
+    openAuth();
     return false;
-  }, [playUiSound, session]);
+  }, [isGuest, openAuth, playUiSound, session]);
 
   const ownerId = session?.user.id;
   const ownerRef = useRef(ownerId);
@@ -592,10 +644,53 @@ export function ArcadeHub() {
     onReady: gameId => void openGame(gameId),
   });
 
+  const carry = useGuestCarryOver({
+    userId: ownerId,
+    accessToken: session?.access_token,
+    loaded: !!session && !isAccountHydrating && !accountProblem && starterGame !== undefined,
+    service: supabaseService,
+    unlockedGames,
+    chooseFirstGame,
+    reconcileTrustedBalance,
+    saveUnlockState,
+    refreshAccount,
+    prepareGameSave,
+    pushGameSave,
+    declineGuestSave: gameId => resolveGuestSaveOffer(gameId, false),
+    onAchievements: announceUnlockAchievements,
+    notify: (title, message) => addNotification('achievement', title, message),
+  });
+
+  /** A game with a save waiting from guest play asks about it first. */
+  const [heldFor, setHeldFor] = useState<string | null>(null);
+  const postponed = useRef(new Set<string>());
+  useEffect(() => setHeldFor(null), [ownerId]);
+  const enterGame = async (gameId: string) => {
+    if (!postponed.current.has(`${ownerId}:${gameId}`) && carry.pendingFor(gameId)) {
+      setHeldFor(gameId);
+      return;
+    }
+    await saveGate.check(gameId);
+  };
+  const answerHeld = async (answer: 'use' | 'keep' | 'later') => {
+    const gameId = heldFor;
+    if (!gameId) return;
+    setHeldFor(null);
+    if (answer === 'use') await carry.use(gameId);
+    else if (answer === 'keep') carry.keep(gameId);
+    else postponed.current.add(`${ownerId}:${gameId}`);
+    await saveGate.check(gameId);
+  };
+
+  const libraryTiers = isGuest ? GUEST_TIERS : unlockedTiers;
+  const libraryGames = isGuest ? guest.view.games : unlockedGames;
+  const libraryStarter = isGuest ? guest.view.starter : starterGame;
+  const libraryCoins = isGuest ? guest.view.coins : currentCoins;
+
   const handleGameSelect = async (gameId: string) => {
-    if (!requireSignedIn()) return;
+    if (!requirePlayer()) return;
     if (!isGameImplemented(gameId)) return;
-    if (!isGameUnlocked(gameId, unlockedTiers, unlockedGames)) return;
+    if (!isGameUnlocked(gameId, libraryTiers, libraryGames)) return;
     if (showHub) {
       leftFromRef.current = {
         scrollY: window.scrollY,
@@ -606,21 +701,43 @@ export function ArcadeHub() {
     void ensureAudioInitialized()
       .then(manager => manager.playSound('click'))
       .catch(error => console.warn('Audio is not available:', error));
-    await saveGate.check(gameId);
+    await enterGame(gameId);
+  };
+
+  /** Spend this browser's coins on another free-tier game. */
+  const buyAsGuest = (gameId: string): boolean => {
+    const bought = guest.buy(gameId);
+    if (!bought.ok) return false;
+    playUiSound('unlock');
+    addNotification(
+      'achievement',
+      `${playingTitle(gameId)} unlocked`,
+      `${formatCoins(bought.cost)} coins from this browser’s count.`
+    );
+    return true;
   };
 
   const handleTierUnlock = (tier: number, cost: number) => {
-    if (!requireSignedIn()) return;
+    if (!requirePlayer()) return;
+    if (isGuest) {
+      setAccountFor(TIER_LABELS[tier] ?? `Tier ${tier}`);
+      return;
+    }
     if (!hasImplementedGamesInTier(tier) || unlockedTiers.includes(tier))
       return;
     if (cost > 0) setUnlockRequest({ kind: 'tier', tier });
   };
 
   const handleGameUnlock = (gameId: string, cost: number) => {
-    if (!requireSignedIn()) return;
+    if (!requirePlayer()) return;
     const game = AVAILABLE_GAMES.find(g => g.id === gameId);
     if (!game) return;
     if (!isGameImplemented(gameId)) return;
+    if (isGuest) {
+      if (game.tier > 0) setAccountFor(game.title);
+      else buyAsGuest(gameId);
+      return;
+    }
     if (!unlockedTiers.includes(game.tier)) return;
     if (unlockedGames.includes(gameId)) return;
     void buy({ kind: 'game', gameId, cost });
@@ -629,6 +746,11 @@ export function ArcadeHub() {
   /** A game, and its tier first if that is still shut. */
   const unlockEntry = async (entry: GameEntry): Promise<boolean> => {
     const { game, tierCost, unlockCost } = entry;
+    if (isGuest) {
+      if (game.tier === 0) return buyAsGuest(game.id);
+      setAccountFor(game.title);
+      return false;
+    }
     if (currentCoins < totalCost(entry)) return false;
     if (tierCost > 0 && !(await buy({ kind: 'tier', tier: game.tier, cost: tierCost }))) {
       return false;
@@ -678,6 +800,7 @@ export function ArcadeHub() {
       pushGameSave(selectedGameId);
     }
     restoreRef.current = true;
+    setBeat(null);
     setShowHub(true);
     setCurrentGame(null);
     setSelectedGameId(null);
@@ -693,6 +816,23 @@ export function ArcadeHub() {
       audioManagerRef.current?.startHubMusicRotation(4);
     }
   };
+
+  // Suggestions a guest may see, each once in a visit, never during a run.
+  const [beat, setBeat] = useState<string | null>(null);
+  const bestSeen = useRef<Record<string, number>>({});
+  const tierNudge = useGuestNudge(
+    'tier',
+    isGuest && showHub && guest.view.coins >= getTierUnlockCost(1)
+  );
+  const bestNudge = useGuestNudge('best', isGuest && !showHub && beat !== null);
+  const fullNudge = useGuestNudge('full', isGuest && !showHub && guest.view.full);
+
+  // The older per-game offer. Not for a save that has since been accepted, nor
+  // while the whole of the guest's play is being asked about.
+  const offeredSaves =
+    carry.offer || carry.checking || guestSaveOffers.length === 0
+      ? []
+      : guestSaveOffers.filter(offer => guestSaveIds().includes(offer.gameId));
 
   const handleSignOut = () => {
     // While still signed in, so the run can reach the account first.
@@ -744,23 +884,35 @@ export function ArcadeHub() {
 
   // What the library leads with: saves and best scores, read on each return.
   useEffect(() => {
-    if (!ownerId || !showHub) return;
+    if ((!ownerId && !isGuest) || !showHub) return;
+    const owner = ownerId ?? 'guest';
     const resumes: Record<string, ResumePoint> = {};
     const bests: Record<string, number> = {};
     for (const { id } of PLAYABLE_GAME_CATALOG) {
-      const resume = resumePoint(id, ownerId);
+      const resume = resumePoint(id, owner);
       if (resume) resumes[id] = resume;
       const best = Math.max(accountBests[id] ?? 0, readBestScore(id));
       if (best > 0) bests[id] = best;
     }
     setRecords({ resumes, bests });
-  }, [accountBests, ownerId, savesVersion, showHub, starterGame]);
+  }, [accountBests, carry.version, isGuest, ownerId, savesVersion, showHub, starterGame]);
 
   const handleGameEnd = (gameData?: GameScore) => {
     if (!gameData || !selectedGameId) return;
     recordRun(selectedGameId, gameData);
+    if (isGuest) {
+      const before = Math.max(
+        records.bests[selectedGameId] ?? 0,
+        bestSeen.current[selectedGameId] ?? 0
+      );
+      if (gameData.score > before) {
+        bestSeen.current[selectedGameId] = gameData.score;
+        if (before > 0) setBeat(selectedGameId);
+      }
+      return;
+    }
     if (!session?.access_token) {
-      setShowAuthModal(true);
+      openAuth();
       leaveGame();
       return;
     }
@@ -813,23 +965,31 @@ export function ArcadeHub() {
     await signInWithEmail(email);
   };
 
-  const showAuthGate = !authLoading && !authDisabled && !session;
-  const showAuthUnavailable = authDisabled;
+  const showAuthGate = !authLoading && !authDisabled && !session && !isGuest;
+  const showAuthUnavailable = authDisabled && !isGuest;
   // Until the account or this device's copy of it says what is owned, nothing
   // is guessed.
   const showAccountLoading =
     authLoading ||
-    (!!session && (isAccountHydrating || (starterGame === undefined && !accountProblem)));
+    (!!session && (isAccountHydrating || (starterGame === undefined && !accountProblem))) ||
+    // A new account is not asked to choose while guest progress is looked at.
+    (!!session && starterGame === null && carry.checking);
   const accountUnknown = !!session && !showAccountLoading && starterGame === undefined;
-  const needsFirstGame = !!session && !showAccountLoading && starterGame === null;
+  const needsFirstGame = isGuest
+    ? guest.view.starter === null
+    : !!session && !showAccountLoading && starterGame === null;
   const hubReady =
     !showAuthGate && !showAuthUnavailable && !showAccountLoading && !accountUnknown;
 
   const handleChooseFirst = async (gameId: string) => {
-    const starter = await chooseFirstGame(gameId);
+    const starter = isGuest
+      ? guest.choose(gameId)
+        ? gameId
+        : null
+      : await chooseFirstGame(gameId);
     if (!starter) return false;
     leftFromRef.current = { scrollY: 0, focus: 'featured-play', gameId: starter };
-    await saveGate.check(starter);
+    await enterGame(starter);
     return true;
   };
 
@@ -841,18 +1001,33 @@ export function ArcadeHub() {
 
   const nextGame = useMemo(
     () =>
-      showHub || !session
+      showHub || (!session && !isGuest)
         ? null
         : pickNextGame(
-            buildGameEntries(PLAYABLE_GAME_CATALOG, {
-              unlockedTiers,
-              unlockedGames,
-              starterGame,
-              currentCoins,
-            }),
+            buildGameEntries(
+              // A guest is only ever offered what a guest can have.
+              isGuest
+                ? PLAYABLE_GAME_CATALOG.filter(game => game.tier === 0)
+                : PLAYABLE_GAME_CATALOG,
+              {
+                unlockedTiers: libraryTiers,
+                unlockedGames: libraryGames,
+                starterGame: libraryStarter,
+                currentCoins: libraryCoins,
+              }
+            ),
             selectedGameId ?? undefined
           ),
-    [currentCoins, selectedGameId, session, showHub, starterGame, unlockedGames, unlockedTiers]
+    [
+      isGuest,
+      libraryCoins,
+      libraryGames,
+      libraryStarter,
+      libraryTiers,
+      selectedGameId,
+      session,
+      showHub,
+    ]
   );
   const getNextGame = async (entry: GameEntry) => {
     setGettingNext(true);
@@ -861,7 +1036,7 @@ export function ArcadeHub() {
     if (!got) return;
     endRun();
     leaveGame();
-    await saveGate.check(entry.game.id);
+    await enterGame(entry.game.id);
   };
 
   const playingTitle = (id: string) =>
@@ -882,7 +1057,7 @@ export function ArcadeHub() {
   const unlockedReleasedTierCount = releasedTiers.filter(tier =>
     unlockedTiers.includes(tier)
   ).length;
-  const unlockedGameCount = unlockedGames.filter(isGameImplemented).length;
+  const unlockedGameCount = libraryGames.filter(isGameImplemented).length;
 
   return (
     <div
@@ -909,9 +1084,25 @@ export function ArcadeHub() {
         onBackToHub={handleBackToHub}
         signedIn={!!session}
         authDisabled={authDisabled}
-        hideSignIn={showAuthGate}
+        // Not in the middle of a guest's run.
+        hideSignIn={showAuthGate || (isGuest && !showHub)}
         playerName={welcomeName}
-        onOpenAuth={() => setShowAuthModal(true)}
+        onOpenAuth={() => openAuth()}
+        menuItems={
+          session && showHub && guest.view.hasProgress
+            ? close => (
+                <MenuItem
+                  icon={<Icon name="games" size={16} />}
+                  onClick={() => {
+                    close();
+                    carry.ask();
+                  }}
+                >
+                  Guest progress in this browser
+                </MenuItem>
+              )
+            : undefined
+        }
         onSignOut={handleSignOut}
         onOpenHelp={() => setShowOnboarding(true)}
         onOpenAudio={() => {
@@ -936,7 +1127,11 @@ export function ArcadeHub() {
           ) : null
         }
         walletSlot={
-          session ? <CurrencyDisplay currencyService={currencyService} /> : null
+          session ? (
+            <CurrencyDisplay currencyService={currencyService} />
+          ) : isGuest ? (
+            <GuestWallet coins={guest.view.coins} />
+          ) : null
         }
         playerSlot={
           session ? (
@@ -1019,25 +1214,61 @@ export function ArcadeHub() {
         {showAccountLoading ? (
           <AccountLoading />
         ) : showAuthUnavailable ? (
-          <AuthUnavailable />
+          <AuthUnavailable onPlayGuest={guest.start} />
         ) : showAuthGate ? (
           <SignInGate
-            onOpenAuth={() => setShowAuthModal(true)}
+            onOpenAuth={() => openAuth()}
+            onPlayGuest={guest.start}
+            waiting={guest.view.waiting}
             authError={authError}
           />
         ) : accountUnknown ? (
           <AccountUnreachable onRetry={retryAccount} busy={retrying} />
+        ) : session && starterGame === null && carry.unreachable ? (
+          // Choosing a first game now could leave the guest's progress behind.
+          <AccountUnreachable onRetry={carry.checkAgain} busy={carry.checking} />
         ) : showHub && needsFirstGame ? (
-          <FirstGameChooser onChoose={handleChooseFirst} />
+          <FirstGameChooser guest={isGuest} onChoose={handleChooseFirst} />
         ) : showHub ? (
           <div className="space-y-6">
-            {authError && (
+            {authError && !isGuest && (
               <div className="rounded-control border border-bad/30 bg-bad-dim px-4 py-3 text-sm text-bad">
                 {authError}
               </div>
             )}
 
-            {guestSaveOffers.map(offer => (
+            {isGuest && (
+              <GuestNotice
+                kept={guest.view.kept}
+                full={guest.view.full}
+                waiting={guest.view.waiting}
+                onSignUp={signUp}
+              />
+            )}
+            {tierNudge.open && (
+              <GuestNudge
+                text={`You have the ${formatCoins(getTierUnlockCost(1))} coins that open the ${TIER_LABELS[1]} shelf. That shelf needs a free account.`}
+                onSignUp={signUp}
+                onDismiss={tierNudge.close}
+              />
+            )}
+            {carry.moving !== null && (
+              <p
+                role="status"
+                data-testid="carry-moving"
+                className="rounded-control border border-line bg-surface px-4 py-3 text-sm text-ink-muted"
+              >
+                Moving your progress into this account: {carry.moving} to go. You can keep
+                playing; it carries on where it left off if you close the page.
+              </p>
+            )}
+            <HeldSaves
+              rows={carry.rows}
+              onUse={gameId => void carry.use(gameId)}
+              onKeep={carry.keep}
+            />
+
+            {offeredSaves.map(offer => (
               <div
                 key={offer.gameId}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-good/30 bg-good-dim px-4 py-3"
@@ -1071,10 +1302,11 @@ export function ArcadeHub() {
             {activeTab === 'games' && (
               <GameLibrary
                 games={AVAILABLE_GAMES}
-                unlockedTiers={unlockedTiers}
-                unlockedGames={unlockedGames}
-                starterGame={starterGame}
-                currentCoins={currentCoins}
+                unlockedTiers={libraryTiers}
+                unlockedGames={libraryGames}
+                starterGame={libraryStarter}
+                currentCoins={libraryCoins}
+                onNeedAccount={isGuest ? setAccountFor : undefined}
                 activity={gameActivity}
                 resumes={records.resumes}
                 bests={records.bests}
@@ -1088,13 +1320,13 @@ export function ArcadeHub() {
                 belowFeatured={
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                     <StatTile
-                      label="Balance"
-                      value={formatCoins(currentCoins)}
+                      label={isGuest ? 'This browser' : 'Balance'}
+                      value={formatCoins(libraryCoins)}
                       suffix="coins"
                       tone="coin"
                       footer={
                         <div className="text-xs text-ink-faint">
-                          {nextUnlockMessage}
+                          {isGuest ? 'Kept here, not in an account' : nextUnlockMessage}
                         </div>
                       }
                     />
@@ -1111,6 +1343,8 @@ export function ArcadeHub() {
                         />
                       }
                     />
+                    {!isGuest && (
+                      <>
                     <StatTile
                       label="Tiers open"
                       value={unlockedReleasedTierCount}
@@ -1146,6 +1380,8 @@ export function ArcadeHub() {
                         </button>
                       }
                     />
+                      </>
+                    )}
                   </div>
                 }
               />
@@ -1155,25 +1391,67 @@ export function ArcadeHub() {
               <ScoresTab
                 supabaseService={supabaseService}
                 accessToken={session?.access_token}
+                guest={isGuest}
                 games={PLAYABLE_GAME_CATALOG}
                 bests={records.bests}
-                unlockedTiers={unlockedTiers}
-                unlockedGames={unlockedGames}
+                unlockedTiers={libraryTiers}
+                unlockedGames={libraryGames}
                 onPlayGame={gameId => void handleGameSelect(gameId)}
               />
+            )}
+            {activeTab === 'leaderboards' && isGuest && (
+              <div className="mx-auto max-w-3xl">
+                <NeedsAccount title="Public leaderboards" onSignUp={signUp}>
+                  <p>
+                    They are not switched on yet. When they are, they will need an account,
+                    because a score on a public board has to belong to someone.
+                  </p>
+                </NeedsAccount>
+              </div>
             )}
 
             {activeTab === 'challenges' && (
               <div className="mx-auto max-w-3xl">
-                <DailyChallenges challengeService={challengeService} />
+                {isGuest ? (
+                  <NeedsAccount title="Daily challenges" onSignUp={signUp}>
+                    <p>
+                      Three goals a day that pay bonus coins, and finishing all three
+                      multiplies what your runs pay.
+                    </p>
+                    <p>
+                      The arcade’s server picks them for each account and checks them, so
+                      there are none for guests.
+                    </p>
+                  </NeedsAccount>
+                ) : (
+                  <DailyChallenges challengeService={challengeService} />
+                )}
               </div>
             )}
 
+            {activeTab === 'achievements' && isGuest && (
+              <NeedsAccount title="Achievements" onSignUp={signUp}>
+                <p>
+                  One-time rewards, kept with an account so that they can be checked and follow
+                  you. Guests can see them all; none are counted here.
+                </p>
+              </NeedsAccount>
+            )}
             {activeTab === 'achievements' && (
-              <AchievementPanel achievementService={achievementService} />
+              <AchievementPanel achievementService={runAchievements} />
             )}
 
-            {activeTab === 'profile' && (
+            {activeTab === 'profile' && isGuest && (
+              <div className="mx-auto max-w-3xl">
+                <NeedsAccount title="Your profile" onSignUp={signUp}>
+                  <p>
+                    Your level and stats, and your coins and saves on other browsers and
+                    devices, are kept with an account. It takes an email address.
+                  </p>
+                </NeedsAccount>
+              </div>
+            )}
+            {activeTab === 'profile' && !isGuest && (
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.6fr)]">
                 <UserProfile userService={userService} />
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -1188,20 +1466,37 @@ export function ArcadeHub() {
           <ThemedGameCanvas
             key={selectedGameId}
             game={currentGame}
-            currencyService={currencyService}
+            currencyService={runCurrency}
             audioManager={audioManager}
-            achievementService={achievementService}
-            analyticsOwnerId={session?.user.id}
+            achievementService={runAchievements}
+            analyticsOwnerId={isGuest ? 'guest' : session?.user.id}
             onGameEnd={handleGameEnd}
             onExit={handleBackToHub}
             nextGame={
-              nextGame && (
-                <NextGameOffer
-                  entry={nextGame}
-                  coins={currentCoins}
-                  busy={gettingNext}
-                  onGet={() => void getNextGame(nextGame)}
-                />
+              (nextGame || fullNudge.open || bestNudge.open) && (
+                <>
+                  {nextGame && (
+                    <NextGameOffer
+                      entry={nextGame}
+                      coins={libraryCoins}
+                      busy={gettingNext}
+                      onGet={() => void getNextGame(nextGame)}
+                    />
+                  )}
+                  {fullNudge.open ? (
+                    <GuestNudge
+                      text="This browser holds all the runs it can, so runs add no more coins here. An account keeps counting."
+                      onSignUp={signUp}
+                    />
+                  ) : (
+                    bestNudge.open && (
+                      <GuestNudge
+                        text="A new best, kept in this browser. Sign up to keep it everywhere."
+                        onSignUp={signUp}
+                      />
+                    )
+                  )}
+                </>
               )
             }
           />
@@ -1237,6 +1532,35 @@ export function ArcadeHub() {
           coins={currentCoins}
           onConfirm={confirmUnlock}
           onClose={() => setUnlockRequest(null)}
+        />
+      )}
+      {carry.offer && session && showHub && (
+        <MoveDialog
+          offer={carry.offer}
+          who={session.user.email || welcomeName}
+          busy={carry.busy}
+          problem={carry.problem}
+          onBring={() => void carry.bring()}
+          onLeave={carry.leave}
+          onLater={carry.later}
+        />
+      )}
+      {heldFor && session && showHub && carry.pendingFor(heldFor) && (
+        <HeldSaveDialog
+          row={carry.pendingFor(heldFor)!}
+          onUse={() => void answerHeld('use')}
+          onKeep={() => void answerHeld('keep')}
+          onLater={() => void answerHeld('later')}
+        />
+      )}
+      {accountFor && isGuest && (
+        <AccountDialog
+          what={accountFor}
+          onSignUp={() => {
+            setAccountFor(null);
+            signUp();
+          }}
+          onClose={() => setAccountFor(null)}
         />
       )}
       {newPrice && session && (
@@ -1275,6 +1599,7 @@ export function ArcadeHub() {
           audioManager={audioManager}
           isOpen={showAudioSettings}
           onClose={() => setShowAudioSettings(false)}
+          achievementService={runAchievements}
         />
       )}
       {showAuthModal && (
@@ -1282,7 +1607,8 @@ export function ArcadeHub() {
           open={showAuthModal}
           // Written the first time anyone signs in on this device, and kept
           // after they sign out.
-          initialMode={readDevice('hacktivate-session-owner') ? 'signin' : 'signup'}
+          initialMode={authMode ?? (readDevice('hacktivate-session-owner') ? 'signin' : 'signup')}
+          note={guest.view.hasProgress ? GUEST_NOTE : undefined}
           onClose={() => setShowAuthModal(false)}
           onMagicLink={handleEmailSignIn}
           onPasswordSignIn={(email, password) =>

@@ -1,8 +1,9 @@
 // ===== src/components/arcade/FirstGameChooser.tsx =====
 'use client';
 
-// A new account's first screen: pick one free game and play it. The server
-// grants it, once; nothing is taken or given until it has said so.
+// A new player's first screen: pick one free game and play it. For an account
+// the server grants it, once; nothing is taken or given until it has said so.
+// A guest's choice is kept in this browser.
 
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -18,9 +19,11 @@ const UNHURRIED = new Set(['memory', 'minesweeper']);
 
 export function FirstGameChooser({
   onChoose,
+  guest,
 }: {
   /** Resolves false when nothing could be confirmed. */
   onChoose: (gameId: string) => Promise<boolean>;
+  guest?: boolean;
 }) {
   const { motion, toggle } = usePreviewMotion();
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -53,8 +56,10 @@ export function FirstGameChooser({
             Pick your first game
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-ink-muted">
-            It&rsquo;s free and yours to keep. You can unlock the others later with coins you
-            earn, starting at {formatCoins(getTierGameIncrement(0))}.
+            {guest
+              ? 'It\u2019s free. Your coins and scores are kept in this browser. You can unlock the others with coins you earn, starting at '
+              : 'It\u2019s free and yours to keep. You can unlock the others later with coins you earn, starting at '}
+            {formatCoins(getTierGameIncrement(0))}.
           </p>
         </div>
         {toggle}
