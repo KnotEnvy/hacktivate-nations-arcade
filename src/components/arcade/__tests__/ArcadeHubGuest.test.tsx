@@ -210,6 +210,14 @@ describe('ArcadeHub for a guest', () => {
     await waitFor(() => expect(screen.queryByTestId('carry-moving')).toBeNull());
     expect(server.player('new').unlocked_games).toEqual(['runner', 'snake']);
     expect(localStorage.getItem(gameSaveKey('snake', 'new'))).toBe(SNAKE_BEST);
+    // One notice says it all: what, how many coins, how many achievements.
+    const notice = await screen.findByTestId('carry-arrived', {}, { timeout: 5000 });
+    const granted = server.data.achievements.filter(row => row.user_id === 'new').length;
+    expect(granted).toBeGreaterThan(1);
+    expect(notice).toHaveTextContent(
+      `Runner and Snake, ${server.wallet('new').balance} coins and ${granted} achievements have arrived.`
+    );
+    expect(screen.queryAllByRole('button', { name: 'Dismiss notification' })).toHaveLength(0);
     // Without a reload, the library leads with the best that came across.
     await waitFor(() => expect(screen.getByTestId('runner-best')).toHaveTextContent('700'));
     expect(screen.queryByTestId('held-saves')).toBeNull();

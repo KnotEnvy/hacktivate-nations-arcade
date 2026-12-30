@@ -34,7 +34,7 @@ import {
   GuestWallet,
   NeedsAccount,
 } from './guest/GuestPanels';
-import { HeldSaveDialog, HeldSaves, MoveDialog } from './guest/CarryOver';
+import { ArrivalNotice, HeldSaveDialog, HeldSaves, MoveDialog } from './guest/CarryOver';
 import { useGuestNudge } from './guest/useGuestNudge';
 import { useGuestPlay } from '@/hooks/useGuestPlay';
 import { useGuestCarryOver } from '@/hooks/useGuestCarryOver';
@@ -657,7 +657,7 @@ export function ArcadeHub() {
     prepareGameSave,
     pushGameSave,
     declineGuestSave: gameId => resolveGuestSaveOffer(gameId, false),
-    onAchievements: announceUnlockAchievements,
+    onAchievements: ids => void unlockAchievements(ids, null),
     notify: (title, message) => addNotification('achievement', title, message),
   });
 
@@ -1261,6 +1261,9 @@ export function ArcadeHub() {
                 Moving your progress into this account: {carry.moving} to go. You can keep
                 playing; it carries on where it left off if you close the page.
               </p>
+            )}
+            {carry.arrival && (
+              <ArrivalNotice arrival={carry.arrival} onDismiss={carry.dismissArrival} />
             )}
             <HeldSaves
               rows={carry.rows}

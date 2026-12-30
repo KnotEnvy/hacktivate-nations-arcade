@@ -5,10 +5,11 @@
 
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
 import { AVAILABLE_GAMES } from '@/data/Games';
 import { formatSaveTime } from '@/lib/saveTime';
 import { formatCoins } from '@/lib/utils';
-import type { HeldRow, MoveOffer } from '@/hooks/useGuestCarryOver';
+import type { Arrival, HeldRow, MoveOffer } from '@/hooks/useGuestCarryOver';
 
 const title = (id: string) => AVAILABLE_GAMES.find(game => game.id === id)?.title ?? id;
 const titles = (ids: string[]) => ids.map(title).join(', ');
@@ -120,6 +121,60 @@ export function MoveDialog({
         </Button>
       </div>
     </AccessibleDialog>
+  );
+}
+
+const counted = (count: number, word: string) =>
+  `${formatCoins(count)} ${word}${count === 1 ? '' : 's'}`;
+
+const arrivalWords = ({ stuck, figures }: Arrival): string => {
+  if (stuck) {
+    return 'A game from this browser could not be unlocked again yet. Its runs are kept until it is.';
+  }
+  if (!figures) return 'Coins and games from this browser have arrived.';
+  const { games, coins, achievements } = figures;
+  const names = games.map(title);
+  const what =
+    names.length > 3
+      ? `${names.length} games`
+      : [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' and ');
+  return `${what}, ${counted(coins, 'coin')} and ${counted(achievements, 'achievement')} have arrived.`;
+};
+
+/**
+ * The one message a move ends with. It sits in the page, above the library, so
+ * it never lies over a button the way a pop-up can.
+ */
+export function ArrivalNotice({
+  arrival,
+  onDismiss,
+}: {
+  arrival: Arrival;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      data-testid="carry-arrived"
+      className={`flex items-start gap-2 rounded-control border px-4 py-3 text-sm leading-relaxed ${
+        arrival.stuck ? 'border-line bg-surface' : 'border-good/30 bg-good-dim'
+      }`}
+    >
+      <p className="min-w-0 flex-1 text-ink-muted">
+        <span className="font-semibold text-ink">
+          {arrival.stuck ? 'Some progress is still waiting.' : 'Your progress is in your account.'}
+        </span>{' '}
+        {arrivalWords(arrival)}
+      </p>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        onClick={onDismiss}
+        className="-my-1 -mr-2 rounded-lg p-2 text-ink-faint transition-colors hover:text-ink"
+      >
+        <Icon name="close" size={14} />
+      </button>
+    </div>
   );
 }
 
