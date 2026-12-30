@@ -15,6 +15,7 @@
 // Hazards are dark bodies with one hot-pink signal colour. The game's
 // collision pass reads and writes the bookkeeping fields below.
 
+import { blink, idleTime, markBox } from '@/games/shared/fx/comfort';
 import { roundRectPath, sansFont } from '@/games/shared/hud/canvasUi';
 import { chevronPair, platePath } from '../systems/icons';
 import { HAZARD } from '../systems/palette';
@@ -139,6 +140,8 @@ export class Obstacle {
     }
     ctx.restore();
     if (this.flash > 0) this.renderFlash(ctx);
+    const box = this.hitbox();
+    markBox(ctx, 'danger', box.x, box.y, box.w, box.h);
   }
 
   private renderCrate(ctx: CanvasRenderingContext2D): void {
@@ -240,7 +243,7 @@ export class Obstacle {
       ctx.beginPath();
       ctx.arc(cx + rx, cy + ry, 6, 0, Math.PI * 2);
       ctx.stroke();
-      const a = this.scan * 5 + rx;
+      const a = idleTime(this.scan) * 5 + rx;
       ctx.beginPath();
       ctx.moveTo(cx + rx - Math.cos(a) * 5, cy + ry - Math.sin(a) * 5);
       ctx.lineTo(cx + rx + Math.cos(a) * 5, cy + ry + Math.sin(a) * 5);
@@ -256,7 +259,7 @@ export class Obstacle {
     roundRectPath(ctx, cx - 13, cy - 3.5, 26, 7, 3.5);
     ctx.fillStyle = '#07060c';
     ctx.fill();
-    const ex = cx + Math.sin(this.scan) * 9;
+    const ex = cx + Math.sin(idleTime(this.scan)) * 9;
     ctx.fillStyle = HAZARD.signal;
     ctx.globalAlpha = 0.35;
     ctx.beginPath();
@@ -386,7 +389,8 @@ export class Obstacle {
   }
 
   private renderFlash(ctx: CanvasRenderingContext2D): void {
-    const k = Math.min(1, this.flash / 0.25);
+    // With flashes off the near-miss edge is a quiet line, not a white wink.
+    const k = blink(Math.min(1, this.flash / 0.25), 0.45);
     const b = this.hitbox();
     ctx.save();
     ctx.strokeStyle = `rgba(255, 255, 255, ${k.toFixed(3)})`;

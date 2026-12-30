@@ -14,6 +14,8 @@
 // Lateral motion runs on real time so a hop always feels the same; the dodge
 // runs on world time so slow-motion stretches it along with the beam.
 
+import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { SHIP } from '../systems/palette';
 import { wedgePath } from '../systems/icons';
 import { Rect, SHIP_Y, clampLane, laneCenter } from '../systems/layout';
@@ -192,15 +194,18 @@ export class Player {
       sy = 1 - 0.14 * k;
     }
 
-    // Blink at 8Hz while invulnerable after a hit.
+    // Blink at 8Hz while invulnerable after a hit. With flashes off the ship
+    // holds steady inside a broken ring instead.
     let alpha = 1;
-    if (this.invuln > 0 && this.invulnSpan > 0) {
+    const recovering = this.invuln > 0 && this.invulnSpan > 0;
+    if (recovering) {
       const t = this.invulnSpan - this.invuln;
-      alpha = Math.floor(t * 16) % 2 === 0 ? 1 : 0.25;
+      alpha = blink(Math.floor(t * 16) % 2 === 0 ? 1 : 0.25);
     }
     if (look.ghost) alpha *= 0.42;
+    const { reducedMotion, flashes } = getPlayerSettings();
 
-    this.renderTrail(ctx, alpha);
+    if (!reducedMotion) this.renderTrail(ctx, alpha);
 
     // Shadow: left on the road by a jump, wide and dark under a duck.
     ctx.save();
@@ -222,13 +227,13 @@ export class Player {
     ctx.fill();
     ctx.restore();
 
-    this.renderRings(ctx);
+    if (!reducedMotion) this.renderRings(ctx);
 
     const rise = JUMP_RISE * lift;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(this.x, this.y - rise);
-    ctx.rotate(this.bank);
+    ctx.rotate(reducedMotion ? 0 : this.bank);
     ctx.scale(sx, sy);
 
     // The one glow.
@@ -276,7 +281,7 @@ export class Player {
 
     if (look.shield) {
       ctx.save();
-      const r = 29 + Math.sin(look.time * 4) * 1.2;
+      const r = 29 + Math.sin(idleTime(look.time) * 4) * 1.2;
       ctx.fillStyle = 'rgba(111, 232, 255, 0.08)';
       ctx.strokeStyle = 'rgba(111, 232, 255, 0.85)';
       ctx.lineWidth = 2;
@@ -286,6 +291,18 @@ export class Player {
       ctx.stroke();
       ctx.restore();
     }
+
+    if (recovering && !flashes) {
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([9, 7]);
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y - rise, 27, 31, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    mark(ctx, 'player', this.x, this.y - rise, 23, 27);
   }
 
   /** Rings left on the road where the ship took off and came down. */
@@ -320,7 +337,7 @@ export class Player {
     const len =
       7 +
       10 * Math.max(0, look.speedFactor - 1) +
-      Math.sin(look.time * 40) * 1.5;
+      Math.sin(idleTime(look.time) * 40) * 1.5;
     for (const nx of [-7, 7]) {
       const top = SHIP_H * 0.32;
       const g = ctx.createLinearGradient(0, top, 0, top + len);

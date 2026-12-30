@@ -4,6 +4,8 @@
 // every burst is a handful, not a fountain: the road has to stay readable
 // while things go off on it.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
+
 export const MAX_PARTICLES = 160;
 
 type Kind = 'dot' | 'shard' | 'ring';
@@ -43,6 +45,8 @@ export class ParticleSystem {
   }
 
   render(ctx: CanvasRenderingContext2D): void {
+    // Every burst is decoration: the popups and the hull say what happened.
+    if (getPlayerSettings().reducedMotion) return;
     for (const p of this.items) {
       const k = Math.max(0, p.life / p.max);
       ctx.save();

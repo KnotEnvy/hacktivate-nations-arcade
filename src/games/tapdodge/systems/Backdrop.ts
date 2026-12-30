@@ -15,7 +15,9 @@
 //
 // Zone changes crossfade over a second instead of cutting.
 
+import { dimScenery } from '@/games/shared/fx/comfort';
 import { displayFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { chevronPair } from './icons';
 import {
   DECK_Y,
@@ -158,11 +160,14 @@ export class Backdrop {
     if (this.fade < 1) this.fade = Math.min(1, this.fade + dt / FADE_SECONDS);
     // A stretched road runs faster under the eye, scenery and all.
     const seen = dy * (this.upright?.scroll ?? 1);
-    this.sceneryY = (this.sceneryY + seen * SCENERY_PARALLAX) % VIEW_H;
     this.dashY = (this.dashY + seen) % 62;
-    for (const s of this.specks) {
-      s.y += seen * s.depth;
-      if (s.y > VIEW_H) s.y -= VIEW_H;
+    // The road runs on with Reduce motion; the parallax around it stands.
+    if (!getPlayerSettings().reducedMotion) {
+      this.sceneryY = (this.sceneryY + seen * SCENERY_PARALLAX) % VIEW_H;
+      for (const s of this.specks) {
+        s.y += seen * s.depth;
+        if (s.y > VIEW_H) s.y -= VIEW_H;
+      }
     }
     for (const p of this.paints) p.y += dy;
     this.paints = this.paints.filter(p => p.y < DECK_Y + 90);
@@ -178,6 +183,7 @@ export class Backdrop {
       ctx.fillRect(this.screenX(ROAD_X), 0, this.screenW(ROAD_W), this.height);
     }
 
+    dimScenery(ctx, 0, 0, VIEW_W, this.height, 0.5);
     this.drawDividers(ctx);
     this.drawPaint(ctx);
     const beat = this.steady ? 0.5 : 0.5 + 0.5 * Math.sin(time * 9);
@@ -276,7 +282,8 @@ export class Backdrop {
     }
     // Reflector studs riding the rails with the road.
     ctx.fillStyle = rgba(accent, 0.8);
-    for (let y = (this.dashY * 2) % 124; y < this.height; y += 62) {
+    const rate = getPlayerSettings().reducedMotion ? 1 : 2;
+    for (let y = (this.dashY * rate) % 124; y < this.height; y += 62) {
       ctx.fillRect(left - 7, y, 3, 8);
       ctx.fillRect(right + 4, y, 3, 8);
     }
