@@ -1644,7 +1644,7 @@ export class DungeonCrawlGame extends BaseGame {
       if (urn.alive) this.tiles.drawUrn(ctx, urn, this.biome.cold);
     }
     for (const chest of this.chests) this.tiles.drawChest(ctx, chest, this.gameTime, this.biome.cold);
-    this.merchantShop.render(ctx, this.tiles, this.gameTime);
+    this.merchantShop.render(ctx, this.tiles, this.gameTime, view.minType);
     if (this.inTownWorld()) {
       const live = this.dressedFor ? SAGAS[this.dressedFor].dressing : null;
       drawLastlight(ctx, this.tiles, this.town, live, this.biome, this.gameTime);
@@ -1661,7 +1661,7 @@ export class DungeonCrawlGame extends BaseGame {
 
     this.tiles.drawPlayer(ctx, this.player, this.gameTime, this.state === 'recap');
     this.particles.render(ctx);
-    this.floatingText.render(ctx); // Wave L — combat numbers ride world space
+    this.floatingText.render(ctx, view.minType); // Wave L — combat numbers ride world space
     ctx.restore();
 
     // Darkness + torchlight (screen space) — assembly AND composite live in

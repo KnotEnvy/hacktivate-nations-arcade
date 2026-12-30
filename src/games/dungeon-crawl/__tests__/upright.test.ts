@@ -35,6 +35,9 @@ interface Internals {
   };
   progression: { character(): { stash: string[]; spells: string[]; gold: number } | null };
   openRecap(cause: string): void;
+  view(): { zoom: number };
+  floatingText: { push(x: number, y: number, text: string, color: string, scale?: number): void };
+  merchantShop: { items: unknown[] };
 }
 
 /** Every game a test opened, so its timers close with it. */
@@ -68,6 +71,8 @@ function rig(height: number) {
     for (let i = 0; i < n; i++) {
       h.game.update(1 / 60);
       h.game.render(h.ctx);
+      // The stub canvas records every call; thousands of frames fill the heap.
+      jest.clearAllMocks();
     }
   };
   const press = (code: string) => {
@@ -354,8 +359,31 @@ describe('the upright pages', () => {
     hero.spells = [];
     t.frame(200);
     const small = t.words().filter(line => line.text.trim() !== '' && line.size < 28);
-    // Combat numbers ride the world, which the closer camera enlarges.
+    // Numbers in the world are sized before the zoom; the next test has them.
     expect(small.filter(line => !/^[-+]?\d+$/.test(line.text))).toEqual([]);
     for (const r of t.g.hits.all()) expect(r.w >= 110 && r.h >= 110).toBe(true);
+  });
+
+  /** A message, a damage number and a price tag, all drawn inside the world. */
+  function worldWords(height: number) {
+    const t = rig(height);
+    toFloor(t);
+    t.frame(200);
+    const { floatingText, merchantShop, player } = t.g;
+    floatingText.push(player.x, player.y, 'THE LOCK HOLDS', '#fff');
+    floatingText.push(player.x, player.y, '7', '#fff', 0.85);
+    merchantShop.items = [{ product: 'potion', price: 150, x: player.x, y: player.y, sold: false }];
+    const lines = t.words().filter(line => ['THE LOCK HOLDS', '7', '150g'].includes(line.text));
+    return { sizes: lines.map(line => line.size).sort((a, b) => a - b), zoom: t.g.view().zoom };
+  }
+
+  it.each(TALL)('sets words inside the world 11 CSS px on a 320 phone at %i', height => {
+    const { sizes, zoom } = worldWords(height);
+    expect(sizes).toHaveLength(3);
+    for (const size of sizes) expect(size * zoom).toBeGreaterThanOrEqual(28);
+  });
+
+  it('leaves the wide view’s world type as it was', () => {
+    expect(worldWords(600).sizes).toEqual([15, 18, 18]);
   });
 });

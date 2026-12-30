@@ -118,9 +118,11 @@ export class MerchantShop {
   }
 
   /** World-space stall (the merchant + their pedestals). Empty off shop floors. */
-  render(ctx: CanvasRenderingContext2D, tiles: TileRenderer, gameTime: number): void {
+  render(ctx: CanvasRenderingContext2D, tiles: TileRenderer, gameTime: number, minType = 0): void {
     if (this.merchantPos) tiles.drawMerchant(ctx, this.merchantPos.x, this.merchantPos.y, gameTime);
-    for (const item of this.items) tiles.drawShopItem(ctx, item, item.sold, gameTime);
+    for (const item of this.items) {
+      tiles.drawShopItem(ctx, item, item.sold, gameTime, minType);
+    }
   }
 
   /** Screen-space buy prompt when a pedestal is in reach; true if it drew. */

@@ -33,7 +33,12 @@ export interface View {
   h: number;
   /** How much of that rectangle is clear of the slots. */
   clear: number;
+  /** The smallest type to draw inside the world, in world px (0: as authored). */
+  minType: number;
 }
+
+/** 11 css px on a 320px-wide phone, in canvas units. */
+const LEGIBLE = 28;
 
 /**
  * The view for a canvas of this height, for a hero whose torch reaches
@@ -42,7 +47,8 @@ export interface View {
  */
 export function viewFor(height: number, torch: number): View {
   if (height <= VIEW.HEIGHT) {
-    return { tall: false, height, zoom: WORLD_ZOOM, top: 0, h: VIEW.HEIGHT, clear: VIEW.HEIGHT };
+    const wide = { zoom: WORLD_ZOOM, top: 0, h: VIEW.HEIGHT, clear: VIEW.HEIGHT, minType: 0 };
+    return { tall: false, height, ...wide };
   }
   const room = height - BAND;
   const zoom =
@@ -50,7 +56,8 @@ export function viewFor(height: number, torch: number): View {
       z => VIEW.WIDTH / 2 / z >= torch * GLOW && (room - SLOTS) / 2 / z >= torch * 0.96,
     ) ?? WORLD_ZOOM;
   const h = Math.min(room, Math.round(MAX_WORLD_HEIGHT * zoom));
-  return { tall: true, height, zoom, top: height - h, h, clear: h - SLOTS };
+  const minType = Math.ceil(LEGIBLE / zoom);
+  return { tall: true, height, zoom, top: height - h, h, clear: h - SLOTS, minType };
 }
 
 export interface Camera {
