@@ -33,4 +33,24 @@ describe('SupabaseArcadeService.recordTrustedGameSession', () => {
     expect(body.timePlayedMs).toBe(MAX_TRUSTED_TIME_PLAYED_MS);
     expect(body.clientMutationId).toBe('overnight-session');
   });
+
+  test('a refused sign-in makes the client check it, so an ended session is noticed', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: 'Authentication failed.' }),
+    }) as unknown as typeof fetch;
+    // supabase-js forgets a session the server no longer has when it asks.
+    const getUser = jest.fn().mockResolvedValue({ data: { user: null }, error: {} });
+
+    const service = new SupabaseArcadeService({ auth: { getUser } } as never);
+    await expect(
+      service.recordTrustedGameSession(
+        { gameId: 'snake', score: 1, pickups: 0, timePlayedMs: 1000, clientMutationId: 'ended' },
+        { accessToken: 'token-123' }
+      )
+    ).rejects.toMatchObject({ status: 401 });
+
+    expect(getUser).toHaveBeenCalledTimes(1);
+  });
 });
