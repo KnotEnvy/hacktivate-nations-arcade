@@ -99,7 +99,7 @@ describe('useSupabaseAuth', () => {
     expect(result.current.profile).toBeNull();
   });
 
-  it('keeps the local session when Supabase sign out fails', async () => {
+  it('keeps the session when this device cannot even forget it', async () => {
     const session = createSession();
     const profileRow = {
       id: session.user.id,
@@ -137,5 +137,46 @@ describe('useSupabaseAuth', () => {
     expect(result.current.session?.user.id).toBe(session.user.id);
     expect(result.current.profile?.username).toBe('ServerPlayer');
     expect(result.current.error).toBe('Network request failed');
+  });
+
+  it('forgets the sign-in on this device when the server cannot be told', async () => {
+    const session = createSession();
+    localStorage.setItem('sb-project-auth-token', JSON.stringify(session));
+    localStorage.setItem('hacktivate-sync-op-v2:user-1:kept', '{}');
+    const profileQuery = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({ data: null, error: null }),
+      upsert: jest.fn().mockReturnThis(),
+    };
+    const supabase = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({ data: { session }, error: null }),
+        onAuthStateChange: jest.fn(() => ({
+          data: { subscription: { unsubscribe: jest.fn() } },
+        })),
+        // As supabase-js does: offline it gives up, unless nothing is stored.
+        signOut: jest.fn(async () => ({
+          error: localStorage.getItem('sb-project-auth-token')
+            ? { message: 'Failed to fetch' }
+            : null,
+        })),
+      },
+      from: jest.fn(() => profileQuery),
+    };
+
+    mockedGetSupabaseBrowserClient.mockReturnValue(supabase as never);
+    const { result } = renderHook(() => useSupabaseAuth());
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      await result.current.signOut();
+    });
+
+    expect(result.current.session).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(localStorage.getItem('sb-project-auth-token')).toBeNull();
+    // What was earned and not yet sent stays for the next sign-in.
+    expect(localStorage.getItem('hacktivate-sync-op-v2:user-1:kept')).toBe('{}');
   });
 });
