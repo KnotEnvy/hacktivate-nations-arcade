@@ -2,8 +2,17 @@
 import { LANES } from '../chart/types';
 import type { Palette, SongDef } from '../content/types';
 import { Crowd } from './crowd';
-import type { LaneLayout } from './highway';
-import { headline, PAPER_WHITE, polygon, RED, stack, W, type } from './print';
+import { TALL_TOP, type LaneLayout } from './highway';
+import {
+  H,
+  headline,
+  PAPER_WHITE,
+  polygon,
+  RED,
+  stack,
+  W,
+  type,
+} from './print';
 
 export interface HudView {
   layout: LaneLayout;
@@ -34,8 +43,83 @@ const SECTION_ROWS = 8;
 export class Hud {
   private readonly crowd = new Crowd();
 
+  /** The upright page's room, standing behind its thumb pads. */
+  crowdBehind(ctx: CanvasRenderingContext2D, view: HudView): void {
+    ctx.save();
+    ctx.translate(0, view.layout.height - H);
+    this.crowd.render(
+      ctx,
+      0,
+      W,
+      view.palette,
+      view.crowd,
+      view.beat,
+      view.still
+    );
+    ctx.restore();
+  }
+
+  /** The upright page's readouts, all above the lanes. */
+  private tall(ctx: CanvasRenderingContext2D, view: HudView): void {
+    const { palette, song } = view;
+    const ink = palette.over;
+    ctx.fillStyle = palette.paper;
+    ctx.fillRect(0, 0, W, TALL_TOP);
+    ctx.fillStyle = ink;
+    ctx.fillRect(0, TALL_TOP - 4, W, 4);
+    ctx.fillStyle = PAPER_WHITE;
+    ctx.fillRect(0, 0, W, 12);
+    ctx.fillStyle = ink;
+    ctx.fillRect(0, 0, W * view.progress, 12);
+
+    headline(ctx, song.title.toUpperCase(), 16, 68, {
+      size: 48,
+      color: ink,
+      ghost: palette.inkA,
+      max: 590,
+    });
+    const now = view.sections.find(s => s.state === 'now');
+    const line = [view.tag, now?.label.toUpperCase(), view.noFail && 'NO-FAIL']
+      .filter(Boolean)
+      .join('  /  ');
+    type(ctx, line, 16, 112, { size: 28, weight: 800, color: ink, max: 590 });
+
+    const stat = (label: string, value: string, x: number, max: number) => {
+      type(ctx, label, x, 154, { size: 28, weight: 800, color: ink, max });
+      headline(ctx, value, x, 192, { size: 40, color: ink, max });
+    };
+    stat(
+      view.scoreLabel,
+      Math.round(view.score).toLocaleString('en-US'),
+      16,
+      190
+    );
+    stat('ACCURACY', `${view.accuracy.toFixed(1)}%`, 226, 170);
+    stat(view.combo >= 50 ? 'ON FIRE' : 'COMBO', String(view.combo), 420, 140);
+
+    const x = 584;
+    const low = view.crowd < 28 && !view.noFail;
+    const blink = low && !view.still && Math.floor(view.clock * 4) % 2 === 0;
+    type(ctx, low ? 'LEAVING!' : 'CROWD', x, 154, {
+      size: 28,
+      weight: 900,
+      color: low && !blink ? RED : ink,
+      max: 200,
+    });
+    for (let i = 0; i < 10; i++) {
+      const lit = view.crowd > i * 10 + 0.5;
+      const height = 12 + i * 2.2;
+      ctx.fillStyle = lit ? (low ? RED : ink) : PAPER_WHITE;
+      ctx.fillRect(x + i * 20, 192 - height, 16, height);
+    }
+  }
+
   render(ctx: CanvasRenderingContext2D, view: HudView): void {
     const { layout, palette } = view;
+    if (layout.height > H) {
+      this.tall(ctx, view);
+      return;
+    }
     const leftEnd = layout.x - 14;
     const rightStart = layout.x + layout.w * LANES + 14;
     this.crowd.render(

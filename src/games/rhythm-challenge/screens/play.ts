@@ -29,7 +29,12 @@ import type { Palette, SongDef } from '../content/types';
 import type { SfxRecipe } from '@/services/sfxSynth';
 import type { RawEvent } from '../input/router';
 import { stocked } from '../render/cover';
-import { Highway, laneLayout, scrollSpeed } from '../render/highway';
+import {
+  Highway,
+  laneLayout,
+  scrollSpeed,
+  travelStretch,
+} from '../render/highway';
 import { Hud } from '../render/hud';
 import { H, LayerCache, sheet, stamp, tooth, W } from '../render/print';
 import { songUnlocked } from '../state/progress';
@@ -44,6 +49,7 @@ import {
   drawQuit,
   failControls,
   hintText,
+  TALL_QUIT,
   type Hint,
 } from './overlays';
 import { Menu } from './ui';
@@ -84,6 +90,10 @@ export class PlayScreen implements Screen {
     () => new Set<string>()
   );
   private readonly pointers = new Map<number, number>();
+  /** Fingers that were down when the phone turned: they no longer slide. */
+  private readonly unmoved = new Set<number>();
+  /** The page height the touches and the fail menu were laid out for. */
+  private shape: number | null;
 
   private run!: Performance;
   private remix?: Remix;
@@ -125,6 +135,7 @@ export class PlayScreen implements Screen {
   ) {
     this.teach =
       spec.kind === 'song' && Object.keys(app.progress.records).length < 2;
+    this.shape = app.tall;
     this.build();
     this.begin();
   }
@@ -281,6 +292,19 @@ export class PlayScreen implements Screen {
   private letGo(): void {
     this.holders.forEach(h => h.clear());
     this.pointers.clear();
+    this.unmoved.clear();
+  }
+
+  private layout() {
+    return laneLayout(this.app.touch, this.app.tall ?? H);
+  }
+
+  /** The phone has turned: held notes stay held, the fail menu is laid anew. */
+  private reshape(): void {
+    if (this.app.tall === this.shape) return;
+    this.shape = this.app.tall;
+    for (const id of this.pointers.keys()) this.unmoved.add(id);
+    if (this.run.failed) this.failMenu();
   }
 
   pause(): void {
@@ -334,7 +358,7 @@ export class PlayScreen implements Screen {
   }
 
   private laneAtPoint(x: number, y: number, touch: boolean): number | null {
-    const layout = laneLayout(this.app.touch);
+    const layout = this.layout();
     const lane = Math.floor((x - layout.x) / layout.w);
     // Thumbs drift: on touch the outer lanes run to the screen edges.
     if (touch) return Math.max(0, Math.min(LANES - 1, lane));
@@ -363,7 +387,10 @@ export class PlayScreen implements Screen {
 
   private pointer(event: Extract<RawEvent, { type: 'pointer' }>): void {
     const source = `p${event.id}`;
-    const quit = event.x > W - 84 && event.y < 40;
+    const quit =
+      this.app.tall !== null
+        ? event.x > TALL_QUIT.x - 6 && event.y < TALL_QUIT.y + TALL_QUIT.h + 6
+        : event.x > W - 84 && event.y < 40;
     const lane = quit ? null : this.laneAtPoint(event.x, event.y, event.touch);
     const held = this.pointers.get(event.id);
     if (event.phase === 'down') {
@@ -375,6 +402,7 @@ export class PlayScreen implements Screen {
       this.pointers.set(event.id, lane);
       this.strike(lane, source, event.stamp);
     } else if (event.phase === 'move') {
+      if (this.unmoved.has(event.id)) return;
       if (held === undefined || lane === null || lane === held) return;
       // A finger dragged across lanes strikes the new one: that is a slide.
       this.pointers.set(event.id, lane);
@@ -382,6 +410,7 @@ export class PlayScreen implements Screen {
       this.lift(held, source, event.stamp);
     } else if (held !== undefined) {
       this.pointers.delete(event.id);
+      this.unmoved.delete(event.id);
       this.lift(held, source, event.stamp);
     }
   }
@@ -488,6 +517,7 @@ export class PlayScreen implements Screen {
         play: next => leaveFor(() => app.go({ name: 'play', spec: next }))(),
         quit: leaveFor(() => this.quitTo()),
         end: leaveFor(() => app.endRun()),
+        height: app.tall ?? H,
       }),
       'retry'
     );
@@ -502,6 +532,7 @@ export class PlayScreen implements Screen {
   }
 
   update(dt: number): void {
+    this.reshape();
     this.clockTime += dt;
     const { app } = this;
     this.highway.update(dt);
@@ -602,7 +633,7 @@ export class PlayScreen implements Screen {
 
   private feedback(verdicts: Verdict[]): void {
     const { app } = this;
-    const layout = laneLayout(app.touch);
+    const layout = this.layout();
     const palette = this.song.palette;
     let missed = false;
     for (const v of verdicts) {
@@ -652,12 +683,14 @@ export class PlayScreen implements Screen {
     song: SongDef,
     palette: Palette
   ): void {
-    const layer = this.backdrops.get(`${song.id}:${palette.paper}`, W, H, c => {
-      sheet(c, palette.paper);
+    const height = this.app.tall ?? H;
+    const key = `${song.id}:${palette.paper}:${height}`;
+    const layer = this.backdrops.get(key, W, height, c => {
+      sheet(c, palette.paper, height);
       // The sleeve art, huge and faint, in a round window each side.
       for (const [cx, cy] of [
-        [10, 340],
-        [792, 150],
+        [10, height > H ? height * 0.62 : 340],
+        [792, height > H ? height * 0.28 : 150],
       ]) {
         c.save();
         c.beginPath();
@@ -669,41 +702,22 @@ export class PlayScreen implements Screen {
       }
     });
     if (layer) stamp(ctx, layer);
-    else sheet(ctx, palette.paper);
+    else sheet(ctx, palette.paper, height);
   }
 
   render(ctx: CanvasRenderingContext2D): void {
+    this.reshape();
     const { app } = this;
     const song = this.song;
     const palette = stocked(song.palette, app.progress.stock);
-    const layout = laneLayout(app.touch);
+    const layout = this.layout();
+    const tall = app.tall !== null;
     const settings = getPlayerSettings();
     const latency = app.rig.latency();
     const time = this.songTime - latency + app.settings.visualOffset;
 
     this.backdrop(ctx, song, palette);
-    ctx.save();
-    this.shake.apply(ctx);
-    this.highway.render(ctx, {
-      layout,
-      palette,
-      time,
-      speed: scrollSpeed(app.settings.speed),
-      beats: this.timeline.beats,
-      states: this.run.judge.states,
-      cursor: this.run.judge.cursor,
-      down: this.holders.map(h => h.size > 0),
-      keys: app.settings.keys,
-      noteStyle: app.progress.notes,
-      fade: this.mods.fade,
-      banner: this.banner && {
-        text: this.banner.text,
-        alpha: 0.34 * Math.min(1, (1.3 - this.banner.age) * 3),
-      },
-    });
-    ctx.restore();
-
-    this.hud.render(ctx, {
+    const hud = {
       layout,
       palette,
       song,
@@ -722,8 +736,32 @@ export class PlayScreen implements Screen {
       still: settings.reducedMotion,
       noFail: this.mods.noFail,
       clock: this.clockTime,
+    };
+    if (tall) this.hud.crowdBehind(ctx, hud);
+    ctx.save();
+    this.shake.apply(ctx);
+    this.highway.render(ctx, {
+      layout,
+      palette,
+      time,
+      speed: scrollSpeed(app.settings.speed) * travelStretch(layout),
+      beats: this.timeline.beats,
+      states: this.run.judge.states,
+      cursor: this.run.judge.cursor,
+      down: this.holders.map(h => h.size > 0),
+      keys: app.settings.keys,
+      noteStyle: app.progress.notes,
+      fade: this.mods.fade,
+      banner: this.banner && {
+        text: this.banner.text,
+        alpha: 0.34 * Math.min(1, (1.3 - this.banner.age) * 3),
+      },
     });
-    drawQuit(ctx, palette, this.spec.kind === 'practice' ? 'DONE' : 'LEAVE');
+    ctx.restore();
+
+    this.hud.render(ctx, hud);
+    const quit = this.spec.kind === 'practice' ? 'DONE' : 'LEAVE';
+    drawQuit(ctx, palette, quit, tall);
     const until = this.first - time;
     drawNotices(ctx, palette, {
       cx: layout.x + layout.w * 2,
@@ -741,8 +779,9 @@ export class PlayScreen implements Screen {
         this.hint &&
         hintText(this.hint.kind, this.app.touch, app.settings.keys),
       lastLoop: this.spec.kind === 'practice' ? this.lastLoop : null,
+      tall: tall ? { height: layout.height, top: layout.top } : undefined,
     });
-    tooth(ctx);
+    tooth(ctx, app.tall ?? H);
     if (this.run.failed && this.spec.kind === 'song') {
       const span = this.timeline.end - this.first;
       const through = (100 * (this.songTime - this.first)) / span;
@@ -750,7 +789,8 @@ export class PlayScreen implements Screen {
         ctx,
         palette,
         Math.max(0, Math.round(through)),
-        this.run.tally
+        this.run.tally,
+        app.tall ?? H
       );
       this.menu.render(ctx);
     }

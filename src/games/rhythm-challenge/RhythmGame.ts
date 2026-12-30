@@ -129,6 +129,8 @@ export class RhythmGame extends BaseGame {
       settings: () => this.settings,
       progress: () => this.progress,
       touch: () => this.touched,
+      // The shell makes the canvas taller on a phone held upright.
+      tall: () => (this.canvas.height > 600 ? this.canvas.height : null),
     };
     return {
       rig: this.rig,
@@ -143,6 +145,9 @@ export class RhythmGame extends BaseGame {
       },
       get touch() {
         return current.touch();
+      },
+      get tall() {
+        return current.tall();
       },
       saveSettings: () => {
         storeSettings(this.settings);
@@ -297,6 +302,11 @@ export class RhythmGame extends BaseGame {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.screen.render(ctx);
+  }
+
+  /** Still drawn once the run is over, so turning the phone leaves no blank. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
     this.screen.render(ctx);
   }
 

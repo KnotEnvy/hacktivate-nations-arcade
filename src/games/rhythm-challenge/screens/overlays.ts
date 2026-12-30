@@ -60,6 +60,43 @@ export interface StageNotices {
   resumingIn: number | null;
   hint: string | null;
   lastLoop: number | null;
+  /** The upright page: its height, and where the lanes begin. */
+  tall?: { height: number; top: number };
+}
+
+/** The same notices, larger, over the upright page's lanes. */
+function tallNotices(
+  ctx: CanvasRenderingContext2D,
+  palette: Palette,
+  n: StageNotices,
+  top: number
+): void {
+  const big = (text: string, y: number, size: number) =>
+    headline(ctx, text, n.cx, y, {
+      size,
+      color: palette.over,
+      ghost: palette.inkA,
+      off: 6,
+      align: 'center',
+    });
+  if (n.count !== null) {
+    slip(ctx, palette, 'GET READY', n.cx, top + 190, 60, 470);
+    big(String(n.count), top + 460, 220);
+  } else if (n.resumingIn !== null) {
+    slip(ctx, palette, 'PICK IT BACK UP', n.cx, top + 190, 52, 560);
+    if (n.resumingIn <= 2) big(String(n.resumingIn), top + 370, 150);
+  } else if (n.hint) {
+    slip(ctx, palette, n.hint, n.cx, top + 74, 38, 760);
+  }
+  if (n.lastLoop !== null) {
+    type(ctx, `LAST LOOP ${n.lastLoop.toFixed(0)}%`, n.cx, top + 34, {
+      size: 32,
+      weight: 900,
+      color: palette.over,
+      ghost: PAPER_WHITE,
+      align: 'center',
+    });
+  }
 }
 
 export function drawNotices(
@@ -70,8 +107,12 @@ export function drawNotices(
   if (n.kick > 0.6 && !n.still) {
     ctx.fillStyle = palette.inkA;
     ctx.globalAlpha = flashAlpha((n.kick - 0.6) * 0.5);
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, W, n.tall?.height ?? H);
     ctx.globalAlpha = 1;
+  }
+  if (n.tall) {
+    tallNotices(ctx, palette, n, n.tall.top);
+    return;
   }
   if (n.count !== null) {
     slip(ctx, palette, 'GET READY', n.cx, 150, 34, 250);
@@ -109,20 +150,25 @@ export function drawNotices(
   }
 }
 
+/** The way out on the upright page: finger sized, at the top. */
+export const TALL_QUIT = { x: 630, y: 18, w: 154, h: 112 };
+
 export function drawQuit(
   ctx: CanvasRenderingContext2D,
   palette: Palette,
-  label: string
+  label: string,
+  tall = false
 ): void {
+  const r = tall ? TALL_QUIT : { x: W - 72, y: 8, w: 62, h: 23 };
   ctx.fillStyle = PAPER_WHITE;
-  ctx.fillRect(W - 72, 8, 62, 23);
+  ctx.fillRect(r.x, r.y, r.w, r.h);
   ctx.strokeStyle = palette.over;
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = tall ? 4 : 1.6;
   ctx.beginPath();
-  ctx.rect(W - 72, 8, 62, 23);
+  ctx.rect(r.x, r.y, r.w, r.h);
   ctx.stroke();
-  type(ctx, label, W - 41, 24, {
-    size: 13,
+  type(ctx, label, r.x + r.w / 2, tall ? r.y + r.h / 2 + 12 : 24, {
+    size: tall ? 34 : 13,
     weight: 900,
     color: palette.over,
     align: 'center',
@@ -148,16 +194,55 @@ export function advice(t: {
   return 'Watch the line, and lean on the drums.';
 }
 
+/** The upright page's poster, and where its top sits. */
+const TALL_POSTER = 800;
+const posterTop = (height: number) => Math.round((height - TALL_POSTER) / 2);
+
 export function drawFailPoster(
   ctx: CanvasRenderingContext2D,
   palette: Palette,
   through: number,
-  tally: Tally
+  tally: Tally,
+  height = H
 ): void {
   ctx.fillStyle = palette.over;
   ctx.globalAlpha = 0.72;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, W, height);
   ctx.globalAlpha = 1;
+  if (height > H) {
+    const top = posterTop(height);
+    ctx.fillStyle = palette.inkA;
+    ctx.fillRect(48, top + 12, 720, TALL_POSTER);
+    ctx.fillStyle = palette.paper;
+    ctx.fillRect(40, top, 720, TALL_POSTER);
+    cross(ctx, 400, top + 66, 30, RED, 14);
+    for (const [word, y, ghost] of [
+      ['THE ROOM', 178, palette.inkA],
+      ['EMPTIED', 262, palette.inkB],
+    ] as const) {
+      headline(ctx, word, 400, top + y, {
+        size: 92,
+        color: palette.over,
+        ghost,
+        align: 'center',
+      });
+    }
+    type(
+      ctx,
+      `You got ${through}% through. ${tally.miss} missed, best run ${tally.maxCombo}.`,
+      400,
+      top + 320,
+      { size: 30, color: palette.over, align: 'center', max: 660 }
+    );
+    type(ctx, advice(tally), 400, top + 364, {
+      size: 30,
+      weight: 800,
+      color: palette.over,
+      align: 'center',
+      max: 660,
+    });
+    return;
+  }
   ctx.fillStyle = palette.inkA;
   ctx.fillRect(210, 74, 400, 478);
   ctx.fillStyle = palette.paper;
@@ -205,21 +290,42 @@ export function failControls(o: {
   play: (spec: PlaySpec) => void;
   quit: () => void;
   end: () => void;
+  /** The page's height, taller on an upright phone. */
+  height?: number;
 }): Control[] {
   const { ink, spec } = o;
   const easier = EASIER[spec.difficulty];
-  const half = easier ? 153 : 320;
+  const tall = (o.height ?? H) > H;
+  const top = tall ? posterTop(o.height!) : 0;
+  const at = tall
+    ? {
+        retry: { x: 100, y: top + 402, w: 600, h: 130 },
+        row: top + 550,
+        left: 100,
+        wide: 600,
+        half: easier ? 292 : 600,
+        second: 408,
+        h: 112,
+        end: { x: 100, y: top + 674, w: 600, h: 112 },
+      }
+    : {
+        retry: { x: 240, y: 362, w: 320, h: 58 },
+        row: 434,
+        left: 240,
+        wide: 320,
+        half: easier ? 153 : 320,
+        second: 407,
+        h: 46,
+        end: { x: 240, y: 494, w: 320, h: 38 },
+      };
   const controls = [
     button({
       id: 'retry',
-      x: 240,
-      y: 362,
-      w: 320,
-      h: 58,
+      ...at.retry,
       label: 'TRY AGAIN',
       ink,
       primary: true,
-      size: 30,
+      size: tall ? 48 : 30,
       onPress: () => o.play(spec),
     }),
   ];
@@ -227,13 +333,13 @@ export function failControls(o: {
     controls.push(
       button({
         id: 'easier',
-        x: 240,
-        y: 434,
-        w: half,
-        h: 46,
+        x: at.left,
+        y: at.row,
+        w: at.half,
+        h: at.h,
         label: `PLAY ${easier.toUpperCase()}`,
         ink,
-        size: 18,
+        size: tall ? 34 : 18,
         onPress: () => o.play({ ...spec, difficulty: easier }),
       })
     );
@@ -241,24 +347,21 @@ export function failControls(o: {
   controls.push(
     button({
       id: 'quit',
-      x: easier ? 407 : 240,
-      y: 434,
-      w: half,
-      h: 46,
+      x: easier ? at.second : at.left,
+      y: at.row,
+      w: at.half,
+      h: at.h,
       label: spec.gig ? 'THE TOUR' : 'SONG LIST',
       ink,
-      size: 18,
+      size: tall ? 34 : 18,
       onPress: o.quit,
     }),
     button({
       id: 'end',
-      x: 240,
-      y: 494,
-      w: 320,
-      h: 38,
+      ...at.end,
       label: 'CALL IT A NIGHT',
       ink,
-      size: 15,
+      size: tall ? 30 : 15,
       onPress: o.end,
     })
   );

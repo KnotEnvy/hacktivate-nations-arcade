@@ -4,7 +4,6 @@
  * and scripted players work the same way.
  */
 import type { Services } from '@/lib/types';
-import { H, W } from '../render/print';
 
 export type PointerPhase = 'down' | 'move' | 'up';
 
@@ -103,9 +102,11 @@ export class InputRouter {
 
   private toCanvas(clientX: number, clientY: number) {
     const rect = this.canvas.getBoundingClientRect();
+    // The canvas's own units: 800x600, or taller on an upright phone.
+    const { width, height } = this.canvas;
     return {
-      x: (clientX - rect.left) * (rect.width > 0 ? W / rect.width : 1),
-      y: (clientY - rect.top) * (rect.height > 0 ? H / rect.height : 1),
+      x: (clientX - rect.left) * (rect.width > 0 ? width / rect.width : 1),
+      y: (clientY - rect.top) * (rect.height > 0 ? height / rect.height : 1),
     };
   }
 

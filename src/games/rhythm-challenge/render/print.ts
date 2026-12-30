@@ -20,14 +20,18 @@ export interface Layer {
   h: number;
 }
 
-export function makeLayer(w: number, h: number): Layer | null {
+export function makeLayer(
+  w: number,
+  h: number,
+  scale = CACHE_SCALE
+): Layer | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * CACHE_SCALE);
-  canvas.height = Math.ceil(h * CACHE_SCALE);
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  ctx.scale(CACHE_SCALE, CACHE_SCALE);
+  ctx.scale(scale, scale);
   return { canvas, ctx, w, h };
 }
 
@@ -50,11 +54,12 @@ export class LayerCache {
     key: string,
     w: number,
     h: number,
-    paint: (ctx: CanvasRenderingContext2D) => void
+    paint: (ctx: CanvasRenderingContext2D) => void,
+    scale?: number
   ): Layer | null {
     const found = this.layers.get(key);
     if (found !== undefined) return found;
-    const layer = makeLayer(w, h);
+    const layer = makeLayer(w, h, scale);
     if (layer) paint(layer.ctx);
     this.layers.set(key, layer);
     if (this.layers.size > this.limit) {
@@ -71,22 +76,24 @@ export class LayerCache {
 
 // ------------------------------------------------------------- paper ----
 
-let grain: Layer | null | undefined;
+/** One sheet of tooth per page height: 4:3, or the upright page's. */
+const grains = new Map<number, Layer | null>();
 
-function paintGrain(ctx: CanvasRenderingContext2D): void {
+function paintGrain(ctx: CanvasRenderingContext2D, height: number): void {
   const rng = createRng(91);
-  for (let i = 0; i < 9000; i++) {
+  const more = height / H;
+  for (let i = 0; i < 9000 * more; i++) {
     const dark = rng() < 0.6;
     ctx.fillStyle = dark ? 'rgba(52,38,22,0.11)' : 'rgba(255,255,255,0.32)';
     const s = 0.5 + rng() * 1.1;
-    ctx.fillRect(rng() * W, rng() * H, s, s);
+    ctx.fillRect(rng() * W, rng() * height, s, s);
   }
   // Paper fibres.
   ctx.strokeStyle = 'rgba(70,52,30,0.09)';
   ctx.lineWidth = 0.6;
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 260 * more; i++) {
     const x = rng() * W;
-    const y = rng() * H;
+    const y = rng() * height;
     const a = rng() * Math.PI * 2;
     const len = 4 + rng() * 9;
     ctx.beginPath();
@@ -97,16 +104,24 @@ function paintGrain(ctx: CanvasRenderingContext2D): void {
 }
 
 /** A clean sheet in `color`. */
-export function sheet(ctx: CanvasRenderingContext2D, color: string): void {
+export function sheet(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  height = H
+): void {
   ctx.fillStyle = color;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, W, height);
 }
 
 /** Paper tooth, laid over everything printed. */
-export function tooth(ctx: CanvasRenderingContext2D): void {
+export function tooth(ctx: CanvasRenderingContext2D, height = H): void {
+  let grain = grains.get(height);
   if (grain === undefined) {
-    grain = makeLayer(W, H);
-    if (grain) paintGrain(grain.ctx);
+    grain = makeLayer(W, height);
+    if (grain) paintGrain(grain.ctx, height);
+    // A turned phone brings one new height at a time: keep only a couple.
+    if (grains.size > 2) grains.clear();
+    grains.set(height, grain);
   }
   stamp(ctx, grain);
 }
