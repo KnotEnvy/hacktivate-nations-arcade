@@ -622,7 +622,8 @@ export class MemoryMatchGame extends BaseGame {
     cmp.judged = true;
     const { a, b } = cmp;
     if (!cmp.match) {
-      const still = getPlayerSettings().reducedMotion;
+      // Reduce motion turns the shake down to nothing as well.
+      const still = getPlayerSettings().screenShake === 0;
       for (const c of [a, b]) {
         c.shake = still ? 0 : SHAKE_TIME;
         c.miss = MISMATCH_HOLD;

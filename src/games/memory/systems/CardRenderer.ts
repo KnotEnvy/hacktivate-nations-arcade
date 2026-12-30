@@ -106,8 +106,10 @@ export class CardRenderer {
       alpha = 1 - k;
     }
     if (alpha <= 0) return;
-    if (c.shake > 0) {
-      x += Math.sin((SHAKE_TIME - c.shake) * 75) * 4 * (c.shake / SHAKE_TIME);
+    const reach = 4 * getPlayerSettings().screenShake;
+    if (c.shake > 0 && reach > 0) {
+      x +=
+        Math.sin((SHAKE_TIME - c.shake) * 75) * reach * (c.shake / SHAKE_TIME);
     }
 
     const edge = Math.sin(c.shown * Math.PI);

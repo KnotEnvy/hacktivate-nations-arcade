@@ -180,8 +180,8 @@ export class BrickRenderer {
     let dx = 0;
     let dy = 0;
     let alpha = 1;
-    const calm = getPlayerSettings().reducedMotion;
-    if (b.shake > 0 && !calm) dx = Math.sin(b.shake * 90) * 2;
+    const { reducedMotion: calm, screenShake } = getPlayerSettings();
+    if (b.shake > 0) dx = Math.sin(b.shake * 90) * 2 * screenShake;
     if (b.enter < 1) {
       dy = calm ? 0 : -(1 - ease.outBack(b.enter)) * DROP;
       alpha = Math.min(1, b.enter * 3);

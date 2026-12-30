@@ -115,15 +115,15 @@ const KEY_LEGEND: Record<Difficulty, string> = {
   hard: '3',
 };
 
-/** How far a refused key is off its seat: not at all with Reduce motion. */
+/** How far a refused key is off its seat: not at all with shaking off. */
 const nudgeOffset = (nudge: number, reach: number): number =>
-  nudge > 0 && !getPlayerSettings().reducedMotion
-    ? Math.sin(nudge * 28) * reach * nudge
+  nudge > 0
+    ? Math.sin(nudge * 28) * reach * nudge * getPlayerSettings().screenShake
     : 0;
 
-/** With Reduce motion a locked key says no with a red edge instead. */
+/** With shaking off a locked key says no with a red edge instead. */
 const refused = (nudge: number): boolean =>
-  nudge > 0 && getPlayerSettings().reducedMotion;
+  nudge > 0 && getPlayerSettings().screenShake === 0;
 
 export class HudRenderer {
   /** The readout strip. Drawn inside the instrument's shake. */

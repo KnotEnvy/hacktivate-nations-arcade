@@ -436,6 +436,62 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     g.fx.confetti(400, 120, 120, 30);
     gc.step(3);
   },
+  memory(gc) {
+    const g = gc.game;
+    gc.step(30);
+    gc.press('ArrowRight'); // the timed game, for its low clock
+    gc.press('Space');
+    gc.step(240);
+    g.timeLeft = 8;
+    const [first] = g.cards;
+    const twin = g.cards.find(
+      (c: any) => c !== first && c.value === first.value
+    );
+    g.pick(first);
+    g.pick(twin);
+    gc.step(60);
+    // Then two that differ, caught while they shake.
+    const [a, b] = g.cards.filter(
+      (c: any, i: number, all: any[]) =>
+        !c.matched && all.findIndex(o => o.value === c.value) === i
+    );
+    g.pick(a);
+    g.pick(b);
+    gc.step(20);
+  },
+  snake(gc) {
+    const g = gc.game;
+    gc.step(10);
+    gc.press('ArrowUp');
+    gc.step(30);
+    g.boardFlash = 1;
+    g.invulnerableFor = 1;
+    g.screenShake.shake(6, 1);
+    gc.step(3);
+  },
+  minesweeper(gc) {
+    const g = gc.game;
+    gc.step(30);
+    g.primaryAt(4, 4);
+    gc.step(30);
+    const mines: Array<[number, number]> = [];
+    g.board.cells.forEach((row: any[], r: number) =>
+      row.forEach((cell, c) => cell.mine && mines.push([r, c]))
+    );
+    g.secondaryAt(...mines[0]);
+    g.primaryAt(...mines[1]);
+    gc.step(22); // shaking, with the first of the wave going off
+  },
+  breakout(gc) {
+    const g = gc.game;
+    gc.step(10);
+    gc.press('Space');
+    gc.step(60);
+    g.hurt = 1;
+    g.flash = 1;
+    g.quake(8, 1);
+    gc.step(3);
+  },
 };
 
 const mulberry32 = (seed: number) => () => {
