@@ -1,6 +1,7 @@
 // The read-through pages on an upright phone: title, quest won, interlude and
 // the fall. The same words and buttons as pageScreens, set for the height.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { CAUSE_HINTS, CAUSE_LABELS } from '../data/causes';
 import { OVERLAY, PALETTE } from '../data/constants';
 import { PROGRESSION } from '../data/progression';
@@ -31,7 +32,7 @@ export function tallTitle(ctx: CanvasRenderingContext2D, hits: UiHits, gameTime:
     size: 40,
     bold: true,
     align: 'center',
-    color: still || Math.sin(gameTime * 3.5) > -0.4 ? PALETTE.emberBright : '#8a6a2a',
+    color: still || blink(Math.sin(gameTime * 3.5)) > -0.4 ? PALETTE.emberBright : '#8a6a2a',
   });
   hits.add(0, 0, 800, h, { kind: 'key', code: 'Space' });
 }

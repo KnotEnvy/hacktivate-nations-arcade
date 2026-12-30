@@ -156,7 +156,9 @@ export class Fx {
       c.translate(p.x, p.y);
       c.rotate(p.rotation);
       if (p.kind === FLAKE) {
-        c.fillRect(-p.size / 2, (-p.size / 2) * Math.abs(Math.cos(p.rotation * 2)), p.size, p.size * Math.abs(Math.cos(p.rotation * 2)));
+        // Gold leaf turns over and glints; flashes off keeps it face up.
+        const face = getPlayerSettings().flashes ? Math.abs(Math.cos(p.rotation * 2)) : 1;
+        c.fillRect(-p.size / 2, (-p.size / 2) * face, p.size, p.size * face);
       } else {
         c.beginPath();
         c.moveTo(-p.size, p.size * 0.6);
@@ -188,7 +190,7 @@ export class Fx {
     for (const f of this.floaters) {
       if (f.t >= 1.1) continue;
       const k = f.t / 1.1;
-      const pop = f.t < 0.12 ? 1 + (0.12 - f.t) * 4 : 1;
+      const pop = f.t < 0.12 && !calm() ? 1 + (0.12 - f.t) * 4 : 1;
       c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
       const y = f.y - (calm() ? 6 : 26) * Math.min(1, f.t * 2);
       const size = Math.round(f.size * pop);

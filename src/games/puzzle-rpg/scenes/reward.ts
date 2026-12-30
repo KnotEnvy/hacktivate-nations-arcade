@@ -1,5 +1,6 @@
 // What a victory or a find gave you, on one paper slip.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { BRUSHES, CHARMS } from '../content/gear';
 import type { Reward } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
@@ -68,7 +69,8 @@ export class RewardScreen extends Screen {
     });
     save.party.forEach((id, i) => {
       const x = 400 + (i - (save.party.length - 1) / 2) * party.gap;
-      const hop = Math.max(0, Math.sin(this.age * 6 - i * 0.9)) * (this.age < 2 ? 9 : 0);
+      const calm = getPlayerSettings().reducedMotion;
+      const hop = Math.max(0, Math.sin(this.age * 6 - i * 0.9)) * (this.age < 2 && !calm ? 9 : 0);
       drawFigure(ctx, id, x, party.y - hop, party.scale, 'glad', { pose: this.age < 2.4 ? 'win' : 'idle' });
     });
     this.drawButtons(ctx);

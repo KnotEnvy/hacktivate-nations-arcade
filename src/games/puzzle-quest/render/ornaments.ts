@@ -3,6 +3,7 @@
 
 import { createRng } from '@/games/shared/fx/juice';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   BONE,
   GOLD,
@@ -393,12 +394,17 @@ export function plaque(
   c.fillStyle = 'rgba(10,5,2,0.45)';
   roundRectPath(c, x + 2, y + 3, w, h, 7);
   c.fill();
-  c.fillStyle = enabled ? (focused ? '#fbf3da' : base) : '#b7a983';
+  // High contrast: a card that cannot be used stays pale, so its red and brown
+  // words read, and says so with a broken edge instead.
+  const broken = !enabled && getPlayerSettings().highContrast;
+  c.fillStyle = enabled ? (focused ? '#fbf3da' : base) : broken ? '#d8cca6' : '#b7a983';
   roundRectPath(c, x, y, w, h, 7);
   c.fill();
   c.lineWidth = focused ? 3.5 : 2;
   c.strokeStyle = focused ? GOLD_LIGHT : enabled ? GOLD_DARK : '#6d5f44';
+  c.setLineDash?.(broken ? [9, 6] : []);
   c.stroke();
+  c.setLineDash?.([]);
   c.lineWidth = 1;
   c.strokeStyle = focused ? VERMILION : 'rgba(60,35,15,0.55)';
   roundRectPath(c, x + 3.5, y + 3.5, w - 7, h - 7, 5);

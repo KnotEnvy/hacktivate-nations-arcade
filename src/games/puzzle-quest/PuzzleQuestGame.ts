@@ -3,6 +3,7 @@
 // view/.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import { idleTime, screenFlash } from '@/games/shared/fx/comfort';
 import { HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
@@ -528,16 +529,18 @@ export class PuzzleQuestGame extends BaseGame {
       this.battle.draw(ctx, over);
     } else if (this.screen) {
       const screen = this.screen;
-      screen.draw(ctx, this.focus, this.clock);
+      // Menu pages move only for show: they hold still with Reduce motion.
+      screen.draw(ctx, this.focus, idleTime(this.clock));
       for (const widget of screen.widgets) {
         if (!over || !widget.button) widget.draw(ctx, widget.id === this.focus);
       }
-      if (!over) screen.overlay?.(ctx, this.focus, this.clock);
+      if (!over) screen.overlay?.(ctx, this.focus, idleTime(this.clock));
     }
     ctx.restore();
-    if (this.turnFade > 0 && !getPlayerSettings().reducedMotion) {
-      // A leaf of vellum sweeping off the new page.
-      ctx.fillStyle = `rgba(236,223,186,${this.turnFade * 0.85})`;
+    const leaf = screenFlash(this.turnFade * 0.85);
+    if (leaf > 0 && !getPlayerSettings().reducedMotion) {
+      // A leaf of vellum sweeping off the new page: a flash of the whole screen.
+      ctx.fillStyle = `rgba(236,223,186,${leaf})`;
       ctx.fillRect(0, 0, 800 * this.turnFade * this.turnFade, this.tall ?? 600);
     }
   }

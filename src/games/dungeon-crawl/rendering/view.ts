@@ -90,3 +90,12 @@ export function enterWorldRect(ctx: CanvasRenderingContext2D, view: View): void 
   ctx.clip();
   ctx.translate(0, view.top);
 }
+
+/** Puts the context in world space under a camera at (camX, camY). */
+export function enterWorld(ctx: CanvasRenderingContext2D, view: View, camX: number, camY: number): void {
+  const { zoom } = view;
+  if (view.tall) enterWorldRect(ctx, view);
+  ctx.scale(zoom, zoom);
+  // Whole screen pixels, so tiles never show seams.
+  ctx.translate(Math.round(-camX * zoom) / zoom, Math.round(-camY * zoom) / zoom);
+}

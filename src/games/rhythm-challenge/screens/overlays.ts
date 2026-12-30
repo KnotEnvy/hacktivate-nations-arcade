@@ -1,5 +1,5 @@
 /** Everything laid over the stage: count-ins, hints and the empty room. */
-import { flashAlpha } from '@/games/shared/fx/juice';
+import { screenFlash } from '@/games/shared/fx/comfort';
 import type { Difficulty } from '../chart/types';
 import type { Palette } from '../content/types';
 import { cross, H, headline, PAPER_WHITE, RED, type, W } from '../render/print';
@@ -106,7 +106,7 @@ export function drawNotices(
 ): void {
   if (n.kick > 0.6 && !n.still) {
     ctx.fillStyle = palette.inkA;
-    ctx.globalAlpha = flashAlpha((n.kick - 0.6) * 0.5);
+    ctx.globalAlpha = screenFlash((n.kick - 0.6) * 0.5);
     ctx.fillRect(0, 0, W, n.tall?.height ?? H);
     ctx.globalAlpha = 1;
   }

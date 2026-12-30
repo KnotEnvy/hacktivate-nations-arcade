@@ -684,9 +684,12 @@ export class PlayScreen implements Screen {
     palette: Palette
   ): void {
     const height = this.app.tall ?? H;
-    const key = `${song.id}:${palette.paper}:${height}`;
+    const { highContrast } = getPlayerSettings();
+    const key = `${song.id}:${palette.paper}:${height}:${highContrast}`;
     const layer = this.backdrops.get(key, W, height, c => {
       sheet(c, palette.paper, height);
+      // High contrast: nothing printed behind the lanes and readouts.
+      if (highContrast) return;
       // The sleeve art, huge and faint, in a round window each side.
       for (const [cx, cy] of [
         [10, height > H ? height * 0.62 : 340],

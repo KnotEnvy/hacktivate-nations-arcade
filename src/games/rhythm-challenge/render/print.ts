@@ -2,8 +2,10 @@
  * The print shop: paper, halftone, two inks that never quite line up, poster
  * type and the four lane shapes. Everything on screen is made from these.
  */
+import { luminance, parseColor } from '@/games/shared/fx/comfort';
 import { createRng } from '@/games/shared/fx/juice';
 import { sansFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 
 export const W = 800;
 export const H = 600;
@@ -12,6 +14,13 @@ const CACHE_SCALE = 2;
 /** Misses and failure: the one colour no song palette uses. */
 export const RED = '#c0141c';
 export const PAPER_WHITE = '#fbf8f0';
+/** The same red for words in High contrast: deep enough to need no rim. */
+const DEEP_RED = '#8c0a10';
+
+const isDarkInk = (color: string): boolean => {
+  const ink = parseColor(color);
+  return ink !== null && luminance(ink) < 0.1;
+};
 
 export interface Layer {
   canvas: HTMLCanvasElement;
@@ -199,11 +208,19 @@ export function type(
   if (max !== undefined && width * sx > max) sx = max / width;
   ctx.translate(x, y);
   ctx.scale(sx, 1);
-  if (ghost) {
+  const plain = getPlayerSettings().highContrast;
+  const ink = plain && color === RED ? DEEP_RED : color;
+  if (ghost && !plain) {
     ctx.fillStyle = ghost;
     ctx.fillText(text, off / sx, off * 0.6);
+  } else if (ghost && isDarkInk(ink)) {
+    // High contrast: a clean paper edge in place of the off-register ink.
+    ctx.strokeStyle = PAPER_WHITE;
+    ctx.lineWidth = Math.max(3, size * 0.14);
+    ctx.lineJoin = 'round';
+    ctx.strokeText(text, 0, 0);
   }
-  ctx.fillStyle = color;
+  ctx.fillStyle = ink;
   ctx.fillText(text, 0, 0);
   ctx.restore();
   return width * sx;

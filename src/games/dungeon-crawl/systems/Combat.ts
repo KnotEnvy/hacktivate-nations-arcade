@@ -5,6 +5,7 @@
 // CombatHost the game builds once; score/stat/state bookkeeping stays in the
 // orchestrator behind the host callbacks.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { SoundName } from '@/services/AudioManager';
 import { BOON_TUNING } from '../data/boons';
 import { AbilityId, CLASS_TUNING } from '../data/classes';
@@ -1541,7 +1542,7 @@ export class Combat {
       ctx.stroke();
       ctx.fillStyle = bomb.source === 'player' ? '#7a4a1a' : '#22242b';
       ctx.fillRect(Math.round(x) - 4, Math.round(y) - 4, 8, 8);
-      const spark = Math.floor(gameTime * 18) % 2 === 0;
+      const spark = blink(Math.floor(gameTime * 18) % 2 === 0 ? 1 : 0) === 1;
       ctx.fillStyle = spark ? '#ffd24a' : '#ff7a1a';
       ctx.fillRect(Math.round(x) + 2, Math.round(y) - 7, 3, 3);
     }
@@ -1552,8 +1553,8 @@ export class Combat {
         0,
         Math.min(1, 1 - explosion.fuse / Math.max(EXPLOSIONS.BOMB_FUSE, EXPLOSIONS.VOLATILE_FUSE)),
       );
-      const blink = Math.floor(gameTime * (8 + urgency * 16)) % 2 === 0;
-      ctx.strokeStyle = blink ? 'rgba(255, 80, 40, 0.9)' : 'rgba(255, 160, 60, 0.5)';
+      const lit = blink(Math.floor(gameTime * (8 + urgency * 16)) % 2 === 0 ? 1 : 0) === 1;
+      ctx.strokeStyle = lit ? 'rgba(255, 80, 40, 0.9)' : 'rgba(255, 160, 60, 0.5)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(explosion.x, explosion.y, explosion.radius, 0, Math.PI * 2);

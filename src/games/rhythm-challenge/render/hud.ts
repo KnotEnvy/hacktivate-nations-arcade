@@ -1,4 +1,5 @@
 /** The two margins of the poster: what is playing and how it is going. */
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { LANES } from '../chart/types';
 import type { Palette, SongDef } from '../content/types';
 import { Crowd } from './crowd';
@@ -39,6 +40,12 @@ export interface HudView {
 }
 
 const SECTION_ROWS = 8;
+
+/** The low-crowd warning blinks unless motion or flashes are turned down. */
+const blinking = (view: HudView): boolean =>
+  !view.still &&
+  getPlayerSettings().flashes &&
+  Math.floor(view.clock * 4) % 2 === 0;
 
 export class Hud {
   private readonly crowd = new Crowd();
@@ -99,7 +106,7 @@ export class Hud {
 
     const x = 584;
     const low = view.crowd < 28 && !view.noFail;
-    const blink = low && !view.still && Math.floor(view.clock * 4) % 2 === 0;
+    const blink = low && blinking(view);
     type(ctx, low ? 'LEAVING!' : 'CROWD', x, 154, {
       size: 28,
       weight: 900,
@@ -318,7 +325,7 @@ export class Hud {
     // Crowd meter.
     const y = 366;
     const low = view.crowd < 28 && !view.noFail;
-    const blink = low && !view.still && Math.floor(view.clock * 4) % 2 === 0;
+    const blink = low && blinking(view);
     this.label(ctx, 'CROWD', start, y, palette);
     const cells = 10;
     const cell = width / cells;

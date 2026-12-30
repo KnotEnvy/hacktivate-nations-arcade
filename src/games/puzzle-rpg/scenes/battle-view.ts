@@ -2,6 +2,7 @@
 
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { flashAlpha } from '@/games/shared/fx/juice';
+import { blink, mark, markBox } from '@/games/shared/fx/comfort';
 import { bossRule, inkLimit, intentDamage, intentOf, livingFoes, skillReady } from '../battle/engine';
 import { adjacent, COLS, ROWS } from '../battle/path';
 import type { BattleState, Foe, Tile } from '../battle/types';
@@ -309,6 +310,7 @@ export function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: 
   const left = big ? Math.max(4, Math.min(796 - w, x - w / 2)) : x - w / 2;
   const h = Math.round(38 * f);
   tag(ctx, left, y, w, h, soon ? 'lit' : 'dark');
+  if (soon) markBox(ctx, 'danger', left, y, w, h, 2);
   intentIcon(ctx, intent.kind, left + 20 * f, y + h / 2, 12 * f, soon ? INK.danger : INK.paper);
   if (harm) text(ctx, `${harm}`, left + 38 * f, y + 27 * f, { size: big ? 30 : 24, weight: 800, color: soon ? INK.paper : INK.paperDim });
   else text(ctx, word, left + 40 * f, y + 26 * f, { size: big ? 28 : 20, weight: 800, color: soon ? INK.paper : INK.paperDim });
@@ -372,11 +374,12 @@ function drawScenery(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly
 function drawFoe(ctx: Ctx, screen: BattleScreen, host: Host, foe: Foe, at: Spot, fade = 0): void {
   const { fx } = screen;
   const s = foeScale(foe);
-  const still = getPlayerSettings().reducedMotion;
+  const { reducedMotion: still, screenShake, flashes } = getPlayerSettings();
   const bob = still ? 0 : Math.sin(host.clock * 1.7 + foe.uid * 2.1) * 2;
   const lunge = fx.lunge.get(foe.uid) ?? 0;
   const struck = fx.struck.get(foe.uid) ?? 0;
-  const x = at.x - Math.sin((lunge / 0.32) * Math.PI) * 40 + (struck > 0 ? Math.sin(struck * 90) * 6 : 0);
+  const jitter = struck > 0 ? Math.sin(struck * 90) * 6 * screenShake : 0;
+  const x = at.x - Math.sin((lunge / 0.32) * Math.PI) * 40 + jitter;
   const y = at.y + bob - fade * 26;
   const art = foeArt(foe.id, s);
   // A blow squashes; a lunge stretches.
@@ -393,7 +396,17 @@ function drawFoe(ctx: Ctx, screen: BattleScreen, host: Host, foe: Foe, at: Spot,
     if (blink) brush(ctx, [[ex - r * s, ey], [ex + r * s, ey]], 2, eye, 1, 0);
     else circle(ctx, ex, ey, r * s * 0.8, eye);
   }
-  if (struck > 0) glow(ctx, x, y - foeTall(foe) * 0.5, 60 * s, '#fff1cf', struck * 4 * flashAlpha(0.8));
+  if (struck > 0 && flashes) glow(ctx, x, y - foeTall(foe) * 0.5, 60 * s, '#fff1cf', struck * 4 * flashAlpha(0.8));
+  else if (struck > 0) {
+    // Flashes off: a struck foe is ringed instead of lit.
+    const half = foeTall(foe) * 0.5;
+    ctx.strokeStyle = INK.lampHot;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x, y - half, half * 0.85, half * 1.1, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (!fade) markBox(ctx, 'danger', x - foeTall(foe) * 0.42, y - foeTall(foe), foeTall(foe) * 0.84, foeTall(foe), 3);
   ctx.restore();
 }
 
@@ -473,7 +486,8 @@ export function drawStage(ctx: Ctx, screen: BattleScreen, host: Host, shown: Sho
     const step = pose === 'attack' ? Math.sin(Math.min(1, (1 - flare) / 0.75) * Math.PI) * 18 : 0;
     const back = pose === 'hurt' ? Math.sin((fx.recoil[i] / 0.45) * Math.PI) * -10 : 0;
     const mood = pose === 'attack' ? 'fierce' : pose === 'win' ? 'glad' : pose === 'idle' && hp >= h.maxHp * 0.3 ? 'calm' : 'hurt';
-    if (flare > 0) glow(ctx, at.x, at.y - 60, 70, ELEMENT_INFO[h.element].color, flare * 0.8);
+    if (flare > 0 && getPlayerSettings().flashes) glow(ctx, at.x, at.y - 60, 70, ELEMENT_INFO[h.element].color, flare * 0.8);
+    if (hp > 0) mark(ctx, 'player', at.x, at.y - 2, 34, 10);
     drawFigure(ctx, h.id, at.x + step + back, at.y, 1, mood, { pose, breath: calm || pose !== 'idle' ? 0 : Math.sin(clock * 2.1 + i * 1.6) * 1.3 });
     if (hp > 0 && shown.heroes[i].shield > 0) {
       ctx.strokeStyle = alpha('#f0e6cc', 0.75);
@@ -551,7 +565,7 @@ function drawSlot(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown, i: n
   const aiming = screen.aiming === i;
   tag(ctx, at.x + 4, at.y + 86, 192, 34, aiming || hot ? 'lit' : ready ? 'light' : 'dark');
   if (ready && !aiming) {
-    ctx.strokeStyle = alpha(info.color, 0.55 + 0.45 * Math.sin(host.clock * 5));
+    ctx.strokeStyle = alpha(info.color, blink(0.55 + 0.45 * Math.sin(host.clock * 5)));
     ctx.lineWidth = 3;
     ctx.strokeRect(at.x + 3, at.y + 85, 194, 36);
   }
@@ -636,7 +650,7 @@ function drawRule(ctx: Ctx, shown: Shown, brushId: string, clock: number): void 
   const chip = bossRule(foe) === 'line' ? `Line of ${BRUSHES[brushId].lineAt} bites` : ENEMIES[foe.id].turning!.chip;
   // On the bare ground under the party, where it hides nobody's head.
   tag(ctx, 8, 232, 286, 36, 'lit');
-  ctx.strokeStyle = alpha(INK.lampHot, 0.6 + 0.4 * Math.sin(clock * 4));
+  ctx.strokeStyle = alpha(INK.lampHot, blink(0.6 + 0.4 * Math.sin(clock * 4)));
   ctx.lineWidth = 2.5;
   ctx.strokeRect(10, 234, 282, 32);
   text(ctx, chip, 151, 258, { size: 22, weight: 800, align: 'center', color: INK.lampHot });

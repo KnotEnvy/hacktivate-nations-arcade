@@ -1,6 +1,8 @@
 // The window the game is played in: where each pane of glass is right now,
 // which may lag a beat behind where the rules say it is.
 
+import { dimScenery, mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { CELLS, SIZE, colOf, rowOf, type Board, type CascadeStep, type Gem } from '../logic/board';
 import { gemSprite, specialSprite } from '../render/gems';
 import { LayerCache, stamp, type Layer } from '../render/cache';
@@ -222,8 +224,11 @@ export class BoardView {
     c.beginPath();
     c.rect(BOARD_X, BOARD_Y, BOARD_PX, BOARD_PX);
     c.clip();
+    // High contrast: the old glass goes dark so the pieces stand off it.
+    dimScenery(c, BOARD_X, BOARD_Y, BOARD_PX, BOARD_PX, 0.65);
+    const { reducedMotion, flashes } = getPlayerSettings();
     for (const tile of this.tiles) {
-      const squash = tile.land > 0 ? Math.sin((tile.land / 0.12) * Math.PI) * 0.14 : 0;
+      const squash = tile.land > 0 && !reducedMotion ? Math.sin((tile.land / 0.12) * Math.PI) * 0.14 : 0;
       const w = CELL * (1 + squash);
       const h = CELL * (1 - squash);
       const x = tile.x - w / 2;
@@ -231,23 +236,35 @@ export class BoardView {
       const { type, special } = tile.gem;
       c.drawImage(gemSprite(type).canvas, x, y, w, h);
       if (special !== 'none') {
-        const pulse = 1 + Math.sin(time * 5 + tile.x) * 0.04;
+        const pulse = reducedMotion ? 1 : 1 + Math.sin(time * 5 + tile.x) * 0.04;
         c.drawImage(specialSprite(special).canvas, tile.x - (w * pulse) / 2, tile.y - (h * pulse) / 2, w * pulse, h * pulse);
       }
       if (tile.flash > 0) {
-        c.globalAlpha = Math.min(1, tile.flash * 2.6);
-        c.fillStyle = 'rgba(255,240,190,0.55)';
         c.beginPath();
         c.arc(tile.x, tile.y, CELL * 0.46, 0, Math.PI * 2);
-        c.fill();
-        c.globalAlpha = 1;
+        if (flashes) {
+          c.globalAlpha = Math.min(1, tile.flash * 2.6);
+          c.fillStyle = 'rgba(255,240,190,0.55)';
+          c.fill();
+          c.globalAlpha = 1;
+        } else {
+          // Flashes off: new glass is ringed instead of lit.
+          c.strokeStyle = GOLD_LIGHT;
+          c.lineWidth = 3;
+          c.stroke();
+        }
       }
+      if (special !== 'none') mark(c, 'pickup', tile.x, tile.y, CELL * 0.45);
+      else if (type === 'blot') mark(c, 'danger', tile.x, tile.y, CELL * 0.42);
     }
     for (const d of this.dying) {
       const k = Math.min(1, d.t / CLEAR_TIME);
-      const size = CELL * (1 + 0.25 * Math.sin(k * Math.PI) - k * k);
+      const swell = reducedMotion ? 0 : 0.25 * Math.sin(k * Math.PI);
+      const size = CELL * (1 + swell - k * k);
       if (size <= 0) continue;
       c.drawImage(gemSprite(d.gem.type).canvas, d.x - size / 2, d.y - size / 2, size, size);
+      // The pane shrinking says it went; the light over it is the flash.
+      if (!flashes) continue;
       c.globalAlpha = (1 - k) * 0.85;
       c.fillStyle = GEM_COLORS[d.gem.type].lit;
       c.beginPath();

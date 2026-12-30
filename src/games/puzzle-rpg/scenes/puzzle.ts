@@ -1,6 +1,7 @@
 // A puzzle room. Ink flows on pale paper, lantern light crosses a dark floor,
 // stones slide over a raked court.
 
+import { blink, dimScenery } from '@/games/shared/fx/comfort';
 import { ParticlePool } from '@/games/shared/fx/juice';
 import { PUZZLE_BY_ID } from '../content/puzzles';
 import { puzzleById } from '../puzzles/generate';
@@ -540,7 +541,10 @@ export class PuzzleScreen extends Screen {
     const d = this.session.data;
     const height = this.host.tall ?? 600;
     ctx.drawImage(paper('puzzle', '#17141f', 83, height), 0, 0, 800, height);
-    if (d.family !== 'lanterns') return;
+    if (d.family !== 'lanterns') {
+      dimScenery(ctx, 0, 0, 800, height, 0.45);
+      return;
+    }
     const s = this.grid.size;
     const light = shine(d.board, this.session.state as LanternState);
     this.floor(ctx, '#262032', 'rgba(190,172,226,0.3)');
@@ -671,7 +675,7 @@ export class PuzzleScreen extends Screen {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    const pulse = 0.85 + Math.sin(this.host.clock * 5) * 0.15;
+    const pulse = blink(0.85 + Math.sin(this.host.clock * 5) * 0.15);
     for (const [width, a] of [[s * 0.3, 0.12], [s * 0.13, 0.28], [3, 0.95]] as const) {
       ctx.lineWidth = width;
       for (const b of light.beams) {

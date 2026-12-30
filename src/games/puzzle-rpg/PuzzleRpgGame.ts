@@ -2,6 +2,7 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { GameSave } from '@/games/shared/save/GameSave';
+import { idleTime } from '@/games/shared/fx/comfort';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Sounds } from './audio/sfx';
 import { levelFor } from './progress/campaign';
@@ -37,8 +38,13 @@ export class PuzzleRpgGame extends BaseGame implements Host {
   input = new Input();
   sounds = new Sounds(() => this.services);
   screen!: Screen;
-  clock = 0;
+  private seconds = 0;
   tall: number | null = null;
+
+  /** Times idle motion only, so it stands still with Reduce motion on. */
+  get clock(): number {
+    return idleTime(this.seconds);
+  }
 
   protected onInit(): void {
     this.endGameSound = null;
@@ -53,7 +59,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
     this.tall = this.canvas.height > 600 ? this.canvas.height : null;
     this.save = this.store.load();
     this.input.disarm();
-    this.clock = 0;
+    this.seconds = 0;
     this.go(new TitleScreen(this));
   }
 
@@ -76,7 +82,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
 
   protected onUpdate(dt: number): void {
     this.fitScreen();
-    this.clock += dt;
+    this.seconds += dt;
     this.input.update(this.services.input, dt);
     this.screen.update(dt);
   }

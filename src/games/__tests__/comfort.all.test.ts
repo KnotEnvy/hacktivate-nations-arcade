@@ -492,6 +492,65 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     g.quake(8, 1);
     gc.step(3);
   },
+  'puzzle-quest'(gc) {
+    const g = gc.game;
+    gc.step(40); // past the held-key guard on the first page
+    g.actions.newCampaign();
+    g.actions.begin();
+    gc.step(40);
+    g.actions.enter(g.data.run.map[0].id);
+    gc.step(60);
+    const gem = { ...g.battle.board.gemAt(9), special: 'row' };
+    g.battle.board.transform([{ index: 9, gem }]); // new glass lights up
+    g.shake.add(0.8);
+    gc.step(3);
+  },
+  'puzzle-rpg'(gc) {
+    const g = gc.game;
+    const run = (id?: string) => {
+      const all = g.screen.buttons();
+      (all.find((b: any) => b.id === id) ?? all[0]).run();
+      gc.step(20);
+    };
+    gc.step(10);
+    run('go'); // a new journey: the prologue
+    run('skip'); // the region's opening words
+    run('skip'); // the map
+    run(); // the first fight
+    const { fx, state } = g.screen;
+    fx.struck.set(state.foes[0].uid, 0.3);
+    fx.shake.add(0.8);
+    gc.step(3);
+  },
+  'rhythm-challenge'(gc) {
+    const g = gc.game;
+    gc.step(10);
+    const spec = { kind: 'song', songId: 'paper-lantern', difficulty: 'easy' };
+    g.go({ name: 'play', spec });
+    gc.step(60);
+    const play = g.screen;
+    play.run.tally.crowd = 10; // the low-crowd warning
+    play.kick = 1; // the pulse across the page
+    play.shake.add(0.8);
+    play.highway.hit(play.layout(), play.song.palette, 0, 'miss', 0);
+    gc.step(3);
+  },
+  'dungeon-crawl'(gc) {
+    const g = gc.game;
+    gc.step(10);
+    g.state = 'playing'; // straight down to the first floor
+    g.loadFloor();
+    // Monster ids count up across runs and decide which way each one faces.
+    g.enemies.forEach((e: any, i: number) => (e.id = i));
+    gc.step(30);
+    const { player } = g;
+    player.hitFlash = 0.4; // just struck
+    player.invuln = 1;
+    const enemy = g.enemies.find((e: any) => !e.dormant) ?? g.enemies[0];
+    Object.assign(enemy, { x: player.x + 60, y: player.y, windup: 0.5, flash: 1 });
+    g.shake.add(0.8);
+    gc.step(1);
+  },
 };
 
 const mulberry32 = (seed: number) => () => {

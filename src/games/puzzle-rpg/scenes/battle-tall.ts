@@ -2,6 +2,7 @@
 // width of the page, and the party under the thumb. The 4:3 page is drawn by
 // battle-view.ts, whose pieces this borrows.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { bossRule, inkLimit, livingFoes, skillReady } from '../battle/engine';
 import { ELEMENT_INFO } from '../content/elements';
 import { ENEMIES } from '../content/enemies';
@@ -110,7 +111,7 @@ function drawCard(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown, i: n
   const top = r.y + r.h - 50;
   tag(ctx, r.x + 4, top, r.w - 8, 46, aiming || hot ? 'lit' : ready ? 'light' : 'dark');
   if (ready && !aiming) {
-    ctx.strokeStyle = alpha(info.color, 0.55 + 0.45 * Math.sin(host.clock * 5));
+    ctx.strokeStyle = alpha(info.color, blink(0.55 + 0.45 * Math.sin(host.clock * 5)));
     ctx.lineWidth = 4;
     ctx.strokeRect(r.x + 3, top - 1, r.w - 6, 48);
   }
@@ -195,7 +196,7 @@ function drawRule(ctx: Ctx, shown: Shown, brushId: string, clock: number): void 
   if (!foe) return;
   const chip = bossRule(foe) === 'line' ? `Line of ${BRUSHES[brushId].lineAt} bites` : ENEMIES[foe.id].turning!.chip;
   tag(ctx, 8, 236, 340, 46, 'lit');
-  ctx.strokeStyle = alpha(INK.lampHot, 0.6 + 0.4 * Math.sin(clock * 4));
+  ctx.strokeStyle = alpha(INK.lampHot, blink(0.6 + 0.4 * Math.sin(clock * 4)));
   ctx.lineWidth = 3;
   ctx.strokeRect(10, 238, 336, 42);
   text(ctx, chip, 178, 269, { size: 28, weight: 800, align: 'center', color: INK.lampHot, maxWidth: 320 });

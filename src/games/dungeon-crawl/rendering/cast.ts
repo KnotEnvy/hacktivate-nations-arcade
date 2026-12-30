@@ -23,6 +23,8 @@ const IDLE_FPS = 3.5;
 const STRIKE_TIME = 0.24;
 /** A melee monster rears when it is this close to touching. */
 const REAR_AT = 18;
+/** The outline that says "hit" when flashes are off. */
+const HIT_RING = '#ffffff';
 
 interface Motion {
   x: number;
@@ -123,7 +125,9 @@ export class Cast {
       this.hero && enemy.aggro && !shoots
         ? Math.hypot(this.hero.x - enemy.x, this.hero.y - enemy.y) - half - 10
         : Infinity;
-    const flash = enemy.flash > 0.075;
+    // Flashes off: a hit is a white outline, not a white body.
+    const flash = settings.flashes && enemy.flash > 0.075;
+    const struck = !settings.flashes && enemy.flash > 0;
     let act: Act = time - m.movedAt < 0.12 ? 'walk' : 'idle';
     let f = -1;
     if (enemy.stunned > 0) {
@@ -147,8 +151,7 @@ export class Cast {
     if (f < 0) f = this.loop(act, m, time, enemy.id * 1.7, restless);
 
     const scale = enemy.elite ? 1.2 : 1;
-    // A flyer rides over its hitbox; its shadow marks the spot.
-    const feet = figure.hover ? enemy.y + 20 * scale : enemy.y + half;
+    const feet = enemyFeet(enemy);
     stamp(ctx, shadowFigure(half), enemy.x, enemy.y + half - 2, { act: 'idle', f: 0 });
     if (enemy.elite) {
       const pulse = settings.reducedMotion ? 0.6 : 0.55 + 0.35 * Math.sin(time * 6 + enemy.id);
@@ -168,7 +171,7 @@ export class Cast {
       f,
       facing: m.face,
       rim: this.rim,
-      ring: enemy.elite?.aura,
+      ring: struck ? HIT_RING : enemy.elite?.aura,
       flash,
       contrast: settings.highContrast,
       scale,
@@ -176,7 +179,7 @@ export class Cast {
 
     if (guard && enemy.facingY >= -0.55) stamp(ctx, guard, gx, gy, { ...look, flash });
 
-    const head = feet - figure.h * 0.75 * scale;
+    const head = enemyHead(enemy);
     if (enemy.elite) {
       const spin = settings.reducedMotion ? 0 : time * 2.4;
       for (let i = 0; i < 3; i++) {
@@ -185,7 +188,7 @@ export class Cast {
       }
     }
     // Turn Undead: a blinking halo over the frozen monster.
-    if (enemy.stunned > 0 && Math.floor(time * 8) % 2 === 0) {
+    if (enemy.stunned > 0 && (!settings.flashes || Math.floor(time * 8) % 2 === 0)) {
       ctx.strokeStyle = 'rgba(255, 224, 138, 0.9)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -229,7 +232,8 @@ export class Cast {
       f,
       facing: m.face,
       rim: this.rim,
-      flash: boss.flash > 0.075,
+      flash: settings.flashes && boss.flash > 0.075,
+      ring: !settings.flashes && boss.flash > 0 ? HIT_RING : undefined,
       contrast: settings.highContrast,
     });
     if (boss.phase === 'telegraph') warn(ctx, boss.x, feet - 104, time);
@@ -240,9 +244,9 @@ export class Cast {
   player(ctx: CanvasRenderingContext2D, player: Player, time: number): void {
     this.hero = { x: player.x, y: player.y };
     this.heroDownAt = null;
-    // I-frame flicker: skip alternating frames.
-    if (player.invuln > 0 && Math.floor(time * 16) % 2 === 0) return;
     const settings = getPlayerSettings();
+    // I-frame flicker: skip alternating frames. Flashes off, the hero fades.
+    if (settings.flashes && player.invuln > 0 && Math.floor(time * 16) % 2 === 0) return;
     const line = player.lineage;
     const classId = player.classId ?? 'fighter';
     const figure = heroFigure(classId, line);
@@ -269,6 +273,7 @@ export class Cast {
 
     ctx.save();
     if (player.hiddenTimer > 0) ctx.globalAlpha = 0.4;
+    else if (!settings.flashes && player.invuln > 0) ctx.globalAlpha = 0.65;
     const base = {
       facing: m.face,
       rim: this.rim,
@@ -300,8 +305,9 @@ export class Cast {
       act,
       f,
       armed: !swinging,
-      flash: player.hitFlash > 0.3,
-      tint: player.hitFlash > 0 && player.hitFlash <= 0.3 ? '#ff5a4a' : undefined,
+      flash: settings.flashes && player.hitFlash > 0.3,
+      tint: settings.flashes && player.hitFlash > 0 && player.hitFlash <= 0.3 ? '#ff5a4a' : undefined,
+      ring: !settings.flashes && player.hitFlash > 0 ? '#ff5a4a' : undefined,
     });
     if (!behind) drawBlade();
     ctx.restore();
@@ -347,13 +353,15 @@ export class Cast {
     if (f < 0) f = this.loop(act, m, time, 2, false);
     const feet = hireling.y + hireling.radius;
     stamp(ctx, shadowFigure(hireling.radius), hireling.x, feet - 2, { act: 'idle', f: 0 });
+    const { flashes, highContrast } = getPlayerSettings();
     stamp(ctx, SELLSWORD, hireling.x, feet, {
       act,
       f,
       facing: m.face,
       rim: this.rim,
-      flash: hireling.flash > 0.075,
-      contrast: getPlayerSettings().highContrast,
+      flash: flashes && hireling.flash > 0.075,
+      ring: !flashes && hireling.flash > 0 ? HIT_RING : undefined,
+      contrast: highContrast,
     });
   }
 
@@ -429,8 +437,19 @@ export class Cast {
   }
 }
 
+/** Where a monster stands: a flyer rides over its hitbox. */
+export function enemyFeet(enemy: Enemy): number {
+  if (MOBS[enemy.config.id].hover) return enemy.y + 20 * (enemy.elite ? 1.2 : 1);
+  return enemy.y + enemy.radius;
+}
+
+/** Where its head is: what its markers hang over. */
+export function enemyHead(enemy: Enemy): number {
+  return enemyFeet(enemy) - MOBS[enemy.config.id].h * 0.75 * (enemy.elite ? 1.2 : 1);
+}
+
 /** A wound-up shot, throw or lord's blow: shape and motion say it, not colour alone. */
-function warn(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
+export function warn(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
   const bob = getPlayerSettings().reducedMotion ? 0 : Math.abs(Math.sin(time * 14)) * 3;
   const top = y - 8 - bob;
   const fill = (color: string, points: number[]): void => {

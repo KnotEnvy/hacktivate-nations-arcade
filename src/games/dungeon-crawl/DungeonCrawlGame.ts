@@ -75,7 +75,7 @@ import { InputBuffer } from './systems/InputBuffer';
 import { drawLastlight } from './rendering/townscape';
 import { renderChartAndBoss } from './rendering/chart';
 import { TALL_FOOTER } from './ui/tallChoice';
-import { cameraFor, enterWorldRect, SLOTS, View, viewFor } from './rendering/view';
+import { cameraFor, enterWorld, enterWorldRect, SLOTS, View, viewFor } from './rendering/view';
 import { keepTabOnGame, TapInput } from './ui/tapInput';
 import { emitTorchEmbers, renderDarkness } from './rendering/lights';
 import { TileRenderer } from './rendering/TileRenderer';
@@ -1619,13 +1619,7 @@ export class DungeonCrawlGame extends BaseGame {
     const offset = this.shake.getOffset();
     const { zoom } = view;
     ctx.save();
-    if (view.tall) enterWorldRect(ctx, view);
-    ctx.scale(zoom, zoom);
-    // Whole screen pixels, so tiles never show seams.
-    ctx.translate(
-      Math.round((offset.x - this.camX) * zoom) / zoom,
-      Math.round((offset.y - this.camY) * zoom) / zoom,
-    );
+    enterWorld(ctx, view, this.camX - offset.x, this.camY - offset.y);
 
     this.tiles.renderTiles(
       ctx,
@@ -1687,6 +1681,13 @@ export class DungeonCrawlGame extends BaseGame {
       floor: this.floor,
       darkness: this.biome.darkness, // a plane is lit by what it IS
       tint: { shade: this.biome.shade ?? '4, 2, 8', glow: this.biome.flameOuter },
+      // What High contrast outlines over the dark.
+      time: this.gameTime,
+      hireling: this.inTownWorld() ? null : this.hireling,
+      projectiles: this.projectiles,
+      hazards: this.hazards,
+      chests: this.chests,
+      pickups: this.pickupItems,
     });
     ctx.restore();
   }

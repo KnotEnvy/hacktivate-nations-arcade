@@ -1,6 +1,7 @@
 // Screen-space chrome during play: the hero panel, action slots, boss bar, the
 // floor plaque and the walk-up prompts. Pure rendering.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { CLASSES, ClassId } from '../data/classes';
 import { COMBAT, JUICE, OVERLAY, PALETTE, PICKUPS, PLAYER, PotionBuff, VIEW } from '../data/constants';
 import { RELICS, RelicId } from '../data/relics';
@@ -164,7 +165,15 @@ export class HudRenderer {
         : 0;
     const edge = Math.max(hurt * JUICE.VIGNETTE_HURT_ALPHA, low * JUICE.VIGNETTE_LOW_HP_ALPHA);
     if (edge <= 0) return;
-    ctx.fillStyle = `rgba(214, 61, 61, ${(s.steady ? Math.min(edge, 0.12) : edge).toFixed(3)})`;
+    if (s.steady) {
+      // Flashes off: a red frame says it, and no band of the screen lights up.
+      ctx.strokeStyle = '#ff4a4a';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(2.5, 2.5, VIEW.WIDTH - 5, height - 5);
+      ctx.lineWidth = 1;
+      return;
+    }
+    ctx.fillStyle = `rgba(214, 61, 61, ${edge.toFixed(3)})`;
     ctx.fillRect(0, 0, VIEW.WIDTH, 26);
     ctx.fillRect(0, height - 26, VIEW.WIDTH, 26);
     ctx.fillRect(0, 26, 26, height - 52);
@@ -336,7 +345,7 @@ export class HudRenderer {
     deniedFlash: number,
     deniedText = 'NOT ENOUGH GOLD',
   ): void {
-    const denied = deniedFlash > 0 && Math.floor(deniedFlash * 8) % 2 === 0;
+    const denied = deniedFlash > 0 && blink(Math.floor(deniedFlash * 8) % 2 === 0 ? 1 : 0) === 1;
     const worded = hits.touch ? forTouch(text) : text;
     const message = denied ? deniedText : worded;
     if (hits.tall) {

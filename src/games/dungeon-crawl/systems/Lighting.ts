@@ -21,6 +21,24 @@ export interface Tint {
 
 const DEFAULT_TINT: Tint = { shade: '4, 2, 8', glow: '#ff9a3d' };
 const SPRITE = 128;
+/** How far a light's soft edge runs past its radius. */
+const REACH = 1.12;
+/** The hole one light cuts in the dark: [distance / reach, how much it lifts]. */
+const FALLOFF: ReadonlyArray<[number, number]> = [[0, 1], [0.4, 0.88], [0.72, 0.42], [1, 0]];
+
+/** The dark still lying over a world point once every light has cut its hole. */
+export function lightLeft(lights: readonly LightSource[], darkness: number, x: number, y: number): number {
+  let left = darkness;
+  for (const light of lights) {
+    const d = Math.hypot(x - light.x, y - light.y) / (light.radius * REACH);
+    if (d >= 1) continue;
+    const next = FALLOFF.findIndex(([at]) => at > d);
+    const [a, from] = FALLOFF[next - 1];
+    const [b, to] = FALLOFF[next];
+    left *= 1 - (from + ((to - from) * (d - a)) / (b - a));
+  }
+  return left;
+}
 
 export class Lighting {
   private buffer: HTMLCanvasElement | null = null;
@@ -59,10 +77,7 @@ export class Lighting {
       const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
       const n = parseInt(color.slice(1), 16);
       const rgb = `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
-      gradient.addColorStop(0, `rgba(${rgb}, 1)`);
-      gradient.addColorStop(0.4, `rgba(${rgb}, 0.88)`);
-      gradient.addColorStop(0.72, `rgba(${rgb}, 0.42)`);
-      gradient.addColorStop(1, `rgba(${rgb}, 0)`);
+      for (const [at, alpha] of FALLOFF) gradient.addColorStop(at, `rgba(${rgb}, ${alpha})`);
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, SPRITE, SPRITE);
     }
@@ -95,12 +110,7 @@ export class Lighting {
     if (!this.ensureBuffer(width, height) || !this.bctx || !this.buffer) return;
     const bctx = this.bctx;
 
-    const darkness =
-      darknessOverride ??
-      Math.min(
-        LIGHTING.DARKNESS_MAX,
-        LIGHTING.DARKNESS_BASE + LIGHTING.DARKNESS_PER_FLOOR * (floor - 1),
-      );
+    const darkness = Lighting.darknessFor(floor, darknessOverride);
 
     bctx.globalCompositeOperation = 'source-over';
     bctx.clearRect(0, 0, width, height);
@@ -120,7 +130,7 @@ export class Lighting {
         light.flicker *
           (0.035 * Math.sin(this.time * 9 + light.x * 0.13) +
             0.02 * Math.sin(this.time * 23 + light.y * 0.31));
-      const r = light.radius * wobble * 1.12;
+      const r = light.radius * wobble * REACH;
       if (sx < -r || sy < -r || sx > width + r || sy > height + r) continue;
       if (hole) bctx.drawImage(hole, sx - r, sy - r, r * 2, r * 2);
       seen.push([sx, sy, r]);
@@ -140,6 +150,14 @@ export class Lighting {
       }
     }
     ctx.restore();
+  }
+
+  /** How dark a floor is, or the dark a plane names for itself. */
+  static darknessFor(floor: number, override?: number): number {
+    return (
+      override ??
+      Math.min(LIGHTING.DARKNESS_MAX, LIGHTING.DARKNESS_BASE + LIGHTING.DARKNESS_PER_FLOOR * (floor - 1))
+    );
   }
 
   /** Player torch radius including Keen Eye stacks. */

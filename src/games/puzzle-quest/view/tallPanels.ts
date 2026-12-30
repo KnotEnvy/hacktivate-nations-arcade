@@ -1,7 +1,9 @@
 // The upright duel's panels: the same facts as the 4:3 leaves, set larger and
 // laid across the top, with the spell cards two by two under the window.
 
+import { markBox } from '@/games/shared/fx/comfort';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { CLASSES } from '../content/classes';
 import { ENEMY_BY_ID } from '../content/enemies';
 import { SPELLS } from '../content/spells';
@@ -78,7 +80,7 @@ export function tallHero(c: Ctx, r: Rect, p: HeroPanel): void {
     const at = pot(r, i);
     const mine = klass.colors.includes(color);
     c.save();
-    c.globalAlpha = mine ? 1 : 0.62;
+    c.globalAlpha = mine || getPlayerSettings().highContrast ? 1 : 0.62;
     c.fillStyle = mine ? '#fff7e2' : 'rgba(120,90,50,0.14)';
     roundRectPath(c, at.x, at.y, at.w, at.h, 8);
     c.fill();
@@ -193,6 +195,7 @@ export function tallIntent(c: Ctx, r: Rect, p: Pick<EnemyPanel, 'enemyId' | 'sho
   if (p.charge) {
     const spell = SPELLS[p.charge.spellId];
     plaque(c, r.x, r.y, r.w, r.h, false, true, '#f4cfa8');
+    markBox(c, 'danger', r.x, r.y, r.w, r.h, -1, 3);
     icon(c, 'hourglass', r.x + 24, first - 9, 26, ALARM_INK);
     text(c, `${spell.name}: ${spell.text}`, r.x + 46, first, { weight: 800, color: ALARM_INK, maxWidth: r.w - 60 });
     text(c, `Hit ${p.charge.need - p.charge.broken} more to stop it`, r.x + 14, second, { weight: 800, maxWidth: r.w * 0.55 });
