@@ -382,6 +382,7 @@ describe('POST /api/arcade/progression', () => {
         'commit_arcade_session',
       ]);
       expect(commits(database)[1][1]).not.toHaveProperty('_arrival');
+      expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/ACTION NEEDED.*007/));
     });
 
     test('still saves runs before migration 005 is applied', async () => {

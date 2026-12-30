@@ -507,6 +507,12 @@ export class SupabaseArcadeService {
     } finally {
       clearTimeout(timeout);
     }
+    if (response.status === 401) {
+      // A session ended from another device still looks good here until its
+      // token runs out. Asking who this is makes supabase-js drop it, and the
+      // player is asked to sign in while the run is still waiting.
+      void this.client.auth?.getUser().catch(() => {});
+    }
     if (!response.ok) {
       throw new TrustedProgressionRequestError(
         body?.error || `[Trusted progression] request failed with ${response.status}`,

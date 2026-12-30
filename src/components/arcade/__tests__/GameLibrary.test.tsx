@@ -69,6 +69,18 @@ describe('GameLibrary', () => {
     expect(screen.getByTestId('game-card-unreleased-game')).toBeInTheDocument();
   });
 
+  it('offers the In development filter only when something is in it', () => {
+    const tab = () => screen.queryByRole('button', { name: /In development/ });
+
+    const { unmount } = renderLibrary();
+    expect(tab()).toBeInTheDocument();
+    unmount();
+
+    renderLibrary({ games: [RUNNER, SPACE] });
+    expect(tab()).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ready to play/ })).toBeInTheDocument();
+  });
+
   it('marks each card with the status the player can act on', () => {
     renderLibrary({ unlockedTiers: [0], currentCoins: 0 });
     expect(screen.getByTestId('game-card-runner')).toHaveAttribute(

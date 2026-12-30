@@ -33,6 +33,13 @@ interface UseSupabaseAuthState {
   refreshProfile: () => Promise<void>;
 }
 
+/** supabase-js keeps the sign-in under this name. */
+const forgetStoredSession = () => {
+  Object.keys(window.localStorage)
+    .filter(key => /^sb-.+-auth-token/.test(key))
+    .forEach(key => window.localStorage.removeItem(key));
+};
+
 export function useSupabaseAuth(): UseSupabaseAuthState {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
@@ -384,7 +391,14 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
       }
     }
     setError(null);
-    const { error: signOutError } = await supabase.auth.signOut();
+    let { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      // The server could not be told. This device forgets the sign-in anyway, so
+      // whoever uses it next does not find it. With nothing stored, signOut no
+      // longer calls the server. Runs not yet sent stay, under their owner.
+      forgetStoredSession();
+      ({ error: signOutError } = await supabase.auth.signOut());
+    }
     if (signOutError) {
       setError(signOutError.message);
       return;

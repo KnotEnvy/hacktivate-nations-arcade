@@ -56,6 +56,8 @@ interface ThemedGameCanvasProps {
   onExit?: () => void;
   /** Shown under the results of a finished run. */
   nextGame?: ReactNode;
+  /** A passing message from the hub. It takes the title's place in the run bar. */
+  notice?: ReactNode;
 }
 
 /** A live value in the run's top bar, written straight to the page each frame. */
@@ -98,6 +100,7 @@ export function ThemedGameCanvas({
   achievementService,
   analyticsOwnerId,
   nextGame,
+  notice,
 }: ThemedGameCanvasProps) {
   const { canvasRef, fit, trackFrame } = useCanvas(
     GAME_CONFIG.CANVAS_WIDTH,
@@ -433,13 +436,20 @@ export function ThemedGameCanvas({
             <Icon name="arrow-left" size={18} />
           </Button>
         )}
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display text-base font-bold leading-tight text-ink sm:text-lg">
-            {manifest.title}
-          </h2>
-          <div className="run-theme text-xs text-ink-muted max-sm:hidden">
-            {subtitle}
+        <div className="relative min-w-0 flex-1">
+          <div className={notice ? 'invisible' : undefined}>
+            <h2 className="font-display text-base font-bold leading-tight text-ink sm:text-lg">
+              {manifest.title}
+            </h2>
+            <div className="run-theme text-xs text-ink-muted max-sm:hidden">
+              {subtitle}
+            </div>
           </div>
+          {notice && (
+            <div className="absolute inset-x-0 -inset-y-2 flex items-center">
+              {notice}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-3 max-sm:order-last max-sm:w-full sm:gap-5">

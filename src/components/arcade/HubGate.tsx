@@ -1,7 +1,8 @@
 // ===== src/components/arcade/HubGate.tsx =====
 'use client';
 
-import Image from 'next/image';
+// The locked games are below the fold: their pictures wait until they are near.
+import { NearImage as Image } from './NearImage';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';

@@ -20,6 +20,11 @@ const OUT = path.resolve('public/previews');
 const WIDTH = 400;
 const HEIGHT = 300;
 const FPS = 15;
+/**
+ * These spread their action out: play on for this many steps past the warm-up
+ * and keep the busiest stretch.
+ */
+const SEARCH = { breakout: 60 * 30, tapdodge: 60 * 60 };
 /** The sim runs at 60 steps a second; every fourth one is a frame. */
 const STEPS = 60 * 4;
 const EVERY = 60 / FPS;
@@ -38,7 +43,7 @@ const findFfmpeg = () => {
  * Runs inside the page: plays the game with a small scripted player and keeps
  * every EVERY-th frame. `warmup` steps pass before the first kept frame.
  */
-const record = ({ id, steps, every, width, height }) => {
+const record = ({ id, steps, search, every, width, height }) => {
   const gc = window.__gc;
   const g = gc.game();
   const source = document.querySelector('[data-testid="game-capture-canvas"]');
@@ -119,11 +124,17 @@ const record = ({ id, steps, every, width, height }) => {
     breakout: {
       setup() {
         gc.press('Space');
+        gc.step(30);
+        g.splitBalls();
       },
       play(step) {
-        const ball = g.balls[0];
+        // Keep more than one ball in the air, and go to the lowest falling one.
+        if (step % 200 === 150 && g.balls.length < 3) g.splitBalls();
+        const ball =
+          g.balls.filter(b => b.vy > 0).sort((a, b) => b.y - a.y)[0] ?? g.balls[0];
         if (ball) g.paddle.cx = ball.x + 24 * Math.sin(step / 90);
       },
+      busy: () => g.balls.length * 2 + g.capsules.length,
     },
     memory: {
       setup() {
@@ -183,6 +194,8 @@ const record = ({ id, steps, every, width, height }) => {
           g.player.lane += Math.sign(open - g.player.lane);
         }
       },
+      busy: () =>
+        g.obstacles.filter(o => !o.destroyed && o.hitbox().y > 60 && o.hitbox().y < 500).length,
     },
   };
 
@@ -191,7 +204,7 @@ const record = ({ id, steps, every, width, height }) => {
   gc.step(90);
   pilot.setup();
   // Past the title and its banner, into the middle of a run.
-  const warmup = { runner: 150, snake: 0, minesweeper: 70, breakout: 130, memory: 0, tapdodge: 160 }[
+  const warmup = { runner: 150, snake: 0, minesweeper: 70, breakout: 600, memory: 0, tapdodge: 1500 }[
     id
   ];
   for (let step = 0; step < warmup; step += 1) {
@@ -199,15 +212,30 @@ const record = ({ id, steps, every, width, height }) => {
     gc.step(1);
   }
   const frames = [];
-  for (let step = 0; step < steps; step += 1) {
+  const stills = [];
+  const busy = [];
+  for (let step = 0; step < steps + search; step += 1) {
     pilot.play(step);
     gc.step(1);
     if (step % every === 0) {
       ctx.drawImage(source, 0, 0, width, height);
       frames.push(small.toDataURL('image/jpeg', 0.92));
+      // The still is downloaded with the page, so it is squeezed harder.
+      stills.push(small.toDataURL('image/jpeg', 0.75));
+      busy.push(pilot.busy?.() ?? 0);
     }
   }
-  return { frames, state: gc.state() };
+  const length = steps / every;
+  const total = from => busy.slice(from, from + length).reduce((a, b) => a + b, 0);
+  let start = 0;
+  for (let from = 1; from <= frames.length - length; from += 1) {
+    if (total(from) > total(start)) start = from;
+  }
+  const kept = busy.slice(start, start + length);
+  // The still is the fullest moment; where nothing counts, a little past halfway.
+  const fullest = Math.max(...kept);
+  const still = fullest > 0 ? kept.indexOf(fullest) : Math.floor(length * 0.6);
+  return { frames: frames.slice(start, start + length), still: stills[start + still], state: gc.state() };
 };
 
 const bytes = dataUrl => Buffer.from(dataUrl.split(',')[1], 'base64');
@@ -224,9 +252,10 @@ let total = 0;
 for (const id of only.length ? only : GAMES) {
   await page.goto(`${URL_BASE}/dev/game?game=${id}&seed=7&scale=1`);
   await page.waitForFunction(() => window.__gc?.ready === true, undefined, { timeout: 90_000 });
-  const { frames, state } = await page.evaluate(record, {
+  const { frames, still: poster, state } = await page.evaluate(record, {
     id,
     steps: STEPS,
+    search: SEARCH[id] ?? 0,
     every: EVERY,
     width: WIDTH,
     height: HEIGHT,
@@ -237,13 +266,14 @@ for (const id of only.length ? only : GAMES) {
     [
       ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS)],
       ...['-c:v', 'mjpeg', '-i', 'pipe:0', '-an', '-c:v', 'libvpx'],
-      ...['-b:v', '220k', '-crf', '12', '-pix_fmt', 'yuv420p', video],
+      // Six of these share a phone's first screen: keep each one small.
+      ...['-b:v', '130k', '-crf', '30', '-pix_fmt', 'yuv420p', video],
     ],
     { input: Buffer.concat(frames.map(bytes)), maxBuffer: 1 << 26 }
   );
   if (encoded.status !== 0) throw new Error(`${id}: ${encoded.stderr}`);
   // The still: what reduced motion and data saver get, and the video's poster.
-  writeFileSync(path.join(OUT, `${id}.jpg`), bytes(frames[Math.floor(frames.length * 0.6)]));
+  writeFileSync(path.join(OUT, `${id}.jpg`), bytes(poster));
   const size = statSync(video).size;
   const still = statSync(path.join(OUT, `${id}.jpg`)).size;
   total += size + still;

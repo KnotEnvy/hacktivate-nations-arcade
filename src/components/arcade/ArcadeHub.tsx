@@ -235,15 +235,14 @@ export function ArcadeHub() {
         timestamp: new Date(),
       };
 
-      setNotifications(prev => [notification, ...prev.slice(0, 4)]); // Keep only 5 notifications
-
-      // Auto-remove after 5 seconds
-      setTimeout(() => {
-        setNotifications(prev => prev.filter(n => n.id !== notification.id));
-      }, 5000);
+      // Oldest first, and none dropped: HubNotifications shows them in turn.
+      setNotifications(prev => [...prev, notification]);
     },
     []
   );
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications(prev => prev.filter(n => n.id !== id));
+  }, []);
   const {
     session,
     profile,
@@ -1185,14 +1184,13 @@ export function ArcadeHub() {
         }
       />
 
-      <HubNotifications
-        notifications={notifications}
-        onDismiss={id =>
-          setNotifications(previous =>
-            previous.filter(entry => entry.id !== id)
-          )
-        }
-      />
+      {/* In a game they go in its title bar instead, below. */}
+      {showHub && (
+        <HubNotifications
+          notifications={notifications}
+          onDismiss={dismissNotification}
+        />
+      )}
 
       <main className="mx-auto max-w-7xl" data-testid="arcade-hub">
         {problem && (
@@ -1490,6 +1488,15 @@ export function ArcadeHub() {
             analyticsOwnerId={isGuest ? 'guest' : session?.user.id}
             onGameEnd={handleGameEnd}
             onExit={handleBackToHub}
+            notice={
+              notifications.length > 0 && (
+                <HubNotifications
+                  place="bar"
+                  notifications={notifications}
+                  onDismiss={dismissNotification}
+                />
+              )
+            }
             nextGame={
               (nextGame || fullNudge.open || bestNudge.open) && (
                 <>
