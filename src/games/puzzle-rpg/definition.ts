@@ -34,6 +34,7 @@ export const definition: GameDefinition = {
     { action: 'Leave a fight or puzzle', keys: 'M', touch: 'Flee or Leave' },
   ],
   touch: 'native',
+  upright: true,
   gamepad: { 2: 'KeyU', 3: 'KeyH', 6: 'Digit1', 7: 'Digit2', 10: 'Digit3', 11: 'Digit4' },
   // Points come slowly: a long fight is a few hundred.
   payout: { scorePerCoin: 0.6, coinsPerPickup: 10, maxCoinsPerMinute: 1000 },

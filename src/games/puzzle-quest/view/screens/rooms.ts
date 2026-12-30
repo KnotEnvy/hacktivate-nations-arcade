@@ -16,7 +16,7 @@ import type { Widget } from '../../ui/widgets';
 import { relicMedal } from '../panels';
 import { button, card, centred, leaf, surround, title, type Actions, type Ctx, type Screen } from './common';
 
-function costGems(c: Ctx, cost: Cost, cx: number, y: number): void {
+export function costGems(c: Ctx, cost: Cost, cx: number, y: number): void {
   const used = COLORS.filter(color => cost[color]);
   let x = cx - used.length * 32;
   for (const color of used) {
@@ -26,7 +26,7 @@ function costGems(c: Ctx, cost: Cost, cx: number, y: number): void {
   }
 }
 
-function roundel(c: Ctx, name: Icon, color: string, x: number, y: number, r: number): void {
+export function roundel(c: Ctx, name: Icon, color: string, x: number, y: number, r: number): void {
   c.fillStyle = color;
   c.beginPath();
   c.arc(x, y, r, 0, Math.PI * 2);
@@ -83,12 +83,14 @@ export function rewardScreen(run: Run, cards: Card[], florins: number, healed: n
   };
 }
 
+export const shrineChoices = (run: Run) => [
+  { id: 'rest' as const, name: 'Rest', detail: `Heal ${Math.min(run.maxHp - run.hp, Math.round(run.maxHp * 0.6))}`, icon: 'candle' as Icon, color: '#c98a2b', ok: true },
+  { id: 'vigil' as const, name: 'Keep vigil', detail: 'Maximum HP +8', icon: 'heart' as Icon, color: '#a3261a', ok: true },
+  { id: 'study' as const, name: 'Study', detail: unlearned(run).length ? 'Learn a spell' : 'All learned', icon: 'book' as Icon, color: '#24438c', ok: unlearned(run).length > 0 },
+];
+
 export function shrineScreen(run: Run, actions: Actions): Screen {
-  const choices = [
-    { id: 'rest' as const, name: 'Rest', detail: `Heal ${Math.min(run.maxHp - run.hp, Math.round(run.maxHp * 0.6))}`, icon: 'candle' as Icon, color: '#c98a2b', ok: true },
-    { id: 'vigil' as const, name: 'Keep vigil', detail: 'Maximum HP +8', icon: 'heart' as Icon, color: '#a3261a', ok: true },
-    { id: 'study' as const, name: 'Study', detail: unlearned(run).length ? 'Learn a spell' : 'All learned', icon: 'book' as Icon, color: '#24438c', ok: unlearned(run).length > 0 },
-  ];
+  const choices = shrineChoices(run);
   const widgets = choices.map((choice, i) => {
     const x = 60 + i * 240;
     return card(
@@ -127,7 +129,7 @@ export function shrineScreen(run: Run, actions: Actions): Screen {
   };
 }
 
-function wareInfo(ware: Ware): { name: string; detail: string } {
+export function wareInfo(ware: Ware): { name: string; detail: string } {
   if (ware.k === 'relic') return { name: RELIC_BY_ID[ware.id].name, detail: RELIC_BY_ID[ware.id].text };
   if (ware.k === 'spell') return { name: SPELLS[ware.id].name, detail: SPELLS[ware.id].text };
   if (ware.k === 'poultice') return { name: 'Honey poultice', detail: 'Heal half your HP.' };
@@ -178,7 +180,7 @@ export function merchantScreen(run: Run, stock: Ware[], actions: Actions): Scree
   };
 }
 
-const EVENT_ART: Record<string, string> = {
+export const EVENT_ART: Record<string, string> = {
   inkwell: 'rubricator',
   joust: 'snail',
   torn: 'wraith',

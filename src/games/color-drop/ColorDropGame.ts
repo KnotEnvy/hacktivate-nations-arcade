@@ -3,12 +3,14 @@
 // and view/.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import { dimScenery } from '@/games/shared/fx/comfort';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import {
   displayFont,
   roundRectPath,
   sansFont,
 } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, RunPhase } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import {
@@ -631,6 +633,18 @@ export class ColorDropGame extends BaseGame {
     ctx.restore();
   }
 
+  /** The bench behind everything; high contrast darkens it. */
+  private drawBench(ctx: CanvasRenderingContext2D): void {
+    this.tray.drawBench(ctx, this.tall);
+    dimScenery(ctx, 0, 0, 800, this.tall?.height ?? HEIGHT);
+  }
+
+  /** How far a card has arrived; with Reduce motion it is simply there. */
+  private slide(seconds: number): number {
+    if (getPlayerSettings().reducedMotion) return 1;
+    return Math.min(1, this.phase / seconds);
+  }
+
   private drawBoard(ctx: CanvasRenderingContext2D, tags: Tag[]): void {
     ctx.save();
     this.fx.shake.apply(ctx);
@@ -782,7 +796,7 @@ export class ColorDropGame extends BaseGame {
     this.fitScreen();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    this.tray.drawBench(ctx, this.tall);
+    this.drawBench(ctx);
     const tags = this.gains();
     this.inTray(ctx, () => this.drawBoard(ctx, tags));
     if (this.tall) drawTallHud(ctx, this.hud(tags), this.tall);
@@ -797,7 +811,7 @@ export class ColorDropGame extends BaseGame {
           this.run.moves > 0
             ? `${this.run.moves} spare moves boil over!`
             : 'With nothing to spare!',
-          Math.min(1, this.phase / 0.2)
+          this.slide(0.2)
         )
       );
     } else if (this.gameState === 'order') {
@@ -805,14 +819,14 @@ export class ColorDropGame extends BaseGame {
         drawOrder(
           ctx,
           spec,
-          Math.min(1, this.phase / 0.3),
+          this.slide(0.3),
           this.touch ? 'Tap to start' : 'Click or press Space',
           this.tall ? 20 : undefined
         )
       );
     } else if (this.gameState === 'ending') {
       this.inTray(ctx, () =>
-        drawShortfall(ctx, spec, this.run.have, Math.min(1, this.phase / 0.35))
+        drawShortfall(ctx, spec, this.run.have, this.slide(0.35))
       );
     } else if (
       this.gameState === 'playing' &&
@@ -854,7 +868,7 @@ export class ColorDropGame extends BaseGame {
     this.fitScreen();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    this.tray.drawBench(ctx, this.tall);
+    this.drawBench(ctx);
     this.inTray(ctx, () => {
       this.tray.drawCrust(ctx, this.run.board.crust);
       this.stage.draw(ctx, this.time, null, null);

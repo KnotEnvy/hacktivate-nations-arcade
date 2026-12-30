@@ -38,6 +38,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
   sounds = new Sounds(() => this.services);
   screen!: Screen;
   clock = 0;
+  tall: number | null = null;
 
   protected onInit(): void {
     this.endGameSound = null;
@@ -49,6 +50,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
   }
 
   private reset(): void {
+    this.tall = this.canvas.height > 600 ? this.canvas.height : null;
     this.save = this.store.load();
     this.input.disarm();
     this.clock = 0;
@@ -64,7 +66,16 @@ export class PuzzleRpgGame extends BaseGame implements Host {
     return screen instanceof TitleScreen || !this.hasPlayed() ? 'menu' : 'play';
   }
 
+  /** The shell makes the canvas taller on a phone held upright, and back. */
+  private fitScreen(): void {
+    const tall = this.canvas.height > 600 ? this.canvas.height : null;
+    if (tall === this.tall) return;
+    this.tall = tall;
+    this.screen.resized();
+  }
+
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     this.clock += dt;
     this.input.update(this.services.input, dt);
     this.screen.update(dt);
@@ -80,6 +91,7 @@ export class PuzzleRpgGame extends BaseGame implements Host {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
     fitSheets(ctx.canvas);
     ctx.save();
     this.screen.draw(ctx);

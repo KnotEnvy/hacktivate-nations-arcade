@@ -1,6 +1,8 @@
 // Paper tags: floor, score, spirit level, the queue and hold cards, the job
 // order, and the end-of-run site report.
 
+import { idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { roundRectPath, sansFont } from '@/games/shared/hud/canvasUi';
 import { BIOMES, biomeIndex } from '../content/biomes';
 import { BLOCKS } from '../content/blocks';
@@ -21,6 +23,7 @@ import {
   RED,
   torn,
   type Ctx,
+  deepInk,
 } from './paper';
 import type { Tall } from './tall';
 
@@ -163,7 +166,7 @@ function spiritLevel(ctx: Ctx, run: TowerRun, time: number): void {
   ctx.moveTo(x + 14, y - 12);
   ctx.lineTo(x + 14, y + 12);
   ctx.stroke();
-  const shake = s > 0.65 ? Math.sin(time * 30) * 2.5 : 0;
+  const shake = s > 0.65 ? Math.sin(idleTime(time) * 30) * 2.5 : 0;
   disc(ctx, x + lean * 68 + shake, y, 10.5, s > 0.65 ? RED : '#ffffff');
   ctx.strokeStyle = INK;
   ctx.beginPath();
@@ -198,7 +201,7 @@ function warnings(
   const left = top.x < C.CENTER;
   const windy = run.height >= STORM_FLOOR;
   if (run.critical) {
-    const beat = Math.sin(time * 10) > 0;
+    const beat = !getPlayerSettings().flashes || Math.sin(time * 10) > 0;
     slip(
       ctx,
       `LAST CHANCE: BUILD ${left ? 'RIGHT' : 'LEFT'}`,
@@ -312,7 +315,7 @@ export function drawTallHud(ctx: Ctx, hud: HudState, tall: Tall): void {
   label(ctx, String(shown), 248, 72, 60, INK, 'right', 900);
   ctx.font = sansFont(30, 900);
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#2f6f86';
+  ctx.fillStyle = deepInk('#2f6f86');
   ctx.fillText(BIOMES[biomeIndex(shown)].name, 26, 124, 228);
 
   torn(ctx, 552, 12, 236, 112, CREAM, 5);

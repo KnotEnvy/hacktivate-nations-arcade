@@ -603,7 +603,9 @@ export class TapDodgeGame extends BaseGame {
     if (this.lives <= 0) {
       this.die();
     } else {
-      this.popup(this.player.x, this.player.y - 40, 'HULL', '-1', UI.bad);
+      // A popup that will not rise starts clear of the ring round the ship.
+      const lift = getPlayerSettings().reducedMotion ? 66 : 40;
+      this.popup(this.player.x, this.player.y - lift, 'HULL', '-1', UI.bad);
     }
   }
 
@@ -1047,18 +1049,28 @@ export class TapDodgeGame extends BaseGame {
       if (o.band === 'high') hazard(o);
     }
     this.particles.render(ctx);
+    // With flashes off a hit is a ring round the ship, not a red screen.
+    if (this.hitFlash > 0 && !flashes) {
+      ctx.strokeStyle = UI.bad;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(this.player.x, this.player.y, 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
 
-    const slow = this.hasPower('slow') ? 0.6 : this.slowMo / NEAR_MISS_SLOWMO;
+    // A near miss tints the edges; with flashes off only the power-up does.
+    const nearMiss = flashes ? this.slowMo / NEAR_MISS_SLOWMO : 0;
+    const slow = this.hasPower('slow') ? 0.6 : nearMiss;
     if (slow > 0)
       edgeVignette(ctx, VIEW_W, height, this.accentHex(), slow * 0.5);
-    if (this.hitFlash > 0) {
+    if (this.hitFlash > 0 && flashes) {
       edgeVignette(
         ctx,
         VIEW_W,
         height,
         UI.bad,
-        Math.min(1, this.hitFlash * 1.8) * (flashes ? 1 : 0.35)
+        Math.min(1, this.hitFlash * 1.8)
       );
     }
     if (this.lives === 1 && this.gameState === 'play') {
@@ -1080,13 +1092,17 @@ export class TapDodgeGame extends BaseGame {
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
     const up = this.upright;
+    // With Reduce motion the score words sit where they were earned.
+    const popups = getPlayerSettings().reducedMotion
+      ? this.popups.map(p => ({ ...p, life: p.max }))
+      : this.popups;
     if (up) {
-      const placed = this.popups.map(p => ({
+      const placed = popups.map(p => ({
         ...p,
         ...toScreen(up, p.x, p.y),
       }));
       renderCompactPopups(ctx, placed, 30);
-    } else this.hud.renderPopups(ctx, this.popups, isSmallScreen());
+    } else this.hud.renderPopups(ctx, popups, isSmallScreen());
     this.renderBands(ctx);
     if (this.gameState === 'play') {
       if (up) {

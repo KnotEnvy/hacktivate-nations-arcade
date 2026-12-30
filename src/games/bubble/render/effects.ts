@@ -38,7 +38,7 @@ export class Effects {
 
   burst(x: number, y: number, color: string): void {
     this.pool.spawn({ x, y, life: 0.3, size: 16, color, kind: RING });
-    const n = getPlayerSettings().reducedMotion ? 4 : 9;
+    const n = getPlayerSettings().reducedMotion ? 0 : 9;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random();
       const v = 70 + Math.random() * 150;
@@ -57,7 +57,8 @@ export class Effects {
   }
 
   splash(x: number, color: string): void {
-    for (let i = 0; i < 8; i++) {
+    const drops = getPlayerSettings().reducedMotion ? 0 : 8;
+    for (let i = 0; i < drops; i++) {
       this.pool.spawn({
         x: x + (Math.random() - 0.5) * 20,
         y: 584,
@@ -74,6 +75,7 @@ export class Effects {
   }
 
   sparks(x: number, y: number, color: string, count = 18): void {
+    if (getPlayerSettings().reducedMotion) return;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
       this.pool.spawn({
@@ -106,9 +108,10 @@ export class Effects {
 
   update(dt: number): void {
     this.pool.update(dt);
+    const climb = getPlayerSettings().reducedMotion ? 0 : 40;
     for (const p of this.popups) {
       p.life -= dt;
-      p.y -= 40 * dt;
+      p.y -= climb * dt;
     }
     this.popups = this.popups.filter(p => p.life > 0);
     if (this.banner) {
@@ -156,7 +159,8 @@ export class Effects {
     const b = this.banner;
     if (!b) return;
     const age = b.max - b.life;
-    const pop = age < 0.18 ? 0.7 + (age / 0.18) * 0.3 : 1;
+    const growing = !getPlayerSettings().reducedMotion && age < 0.18;
+    const pop = growing ? 0.7 + (age / 0.18) * 0.3 : 1;
     ctx.save();
     ctx.globalAlpha = Math.min(1, b.life * 3);
     ctx.translate(400, y);

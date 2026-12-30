@@ -1,5 +1,6 @@
 // The side plaques, the tank map and the end-of-run slip.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { LEVELS } from '../content/levels';
@@ -257,7 +258,7 @@ function drawCeiling(ctx: Ctx, run: BubbleRun, time: number): void {
   for (let i = 0; i < n; i++) {
     const x = RIGHT.x + 14 + step * (i + 0.5);
     const used = i < run.pressure;
-    const shake = urgent && used ? Math.sin(time * 30 + i) * 1.5 : 0;
+    const shake = urgent && used ? Math.sin(idleTime(time) * 30) * 1.5 : 0;
     disc(
       ctx,
       x + shake,
@@ -332,7 +333,7 @@ export function drawMap(
   MAP_NODES.forEach((node, i) => {
     const open = i <= save.unlocked;
     const picked = i === selected;
-    const bob = picked ? Math.sin(time * 4) * 3 : 0;
+    const bob = picked ? Math.sin(idleTime(time) * 4) * 3 : 0;
     const y = node.y + bob;
     if (i === LEVELS.length) {
       endlessButton(ctx, node.x, y, open, picked);
@@ -342,7 +343,8 @@ export function drawMap(
       ctx.strokeStyle = '#ffe2a0';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(node.x, y, node.r + 8 + Math.sin(time * 5) * 2, 0, Math.PI * 2);
+      const swell = Math.sin(idleTime(time) * 5) * 2;
+      ctx.arc(node.x, y, node.r + 8 + swell, 0, Math.PI * 2);
       ctx.stroke();
     }
     disc(ctx, node.x + 2, y + 4, node.r, 'rgba(6, 8, 28, 0.5)');

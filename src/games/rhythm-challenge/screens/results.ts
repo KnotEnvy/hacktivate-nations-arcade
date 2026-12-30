@@ -68,25 +68,30 @@ export class ResultsScreen extends MenuScreen {
     const { spec } = this.outcome;
     const { palette } = this.song;
     const ink: Ink = { over: palette.over, accent: palette.inkA };
+    const { tall } = app;
     const make = (
       id: string,
       x: number,
       label: string,
       primary: boolean,
       go: () => void
-    ) =>
-      button({
+    ) => {
+      // Upright: the way on across the page, the other two side by side.
+      const box = !tall
+        ? { x, y: 530, w: 238, h: 52 }
+        : x === 18
+          ? { x: 16, y: tall - 252, w: 768, h: 114 }
+          : { x: x === 281 ? 16 : 406, y: tall - 128, w: 378, h: 114 };
+      return button({
         id,
-        x,
-        y: 530,
-        w: 238,
-        h: 52,
+        ...box,
         label,
         ink,
         primary,
-        size: 21,
+        size: tall ? (x === 18 ? 48 : 32) : 21,
         onPress: this.choose(go),
       });
+    };
 
     const retry = () => app.go({ name: 'play', spec });
     const end = make('end', 544, 'CALL IT A NIGHT', false, () => app.endRun());
@@ -176,7 +181,8 @@ export class ResultsScreen extends MenuScreen {
     palette: Palette,
     x: number,
     y: number,
-    width: number
+    width: number,
+    size = 13
   ): void {
     const bins = new Array<number>(BINS).fill(0);
     for (const d of this.outcome.tally.deltas) {
@@ -194,18 +200,19 @@ export class ResultsScreen extends MenuScreen {
     ctx.fillStyle = palette.over;
     ctx.fillRect(x, y, width, 2);
     ctx.fillRect(x + width / 2 - 1.5, y - 66, 2, 72);
-    type(ctx, `EARLY ${this.outcome.tally.early}`, x, y + 20, {
-      size: 13,
+    const under = y + size + 7;
+    type(ctx, `EARLY ${this.outcome.tally.early}`, x, under, {
+      size,
       weight: 900,
       color: palette.over,
     });
-    type(ctx, 'ON THE BEAT', x + width / 2, y + 20, {
-      size: 13,
+    type(ctx, 'ON THE BEAT', x + width / 2, under, {
+      size,
       color: palette.over,
       align: 'center',
     });
-    type(ctx, `LATE ${this.outcome.tally.late}`, x + width, y + 20, {
-      size: 13,
+    type(ctx, `LATE ${this.outcome.tally.late}`, x + width, under, {
+      size,
       weight: 900,
       color: palette.over,
       align: 'right',
@@ -215,15 +222,20 @@ export class ResultsScreen extends MenuScreen {
   private gradeStamp(
     ctx: CanvasRenderingContext2D,
     palette: Palette,
-    grade: string
+    grade: string,
+    cx = 590,
+    cy = 188,
+    /** The upright page prints the stamp's two small lines larger. */
+    tall = false
   ): void {
     if (this.time < STAMP_AT - 0.14) return;
     const settle = Math.max(0, STAMP_AT - this.time) / 0.14;
     const scale = getPlayerSettings().reducedMotion ? 1 : 1 + settle * 1.6;
     ctx.save();
-    ctx.translate(590, 188);
+    ctx.translate(cx, cy);
     ctx.rotate(-0.12);
-    ctx.scale(scale, scale);
+    const grow = tall ? scale * 1.3 : scale;
+    ctx.scale(grow, grow);
     ctx.globalAlpha = 1 - settle * 0.6;
     ctx.strokeStyle = palette.over;
     ctx.lineWidth = 7;
@@ -241,8 +253,8 @@ export class ResultsScreen extends MenuScreen {
       off: 7,
       align: 'center',
     });
-    type(ctx, 'GRADE', 0, -62, {
-      size: 16,
+    type(ctx, 'GRADE', 0, tall ? -58 : -62, {
+      size: tall ? 22 : 16,
       weight: 900,
       color: palette.over,
       align: 'center',
@@ -251,13 +263,160 @@ export class ResultsScreen extends MenuScreen {
       ctx,
       isFullCombo(this.outcome.tally) ? 'FULL COMBO' : 'HOUSE VERDICT',
       0,
-      76,
-      { size: 15, weight: 900, color: palette.over, align: 'center' }
+      tall ? 72 : 76,
+      {
+        size: tall ? 22 : 15,
+        weight: 900,
+        color: palette.over,
+        align: 'center',
+        max: 170,
+      }
     );
     ctx.restore();
   }
 
+  /** The upright review: sums down the page, the news above the buttons. */
+  private tallDraw(ctx: CanvasRenderingContext2D, height: number): void {
+    const { outcome, app } = this;
+    const { spec, tally } = outcome;
+    const song = this.song;
+    const palette = stocked(song.palette, app.progress.stock);
+    const total = judged(tally);
+    const ink = palette.over;
+    // A taller phone opens the gaps between the blocks.
+    const gap = Math.floor((height - 1200) / 4);
+    sheet(ctx, palette.paper, height);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(640, 300, 236, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.globalAlpha = 0.14;
+    app.covers.draw(ctx, song, 400, 60, 480, 8, null);
+    ctx.restore();
+    ctx.save();
+    this.shake.apply(ctx);
+
+    const endless = spec.kind === 'endless';
+    headline(
+      ctx,
+      endless ? 'THE MIX STOPPED' : song.title.toUpperCase(),
+      24,
+      76,
+      { size: 62, color: ink, ghost: palette.inkA, max: 750 }
+    );
+    const sub = endless
+      ? `${spec.difficulty.toUpperCase()}  /  reached remix ${outcome.blocks}`
+      : `${song.artist}  /  ${spec.difficulty.toUpperCase()}`;
+    type(ctx, sub, 24, 118, { size: 30, weight: 800, color: ink, max: 750 });
+
+    const label = (text: string, y: number) =>
+      type(ctx, text, 24, y, { size: 28, weight: 800, color: ink });
+    label('ACCURACY', 168);
+    headline(ctx, `${accuracy(tally).toFixed(1)}%`, 24, 250, {
+      size: 92,
+      color: ink,
+      ghost: palette.inkB,
+      max: 400,
+    });
+    label('SCORE', 292);
+    headline(ctx, Math.round(tally.score).toLocaleString('en-US'), 24, 356, {
+      size: 70,
+      color: ink,
+      max: 380,
+    });
+    if (this.reward?.newBest && !endless) {
+      ctx.fillStyle = ink;
+      ctx.fillRect(24, 366, 190, 42);
+      type(ctx, 'NEW BEST', 119, 398, {
+        size: 30,
+        weight: 900,
+        color: PAPER_WHITE,
+        align: 'center',
+      });
+    }
+    this.gradeStamp(ctx, palette, gradeOf(tally), 614, 268, true);
+
+    const grow = Math.min(1, this.time / 0.6);
+    const counts = [
+      ['PERFECT', tally.perfect, ink],
+      ['GREAT', tally.great, palette.inkA],
+      ['GOOD', tally.good, palette.inkB],
+      ['MISS', tally.miss, RED],
+    ] as const;
+    counts.forEach(([name, value, color], i) => {
+      const y = 452 + gap + i * 46;
+      type(ctx, name, 24, y, { size: 30, weight: 900, color: ink });
+      ctx.fillStyle = PAPER_WHITE;
+      ctx.fillRect(188, y - 27, 480, 32);
+      ctx.fillStyle = color;
+      ctx.fillRect(188, y - 27, (480 * value * grow) / Math.max(1, total), 32);
+      headline(ctx, String(value), 776, y + 3, {
+        size: 40,
+        color: ink,
+        align: 'right',
+        max: 96,
+      });
+    });
+    const combo = 636 + gap;
+    type(ctx, `BEST COMBO ${tally.maxCombo}`, 24, combo, {
+      size: 30,
+      weight: 900,
+      color: ink,
+    });
+    type(ctx, `STRAY STRIKES ${tally.strays}`, 776, combo, {
+      size: 30,
+      weight: 900,
+      color: ink,
+      align: 'right',
+    });
+    this.histogram(ctx, palette, 24, 722 + gap * 2, 752, 28);
+    ctx.restore();
+
+    // What was earned and what comes next, in the room above the buttons.
+    const lines: string[] = [];
+    if (this.reward) {
+      lines.push(`+${this.reward.fans} fans`, ...this.reward.unlocked);
+    }
+    const set = this.setAccuracy;
+    const gig = this.gig;
+    const top = 774 + gap * 3;
+    const bottom = height - 268;
+    ctx.fillStyle = PAPER_WHITE;
+    ctx.fillRect(16, top, 768, bottom - top);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.rect(16, top, 768, bottom - top);
+    ctx.stroke();
+    let y = top + 40;
+    const line = (text: string, weight = 700) => {
+      type(ctx, text, 36, y, { size: 30, weight, color: ink, max: 728 });
+      y += 37;
+    };
+    if (set !== null && gig) {
+      const venue = VENUES.find(v => v.id === gig.venueId) ?? VENUES[0];
+      for (let i = 0; i < 3; i++) {
+        star(ctx, 652 + i * 46, y - 11, 19, i < starsFor(set), ink);
+      }
+      type(ctx, `${venue.name.toUpperCase()}: ${set.toFixed(1)}%`, 36, y, {
+        size: 30,
+        weight: 900,
+        color: ink,
+        max: 580,
+      });
+      y += 37;
+    }
+    const fit = Math.max(1, Math.floor((bottom - y - 30) / 37) + 1);
+    for (const text of lines.slice(0, Math.max(0, fit - 1))) line(text);
+    line(this.next(), 800);
+    tooth(ctx, height);
+  }
+
   protected draw(ctx: CanvasRenderingContext2D): void {
+    if (this.app.tall) {
+      this.tallDraw(ctx, this.app.tall);
+      return;
+    }
     const { outcome, app } = this;
     const { spec, tally } = outcome;
     const song = this.song;

@@ -17,6 +17,8 @@ import {
   sansFont,
   UI,
 } from '@/games/shared/hud/canvasUi';
+import { blink, idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   CATCH_TIME,
   COURT,
@@ -305,7 +307,8 @@ export class HudRenderer {
 
     ctx.font = displayFont(28);
     ctx.textAlign = 'center';
-    ctx.fillStyle = s.streak > 0 ? STREAK_COLORS[s.streakMult - 1] : UI.inkFaint;
+    ctx.fillStyle =
+      s.streak > 0 ? STREAK_COLORS[s.streakMult - 1] : UI.inkFaint;
     ctx.fillText(`x${s.streakMult}`, C.streak.x + C.streak.w / 2, 37);
   }
 
@@ -382,13 +385,13 @@ export class HudRenderer {
     const left = type === 'blast' ? 1 : (s.powers[type as 'widen'] ?? 0);
     const frac = total ? left / total : 1;
     // Warn in the last two seconds by blinking.
-    const blink =
+    const beat =
       total && left < 2 && s.blink !== false
         ? 0.55 + 0.45 * Math.sin(s.time * 16)
         : 1;
 
     ctx.save();
-    ctx.globalAlpha = blink;
+    ctx.globalAlpha = beat;
     slantPath(ctx, x, y, w, h, 3);
     ctx.fillStyle = rgba(def.color, 0.16);
     ctx.fill();
@@ -447,7 +450,8 @@ export class HudRenderer {
     const live = s.streak > 0;
     eyebrow(ctx, 'STREAK', x + 16, 19);
     const color = live ? STREAK_COLORS[s.streakMult - 1] : UI.inkFaint;
-    const pop = 1 + ease.outCubic(s.streakPulse / 0.35) * 0.35;
+    const calm = getPlayerSettings().reducedMotion;
+    const pop = calm ? 1 : 1 + ease.outCubic(s.streakPulse / 0.35) * 0.35;
     ctx.save();
     ctx.translate(x + 14, 42);
     ctx.scale(pop, pop);
@@ -465,7 +469,7 @@ export class HudRenderer {
       if (i < s.streak) {
         ctx.fillStyle = STREAK_COLORS[i < 3 ? 1 : 2];
         if (s.streakMult === 3) {
-          ctx.globalAlpha = 0.7 + 0.3 * Math.sin(s.time * 12);
+          ctx.globalAlpha = blink(0.7 + 0.3 * Math.sin(idleTime(s.time) * 12));
         }
         ctx.fill();
         ctx.globalAlpha = 1;
@@ -630,27 +634,32 @@ export class HudRenderer {
   banner(
     ctx: CanvasRenderingContext2D,
     b: BannerState,
-    compact = false
+    compact = false,
+    tall = false
   ): void {
     const inT = Math.min(1, b.t / 0.24);
     const outT = Math.max(0, (b.t - (b.dur - 0.22)) / 0.22);
     if (outT >= 1) return;
     ctx.save();
     ctx.textBaseline = 'alphabetic';
-    const titleSize = compact ? 42 : 26;
-    const subSize = compact ? 21 : 11;
+    const titleSize = tall ? 56 : compact ? 42 : 26;
+    const subSize = tall ? 30 : compact ? 21 : 11;
     ctx.font = displayFont(titleSize);
     const tw = ctx.measureText(b.title).width;
     ctx.font = monoFont(subSize, 700);
     const sw = ctx.measureText(b.sub).width;
     const w = Math.max(compact ? 480 : 360, Math.max(tw, sw) + 96);
-    const h = compact ? 104 : 64;
+    const h = tall ? 132 : compact ? 104 : 64;
     const x0 = VIEW_W / 2 - w / 2;
     const y = compact ? 300 : 318;
-    const x =
-      x0 -
-      (1 - ease.outCubic(inT)) * (x0 + w + 20) +
-      ease.inOutSine(outT) * (VIEW_W - x0 + 20);
+    const { flashes, reducedMotion: calm } = getPlayerSettings();
+    // With Reduce motion the strip fades in and out where it stands.
+    const x = calm
+      ? x0
+      : x0 -
+        (1 - ease.outCubic(inT)) * (x0 + w + 20) +
+        ease.inOutSine(outT) * (VIEW_W - x0 + 20);
+    if (calm) ctx.globalAlpha = inT * (1 - outT);
 
     slantPath(ctx, x, y, w, h, 12);
     ctx.fillStyle = 'rgba(6, 8, 26, 0.94)';
@@ -664,7 +673,7 @@ export class HudRenderer {
 
     // One light sweep across the strip as it lands.
     const sweep = Math.min(1, b.t / 0.6);
-    if (sweep < 1) {
+    if (sweep < 1 && flashes && !calm) {
       ctx.save();
       slantPath(ctx, x, y, w, h, 12);
       ctx.clip();
@@ -681,10 +690,10 @@ export class HudRenderer {
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.ink;
     ctx.font = displayFont(titleSize);
-    ctx.fillText(b.title, x + 36, y + (compact ? 52 : 35));
+    ctx.fillText(b.title, x + 36, y + (tall ? 68 : compact ? 52 : 35));
     ctx.font = monoFont(subSize, 700);
     ctx.fillStyle = UI.inkMuted;
-    ctx.fillText(b.sub, x + 38, y + (compact ? 86 : 53));
+    ctx.fillText(b.sub, x + 38, y + (tall ? 112 : compact ? 86 : 53));
     ctx.restore();
   }
 

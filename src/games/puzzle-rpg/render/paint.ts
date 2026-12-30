@@ -69,15 +69,16 @@ let held: { key: string; canvas: HTMLCanvasElement } | null = null;
 
 /**
  * Everything on a screen that does not move, painted once at the screen's own
- * resolution and laid down with a single copy each frame.
+ * resolution and laid down with a single copy each frame. An upright phone's
+ * page is taller than 600.
  */
-export function still(ctx: Ctx, key: string, paint: (g: Ctx) => void): void {
+export function still(ctx: Ctx, key: string, paint: (g: Ctx) => void, height = 600): void {
   const scale = backingScale(ctx.canvas);
-  const full = `${key}@${scale}`;
+  const full = `${key}@${scale}x${height}`;
   if (held?.key !== full) {
     const canvas = held?.canvas ?? document.createElement('canvas');
     canvas.width = Math.round(800 * scale);
-    canvas.height = Math.round(600 * scale);
+    canvas.height = Math.round(height * scale);
     const g = canvas.getContext('2d', { alpha: false });
     if (g) {
       g.setTransform(scale, 0, 0, scale, 0, 0);
@@ -85,7 +86,7 @@ export function still(ctx: Ctx, key: string, paint: (g: Ctx) => void): void {
     }
     held = { key: full, canvas };
   }
-  ctx.drawImage(held.canvas, 0, 0, 800, 600);
+  ctx.drawImage(held.canvas, 0, 0, 800, height);
 }
 
 export interface Trim {
@@ -368,9 +369,10 @@ export function darkness(
   lights: readonly Light[]
 ): void {
   if (!dark) dark = document.createElement('canvas');
-  if (dark.width !== 800 || dark.height !== 600) {
+  const tall = Math.max(600, Math.ceil(y + h));
+  if (dark.width !== 800 || dark.height !== tall) {
     dark.width = 800;
-    dark.height = 600;
+    dark.height = tall;
   }
   const d = dark.getContext('2d');
   if (!d) return;
@@ -389,7 +391,7 @@ export function darkness(
     1
   );
   d.globalCompositeOperation = 'source-over';
-  d.clearRect(0, 0, 800, 600);
+  d.clearRect(0, 0, 800, tall);
   d.fillStyle = `rgba(6,5,11,${depth})`;
   d.fillRect(x, y, w, h);
   d.globalCompositeOperation = 'destination-out';
@@ -404,17 +406,18 @@ export function darkness(
 export function paper(
   key: string,
   base: string,
-  seed = 3
+  seed = 3,
+  height = 600
 ): HTMLCanvasElement {
-  return sheet(`paper:${key}`, 800, 600, g => {
+  return sheet(height === 600 ? `paper:${key}` : `paper:${key}:${height}`, 800, height, g => {
     const rand = createRng(seed);
     g.fillStyle = base;
-    g.fillRect(0, 0, 800, 600);
-    for (let i = 0; i < 90; i++) {
+    g.fillRect(0, 0, 800, height);
+    for (let i = 0; i < Math.round((90 * height) / 600); i++) {
       blot(
         g,
         rand() * 800,
-        rand() * 600,
+        rand() * height,
         30 + rand() * 120,
         20 + rand() * 80,
         rand() < 0.5 ? 'rgba(255,240,215,0.012)' : 'rgba(0,0,0,0.05)',
@@ -422,12 +425,13 @@ export function paper(
         0.3
       );
     }
-    grain(g, 800, 600, seed, 1);
-    const edge = g.createRadialGradient(400, 290, 200, 400, 300, 540);
+    grain(g, 800, height, seed, 1);
+    const mid = height / 2;
+    const edge = g.createRadialGradient(400, mid - 10, height / 3, 400, mid, Math.max(540, height * 0.72));
     edge.addColorStop(0, 'rgba(0,0,0,0)');
     edge.addColorStop(1, 'rgba(0,0,0,0.62)');
     g.fillStyle = edge;
-    g.fillRect(0, 0, 800, 600);
+    g.fillRect(0, 0, 800, height);
   });
 }
 
@@ -552,6 +556,8 @@ export interface TextStyle {
   mono?: boolean;
   shadow?: boolean;
   italic?: boolean;
+  /** Condense the words to fit, rather than run past this width. */
+  maxWidth?: number;
 }
 
 export function text(
@@ -569,6 +575,7 @@ export function text(
     mono = false,
     shadow = true,
     italic = false,
+    maxWidth,
   } = style;
   const font = mono ? monoFont(size, weight) : sansFont(size, weight);
   ctx.font = italic ? `italic ${font}` : font;
@@ -576,10 +583,10 @@ export function text(
   ctx.textBaseline = 'alphabetic';
   if (shadow) {
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillText(value, x + 1, y + 1.5);
+    ctx.fillText(value, x + 1, y + 1.5, maxWidth);
   }
   ctx.fillStyle = color;
-  ctx.fillText(value, x, y);
+  ctx.fillText(value, x, y, maxWidth);
 }
 
 const wraps = new Map<string, string[]>();

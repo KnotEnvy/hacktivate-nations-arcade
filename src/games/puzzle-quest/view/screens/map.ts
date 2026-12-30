@@ -17,7 +17,7 @@ import type { Widget } from '../../ui/widgets';
 import { healthBar, page, relicMedal, relicNote } from '../panels';
 import { button, card, centred, leaf, surround, title, type Actions, type Ctx, type Model, type Screen } from './common';
 
-const KIND: Record<NodeKind, { icon: Icon; fill: string; label: string; what: string }> = {
+export const KIND: Record<NodeKind, { icon: Icon; fill: string; label: string; what: string }> = {
   fight: { icon: 'sword', fill: '#f3e6c2', label: 'A beast', what: '' },
   elite: { icon: 'crown', fill: '#f0b429', label: 'A gilded beast', what: 'Harder, and it guards a relic.' },
   shrine: { icon: 'candle', fill: '#24438c', label: 'A wayside shrine', what: 'Rest, keep a vigil or study a new spell.' },

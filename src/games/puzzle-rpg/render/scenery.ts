@@ -268,20 +268,22 @@ export function house(g: Ctx, x: number, y: number, w: number, h: number, seed: 
 }
 
 /** A hand-drawn scroll for a region map. */
-export function mapBackdrop(region: number): HTMLCanvasElement {
-  return sheet(`map:${region}`, 800, 600, g => {
+export function mapBackdrop(region: number, height = 600): HTMLCanvasElement {
+  // An upright phone's scroll is longer: the same hills, set further apart.
+  const k = height / 600;
+  return sheet(height === 600 ? `map:${region}` : `map:${region}:${height}`, 800, height, g => {
     const s = SCHEMES[region];
-    g.drawImage(mapPaper(region), 0, 0, 800, 600);
+    g.drawImage(height === 600 ? mapPaper(region) : paper(`map${region}`, s.sky, 29 + region, height), 0, 0, 800, height);
     const rand = createRng(300 + region);
-    brush(g, [[-30, 130], [220, 80], [460, 170], [830, 100]], 110, alpha(s.mist, 0.1), 7 + region, 1);
-    ridge(g, 101 + region, 200, 130, 340, s.far, 3, true);
-    mist(g, 232, s.mist, 0.18);
-    ridge(g, 117 + region, 392, 96, 540, s.mid, 4, true);
-    mist(g, 420, s.mist, 0.14);
-    ridge(g, 131 + region, 590, 100, 600, s.near, 5);
+    brush(g, [[-30, 130 * k], [220, 80 * k], [460, 170 * k], [830, 100 * k]], 110, alpha(s.mist, 0.1), 7 + region, 1);
+    ridge(g, 101 + region, 200 * k, 130, 340 * k, s.far, 3, true);
+    mist(g, 232 * k, s.mist, 0.18);
+    ridge(g, 117 + region, 392 * k, 96, 540 * k, s.mid, 4, true);
+    mist(g, 420 * k, s.mist, 0.14);
+    ridge(g, 131 + region, height - 10, 100, height, s.near, 5);
     for (let i = 0; i < 22; i++) {
       const x = 40 + rand() * 720;
-      const y = 200 + rand() * 360;
+      const y = (200 + rand() * 360) * k;
       const c = i % 3 ? alpha(s.mist, 0.3) : alpha(s.near, 0.9);
       if (region === 0) {
         reeds(g, i + 7, x, y, c);
@@ -291,6 +293,6 @@ export function mapBackdrop(region: number): HTMLCanvasElement {
       else if (region === 3) paperKite(g, x, y - 80, 0.35 + rand() * 0.45, c);
       else brush(g, [[x - 34, y], [x, y - 22 - rand() * 30], [x + 36, y]], 9, c, i, 1);
     }
-    grain(g, 800, 600, 9, 0.7);
+    grain(g, 800, height, 9, 0.7);
   });
 }

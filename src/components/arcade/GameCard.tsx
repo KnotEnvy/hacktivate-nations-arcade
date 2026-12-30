@@ -17,6 +17,8 @@ interface GameCardProps {
   onUnlock: (gameId: string, cost: number) => void;
   onUnlockBoth?: (entry: GameEntry) => void;
   onWarm?: (gameId: string) => void;
+  /** Set for a guest: the dearer shelves need an account, whatever the coins. */
+  onNeedAccount?: (what: string) => void;
 }
 
 function Thumbnail({ entry, dimmed }: { entry: GameEntry; dimmed: boolean }) {
@@ -64,6 +66,7 @@ export function GameCard({
   onUnlock,
   onUnlockBoth,
   onWarm,
+  onNeedAccount,
 }: GameCardProps) {
   const { game, status, unlockCost, tierCost } = entry;
   const dimmed = status === 'tier-locked';
@@ -203,7 +206,26 @@ export function GameCard({
               Need {formatCoins(unlockCost)} coins
             </Button>
           )}
-          {status === 'tier-locked' && (
+          {status === 'tier-locked' && onNeedAccount && (
+            <>
+              <p className="mb-1.5 text-[11px] leading-snug text-ink-muted">
+                Needs a free account
+              </p>
+              <Button
+                block
+                size="sm"
+                variant="secondary"
+                data-testid={`game-needs-account-${game.id}`}
+                data-primary
+                aria-label={`${game.title} needs a free account`}
+                onClick={() => onNeedAccount(game.title)}
+              >
+                <Icon name="lock" size={13} />
+                Sign up
+              </Button>
+            </>
+          )}
+          {status === 'tier-locked' && !onNeedAccount && (
             <>
               <p className="tabular mb-1.5 text-[11px] leading-snug text-ink-muted">
                 Tier {formatCoins(tierCost)} + game {formatCoins(unlockCost)}

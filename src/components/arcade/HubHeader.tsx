@@ -45,6 +45,8 @@ interface HubHeaderProps {
   syncSlot?: ReactNode;
   /** Development-only actions, appended to the overflow menu. */
   devMenuItems?: ReactNode;
+  /** More entries for the overflow menu; given its close function. */
+  menuItems?: (close: () => void) => ReactNode;
 }
 
 function TabList({
@@ -101,6 +103,7 @@ export function HubHeader({
   playerSlot,
   syncSlot,
   devMenuItems,
+  menuItems,
 }: HubHeaderProps) {
   useMotionPreference();
   return (
@@ -190,6 +193,7 @@ export function HubHeader({
                 <MenuItem icon={<Icon name="sliders" size={16} />} href="/instructions">
                   Full instructions
                 </MenuItem>
+                {menuItems?.(close)}
                 {devMenuItems && (
                   <>
                     <MenuSeparator />

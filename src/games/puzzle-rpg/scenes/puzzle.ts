@@ -19,6 +19,12 @@ import { puzzleReward } from './open';
 import { TowerScreen } from './tower';
 
 const AREA = { x: 24, y: 92, w: 508, h: 482 };
+/**
+ * Upright: the board takes the width of the page, between the room's words and
+ * its buttons. `most` is the largest a square is drawn.
+ */
+const boardArea = (tall: number | null) =>
+  tall ? { x: 10, y: 260, w: 780, h: tall - 560, most: 140 } : { ...AREA, most: 82 };
 const FAMILY = {
   wards: { name: 'Sliding wards', goal: 'Each stone to its own seal. Stones slide till stopped.' },
   lanterns: { name: 'Lantern light', goal: 'Light each lantern in its colour. Not the moths.' },
@@ -79,8 +85,14 @@ export class PuzzleScreen extends Screen {
 
   private get grid() {
     const { w, h } = this.session.data.board;
-    const size = Math.floor(Math.min(AREA.w / w, AREA.h / h, 82));
-    return { w, h, size, x: AREA.x + (AREA.w - w * size) / 2, y: AREA.y + (AREA.h - h * size) / 2 };
+    const area = boardArea(this.host.tall);
+    const size = Math.floor(Math.min(area.w / w, area.h / h, area.most));
+    return { w, h, size, x: area.x + (area.w - w * size) / 2, y: area.y + (area.h - h * size) / 2 };
+  }
+
+  override resized(): void {
+    super.resized();
+    this.grab = null;
   }
 
   centre(cell: number): Point {
@@ -234,25 +246,33 @@ export class PuzzleScreen extends Screen {
   // --- input ------------------------------------------------------------
 
   buttons(): Button[] {
+    const { tall } = this.host;
+    /** A place on the 4:3 page, or along the foot of an upright one. */
+    const spot = (wide: [number, number, number, number], x: number, w: number) => {
+      const [wx, wy, ww, wh] = wide;
+      return tall ? { x, y: tall - 136, w, h: 128 } : { x: wx, y: wy, w: ww, h: wh };
+    };
     if (this.solvedAt !== null) {
-      return [{ id: 'on', x: 572, y: 500, w: 196, h: 52, label: 'Onward', tone: 'light', run: () => this.leave() }];
+      return [{ id: 'on', ...spot([572, 500, 196, 52], 200, 400), label: 'Onward', tone: 'light', run: () => this.leave() }];
     }
     const hint = this.session.hints === 0 ? 'Hint' : this.session.hints === 1 ? 'Show me' : this.sure > 0 ? 'Yes, make it' : 'Make a move';
     const list: Button[] = [
-      { id: 'undo', x: 546, y: 446, w: 116, h: 44, label: 'Undo', disabled: !this.session.history.length, run: () => this.undo() },
-      { id: 'reset', x: 674, y: 446, w: 116, h: 44, label: 'Reset', disabled: !this.session.history.length, run: () => this.reset() },
-      { id: 'hint', x: 546, y: 498, w: 244, h: 44, label: hint, run: () => this.hint() },
+      { id: 'undo', ...spot([546, 446, 116, 44], 8, 196), label: 'Undo', disabled: !this.session.history.length, run: () => this.undo() },
+      { id: 'reset', ...spot([674, 446, 116, 44], 212, 196), label: 'Reset', disabled: !this.session.history.length, run: () => this.reset() },
+      { id: 'hint', ...spot([546, 498, 244, 44], 416, 376), label: hint, run: () => this.hint() },
       // Up in the header, far from Hint: a missed press must not walk out.
-      { id: 'leave', x: 424, y: 22, w: 108, h: 44, label: 'Leave', run: () => this.leave() },
+      { id: 'leave', ...(tall ? { x: 616, y: 8, w: 176, h: 112 } : { x: 424, y: 22, w: 108, h: 44 }), label: 'Leave', run: () => this.leave() },
     ];
     if (this.session.data.family === 'wards' && this.selected !== null) {
       const at = this.session.state as number[];
       const [x, y] = this.centre(at[this.selected]);
-      const reach = this.grid.size * 0.72;
+      // Upright the arrows are a thumb wide, set far enough apart not to overlap.
+      const hit = tall ? 110 : 34;
+      const reach = Math.max(this.grid.size * 0.72, tall ? 80 : 0);
       ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).forEach(([dx, dy], dir) => {
         const ward = this.selected!;
         if (slide((this.session.data as { board: Parameters<typeof slide>[0] }).board, at, ward, dir as Dir) === at[ward]) return;
-        list.push({ id: `way:${dir}`, x: x + dx * reach - 17, y: y + dy * reach - 17, w: 34, h: 34, bare: true, run: () => this.push(ward, dir as Dir) });
+        list.push({ id: `way:${dir}`, x: x + dx * reach - hit / 2, y: y + dy * reach - hit / 2, w: hit, h: hit, bare: true, run: () => this.push(ward, dir as Dir) });
       });
     }
     return list;
@@ -359,10 +379,11 @@ export class PuzzleScreen extends Screen {
 
   draw(ctx: Ctx): void {
     const d = this.session.data;
-    const family = FAMILY[d.family];
+    const { tall } = this.host;
+    const height = tall ?? 600;
     // Paper, floor and lamplight change only when a piece does.
     const key = `puzzle:${this.session.def.id}:${this.session.def.rows.join('')}:${d.family === 'wards' ? '' : JSON.stringify(this.session.state)}`;
-    still(ctx, key, g => this.drawGround(g));
+    still(ctx, key, g => this.drawGround(g), height);
     if (d.family === 'ink') this.drawInk(ctx);
     else if (d.family === 'lanterns') this.drawLanterns(ctx);
     else this.drawWards(ctx);
@@ -386,12 +407,27 @@ export class PuzzleScreen extends Screen {
       ctx.stroke();
     }
 
+    if (tall) this.drawTallWords(ctx, tall);
+    else this.drawPanel(ctx);
+
+    this.sparks.forEach((p, t) => {
+      glow(ctx, p.x, p.y, p.size * 6, INK.lamp, t * 0.6);
+      circle(ctx, p.x, p.y, p.size * t, INK.lampHot);
+    });
+
+    if (this.solvedAt !== null) this.drawSolved(ctx, tall);
+    this.drawButtons(ctx);
+  }
+
+  /** The room's name, its goal, its spares and what it has to say, beside the board. */
+  private drawPanel(ctx: Ctx): void {
+    const family = FAMILY[this.session.data.family];
     text(ctx, this.session.def.title, 24, 44, { size: 28 });
     text(ctx, family.name, 24, 74, { size: 20, weight: 500, color: INK.lamp });
 
     tag(ctx, 546, 18, 244, 418, 'dark');
     const y = 48 + paragraph(ctx, family.goal, 558, 48, 224, { size: 20, weight: 500, leading: 25 });
-    this.drawTray(ctx, y + 4);
+    this.drawTray(ctx, 558, y + 4);
     const notice = this.notice;
     if (notice) {
       const lines = wrap(ctx, notice, 212, 20, 600);
@@ -399,54 +435,75 @@ export class PuzzleScreen extends Screen {
       tag(ctx, 554, top, 228, lines.length * 24 + 18, 'light');
       lines.forEach((line, i) => text(ctx, line, 566, top + 27 + i * 24, { size: 20, color: INK.black, shadow: false }));
     }
-
-    this.sparks.forEach((p, t) => {
-      glow(ctx, p.x, p.y, p.size * 6, INK.lamp, t * 0.6);
-      circle(ctx, p.x, p.y, p.size * t, INK.lampHot);
-    });
-
-    if (this.solvedAt !== null) {
-      const t = Math.min(1, (this.age - this.solvedAt) * 2);
-      ctx.save();
-      ctx.globalAlpha = t;
-      tag(ctx, 546, 250, 244, 318, 'lit');
-      text(ctx, 'Solved', 668, 292, { size: 32, align: 'center', color: INK.lampHot });
-      let line = 328;
-      for (const reward of this.lines) {
-        for (const row of wrap(ctx, reward.value, 226, 20, 600)) {
-          text(ctx, row, 668, line, { size: 20, align: 'center', color: reward.color });
-          line += 25;
-        }
-        line += 4;
-      }
-      ctx.restore();
-    }
-    this.drawButtons(ctx);
   }
 
-  private drawTray(ctx: Ctx, y: number): void {
+  /** The same, above and below a board the width of an upright phone. */
+  private drawTallWords(ctx: Ctx, tall: number): void {
+    const family = FAMILY[this.session.data.family];
+    text(ctx, this.session.def.title, 20, 52, { size: 42, maxWidth: 580 });
+    text(ctx, family.name, 20, 92, { size: 30, weight: 500, color: INK.lamp });
+    paragraph(ctx, family.goal, 20, 136, 764, { size: 28, weight: 500, leading: 34 });
+    this.drawTray(ctx, 20, 190);
+    const notice = this.solvedAt === null ? this.notice : '';
+    if (!notice) return;
+    const lines = wrap(ctx, notice, 740, 30, 600);
+    const h = lines.length * 36 + 24;
+    const top = tall - 146 - h;
+    tag(ctx, 12, top, 776, h, 'light');
+    lines.forEach((line, i) => text(ctx, line, 32, top + 41 + i * 36, { size: 30, color: INK.black, shadow: false }));
+  }
+
+  private drawSolved(ctx: Ctx, tall: number | null): void {
+    const t = Math.min(1, (this.age - this.solvedAt!) * 2);
+    const size = tall ? 30 : 20;
+    const rows = this.lines.map(reward => ({ color: reward.color, lines: wrap(ctx, reward.value, tall ? 720 : 226, size, 600) }));
+    const h = tall ? 90 + rows.reduce((n, r) => n + r.lines.length * 38, 0) : 318;
+    const slip = tall ? { x: 12, y: tall - 146 - h, w: 776 } : { x: 546, y: 250, w: 244 };
+    const mid = slip.x + slip.w / 2;
+    ctx.save();
+    ctx.globalAlpha = t;
+    tag(ctx, slip.x, slip.y, slip.w, h, 'lit');
+    text(ctx, 'Solved', mid, slip.y + (tall ? 54 : 42), { size: tall ? 44 : 32, align: 'center', color: INK.lampHot });
+    let line = slip.y + (tall ? 102 : 78);
+    for (const row of rows) {
+      for (const words of row.lines) {
+        text(ctx, words, mid, line, { size, align: 'center', color: row.color });
+        line += tall ? 38 : 25;
+      }
+      line += tall ? 0 : 4;
+    }
+    ctx.restore();
+  }
+
+  /** What is left to place, or how many pushes so far. */
+  private drawTray(ctx: Ctx, x: number, y: number): void {
     const stock = this.session.stock();
     const d = this.session.data;
+    const tall = this.host.tall !== null;
+    const label = { size: tall ? 30 : 20, color: INK.paperDim };
+    /** Upright the spares sit in a line after their name; else under it. */
+    const icon = tall ? { x: x + 300, y: y + 24, size: 52, step: 70 } : { x: x + 20, y: y + 46, size: 34, step: 44 };
+    const textY = y + (tall ? 34 : 16);
     if (d.family === 'lanterns') {
-      text(ctx, d.board.spare ? 'Spare screens' : 'No spare screens', 558, y + 16, { size: 20, color: INK.paperDim });
+      text(ctx, d.board.spare ? 'Spare screens' : 'No spare screens', x, textY, label);
       const left = stock.screen ?? 0;
       for (let i = 0; i < d.board.spare; i++) {
         ctx.save();
         if (i >= left) ctx.globalAlpha = 0.2;
-        this.drawScreen(ctx, 578 + i * 44, y + 46, 34, '/', 'spare');
+        this.drawScreen(ctx, icon.x + i * icon.step, icon.y, icon.size, '/', 'spare');
         ctx.restore();
       }
     } else if (d.family === 'ink') {
-      text(ctx, 'Chutes', 558, y + 16, { size: 20, color: INK.paperDim });
-      let x = 578;
+      text(ctx, 'Chutes', x, textY, label);
+      let at = icon.x;
       (['>', '<', 'Y'] as Chute[]).forEach(c => {
         if (!d.board.spare[c]) return;
-        this.drawChute(ctx, x, y + 46, 34, c, INK.paper);
-        text(ctx, `${stock[c]}`, x + 24, y + 54, { size: 22, mono: true, color: stock[c] ? INK.paper : INK.faint });
-        x += 76;
+        this.drawChute(ctx, at, icon.y, icon.size, c, INK.paper);
+        text(ctx, `${stock[c]}`, at + (tall ? 36 : 24), icon.y + (tall ? 12 : 8), { size: tall ? 32 : 22, mono: true, color: stock[c] ? INK.paper : INK.faint });
+        at += tall ? 110 : 76;
       });
     } else {
-      text(ctx, `Pushes: ${this.session.moves}`, 558, y + 16, { size: 20, mono: true, color: INK.paperDim });
+      text(ctx, `Pushes: ${this.session.moves}`, x, textY, { ...label, mono: true });
     }
   }
 
@@ -481,7 +538,8 @@ export class PuzzleScreen extends Screen {
   /** What lies under the pieces, lit by wherever the light now reaches. */
   private drawGround(ctx: Ctx): void {
     const d = this.session.data;
-    ctx.drawImage(paper('puzzle', '#17141f', 83), 0, 0, 800, 600);
+    const height = this.host.tall ?? 600;
+    ctx.drawImage(paper('puzzle', '#17141f', 83, height), 0, 0, 800, height);
     if (d.family !== 'lanterns') return;
     const s = this.grid.size;
     const light = shine(d.board, this.session.state as LanternState);
@@ -496,8 +554,9 @@ export class PuzzleScreen extends Screen {
         lights.push({ x, y, r: s * 1.6 });
       }
     });
-    lights.push({ x: 663, y: 220, r: 260 });
-    darkness(ctx, 0, 0, 800, 600, 0.55, lights);
+    // And a lamp over the room's words, wherever they are.
+    lights.push(this.host.tall ? { x: 300, y: 110, r: 420 } : { x: 663, y: 220, r: 260 });
+    darkness(ctx, 0, 0, 800, height, 0.55, lights);
   }
 
   private drawInk(ctx: Ctx): void {
@@ -654,7 +713,7 @@ export class PuzzleScreen extends Screen {
         const torn: Point[] = [[-0.3, -0.32], [0.02, -0.29], [0.31, -0.33], [0.27, 0.02], [0.32, 0.3], [-0.02, 0.27], [-0.31, 0.32], [-0.27, -0.01]].map(([px, py]) => [x + px * s, y + py * s] as Point);
         poly(ctx, torn, alpha(colour, 0.55));
         brush(ctx, [...torn, torn[0]], 3.4, colour, cell + 1, 0.4);
-        text(ctx, c === 'r' ? 'R' : 'B', x, y + 7, { size: 20, align: 'center', weight: 800 });
+        text(ctx, c === 'r' ? 'R' : 'B', x, y + (this.host.tall ? 10 : 7), { size: this.host.tall ? 30 : 20, align: 'center', weight: 800 });
       } else if ('LRUX'.includes(c)) {
         const hues = light.lit.get(cell);
         const on = c === 'R' ? !!hues?.has('red') : c === 'U' ? !!hues?.has('blue') : !!hues;
@@ -667,7 +726,8 @@ export class PuzzleScreen extends Screen {
           if (c !== 'L') {
             const colour = c === 'R' ? '#ff5a48' : '#4aa4ff';
             circle(ctx, x + s * 0.28, y + s * 0.24, s * 0.14, colour);
-            text(ctx, c === 'R' ? 'R' : 'B', x + s * 0.28, y + s * 0.24 + 7, { size: 20, align: 'center', weight: 800 });
+            const big = this.host.tall !== null;
+            text(ctx, c === 'R' ? 'R' : 'B', x + s * 0.28, y + s * 0.24 + (big ? 10 : 7), { size: big ? 28 : 20, align: 'center', weight: 800 });
           }
         }
       }
@@ -732,8 +792,9 @@ export class PuzzleScreen extends Screen {
         const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][Number(b.id.slice(4))];
         const x = b.x + b.w / 2;
         const y = b.y + b.h / 2;
-        circle(ctx, x, y, 13, this.isHot(b) ? INK.lamp : 'rgba(239,230,210,0.82)');
-        poly(ctx, [[x + dx * 8, y + dy * 8], [x - dx * 4 - dy * 6, y - dy * 4 + dx * 6], [x - dx * 4 + dy * 6, y - dy * 4 - dx * 6]], INK.black);
+        const z = this.host.tall ? 2.2 : 1;
+        circle(ctx, x, y, 13 * z, this.isHot(b) ? INK.lamp : 'rgba(239,230,210,0.82)');
+        poly(ctx, [[x + dx * 8 * z, y + dy * 8 * z], [x - dx * 4 * z - dy * 6 * z, y - dy * 4 * z + dx * 6 * z], [x - dx * 4 * z + dy * 6 * z, y - dy * 4 * z - dx * 6 * z]], INK.black);
       }
     }
   }

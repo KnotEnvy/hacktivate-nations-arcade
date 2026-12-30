@@ -54,9 +54,13 @@ export class Minimap {
     playerY: number,
     bossPos: { x: number; y: number } | null,
     colors: { wall: string; floor: string },
+    /** Upright: the box in the band the chart is fitted into, from its right. */
+    box?: { w: number; h: number },
   ): void {
     if (this.cols === 0) return;
-    const scale = Math.max(2, Math.min(3, Math.floor(150 / this.cols)));
+    const scale = box
+      ? Math.max(2, Math.floor(Math.min(box.w / this.cols, box.h / this.rows)))
+      : Math.max(2, Math.min(3, Math.floor(150 / this.cols)));
     const w = this.cols * scale;
     const h = this.rows * scale;
     const ox = canvasWidth - w - 14;

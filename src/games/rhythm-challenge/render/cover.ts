@@ -1,7 +1,7 @@
 /** A song's sleeve: two plates of art printed on a square of stock. */
 import type { Palette, SongDef } from '../content/types';
 import { STOCKS } from '../state/progress';
-import { H, LayerCache, stamp, W } from './print';
+import { LayerCache, stamp, W } from './print';
 import { paintPlate } from './posters';
 
 /** A song's inks on whichever paper the player has chosen. */
@@ -32,7 +32,7 @@ export class Covers {
     kick = 2,
     paper: string | null = song.palette.paper
   ): void {
-    if (x > W || y > H) return;
+    if (x > W) return;
     if (paper) {
       ctx.fillStyle = paper;
       ctx.fillRect(x, y, size, size);

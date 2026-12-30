@@ -11,7 +11,7 @@ import {
   type Calibration,
 } from '../systems/calibration';
 import { MenuScreen, type App } from './app';
-import { button, stepper, type Control, type Ink } from './ui';
+import { button, stepper, tile, type Control, type Ink } from './ui';
 
 const BEAT = 60 / CALIBRATION_BPM;
 const PAPER = '#f2ecdd';
@@ -56,17 +56,28 @@ export class CalibrateScreen extends MenuScreen {
     this.refresh();
   }
 
+  /** Where STOP and BACK stand: a tap anywhere else is a beat. */
+  private backBox() {
+    const height = this.app.tall;
+    return height
+      ? { x: 16, y: height - 130, w: 240, h: 114 }
+      : { x: 34, y: 534, w: 130, h: 44 };
+  }
+
+  /** Everything between the title and BACK moves down on a taller phone. */
+  private drop(): number {
+    return Math.floor(((this.app.tall ?? 1200) - 1200) / 2);
+  }
+
   protected controls(): Control[] {
     const { app } = this;
+    const { tall } = app;
     const back = button({
       id: 'back',
-      x: 34,
-      y: 534,
-      w: 130,
-      h: 44,
+      ...this.backBox(),
       label: this.phase === 'tapping' ? 'STOP' : 'BACK',
       ink: INK,
-      size: 18,
+      size: tall ? 36 : 18,
       onPress: () => {
         if (this.phase === 'tapping') {
           this.phase = 'idle';
@@ -78,37 +89,36 @@ export class CalibrateScreen extends MenuScreen {
     });
     // While tapping there is nothing else to press by accident.
     if (this.phase === 'tapping') return [back];
+    const down = this.drop();
+    const step = tall ? tile : stepper;
+    const row = (y: number, wideY: number) =>
+      tall
+        ? { x: 40, y: y + down, w: 720, h: 112 }
+        : { x: 190, y: wideY, w: 420, h: 36 };
     return [
       back,
       button({
         id: 'start',
-        x: 190,
-        y: 362,
-        w: 420,
-        h: 62,
+        ...(tall
+          ? { x: 40, y: 678 + down, w: 720, h: 130 }
+          : { x: 190, y: 362, w: 420, h: 62 }),
         label: this.phase === 'done' ? 'MEASURE AGAIN' : 'START THE CLICK',
         ink: INK,
         primary: true,
-        size: 26,
+        size: tall ? 48 : 26,
         onPress: this.choose(() => this.begin()),
       }),
-      stepper({
+      step({
         id: 'input',
-        x: 190,
-        y: 438,
-        w: 420,
-        h: 36,
+        ...row(824, 438),
         label: 'TAP OFFSET',
         value: `${Math.round(app.settings.inputOffset * 1000)} ms`,
         ink: INK,
         onAdjust: dir => this.nudge('inputOffset', dir),
       }),
-      stepper({
+      step({
         id: 'visual',
-        x: 190,
-        y: 484,
-        w: 420,
-        h: 36,
+        ...row(944, 484),
         label: 'PICTURE OFFSET',
         value: `${Math.round(app.settings.visualOffset * 1000)} ms`,
         ink: INK,
@@ -137,7 +147,8 @@ export class CalibrateScreen extends MenuScreen {
       return;
     }
     // The STOP button keeps working; anywhere else is a tap.
-    if (event.x < 180 && event.y > 520) {
+    const stop = this.backBox();
+    if (event.x < stop.x + stop.w + 16 && event.y > stop.y - 14) {
       super.handle(event);
     } else if (event.phase === 'down') {
       this.tap(event.stamp);
@@ -195,7 +206,118 @@ export class CalibrateScreen extends MenuScreen {
     }
   }
 
+  /** The disc the player taps to, and the picture-offset marker. */
+  private disc(
+    ctx: CanvasRenderingContext2D,
+    y: number,
+    size: number
+  ): { beats: number; live: boolean } {
+    const live = this.phase === 'tapping';
+    const beats = live
+      ? (this.songTime() -
+          this.app.rig.latency() +
+          this.app.settings.visualOffset) /
+        BEAT
+      : this.visualPhase;
+    const phase = beats - Math.floor(beats);
+    const pulse = Math.max(0, 1 - phase * 4);
+    ctx.fillStyle = INK_A;
+    ctx.beginPath();
+    ctx.arc(400, y, (58 + pulse * 22) * size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = OVER;
+    ctx.lineWidth = 5 * size;
+    ctx.beginPath();
+    ctx.arc(400, y, 80 * size, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (live) {
+      const beat = Math.floor(beats);
+      const count =
+        beat < LISTEN_BEATS
+          ? 'LISTEN'
+          : `${Math.min(TAP_BEATS, this.errors.length)} / ${TAP_BEATS}`;
+      ctx.fillStyle = PAPER_WHITE;
+      ctx.fillRect(400 - 70 * size, y - 23 * size, 140 * size, 46 * size);
+      headline(ctx, count, 400, y + 11 * size, {
+        size: 30 * size,
+        color: OVER,
+        align: 'center',
+        max: 126 * size,
+      });
+    }
+    return { beats, live };
+  }
+
+  /** What to say under the disc: a main line, and a smaller one. */
+  private words(live: boolean, beats: number): [string, string] {
+    if (live) {
+      const early = this.last !== null && this.last < 0;
+      return [
+        Math.floor(beats) < LISTEN_BEATS
+          ? 'Get the pulse...'
+          : 'Tap any key, or the screen, on every click. Eyes shut helps.',
+        this.last === null
+          ? ''
+          : `${Math.abs(Math.round(this.last * 1000))} ms ${early ? 'early' : 'late'}`,
+      ];
+    }
+    if (this.phase === 'done') {
+      const r = this.result;
+      if (!r)
+        return ['Not enough taps on the beat to measure. Have another go.', ''];
+      const ms = Math.round(r.offset * 1000);
+      return [
+        `Saved. Your taps land ${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}; that is now allowed for.`,
+        r.spread > 0.04
+          ? 'The taps were scattered. Another round would be more exact.'
+          : 'Steady tapping. That reading is good.',
+      ];
+    }
+    return [
+      this.app.settings.calibrated
+        ? 'Already calibrated. Measure again if you change speakers.'
+        : 'Sixteen taps. About fifteen seconds.',
+      '',
+    ];
+  }
+
+  private tallDraw(ctx: CanvasRenderingContext2D, height: number): void {
+    sheet(ctx, PAPER, height);
+    ctx.fillStyle = INK_B;
+    ctx.fillRect(0, 0, W, 10);
+    headline(ctx, 'CALIBRATE', 400, 104, {
+      size: 80,
+      color: OVER,
+      ghost: INK_A,
+      align: 'center',
+    });
+    const say = (text: string, y: number, size = 30) =>
+      type(ctx, text, 400, y, {
+        size,
+        color: OVER,
+        align: 'center',
+        max: 760,
+      });
+    say('Speakers and headphones add delay.', 162);
+    say('Tap along and we will allow for it.', 202);
+    const down = this.drop();
+    const { beats, live } = this.disc(ctx, 390 + down, 1.7);
+    const [main, small] = this.words(live, beats);
+    // Two short lines read better than one squeezed one.
+    wrapped(main, 42).forEach((line, i) => say(line, 562 + down + i * 40, 32));
+    if (small) say(small, 648 + down, 28);
+    else if (!live) {
+      say('Raise the picture offset if the disc looks late.', 648 + down, 28);
+    }
+    tooth(ctx, height);
+  }
+
   protected draw(ctx: CanvasRenderingContext2D): void {
+    if (this.app.tall) {
+      this.tallDraw(ctx, this.app.tall);
+      return;
+    }
     sheet(ctx, PAPER);
     ctx.fillStyle = INK_B;
     ctx.fillRect(0, 0, W, 10);
@@ -217,84 +339,16 @@ export class CalibrateScreen extends MenuScreen {
       104
     );
 
-    // The pulse the player taps to, and the picture-offset marker.
-    const live = this.phase === 'tapping';
-    const beats = live
-      ? (this.songTime() -
-          this.app.rig.latency() +
-          this.app.settings.visualOffset) /
-        BEAT
-      : this.visualPhase;
-    const phase = beats - Math.floor(beats);
-    const pulse = Math.max(0, 1 - phase * 4);
-    ctx.fillStyle = INK_A;
-    ctx.beginPath();
-    ctx.arc(400, 220, 58 + pulse * 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = OVER;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(400, 220, 80, 0, Math.PI * 2);
-    ctx.stroke();
-
+    const { beats, live } = this.disc(ctx, 220, 1);
+    const [main, small] = this.words(live, beats);
     if (live) {
-      const beat = Math.floor(beats);
-      const count =
-        beat < LISTEN_BEATS
-          ? 'LISTEN'
-          : `${Math.min(TAP_BEATS, this.errors.length)} / ${TAP_BEATS}`;
-      ctx.fillStyle = PAPER_WHITE;
-      ctx.fillRect(330, 197, 140, 46);
-      headline(ctx, count, 400, 231, {
-        size: 30,
-        color: OVER,
-        align: 'center',
-        max: 126,
-      });
-      say(
-        beat < LISTEN_BEATS
-          ? 'Get the pulse...'
-          : 'Tap any key, or the screen, on every click. Eyes shut helps.',
-        332,
-        19
-      );
-      if (this.last !== null) {
-        say(
-          `${Math.abs(Math.round(this.last * 1000))} ms ${this.last < 0 ? 'early' : 'late'}`,
-          362,
-          15
-        );
-      }
+      say(main, 332, 19);
+      if (small) say(small, 362, 15);
     } else if (this.phase === 'done') {
-      const r = this.result;
-      if (r) {
-        const ms = Math.round(r.offset * 1000);
-        say(
-          `Saved. Your taps land ${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}; that is now allowed for.`,
-          322,
-          19
-        );
-        say(
-          r.spread > 0.04
-            ? 'The taps were scattered. Another round would be more exact.'
-            : 'Steady tapping. That reading is good.',
-          344,
-          14
-        );
-      } else {
-        say(
-          'Not enough taps on the beat to measure. Have another go.',
-          340,
-          19
-        );
-      }
+      say(main, this.result ? 322 : 340, 19);
+      if (small) say(small, 344, 14);
     } else {
-      say(
-        this.app.settings.calibrated
-          ? 'Already calibrated. Measure again if you change speakers.'
-          : 'Sixteen taps. About fifteen seconds.',
-        340
-      );
+      say(main, 340);
     }
     if (!live) {
       say(
@@ -305,4 +359,15 @@ export class CalibrateScreen extends MenuScreen {
     }
     tooth(ctx);
   }
+}
+
+/** Break a sentence into lines of at most `most` letters. */
+function wrapped(text: string, most: number): string[] {
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const last = lines[lines.length - 1];
+    if (last && last.length + word.length + 1 > most) lines.push(word);
+    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+  }
+  return lines;
 }

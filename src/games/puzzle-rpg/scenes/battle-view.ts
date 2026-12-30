@@ -39,23 +39,34 @@ import { battleBackdrop } from '../render/scenery';
 import { canShop } from '../progress/campaign';
 import type { BattleScreen } from './battle';
 import type { Button, Host } from './common';
-import { BOARD, cellCentre, foeSpots, heroSpot, slotBox, type Spot } from './layout';
+import { BOARD, cellCentre, foeSpots, heroSpot, slotBox, type Grid, type Spot } from './layout';
 import { snapshot, type Shown } from './playback';
 
-const BOARD_W = COLS * BOARD.cell;
-const BOARD_H = ROWS * BOARD.cell;
-
-const boardMat = () =>
-  sheet('board', BOARD_W + 20, BOARD_H + 16, g => {
-    brush(g, [[2, 10], [BOARD_W * 0.5, 6], [BOARD_W + 18, 11]], 9, 'rgba(232,220,196,0.55)', 3, 1);
-    brush(g, [[4, BOARD_H + 10], [BOARD_W * 0.55, BOARD_H + 12], [BOARD_W + 16, BOARD_H + 8]], 8, 'rgba(232,220,196,0.4)', 4, 1);
+const boardMat = (cell: number = BOARD.cell) => {
+  const w = COLS * cell;
+  const h = ROWS * cell;
+  return sheet(cell === BOARD.cell ? 'board' : `board:${cell}`, w + 20, h + 16, g => {
+    brush(g, [[2, 10], [w * 0.5, 6], [w + 18, 11]], 9, 'rgba(232,220,196,0.55)', 3, 1);
+    brush(g, [[4, h + 10], [w * 0.55, h + 12], [w + 16, h + 8]], 8, 'rgba(232,220,196,0.4)', 4, 1);
     g.fillStyle = 'rgba(6,5,11,0.6)';
-    g.fillRect(8, 8, BOARD_W + 4, BOARD_H + 2);
+    g.fillRect(8, 8, w + 4, h + 2);
     g.save();
     g.translate(8, 8);
-    grain(g, BOARD_W, BOARD_H, 19, 0.8);
+    grain(g, w, h, 19, 0.8);
     g.restore();
   });
+};
+
+/** The slips over the columns are a little larger on a phone's page. */
+const slip = (grid: Grid): number => (grid.cell === BOARD.cell ? 1 : 1.4);
+
+/** The board's paper and, above it, the slips that show what falls next. */
+export function drawBoardGround(g: Ctx, grid: Grid): void {
+  g.drawImage(boardMat(grid.cell), grid.x - 10, grid.y - 8, COLS * grid.cell + 20, ROWS * grid.cell + 16);
+  const m = slip(grid);
+  g.fillStyle = 'rgba(6,5,11,0.82)';
+  g.fillRect(grid.x, grid.y - 22 * m, COLS * grid.cell, 17 * m);
+}
 
 /** The board and its papers, painted ahead of the first look at them. */
 export function boardJobs(elements: readonly Element[]): Job[] {
@@ -71,19 +82,23 @@ export function boardJobs(elements: readonly Element[]): Job[] {
 }
 
 /** One brush segment of the traced path, painted once per direction and colour. */
-function segment(dx: number, dy: number, color: string) {
-  return sheet(`seg:${dx},${dy}:${color}`, 100, 100, g => {
-    const a: Point = [50 - (dx * BOARD.cell) / 2, 50 - (dy * BOARD.cell) / 2];
-    const b: Point = [50 + (dx * BOARD.cell) / 2, 50 + (dy * BOARD.cell) / 2];
+function segment(dx: number, dy: number, color: string, cell: number) {
+  const k = cell / BOARD.cell;
+  const size = Math.ceil(100 * k);
+  const key = `seg:${dx},${dy}:${color}${k === 1 ? '' : `:${cell}`}`;
+  return sheet(key, size, size, g => {
+    const mid = size / 2;
+    const a: Point = [mid - (dx * cell) / 2, mid - (dy * cell) / 2];
+    const b: Point = [mid + (dx * cell) / 2, mid + (dy * cell) / 2];
     const over = 0.1;
     const from: Point = [a[0] - (b[0] - a[0]) * over, a[1] - (b[1] - a[1]) * over];
     const to: Point = [b[0] + (b[0] - a[0]) * over, b[1] + (b[1] - a[1]) * over];
-    brush(g, [from, a, b, to], 17, alpha(color, 0.55), 5 + dx * 3 + dy, 0.9);
-    brush(g, [from, a, b, to], 7, '#fff1d2', 9 + dx + dy * 3, 0);
+    brush(g, [from, a, b, to], 17 * k, alpha(color, 0.55), 5 + dx * 3 + dy, 0.9);
+    brush(g, [from, a, b, to], 7 * k, '#fff1d2', 9 + dx + dy * 3, 0);
   });
 }
 
-function drawTile(ctx: Ctx, tile: Tile, x: number, y: number, size: number, revealed: boolean): void {
+function drawTile(ctx: Ctx, tile: Tile, x: number, y: number, size: number, revealed: boolean, zoom: number): void {
   const contrast = getPlayerSettings().highContrast;
   const k = tile.k === 'dark' && revealed ? 'plain' : tile.k;
   ctx.drawImage(runeSheet({ e: tile.e, k }, contrast, size), x - size / 2, y - size / 2, size, size);
@@ -91,26 +106,31 @@ function drawTile(ctx: Ctx, tile: Tile, x: number, y: number, size: number, reve
     circle(ctx, x, y, size * 0.4, 'rgba(8,6,14,0.35)');
   }
   if (tile.k === 'cinder') {
-    text(ctx, String(tile.t), x + 18, y + 24, { size: 20, weight: 800, align: 'center', color: '#ffd27a' });
+    text(ctx, String(tile.t), x + 18 * zoom, y + 24 * zoom, { size: Math.round(20 * zoom), weight: 800, align: 'center', color: '#ffd27a' });
   }
 }
 
-function drawBoard(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown): void {
+export function drawBoard(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown): void {
   const s = screen.state;
-  const { path, reading } = screen;
+  const { path, reading, grid } = screen;
+  const zoom = grid.cell / BOARD.cell;
+  const width = COLS * grid.cell;
   const clock = host.clock;
+  const m = slip(grid);
   for (let x = 0; x < COLS; x++) {
-    glyph(ctx, s.next[x], BOARD.x + (x + 0.5) * BOARD.cell, BOARD.y - 13.5, 6, alpha(ELEMENT_INFO[s.next[x]].color, 0.75));
+    glyph(ctx, s.next[x], grid.x + (x + 0.5) * grid.cell, grid.y - 13.5 * m, 6 * m, alpha(ELEMENT_INFO[s.next[x]].color, 0.75));
   }
 
   if (s.gust && !screen.playback) {
-    const y = BOARD.y + s.gust.row * BOARD.cell;
+    const y = grid.y + s.gust.row * grid.cell;
     ctx.fillStyle = 'rgba(150,240,215,0.1)';
-    ctx.fillRect(BOARD.x, y + 3, BOARD_W, BOARD.cell - 6);
+    ctx.fillRect(grid.x, y + 3, width, grid.cell - 6);
     const drift = (clock * 26) % 10;
-    for (const [px, dir] of [[BOARD.x - 17 + drift * 0.6, 1], [BOARD.x + BOARD_W + 5 + drift * 0.6, 1]] as const) {
-      const cy = y + BOARD.cell / 2;
-      brush(ctx, [[px - 6 * dir, cy - 8], [px + 5 * dir, cy], [px - 6 * dir, cy + 8]], 4, '#a8f0dc', 3, 0);
+    // Beside the board, or just inside it where the board fills the page.
+    const edge = zoom === 1 ? [-17, 5] : [10, -22];
+    for (const [px, dir] of [[grid.x + edge[0] + drift * 0.6, 1], [grid.x + width + edge[1] + drift * 0.6, 1]] as const) {
+      const cy = y + grid.cell / 2;
+      brush(ctx, [[px - 6 * dir, cy - 8 * zoom], [px + 5 * dir, cy], [px - 6 * dir, cy + 8 * zoom]], 4 * zoom, '#a8f0dc', 3, 0);
     }
   }
 
@@ -122,74 +142,77 @@ function drawBoard(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown): vo
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(BOARD.x - 6, BOARD.y - 5, BOARD_W + 12, BOARD_H + 11);
+  ctx.rect(grid.x - 6, grid.y - 5, width + 12, ROWS * grid.cell + 11);
   ctx.clip();
   shown.tiles.forEach((tile, cell) => {
     if (!tile) return;
-    const c = cellCentre(cell);
-    const drop = screen.playback ? 0 : (screen.drops[cell] ?? 0) * BOARD.cell * (1 - ease);
+    const c = cellCentre(cell, grid);
+    const drop = screen.playback ? 0 : (screen.drops[cell] ?? 0) * grid.cell * (1 - ease);
     const on = used.has(cell);
     const revealed = on || path.some(p => adjacent(p, cell));
     if (on || enclosed.has(cell)) {
-      glow(ctx, c.x, c.y, 46, ELEMENT_INFO[tile.e].color, on ? 0.75 : 0.95);
+      glow(ctx, c.x, c.y, 46 * zoom, ELEMENT_INFO[tile.e].color, on ? 0.75 : 0.95);
     }
     const dim = path.length >= ink && !on && !enclosed.has(cell);
     if (dim) ctx.globalAlpha = 0.5;
-    drawTile(ctx, tile, c.x, c.y - drop, on ? 62 : 56, revealed);
+    drawTile(ctx, tile, c.x, c.y - drop, Math.round((on ? 62 : 56) * zoom), revealed, zoom);
     ctx.globalAlpha = 1;
   });
   ctx.restore();
 }
 
-function drawPath(ctx: Ctx, screen: BattleScreen, host: Host): void {
-  const { path } = screen;
+export function drawPath(ctx: Ctx, screen: BattleScreen, host: Host): void {
+  const { path, grid } = screen;
   if (!path.length) return;
   const s = screen.state;
+  const zoom = grid.cell / BOARD.cell;
+  const box = Math.ceil(100 * zoom);
   for (let i = 1; i < path.length; i++) {
-    const a = cellCentre(path[i - 1]);
-    const b = cellCentre(path[i]);
-    const dx = (b.x - a.x) / BOARD.cell;
-    const dy = (b.y - a.y) / BOARD.cell;
+    const a = cellCentre(path[i - 1], grid);
+    const b = cellCentre(path[i], grid);
+    const dx = Math.round((b.x - a.x) / grid.cell);
+    const dy = Math.round((b.y - a.y) / grid.cell);
     const color = ELEMENT_INFO[s.tiles[path[i]].e].color;
-    ctx.drawImage(segment(dx, dy, color), (a.x + b.x) / 2 - 50, (a.y + b.y) / 2 - 50, 100, 100);
+    ctx.drawImage(segment(dx, dy, color, grid.cell), (a.x + b.x) / 2 - box / 2, (a.y + b.y) / 2 - box / 2, box, box);
   }
-  const start = cellCentre(path[0]);
+  const start = cellCentre(path[0], grid);
   ctx.strokeStyle = INK.paper;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.5 * zoom;
   ctx.beginPath();
-  ctx.arc(start.x, start.y, 9, 0, Math.PI * 2);
+  ctx.arc(start.x, start.y, 9 * zoom, 0, Math.PI * 2);
   ctx.stroke();
 
-  const end = cellCentre(path[path.length - 1]);
+  const end = cellCentre(path[path.length - 1], grid);
   const { input } = host;
   if (screen.mode === 'drag' && path.length < inkLimit(s)) {
     // The wet tail that follows the finger between runes.
     ctx.strokeStyle = 'rgba(255,236,200,0.45)';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 6 * zoom;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(end.x, end.y);
     const dx = input.x - end.x;
     const dy = input.y - end.y;
     const len = Math.hypot(dx, dy);
-    const k = len > 66 ? 66 / len : 1;
+    const k = len > 66 * zoom ? (66 * zoom) / len : 1;
     ctx.lineTo(end.x + dx * k, end.y + dy * k);
     ctx.stroke();
     ctx.lineCap = 'butt';
   }
-  glow(ctx, end.x, end.y, 34, INK.lamp, 0.9);
-  circle(ctx, end.x, end.y, 6, INK.lampHot);
+  glow(ctx, end.x, end.y, 34 * zoom, INK.lamp, 0.9);
+  circle(ctx, end.x, end.y, 6 * zoom, INK.lampHot);
 }
 
-function drawGuide(ctx: Ctx, screen: BattleScreen, host: Host): void {
-  const { ghost } = screen;
+export function drawGuide(ctx: Ctx, screen: BattleScreen, host: Host): void {
+  const { ghost, grid } = screen;
   if (ghost.length < 2 || screen.path.length || screen.playback) return;
-  const points = ghost.map(cellCentre);
+  const zoom = grid.cell / BOARD.cell;
+  const points = ghost.map(cell => cellCentre(cell, grid));
   ctx.save();
-  ctx.setLineDash([4, 9]);
+  ctx.setLineDash([4 * zoom, 9 * zoom]);
   ctx.lineDashOffset = -host.clock * 26;
   ctx.strokeStyle = 'rgba(255,231,184,0.8)';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 4 * zoom;
   ctx.lineCap = 'round';
   ctx.beginPath();
   points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
@@ -201,8 +224,8 @@ function drawGuide(ctx: Ctx, screen: BattleScreen, host: Host): void {
   const f = Math.min(1, t - i);
   const x = points[i].x + (points[i + 1].x - points[i].x) * f;
   const y = points[i].y + (points[i + 1].y - points[i].y) * f;
-  glow(ctx, x, y, 30, INK.lamp, 1);
-  circle(ctx, x, y, 7, INK.lampHot);
+  glow(ctx, x, y, 30 * zoom, INK.lamp, 1);
+  circle(ctx, x, y, 7 * zoom, INK.lampHot);
 }
 
 // --- intents ----------------------------------------------------------------
@@ -274,21 +297,24 @@ const INTENT_WORD: Record<IntentKind, string> = {
 };
 
 /** What a foe is about to do: its mark, how hard, whom, and dots for how long. */
-function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: number): void {
+export function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: number, big = false): void {
   const intent = intentOf(foe);
   const soon = foe.wait <= 1;
   const harm = intentDamage(s, foe);
   const aim = intent.kind === 'strike' ? s.heroes[foe.aim] : undefined;
   const word = harm ? '' : INTENT_WORD[intent.kind];
-  const w = harm ? (aim ? 104 : 84) : 52 + word.length * 11;
-  const left = x - w / 2;
-  tag(ctx, left, y, w, 38, soon ? 'lit' : 'dark');
-  intentIcon(ctx, intent.kind, left + 20, y + 19, 12, soon ? INK.danger : INK.paper);
-  if (harm) text(ctx, `${harm}`, left + 38, y + 27, { size: 24, weight: 800, color: soon ? INK.paper : INK.paperDim });
-  else text(ctx, word, left + 40, y + 26, { size: 20, weight: 800, color: soon ? INK.paper : INK.paperDim });
-  if (aim) glyph(ctx, aim.element, left + w - 15, y + 19, 11);
+  const f = big ? 1.3 : 1;
+  const w = Math.round((harm ? (aim ? 104 : 84) : 52 + word.length * 11) * f);
+  // A foe at the very edge keeps its whole sign on the page.
+  const left = big ? Math.max(4, Math.min(796 - w, x - w / 2)) : x - w / 2;
+  const h = Math.round(38 * f);
+  tag(ctx, left, y, w, h, soon ? 'lit' : 'dark');
+  intentIcon(ctx, intent.kind, left + 20 * f, y + h / 2, 12 * f, soon ? INK.danger : INK.paper);
+  if (harm) text(ctx, `${harm}`, left + 38 * f, y + 27 * f, { size: big ? 30 : 24, weight: 800, color: soon ? INK.paper : INK.paperDim });
+  else text(ctx, word, left + 40 * f, y + 26 * f, { size: big ? 28 : 20, weight: 800, color: soon ? INK.paper : INK.paperDim });
+  if (aim) glyph(ctx, aim.element, left + w - 15 * f, y + h / 2, 11 * f);
   if (!soon) {
-    for (let i = 0; i < foe.wait; i++) circle(ctx, x - (foe.wait - 1) * 6 + i * 12, y + 41, 3.4, INK.paper);
+    for (let i = 0; i < foe.wait; i++) circle(ctx, x - (foe.wait - 1) * 6 * f + i * 12 * f, y + h + 3, 3.4 * f, INK.paper);
   }
 }
 
@@ -299,10 +325,9 @@ const foeScale = (foe: Foe): number => stageScale(foe.id);
 /** Height of a creature's head above its feet, for markers over it. */
 const foeTall = (foe: Foe): number => (ENEMIES[foe.id].boss ? 190 : 92 * foeScale(foe));
 
-/** Night, lamplight and paper: nothing here moves, so it is painted once. */
-function drawScenery(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly Spot[]): void {
+/** The lamplit stage over its backdrop, in the 4:3 page's coordinates. */
+export function drawStageLight(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly Spot[]): void {
   const s = screen.state;
-  g.drawImage(battleBackdrop(screen.region), 0, 0, 800, 600);
   const lights: Light[] = [{ x: 402, y: 56, r: 170 }];
   s.heroes.forEach((_, i) => {
     const at = heroSpot(i);
@@ -329,11 +354,14 @@ function drawScenery(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly
     blot(g, at.x, at.y + 3, tall * 0.42, 8, 'rgba(0,0,0,0.45)', 3, 0.1);
   });
   s.heroes.forEach((_, i) => blot(g, heroSpot(i).x, heroSpot(i).y + 3, 34, 7, 'rgba(0,0,0,0.45)', i + 2, 0.1));
+}
 
-  g.drawImage(boardMat(), BOARD.x - 10, BOARD.y - 8, BOARD_W + 20, BOARD_H + 16);
-  // What waits above each column, on its own slip of paper.
-  g.fillStyle = 'rgba(6,5,11,0.82)';
-  g.fillRect(BOARD.x, BOARD.y - 22, BOARD_W, 17);
+/** Night, lamplight and paper: nothing here moves, so it is painted once. */
+function drawScenery(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly Spot[]): void {
+  const s = screen.state;
+  g.drawImage(battleBackdrop(screen.region), 0, 0, 800, 600);
+  drawStageLight(g, screen, shown, spots);
+  drawBoardGround(g, BOARD);
   for (let i = 0; i < 4; i++) {
     const at = slotBox(i);
     if (i < s.heroes.length) tag(g, at.x, at.y, 200, 124, 'dark');
@@ -369,13 +397,13 @@ function drawFoe(ctx: Ctx, screen: BattleScreen, host: Host, foe: Foe, at: Spot,
   ctx.restore();
 }
 
-function shield(ctx: Ctx, x: number, y: number, n: number, color: string): number {
+export function shield(ctx: Ctx, x: number, y: number, n: number, color: string, big = false): number {
   poly(ctx, [[x, y - 8], [x + 13, y - 8], [x + 12, y + 1], [x + 6.5, y + 8], [x + 1, y + 1]], color);
-  text(ctx, String(n), x + 17, y + 7, { size: 20, weight: 800, color });
-  return 25 + String(n).length * 11;
+  text(ctx, String(n), x + 17, y + (big ? 10 : 7), { size: big ? 28 : 20, weight: 800, color });
+  return 25 + String(n).length * (big ? 16 : 11);
 }
 
-function hpBar(ctx: Ctx, x: number, y: number, w: number, hp: number, max: number, color: string): void {
+export function hpBar(ctx: Ctx, x: number, y: number, w: number, hp: number, max: number, color: string): void {
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
   ctx.fillRect(x, y, w, 10);
   const fill = Math.max(0, Math.min(1, hp / max)) * (w - 2);
@@ -385,9 +413,9 @@ function hpBar(ctx: Ctx, x: number, y: number, w: number, hp: number, max: numbe
   ctx.fillRect(x + 1, y + 1, fill, 2);
 }
 
-function drawFoeHud(ctx: Ctx, screen: BattleScreen, foe: Foe, at: Spot, targeted: boolean, count: number): void {
+export function drawFoeHud(ctx: Ctx, screen: BattleScreen, foe: Foe, at: Spot, targeted: boolean, count: number, big = false): void {
   const def = ENEMIES[foe.id];
-  const w = def.boss ? 200 : count === 1 ? 150 : 84;
+  const w = def.boss ? 200 : count === 1 ? 150 : big ? 96 : 84;
   const x = at.x - w / 2;
   if (targeted) {
     ctx.fillStyle = INK.lampHot;
@@ -396,21 +424,21 @@ function drawFoeHud(ctx: Ctx, screen: BattleScreen, foe: Foe, at: Spot, targeted
   hpBar(ctx, x, 240, w, foe.hp, foe.maxHp, '#e0665a');
   // The number sits under the bar, never on it.
   const value = String(Math.ceil(foe.hp));
-  const half = value.length * 6.6;
-  const wide = def.weak ? 30 : 0;
+  const half = value.length * (big ? 8.5 : 6.6);
+  const wide = def.weak ? (big ? 34 : 30) : 0;
   ctx.fillStyle = 'rgba(8,6,14,0.82)';
-  ctx.fillRect(at.x - half - wide / 2 - 5, 253, half * 2 + wide + 10, 21);
-  text(ctx, value, at.x - wide / 2, 271, { size: 22, weight: 800, align: 'center', mono: true, color: targeted ? INK.lampHot : INK.paper });
-  if (def.weak) glyph(ctx, def.weak, at.x + half + 3, 263, 9.5);
+  ctx.fillRect(at.x - half - wide / 2 - 5, 253, half * 2 + wide + 10, big ? 30 : 21);
+  text(ctx, value, at.x - wide / 2, big ? 278 : 271, { size: big ? 28 : 22, weight: 800, align: 'center', mono: true, color: targeted ? INK.lampHot : INK.paper });
+  if (def.weak) glyph(ctx, def.weak, at.x + half + (big ? 2 : 3), big ? 268 : 263, big ? 11.5 : 9.5);
 
   let cx = x;
-  const y = 227;
-  if (def.armor && foe.armor > 0) cx += shield(ctx, cx, y, foe.armor, '#d8d0be');
-  if (foe.shield > 0) cx += shield(ctx, cx, y, foe.shield, '#f0d9a0');
+  const y = big ? 224 : 227;
+  if (def.armor && foe.armor > 0) cx += shield(ctx, cx, y, foe.armor, '#d8d0be', big);
+  if (foe.shield > 0) cx += shield(ctx, cx, y, foe.shield, '#f0d9a0', big);
   if (foe.veil > 0) {
-    intentIcon(ctx, 'veil', cx + 9, y, 9, '#cfe8ff');
-    text(ctx, String(foe.veil), cx + 21, y + 7, { size: 20, weight: 800, color: '#cfe8ff' });
-    cx += 36;
+    intentIcon(ctx, 'veil', cx + 9, y, big ? 11 : 9, '#cfe8ff');
+    text(ctx, String(foe.veil), cx + 21, y + (big ? 10 : 7), { size: big ? 28 : 20, weight: 800, color: '#cfe8ff' });
+    cx += big ? 42 : 36;
   }
   if (foe.burn > 0) {
     glyph(ctx, 'ember', cx + 9, y, 9);
@@ -431,7 +459,7 @@ function heroPose(screen: BattleScreen, shown: Shown, i: number): Pose {
   return shown.foes.length ? 'idle' : 'win';
 }
 
-function drawStage(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown, spots: readonly Spot[]): void {
+export function drawStage(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown, spots: readonly Spot[]): void {
   const s = screen.state;
   const { fx } = screen;
   const clock = host.clock;
@@ -459,7 +487,7 @@ function drawStage(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown, spo
   for (const f of fx.fading) drawFoe(ctx, screen, host, f.foe, f.spot, Math.min(1, f.age / 0.7));
 }
 
-function drawStreaks(ctx: Ctx, screen: BattleScreen): void {
+export function drawStreaks(ctx: Ctx, screen: BattleScreen): void {
   for (const s of screen.fx.streaks) {
     const t = Math.min(1, s.age / 0.14);
     const tail = Math.max(0, (s.age - 0.08) / 0.18);
@@ -554,7 +582,7 @@ function drawInk(ctx: Ctx, screen: BattleScreen): void {
 }
 
 /** What letting go of this stroke costs, and the way out of it. */
-function turnCost(screen: BattleScreen): string {
+export function turnCost(screen: BattleScreen): string {
   if (screen.reading?.idle) return 'Let go: your turn is kept.';
   if (screen.mode === 'keys') return 'Uses your turn · Backspace undoes';
   if (screen.mode === 'tap') return 'Uses your turn · tap away to cancel';
@@ -614,6 +642,19 @@ function drawRule(ctx: Ctx, shown: Shown, brushId: string, clock: number): void 
   text(ctx, chip, 151, 258, { size: 22, weight: 800, align: 'center', color: INK.lampHot });
 }
 
+/** The keyboard's place on the board. */
+export function drawCursor(ctx: Ctx, screen: BattleScreen, host: Host): void {
+  if (!host.input.keyboard || screen.playback || screen.outcome || screen.mode === 'drag') return;
+  const { grid } = screen;
+  const c = cellCentre(screen.cursor, grid);
+  const reach = (29 * grid.cell) / BOARD.cell;
+  ctx.strokeStyle = INK.lampHot;
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([9, 6]);
+  ctx.strokeRect(c.x - reach, c.y - reach, reach * 2, reach * 2);
+  ctx.setLineDash([]);
+}
+
 export function drawBattle(
   ctx: Ctx,
   screen: BattleScreen,
@@ -641,14 +682,7 @@ export function drawBattle(
   drawBoard(ctx, screen, host, shown);
   drawGuide(ctx, screen, host);
   drawPath(ctx, screen, host);
-  if (host.input.keyboard && !screen.playback && !screen.outcome && screen.mode !== 'drag') {
-    const c = cellCentre(screen.cursor);
-    ctx.strokeStyle = INK.lampHot;
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([9, 6]);
-    ctx.strokeRect(c.x - 29, c.y - 29, 58, 58);
-    ctx.setLineDash([]);
-  }
+  drawCursor(ctx, screen, host);
   screen.state.heroes.forEach((_, i) => {
     const b = buttons.find(x => x.id === `skill:${i}`);
     drawSlot(ctx, screen, host, shown, i, Boolean(b && !b.disabled && isHot(b)));

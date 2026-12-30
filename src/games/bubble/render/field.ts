@@ -1,5 +1,6 @@
 // The bubbles in the tank, in the air and on the way down, plus the aim preview.
 
+import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { pointAt, type Trace } from '../core/aim';
 import { isColor, type Board, type Placed, type Shot } from '../core/board';
@@ -83,10 +84,15 @@ export function drawBoard(
     art.draw(ctx, b.kind, x, y, {
       scaleX: 1 + squash,
       scaleY: 1 - squash,
-      shimmer: time * 0.5 + phase,
+      shimmer: idleTime(time) * 0.5 + phase,
     });
+    if (danger && b.r >= bottom - 1) mark(ctx, 'danger', x, y, R);
+    else if (!isColor(b.kind) && b.kind !== 'stone') {
+      mark(ctx, 'pickup', x, y, R);
+    }
     if (run.phase === 'over' && b.r > bottom) {
-      ctx.strokeStyle = `rgba(255, 90, 110, ${0.6 + Math.sin(time * 14) * 0.4})`;
+      const beat = blink(0.6 + Math.sin(time * 14) * 0.4);
+      ctx.strokeStyle = `rgba(255, 90, 110, ${beat})`;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(x, y, R + 2, 0, Math.PI * 2);
@@ -106,12 +112,13 @@ export function drawLoose(
     const swell = 1 + Math.max(0, 0.16 - p.delay) * 1.2;
     art.draw(ctx, p.kind, p.x, p.y, { scaleX: swell, scaleY: swell });
   }
+  const calm = getPlayerSettings().reducedMotion;
   for (const f of run.falling) {
-    const stretch = Math.min(0.16, Math.abs(f.vy) / 4200);
+    const stretch = calm ? 0 : Math.min(0.16, Math.abs(f.vy) / 4200);
     art.draw(ctx, f.kind, f.x, f.y, {
       scaleX: 1 - stretch * 0.5,
       scaleY: 1 + stretch,
-      shimmer: time * 3 + f.x,
+      shimmer: idleTime(time) * 3 + f.x,
     });
   }
 }
@@ -143,7 +150,7 @@ export function drawPreview(
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 2;
   ctx.setLineDash([5, 5]);
-  ctx.lineDashOffset = -time * 20;
+  ctx.lineDashOffset = -idleTime(time) * 20;
   ctx.beginPath();
   ctx.arc(plan.at.x, plan.at.y, R + 1, 0, Math.PI * 2);
   ctx.stroke();
@@ -161,7 +168,7 @@ export function drawForecast(
   time: number,
   showDrops: boolean
 ): void {
-  const beat = 0.7 + Math.sin(time * 9) * 0.3;
+  const beat = blink(0.7 + Math.sin(idleTime(time) * 9) * 0.3);
   ctx.strokeStyle = `rgba(255, 255, 255, ${beat})`;
   ctx.lineWidth = 3;
   for (const b of plan.pops) {
@@ -176,7 +183,7 @@ export function drawForecast(
   for (const b of plan.drops) {
     // Hung under the bubble so it never covers the colour's mark.
     const x = cellX(b.r, b.c);
-    const y = cellY(b.r, drop) + R * 0.72 + Math.sin(time * 9) * 2;
+    const y = cellY(b.r, drop) + R * 0.72 + Math.sin(idleTime(time) * 9) * 2;
     ctx.beginPath();
     ctx.moveTo(x - 6, y - 3);
     ctx.lineTo(x + 6, y - 3);

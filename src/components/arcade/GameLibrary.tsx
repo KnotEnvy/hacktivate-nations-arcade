@@ -52,6 +52,8 @@ interface GameLibraryProps {
   onGameUnlock: (gameId: string, cost: number) => void;
   /** A game whose tier is still shut: both are bought, for one total. */
   onUnlockBoth?: (entry: GameEntry) => void;
+  /** Set for a guest: games above the free tier say they need an account. */
+  onNeedAccount?: (what: string) => void;
 }
 
 const STATUS_TABS: Array<{ id: StatusFilter; label: string }> = [
@@ -76,10 +78,12 @@ function FeaturedGame({
   entry,
   onPlay,
   onUnlock,
+  onNeedAccount,
 }: {
   entry: GameEntry;
   onPlay: (gameId: string) => void;
   onUnlock: (gameId: string, cost: number) => void;
+  onNeedAccount?: (what: string) => void;
 }) {
   const { game, status, plays, lastPlayed, resume, best } = entry;
   const returning = plays > 0;
@@ -146,6 +150,11 @@ function FeaturedGame({
                 <Icon name="play" size={16} />
                 {playLabel}
               </Button>
+            ) : status === 'tier-locked' && onNeedAccount ? (
+              <Button size="lg" variant="secondary" onClick={() => onNeedAccount(game.title)}>
+                <Icon name="lock" size={16} />
+                Sign up to unlock
+              </Button>
             ) : (
               <Button
                 size="lg"
@@ -175,10 +184,12 @@ function TierHeader({
   group,
   currentCoins,
   onTierUnlock,
+  onNeedAccount,
 }: {
   group: TierGroup;
   currentCoins: number;
   onTierUnlock: (tier: number, cost: number) => void;
+  onNeedAccount?: (what: string) => void;
 }) {
   const {
     tier,
@@ -223,7 +234,18 @@ function TierHeader({
             <span className="font-semibold text-coin">{formatCoins(nextGameCost)}</span>
           </span>
         )}
-        {!unlocked && tier !== 0 && (
+        {!unlocked && tier !== 0 && hasReleasedGames && onNeedAccount && (
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid={`tier-unlock-${tier}`}
+            onClick={() => onNeedAccount(TIER_LABELS[tier] ?? `Tier ${tier}`)}
+          >
+            <Icon name="lock" size={13} />
+            Needs a free account
+          </Button>
+        )}
+        {!unlocked && tier !== 0 && !(hasReleasedGames && onNeedAccount) && (
           <Button
             size="sm"
             variant={canUnlock ? 'coin' : 'secondary'}
@@ -288,6 +310,7 @@ export function GameLibrary({
   onTierUnlock,
   onGameUnlock,
   onUnlockBoth,
+  onNeedAccount,
 }: GameLibraryProps) {
   const [ownFilters, setOwnFilters] = useState<LibraryFilters>(EMPTY_FILTERS);
   const filters = heldFilters ?? ownFilters;
@@ -351,6 +374,7 @@ export function GameLibrary({
           entry={featured}
           onPlay={onGameSelect}
           onUnlock={onGameUnlock}
+          onNeedAccount={onNeedAccount}
         />
       )}
 
@@ -442,6 +466,7 @@ export function GameLibrary({
                 group={group}
                 currentCoins={currentCoins}
                 onTierUnlock={onTierUnlock}
+                onNeedAccount={onNeedAccount}
               />
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 {group.entries.map(entry => (
@@ -453,6 +478,7 @@ export function GameLibrary({
                     onUnlock={onGameUnlock}
                     onUnlockBoth={onUnlockBoth}
                     onWarm={onWarm}
+                    onNeedAccount={onNeedAccount}
                   />
                 ))}
               </div>

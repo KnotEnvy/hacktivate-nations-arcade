@@ -1,7 +1,9 @@
 // The wand and its dish, the lightning bolt and the card between tanks.
 
+import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { isColor, type Special } from '../core/board';
-import { cellX, LAUNCH_X, LAUNCH_Y } from '../core/geometry';
+import { cellX, LAUNCH_X, LAUNCH_Y, R } from '../core/geometry';
 import type { BubbleRun } from '../core/run';
 import type { BubbleArt } from './bubbles';
 import { plaque, starShape, text, type Ctx } from './kit';
@@ -80,8 +82,10 @@ export function drawLauncher(
       run.current,
       lerp(dish.x, LAUNCH_X),
       lerp(waiting, LAUNCH_Y),
-      { shimmer: time, strong: true }
+      { shimmer: idleTime(time), strong: true }
     );
+    const at = [lerp(dish.x, LAUNCH_X), lerp(waiting, LAUNCH_Y)] as const;
+    mark(ctx, 'player', at[0], at[1], R + 7);
   }
   art.draw(ctx, run.next, lerp(LAUNCH_X, dish.x), lerp(LAUNCH_Y, waiting), {
     scaleX: 0.86,
@@ -142,11 +146,14 @@ export function drawLauncher(
 
 export function drawBolt(ctx: Ctx, y: number, life: number): void {
   ctx.save();
-  ctx.globalAlpha = Math.min(1, life * 5);
+  // With flashes off the row keeps a thin steady trace, no white core.
+  const { flashes } = getPlayerSettings();
+  ctx.globalAlpha = blink(Math.min(1, life * 5), 0.8);
   for (const [width, color] of [
-    [10, '#ffc21c'],
-    [3, '#ffffff'],
+    [flashes ? 10 : 4, '#ffc21c'],
+    [flashes ? 3 : 0, '#ffffff'],
   ] as const) {
+    if (!width) continue;
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.beginPath();
@@ -165,7 +172,8 @@ export function drawClearCard(
   result: { stars: number; bonus: number; shots: number },
   age: number
 ): void {
-  const rise = Math.min(1, age / 0.25);
+  const calm = getPlayerSettings().reducedMotion;
+  const rise = calm ? 1 : Math.min(1, age / 0.25);
   ctx.save();
   ctx.globalAlpha = rise;
   ctx.translate(0, (1 - rise) * 30);
@@ -179,7 +187,7 @@ export function drawClearCard(
   for (let i = 0; i < 3; i++) {
     const at = 0.45 + i * 0.3;
     const got = i < result.stars && age >= at;
-    const pop = got ? 1 + Math.max(0, 0.2 - (age - at)) * 2 : 1;
+    const pop = got && !calm ? 1 + Math.max(0, 0.2 - (age - at)) * 2 : 1;
     starShape(ctx, 318 + i * 82, 246, 30 * pop, got);
   }
   text(ctx, `${result.shots} shots`, 400, 302, { size: 20, align: 'center' });

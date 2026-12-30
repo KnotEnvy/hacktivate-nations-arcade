@@ -115,6 +115,13 @@ export function markBox(
 
 // --------------------------------------------------------------- text -----
 
+/**
+ * Faded lettering on a pale card. High contrast writes it in the game's dark
+ * ink: left faded it would take the black rim light words get, and turn heavy.
+ */
+export const cardInk = (faded: string, dark: string): string =>
+  getPlayerSettings().highContrast ? dark : faded;
+
 export interface Rgba {
   r: number;
   g: number;

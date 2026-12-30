@@ -7,6 +7,7 @@
 // fly out and drag to a stop.
 
 import { displayFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 
 type Kind = 'chunk' | 'dot' | 'spark' | 'shard' | 'leaf';
 
@@ -55,6 +56,8 @@ export class ParticleSystem {
   private popups: Popup[] = [];
   /** Type scale, raised on a phone-sized screen. */
   textScale = 1;
+  /** The context is the upright board's quarter turn: screen up is +x. */
+  turned = false;
 
   update(dt: number): void {
     const drag = Math.pow(0.02, dt);
@@ -74,7 +77,10 @@ export class ParticleSystem {
     }
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const p = this.popups[i];
-      p.y -= 34 * dt * (p.life / p.max + 0.3);
+      const still = getPlayerSettings().reducedMotion;
+      const rise = still ? 0 : 34 * dt * (p.life / p.max + 0.3);
+      if (this.turned) p.x += rise;
+      else p.y -= rise;
       p.life -= dt;
       if (p.life <= 0) this.popups.splice(i, 1);
     }
@@ -85,7 +91,9 @@ export class ParticleSystem {
   }
 
   render(ctx: CanvasRenderingContext2D): void {
-    for (const r of this.rings) {
+    // Reduce motion: no flying crumbs or spreading rings, only the words.
+    const calm = getPlayerSettings().reducedMotion;
+    for (const r of calm ? [] : this.rings) {
       const k = 1 - r.life / r.max;
       const e = 1 - Math.pow(1 - k, 3);
       ctx.save();
@@ -98,7 +106,7 @@ export class ParticleSystem {
       ctx.restore();
     }
 
-    for (const p of this.particles) {
+    for (const p of calm ? [] : this.particles) {
       const alpha = Math.min(1, p.life / (p.max * 0.4));
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -149,16 +157,18 @@ export class ParticleSystem {
 
     for (const p of this.popups) {
       const k = p.life / p.max;
-      const grow = k > 0.8 ? 1 + (k - 0.8) * 1.5 : 1;
+      const grow = k > 0.8 && !calm ? 1 + (k - 0.8) * 1.5 : 1;
       ctx.save();
       ctx.globalAlpha = Math.min(1, k / 0.35);
       ctx.font = displayFont(Math.round(p.size * grow * this.textScale), 800);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.translate(p.x, p.y);
+      if (this.turned) ctx.rotate(Math.PI / 2);
       ctx.fillStyle = 'rgba(2, 14, 12, 0.75)';
-      ctx.fillText(p.text, p.x + 1, p.y + 1.5);
+      ctx.fillText(p.text, 1, 1.5);
       ctx.fillStyle = p.color;
-      ctx.fillText(p.text, p.x, p.y);
+      ctx.fillText(p.text, 0, 0);
       ctx.restore();
     }
   }

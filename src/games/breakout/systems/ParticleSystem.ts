@@ -5,6 +5,7 @@
 // Everything is dt-driven and capped; nothing here reads the clock.
 
 import { coinGlyph, displayFont, monoFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { rgba } from './color';
 
 const MAX_PARTICLES = 260;
@@ -87,6 +88,8 @@ export class ParticleSystem {
   private popups: Popup[] = [];
   /** Popup type is enlarged on a phone screen. */
   textScale = 1;
+  /** As textScale, for the coin that flies to the readout. */
+  coinScale = 1;
   private coins: FlyingCoin[] = [];
 
   update(dt: number): void {
@@ -115,7 +118,7 @@ export class ParticleSystem {
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const p = this.popups[i];
       p.life -= dt;
-      p.y -= 38 * dt;
+      if (!getPlayerSettings().reducedMotion) p.y -= 38 * dt;
       if (p.life <= 0) this.popups.splice(i, 1);
     }
     for (let i = this.coins.length - 1; i >= 0; i--) {
@@ -249,6 +252,8 @@ export class ParticleSystem {
   }
 
   render(ctx: CanvasRenderingContext2D): void {
+    // Reduce motion: no shards, sparks, rings or confetti.
+    if (getPlayerSettings().reducedMotion) return;
     ctx.save();
     for (const p of this.parts) {
       const k = Math.max(0, p.life / p.max);
@@ -324,7 +329,8 @@ export class ParticleSystem {
       const k = p.life / p.max;
       const rise = 1 - k;
       ctx.globalAlpha = Math.min(1, k * 2.2);
-      const scale = rise < 0.15 ? 0.7 + rise * 2 : 1;
+      const calm = getPlayerSettings().reducedMotion;
+      const scale = rise < 0.15 && !calm ? 0.7 + rise * 2 : 1;
       ctx.font =
         p.size >= 16
           ? displayFont(Math.round(p.size * scale))
@@ -334,7 +340,8 @@ export class ParticleSystem {
       ctx.fillStyle = p.color;
       ctx.fillText(p.text, p.x, p.y);
     }
-    for (const c of this.coins) {
+    // The coin's flight to the readout is decoration.
+    for (const c of getPlayerSettings().reducedMotion ? [] : this.coins) {
       const t = c.t / c.dur;
       const e = 1 - (1 - t) * (1 - t);
       // Eased in x; in y a bezier that runs under the scorebug and only
@@ -344,7 +351,7 @@ export class ParticleSystem {
       const y =
         (1 - e) * (1 - e) * c.y0 + 2 * (1 - e) * e * midY + e * e * c.y1;
       ctx.globalAlpha = t > 0.85 ? (1 - t) / 0.15 : 1;
-      coinGlyph(ctx, x, y, 5 - t * 1.5);
+      coinGlyph(ctx, x, y, (5 - t * 1.5) * this.coinScale);
     }
     ctx.restore();
   }

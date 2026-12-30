@@ -2,7 +2,7 @@
 // goes up when a chain runs hot.
 
 import { displayFont, withAlpha } from '@/games/shared/hud/canvasUi';
-import { ParticlePool, Shake, flashAlpha } from '@/games/shared/fx/juice';
+import { ParticlePool, Shake } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { NO_COLOR, type Pos } from '../logic/board';
 import { CELL, FLAVOURS, TRAY, centre } from '../render/layout';
@@ -84,7 +84,7 @@ export class Fx {
 
   splat(x: number, y: number, color: number): void {
     const tone = colorOf(color);
-    const count = getPlayerSettings().reducedMotion ? 3 : 8;
+    const count = getPlayerSettings().reducedMotion ? 0 : 8;
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = 60 + Math.random() * 240;
@@ -111,6 +111,7 @@ export class Fx {
   }
 
   crumbs(at: Pos): void {
+    if (getPlayerSettings().reducedMotion) return;
     const { x, y } = centre(at);
     for (let i = 0; i < 10; i++) {
       this.pool.spawn({
@@ -152,7 +153,7 @@ export class Fx {
       life: 0.45,
     });
     this.shake.add(big ? 0.6 : 0.36);
-    this.white = Math.max(this.white, flashAlpha(big ? 0.34 : 0.16));
+    this.white = Math.max(this.white, big ? 0.34 : 0.16);
   }
 
   prism(at: Pos, targets: Pos[], color: number): void {
@@ -171,7 +172,7 @@ export class Fx {
       });
     });
     this.shake.add(0.3);
-    this.white = Math.max(this.white, flashAlpha(0.18));
+    this.white = Math.max(this.white, 0.18);
   }
 
   number(x: number, y: number, text: string, size = 24): void {
@@ -205,6 +206,7 @@ export class Fx {
   }
 
   drawOver(ctx: Ctx): void {
+    const { flashes } = getPlayerSettings();
     for (const b of this.beams) {
       const t = b.age / b.life;
       const reach = TRAY.size * Math.min(1, t * 2.6);
@@ -213,13 +215,20 @@ export class Fx {
       ctx.beginPath();
       ctx.rect(TRAY.x, TRAY.y, TRAY.size, TRAY.size);
       ctx.clip();
-      for (const [w, style] of [
-        [width, withAlpha(b.color, 0.75)],
-        [width * 0.36, `rgba(255, 255, 255, ${flashAlpha(0.95) + 0.05})`],
-      ] as const) {
-        ctx.fillStyle = style;
-        if (b.vertical) ctx.fillRect(b.x - w / 2, b.y - reach, w, reach * 2);
-        else ctx.fillRect(b.x - reach, b.y - w / 2, reach * 2, w);
+      const band = (w: number): [number, number, number, number] =>
+        b.vertical
+          ? [b.x - w / 2, b.y - reach, w, reach * 2]
+          : [b.x - reach, b.y - w / 2, reach * 2, w];
+      if (flashes) {
+        ctx.fillStyle = withAlpha(b.color, 0.75);
+        ctx.fillRect(...band(width));
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(...band(width * 0.36));
+      } else {
+        // The row or column it clears, outlined instead of lit.
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(...band(CELL * 0.8));
       }
       ctx.restore();
     }
@@ -231,6 +240,7 @@ export class Fx {
       ctx.beginPath();
       ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
       ctx.stroke();
+      if (!flashes) continue;
       ctx.lineWidth = 3 * (1 - t) + 0.5;
       ctx.strokeStyle = `rgba(255, 255, 255, ${1 - t})`;
       ctx.beginPath();
@@ -293,7 +303,7 @@ export class Fx {
       ctx.restore();
     });
     ctx.globalAlpha = 1;
-    if (this.white > 0.01) {
+    if (this.white > 0.01 && flashes) {
       ctx.fillStyle = `rgba(255, 240, 230, ${this.white})`;
       ctx.fillRect(TRAY.x, TRAY.y, TRAY.size, TRAY.size);
     }
@@ -323,15 +333,16 @@ export class Fx {
       ctx.fillText(w.text, 0, 0, TRAY.size - 24);
       ctx.restore();
     }
+    const climb = getPlayerSettings().reducedMotion ? 0 : 34;
     for (const f of this.floats) {
       const t = f.age / f.life;
       ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
       ctx.font = displayFont(f.size, 800);
       ctx.lineWidth = 5;
       ctx.strokeStyle = 'rgba(30, 4, 24, 0.9)';
-      ctx.strokeText(f.text, f.x, f.y - t * 34);
+      ctx.strokeText(f.text, f.x, f.y - t * climb);
       ctx.fillStyle = '#fff4e4';
-      ctx.fillText(f.text, f.x, f.y - t * 34);
+      ctx.fillText(f.text, f.x, f.y - t * climb);
     }
     ctx.restore();
     ctx.textAlign = 'left';

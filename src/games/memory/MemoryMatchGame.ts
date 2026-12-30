@@ -17,6 +17,7 @@
 // reveals (peeked), so a peek or hint can never undo a flip the player made.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import { dimScenery } from '@/games/shared/fx/comfort';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -28,9 +29,10 @@ import {
   computeLayout,
   faceTarget,
   GridLayout,
+  isTall,
   makeCard,
   placeCard,
-  TOP_BAND,
+  topBand,
 } from './entities/Card';
 import {
   Bests,
@@ -178,7 +180,7 @@ export class MemoryMatchGame extends BaseGame {
   protected onInit(): void {
     this.touchScreen = isTouchScreen();
     this.hud.compact = isSmallScreen();
-    this.fx.slipScale = this.hud.compact ? 1.9 : 1;
+    this.fitSlips();
     this.hud.resize(this.canvas.width, this.canvas.height);
     // The end is sounded from onGameEnd, in the parlour's own voice.
     this.endGameSound = null;
@@ -191,6 +193,7 @@ export class MemoryMatchGame extends BaseGame {
 
   protected onResize(width: number, height: number): void {
     this.hud.resize(width, height);
+    this.fitSlips();
     if (!this.layout) return;
     const def = TABLES[this.tableIndex];
     this.layout = this.layoutFor(def, width, height);
@@ -198,7 +201,16 @@ export class MemoryMatchGame extends BaseGame {
   }
 
   private band(): number {
-    return bottomBand(this.hud.compact);
+    return bottomBand(this.hud.compact, this.canvas.height);
+  }
+
+  /** Score slips large enough to read, however small the canvas is shown. */
+  private fitSlips(): void {
+    this.fx.slipScale = isTall(this.canvas.height)
+      ? 2.8
+      : this.hud.compact
+        ? 1.9
+        : 1;
   }
 
   private layoutFor(
@@ -206,7 +218,13 @@ export class MemoryMatchGame extends BaseGame {
     width = this.canvas.width,
     height = this.canvas.height
   ): GridLayout {
-    return computeLayout(def.rows, def.cols, width, height, this.band());
+    return computeLayout(
+      def.rows,
+      def.cols,
+      width,
+      height,
+      bottomBand(this.hud.compact, height)
+    );
   }
 
   /** Everything back to the mode card: timers, systems, entities. */
@@ -288,7 +306,10 @@ export class MemoryMatchGame extends BaseGame {
   }
 
   getClockMs(): number {
-    const finished = this.results.reduce((sum, table) => sum + table.seconds, 0);
+    const finished = this.results.reduce(
+      (sum, table) => sum + table.seconds,
+      0
+    );
     const current =
       this.results.length <= this.tableIndex ? this.tableSeconds : 0;
     return Math.round((finished + current) * 1000);
@@ -601,7 +622,8 @@ export class MemoryMatchGame extends BaseGame {
     cmp.judged = true;
     const { a, b } = cmp;
     if (!cmp.match) {
-      const still = getPlayerSettings().reducedMotion;
+      // Reduce motion turns the shake down to nothing as well.
+      const still = getPlayerSettings().screenShake === 0;
       for (const c of [a, b]) {
         c.shake = still ? 0 : SHAKE_TIME;
         c.miss = MISMATCH_HOLD;
@@ -638,7 +660,10 @@ export class MemoryMatchGame extends BaseGame {
     const midX = (ax + bx) / 2;
     // Low enough that a slip never rises behind the top rail.
     const floor = Math.max(44, 28 + 14 * this.fx.slipScale);
-    const midY = Math.max(TOP_BAND + floor, Math.min(ay, by) - a.h * 0.35);
+    const midY = Math.max(
+      topBand(this.canvas.height) + floor,
+      Math.min(ay, by) - a.h * 0.35
+    );
     this.fx.slip(
       midX,
       midY,
@@ -855,12 +880,14 @@ export class MemoryMatchGame extends BaseGame {
       this.phase === 'mode' ? null : this.layout,
       this.band()
     );
+    dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
     this.cardRenderer.render(ctx, this.tableView());
+    const top = topBand(this.canvas.height);
     this.fx.render(ctx, {
       x: 0,
-      y: TOP_BAND,
+      y: top,
       w: this.canvas.width,
-      h: this.canvas.height - TOP_BAND - this.band(),
+      h: this.canvas.height - top - this.band(),
     });
   }
 
@@ -890,12 +917,19 @@ export class MemoryMatchGame extends BaseGame {
       this.layout,
       this.band()
     );
+    dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
     this.cardRenderer.render(ctx, { ...this.tableView(), cursor: null });
-    this.hud.renderRails(ctx, this.hudState());
+    // Upright, the shell shrinks this picture: the small readouts and the
+    // dead plates go, and one large card says how the night went.
+    const tall = isTall(this.canvas.height);
+    if (!tall) this.hud.renderRails(ctx, this.hudState());
     ctx.fillStyle = 'rgba(8, 3, 7, 0.55)';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const placard = this.finalePlacard(1);
-    if (placard) this.hud.renderPlacard(ctx, placard);
+    const placard = this.finalePlacard(1, tall);
+    if (placard) {
+      const middle = tall ? this.canvas.height / 2 : undefined;
+      this.hud.renderPlacard(ctx, placard, middle);
+    }
   }
 
   private tableView(): TableView {
@@ -1006,10 +1040,14 @@ export class MemoryMatchGame extends BaseGame {
     return null;
   }
 
-  private finalePlacard(alpha: number): Placard | null {
+  private finalePlacard(alpha: number, big = false): Placard | null {
     if (!this.finale) return null;
     const def = TABLES[this.tableIndex];
     const totalTime = this.results.reduce((s, r) => s + r.seconds, 0);
+    // Upright, the type is larger, so the same facts take more lines.
+    const tall = isTall(this.canvas.height);
+    const rows = (...parts: string[][]): string[] =>
+      tall ? parts.map(p => p.join('  ·  ')) : [parts.flat().join('  ·  ')];
     if (this.finale.reason === 'cleared') {
       const atPar = perfectCount(this.results);
       const perfect = atPar === TABLES.length;
@@ -1018,21 +1056,42 @@ export class MemoryMatchGame extends BaseGame {
         title: perfect ? 'PERFECT RUN' : 'EVERY PAIR FOUND',
         lines: [
           `Final score ${this.score.toLocaleString('en-US')}`,
-          `${this.totalMoves} moves  ·  ${atPar} of ${TABLES.length} at par  ·  best streak ${this.maxStreak}  ·  ${clockText(totalTime)}`,
+          ...rows(
+            [`${this.totalMoves} moves`, `${atPar} of ${TABLES.length} at par`],
+            [`best streak ${this.maxStreak}`, clockText(totalTime)]
+          ),
         ],
         tag: perfect ? 'EVERY TABLE AT PAR' : undefined,
+        big,
         alpha,
       };
     }
     const found = this.cards.filter(c => c.matched).length / 2;
+    // At the large size the table's number moves off the title to fit.
     return {
       eyebrow: 'OUT OF TIME',
-      title: `TABLE ${def.number}  ·  ${def.name.toUpperCase()}`,
+      title: big
+        ? def.name.toUpperCase()
+        : `TABLE ${def.number}  ·  ${def.name.toUpperCase()}`,
       lines: [
-        `${found} of ${def.pairs} pairs found  ·  final score ${this.score.toLocaleString('en-US')}`,
-        `${this.results.length} ${this.results.length === 1 ? 'table' : 'tables'} cleared  ·  ${this.totalMoves} ${this.totalMoves === 1 ? 'move' : 'moves'}  ·  best streak ${this.maxStreak}`,
+        ...rows(
+          [
+            big
+              ? `table ${def.number}  ·  ${found} of ${def.pairs} pairs`
+              : `${found} of ${def.pairs} pairs found`,
+          ],
+          [`final score ${this.score.toLocaleString('en-US')}`]
+        ),
+        ...rows(
+          [
+            `${this.results.length} ${this.results.length === 1 ? 'table' : 'tables'} cleared`,
+            `${this.totalMoves} ${this.totalMoves === 1 ? 'move' : 'moves'}`,
+          ],
+          [`best streak ${this.maxStreak}`]
+        ),
       ],
       problem: true,
+      big,
       alpha,
     };
   }

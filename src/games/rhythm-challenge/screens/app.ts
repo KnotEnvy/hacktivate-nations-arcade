@@ -71,6 +71,8 @@ export interface App {
   readonly progress: Progress;
   /** A finger has been used: draw touch targets. */
   readonly touch: boolean;
+  /** The page's height on an upright phone, or null on the 4:3 page. */
+  readonly tall: number | null;
   saveSettings(): void;
   saveProgress(): void;
   go(route: Route): void;
@@ -105,6 +107,8 @@ export abstract class MenuScreen implements Screen {
   /** Seconds to ignore input, so a last strike does not press a button. */
   protected quiet = 0.12;
   protected time = 0;
+  /** The page height the buttons were last laid out for. */
+  private shape: number | null = null;
 
   constructor(protected readonly app: App) {
     this.menu = new Menu(() => app.rig.sfx(MOVE, 0.6));
@@ -117,7 +121,13 @@ export abstract class MenuScreen implements Screen {
 
   /** Rebuild the buttons after anything they show has changed. */
   protected refresh(): void {
+    this.shape = this.app.tall;
     this.menu.set(this.controls(), this.fallback);
+  }
+
+  /** Lay the buttons out again if the phone has turned. */
+  private reshape(): void {
+    if (this.app.tall !== this.shape) this.refresh();
   }
 
   protected choose(action: () => void): () => void {
@@ -128,11 +138,13 @@ export abstract class MenuScreen implements Screen {
   }
 
   update(dt: number): void {
+    this.reshape();
     this.time += dt;
     this.quiet = Math.max(0, this.quiet - dt);
   }
 
   render(ctx: CanvasRenderingContext2D): void {
+    this.reshape();
     this.draw(ctx);
     this.menu.render(ctx);
   }

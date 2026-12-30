@@ -4,7 +4,7 @@
 import { displayFont, sansFont } from '@/games/shared/hud/canvasUi';
 import type { LevelSpec } from '../logic/levels';
 import { CREAM, INK, TRAY } from './layout';
-import { RED, goalIcon, goalTitle, ticket } from './hud';
+import { faint, goalIcon, goalTitle, red, ticket } from './hud';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -95,7 +95,7 @@ export function drawShortfall(
   ctx.fillRect(TRAY.x, TRAY.y, TRAY.size, TRAY.size);
   ctx.globalAlpha = Math.min(1, slide * 1.6);
   ticket(ctx, CX - 190, 200, 380, 200);
-  heading(ctx, 'OUT OF MOVES', 258, RED);
+  heading(ctx, 'OUT OF MOVES', 258, red());
   goalIcon(ctx, spec.goal, CX - 110, 314);
   ctx.font = displayFont(28, 800);
   ctx.fillStyle = INK;
@@ -132,13 +132,13 @@ export function drawTallSummary(
   ticket(ctx, 12, 40, 776, 600);
   ctx.textAlign = 'center';
   ctx.font = displayFont(68, 800);
-  ctx.fillStyle = summary.failed ? RED : INK;
+  ctx.fillStyle = summary.failed ? red() : INK;
   ctx.fillText(summary.title, 400, 134, 720);
   summary.stats.forEach(([name, value], i) => {
     const x = 210 + (i % 2) * 380;
     const y = 204 + Math.floor(i / 2) * 118;
     ctx.font = sansFont(42, 800);
-    ctx.fillStyle = '#7a4a68';
+    ctx.fillStyle = faint();
     ctx.fillText(name, x, y, 360);
     ctx.font = displayFont(56, 800);
     ctx.fillStyle = INK;
@@ -159,13 +159,13 @@ export function drawSummary(ctx: Ctx, summary: Summary): void {
   ticket(ctx, 130, 40, 540, 270);
   ctx.textAlign = 'center';
   ctx.font = displayFont(36, 800);
-  ctx.fillStyle = summary.failed ? RED : INK;
+  ctx.fillStyle = summary.failed ? red() : INK;
   ctx.fillText(summary.title, 400, 96, 500);
   summary.stats.forEach(([name, value], i) => {
     const x = 220 + (i % 3) * 180;
     const y = 132 + Math.floor(i / 3) * 68;
     ctx.font = sansFont(19, 800);
-    ctx.fillStyle = '#7a4a68';
+    ctx.fillStyle = faint();
     ctx.fillText(name, x, y);
     ctx.font = displayFont(28, 800);
     ctx.fillStyle = INK;

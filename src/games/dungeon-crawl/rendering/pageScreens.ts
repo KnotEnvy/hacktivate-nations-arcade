@@ -8,6 +8,7 @@ import type { DeathCause } from '../systems/Combat';
 import { bar, button, frame, label, paragraph, scrim } from '../ui/draw';
 import type { UiHits } from '../ui/hits';
 import { drawIcon } from '../ui/icons';
+import { tallInterlude, tallRecap, tallTitle, tallVictory } from './tallPages';
 
 /** Frozen at death; the recap assembles its rows from it. */
 export interface RecapStats {
@@ -57,6 +58,7 @@ export function renderTitle(
   gameTime: number,
   still: boolean,
 ): void {
+  if (hits.tall) return tallTitle(ctx, hits, gameTime, still);
   scrim(ctx, 0.84);
   frame(ctx, 56, 70, 688, 460, PALETTE.hudBorder, 'rgba(14, 9, 7, 0.9)');
   const breathe = still ? 1 : 0.85 + 0.15 * Math.sin(gameTime * 2.2);
@@ -121,6 +123,7 @@ export function renderVictory(
   timer: number,
   over = false,
 ): void {
+  if (hits.tall) return tallVictory(ctx, hits, questName, ledger, timer, over);
   ctx.save();
   ctx.globalAlpha = Math.min(1, timer / 0.3);
   scrim(ctx, 0.86);
@@ -160,6 +163,7 @@ export function renderInterlude(
   timer: number,
   over = false,
 ): void {
+  if (hits.tall) return tallInterlude(ctx, hits, view, timer, over);
   ctx.save();
   ctx.globalAlpha = Math.min(1, timer / 0.3);
   scrim(ctx, 0.92);
@@ -178,6 +182,7 @@ export function renderInterlude(
 }
 
 export function renderRecap(ctx: CanvasRenderingContext2D, hits: UiHits, recap: RecapView): void {
+  if (hits.tall) return tallRecap(ctx, hits, recap);
   const { stats } = recap;
   ctx.save();
   ctx.globalAlpha = Math.min(1, recap.timer / 0.35);

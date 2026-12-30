@@ -106,12 +106,19 @@ function PadButton({ code, label }: { code: string; label: string }) {
 }
 
 /** On-screen controls for keyboard games, shown only on touch devices. */
-export function TouchPad({ controls }: { controls: TouchControls }) {
+export function TouchPad({
+  controls,
+  compact = false,
+}: {
+  controls: TouchControls;
+  /** Two rows of buttons on an upright phone, leaving the picture more room. */
+  compact?: boolean;
+}) {
   useEffect(() => releaseAllKeys, []);
   return (
     <div
       data-testid="touch-pad"
-      className="run-pad hidden items-center justify-between gap-4 border-t border-line px-4 py-4 [@media(pointer:coarse)]:flex"
+      className={`run-pad ${compact ? 'is-compact ' : ''}hidden items-center justify-between gap-4 border-t border-line px-4 py-4 [@media(pointer:coarse)]:flex`}
     >
       {controls.stick === 'none' ? <span /> : <Stick mode={controls.stick} />}
       <div className="run-buttons flex max-w-[60%] flex-wrap justify-end gap-3">

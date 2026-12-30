@@ -11,6 +11,7 @@ import { bar, frame, label, measure, wrap, font } from '../ui/draw';
 import type { UiHits } from '../ui/hits';
 import { drawIcon } from '../ui/icons';
 import { drawThreats, somethingUnder, WorldView } from './sightlines';
+import { renderTallBand, renderTallPrompt, renderTallSlots } from './tallHud';
 
 export interface HudState {
   score: number;
@@ -46,7 +47,7 @@ export interface HudState {
   world: WorldView;
 }
 
-interface Slot {
+export interface Slot {
   code: string;
   key: string;
   icon: string;
@@ -58,7 +59,7 @@ interface Slot {
 
 const PANEL = { x: 8, y: 8, w: 264, h: 116 } as const;
 const SLOT = { size: 54, gap: 6, y: 538, covered: 0.35 } as const;
-const BUFF_COLORS: Record<PotionBuff, string> = {
+export const BUFF_COLORS: Record<PotionBuff, string> = {
   haste: PALETTE.potion,
   strength: PALETTE.ember,
   stoneskin: '#9aa5b5',
@@ -74,9 +75,48 @@ function forTouch(text: string): string {
     .replace('I TO EQUIP', 'TAP THE BAG');
 }
 
+/** The things the hero can do, in the order their slots stand. */
+export function slotList(s: HudState): Slot[] {
+  const slots: Slot[] = [];
+  if (!s.inTown) {
+    slots.push({ code: 'KeyC', key: 'C', icon: 'boot', color: '#b39bff', frac: s.dashFrac });
+    if (s.classId) {
+      const def = CLASSES[s.classId];
+      slots.push({ code: 'KeyQ', key: 'Q', icon: def.icon, color: def.color, frac: s.abilityFrac });
+    }
+    if (s.spellId) {
+      const spell = SPELLS[s.spellId];
+      slots.push({ code: 'KeyV', key: 'V', icon: spell.icon, color: spell.color, frac: s.spellFrac });
+      if (s.spellCount > 1) slots.push({ code: 'KeyG', key: 'G', icon: 'cycle', color: PALETTE.textDim, frac: 0 });
+    }
+    if (s.scrollId) {
+      const scroll = SCROLLS[s.scrollId];
+      slots.push({ code: 'KeyF', key: 'F', icon: 'scroll', color: scroll.color, frac: 0 });
+    }
+  }
+  if (s.classId) {
+    slots.push({
+      code: 'KeyI',
+      key: 'I',
+      icon: 'satchel',
+      color: '#d9b27a',
+      frac: 0,
+      badge: s.itemCount > 0 ? `${s.itemCount}` : undefined,
+    });
+    slots.push({ code: 'Tab', key: 'TAB', icon: 'book', color: PALETTE.textWarm, frac: 0 });
+  }
+  return slots;
+}
+
 export class HudRenderer {
   renderHud(ctx: CanvasRenderingContext2D, hits: UiHits, s: HudState): void {
-    this.vignette(ctx, s);
+    this.vignette(ctx, s, hits.height);
+    if (hits.tall) {
+      renderTallBand(ctx, s, s.world.top ?? 0, s.world.boss !== null && s.world.boss.alive !== false);
+      renderTallSlots(ctx, hits, s);
+      drawThreats(ctx, s.world);
+      return;
+    }
     const classDef = s.classId ? CLASSES[s.classId] : null;
     // Only the backing thins: hit points stay as readable as ever.
     const covered = somethingUnder(s.world, PANEL.x, PANEL.y, PANEL.w, PANEL.h);
@@ -114,7 +154,7 @@ export class HudRenderer {
     drawThreats(ctx, s.world);
   }
 
-  private vignette(ctx: CanvasRenderingContext2D, s: HudState): void {
+  private vignette(ctx: CanvasRenderingContext2D, s: HudState, height: number): void {
     const hurt = Math.min(1, s.hurtFlash / 0.4);
     const low =
       s.hp > 0 && s.hp <= s.maxHp * PLAYER.LOW_HP_FRAC
@@ -126,9 +166,9 @@ export class HudRenderer {
     if (edge <= 0) return;
     ctx.fillStyle = `rgba(214, 61, 61, ${(s.steady ? Math.min(edge, 0.12) : edge).toFixed(3)})`;
     ctx.fillRect(0, 0, VIEW.WIDTH, 26);
-    ctx.fillRect(0, VIEW.HEIGHT - 26, VIEW.WIDTH, 26);
-    ctx.fillRect(0, 26, 26, VIEW.HEIGHT - 52);
-    ctx.fillRect(VIEW.WIDTH - 26, 26, 26, VIEW.HEIGHT - 52);
+    ctx.fillRect(0, height - 26, VIEW.WIDTH, 26);
+    ctx.fillRect(0, 26, 26, height - 52);
+    ctx.fillRect(VIEW.WIDTH - 26, 26, 26, height - 52);
   }
 
   /** Buffs, the relic tally and the combo, stacked under the panel. */
@@ -177,34 +217,7 @@ export class HudRenderer {
 
   /** The things the hero can do, each with its cooldown, each tappable. */
   private slots(ctx: CanvasRenderingContext2D, hits: UiHits, s: HudState): void {
-    const slots: Slot[] = [];
-    if (!s.inTown) {
-      slots.push({ code: 'KeyC', key: 'C', icon: 'boot', color: '#b39bff', frac: s.dashFrac });
-      if (s.classId) {
-        const def = CLASSES[s.classId];
-        slots.push({ code: 'KeyQ', key: 'Q', icon: def.icon, color: def.color, frac: s.abilityFrac });
-      }
-      if (s.spellId) {
-        const spell = SPELLS[s.spellId];
-        slots.push({ code: 'KeyV', key: 'V', icon: spell.icon, color: spell.color, frac: s.spellFrac });
-        if (s.spellCount > 1) slots.push({ code: 'KeyG', key: 'G', icon: 'cycle', color: PALETTE.textDim, frac: 0 });
-      }
-      if (s.scrollId) {
-        const scroll = SCROLLS[s.scrollId];
-        slots.push({ code: 'KeyF', key: 'F', icon: 'scroll', color: scroll.color, frac: 0 });
-      }
-    }
-    if (s.classId) {
-      slots.push({
-        code: 'KeyI',
-        key: 'I',
-        icon: 'satchel',
-        color: '#d9b27a',
-        frac: 0,
-        badge: s.itemCount > 0 ? `${s.itemCount}` : undefined,
-      });
-      slots.push({ code: 'Tab', key: 'TAB', icon: 'book', color: PALETTE.textWarm, frac: 0 });
-    }
+    const slots = slotList(s);
     const wide = slots.length * (SLOT.size + SLOT.gap);
     const covered = somethingUnder(s.world, 10, SLOT.y, wide, SLOT.size);
     ctx.globalAlpha = covered ? SLOT.covered : 1;
@@ -274,6 +287,8 @@ export class HudRenderer {
     still: boolean,
     touch = false,
     bottom?: number,
+    /** Upright: where the world starts. The plaque is set larger and hangs under it. */
+    tallTop?: number,
   ): void {
     const total = OVERLAY.BANNER_FADE_IN + OVERLAY.BANNER_HOLD + OVERLAY.BANNER_FADE_OUT;
     const elapsed = total - timer;
@@ -281,31 +296,33 @@ export class HudRenderer {
     if (elapsed < OVERLAY.BANNER_FADE_IN) alpha = elapsed / OVERLAY.BANNER_FADE_IN;
     else if (timer < OVERLAY.BANNER_FADE_OUT) alpha = timer / OVERLAY.BANNER_FADE_OUT;
 
-    const max = 330;
-    const titles = wrap(ctx, text, max - 28, 22, true, 2);
-    const lines = sub ? wrap(ctx, touch ? forTouch(sub) : sub, max - 24, 20, false, 3) : [];
-    ctx.font = font(22, true);
-    let width = Math.max(...titles.map(t => measure(ctx, t, 22)));
-    ctx.font = font(20);
-    width = Math.max(width, ...lines.map(t => measure(ctx, t, 20)));
-    const w = Math.min(max, Math.max(200, width + 40));
-    const h = 16 + titles.length * 26 + lines.length * 24 + (lines.length ? 8 : 0);
-    const x = (bottom === undefined ? 444 : VIEW.WIDTH / 2) - w / 2;
+    const tall = tallTop !== undefined;
+    const size = tall ? { max: 640, title: 32, body: 28, titleLine: 38, line: 34 } : { max: 330, title: 22, body: 20, titleLine: 26, line: 24 };
+    const titles = wrap(ctx, text, size.max - 28, size.title, true, 2);
+    const lines = sub ? wrap(ctx, touch ? forTouch(sub) : sub, size.max - 24, size.body, false, 3) : [];
+    ctx.font = font(size.title, true);
+    let width = Math.max(...titles.map(t => measure(ctx, t, size.title)));
+    ctx.font = font(size.body);
+    width = Math.max(width, ...lines.map(t => measure(ctx, t, size.body)));
+    const w = Math.min(size.max, Math.max(200, width + 40));
+    const h = 16 + titles.length * size.titleLine + lines.length * size.line + (lines.length ? 8 : 0);
+    const x = (bottom === undefined && !tall ? 444 : VIEW.WIDTH / 2) - w / 2;
     const rise = still ? 0 : Math.round((1 - Math.min(1, elapsed / OVERLAY.BANNER_FADE_IN)) * 12);
-    const y = (bottom === undefined ? (underBossBar ? 92 : 12) : bottom - h) - rise;
+    const under = tall ? tallTop + (underBossBar ? 44 : 8) : underBossBar ? 92 : 12;
+    const y = (bottom === undefined ? under : bottom - h) - rise;
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     frame(ctx, x, y, w, h, PALETTE.hudBorder, 'rgba(10, 6, 4, 0.9)');
-    let cursor = y + 29;
+    let cursor = y + size.title + 7;
     for (const line of titles) {
-      label(ctx, line, x + w / 2, cursor, { size: 22, bold: true, align: 'center', color: PALETTE.emberBright });
-      cursor += 26;
+      label(ctx, line, x + w / 2, cursor, { size: size.title, bold: true, align: 'center', color: PALETTE.emberBright });
+      cursor += size.titleLine;
     }
     cursor += 4;
     for (const line of lines) {
-      label(ctx, line, x + w / 2, cursor, { size: 20, align: 'center', color: '#dcc7a6' });
-      cursor += 24;
+      label(ctx, line, x + w / 2, cursor, { size: size.body, align: 'center', color: '#dcc7a6' });
+      cursor += size.line;
     }
     ctx.restore();
   }
@@ -322,6 +339,16 @@ export class HudRenderer {
     const denied = deniedFlash > 0 && Math.floor(deniedFlash * 8) % 2 === 0;
     const worded = hits.touch ? forTouch(text) : text;
     const message = denied ? deniedText : worded;
+    if (hits.tall) {
+      renderTallPrompt(
+        ctx,
+        hits,
+        message,
+        canAfford && !denied ? PALETTE.hudBorder : PALETTE.blood,
+        denied ? '#ff8a8a' : canAfford ? PALETTE.textWarm : PALETTE.textDim,
+      );
+      return;
+    }
     ctx.font = font(20, true);
     const lines = wrap(ctx, message, 560, 20, true, 2);
     const w = Math.max(...lines.map(l => measure(ctx, l, 20))) + 44;

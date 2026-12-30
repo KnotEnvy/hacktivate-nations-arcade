@@ -46,36 +46,51 @@ export function AccountUnreachable({ onRetry, busy }: { onRetry: () => void; bus
 }
 
 /** Shown when Supabase auth is not configured for this build at all. */
-export function AuthUnavailable() {
+export function AuthUnavailable({ onPlayGuest }: { onPlayGuest: () => void }) {
   return (
     <div className="mx-auto max-w-lg rounded-panel border border-bad/30 bg-surface px-8 py-10 text-center shadow-panel">
       <span className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-bad-dim text-bad">
         <Icon name="alert" size={20} />
       </span>
-      <h2 className="text-2xl font-bold text-ink">The arcade can&rsquo;t open right now</h2>
+      <h2 className="text-2xl font-bold text-ink">Signing in is not available</h2>
       <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-        Signing in is not set up on this copy of the site, and every game needs an account.
+        Accounts are not set up on this copy of the site. You can still play the free games as
+        a guest: your coins and scores are kept in this browser.
       </p>
+      <Button className="mt-5" data-testid="gate-guest" onClick={onPlayGuest}>
+        <Icon name="play" size={16} />
+        Play as guest
+      </Button>
     </div>
   );
 }
 
 interface SignInGateProps {
   onOpenAuth: () => void;
+  onPlayGuest: () => void;
+  /** Guest progress in this browser is still going into an account. */
+  waiting?: boolean;
   authError?: string | null;
 }
 
-/** What a visitor sees first: the games themselves, and one way in. */
-export function SignInGate({ onOpenAuth, authError }: SignInGateProps) {
+/** What a visitor sees first: the games themselves, and two ways in. */
+export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: SignInGateProps) {
   const { motion, toggle } = usePreviewMotion();
   const locked = PLAYABLE_GAME_CATALOG.filter(
     game => !STARTER_GAMES.some(starter => starter.id === game.id)
   );
-  const signIn = (
-    <Button size="lg" data-testid="gate-sign-in" onClick={onOpenAuth}>
-      <Icon name="play" size={16} />
-      Sign in and play free
-    </Button>
+  // Both ways in are the same size.
+  const ways = (
+    <div className="grid gap-3 sm:flex sm:flex-wrap">
+      <Button size="lg" data-testid="gate-guest" onClick={onPlayGuest}>
+        <Icon name="play" size={16} />
+        Play as guest
+      </Button>
+      <Button size="lg" variant="secondary" data-testid="gate-sign-in" onClick={onOpenAuth}>
+        <Icon name="user" size={16} />
+        Sign up or sign in
+      </Button>
+    </div>
   );
 
   return (
@@ -86,10 +101,21 @@ export function SignInGate({ onOpenAuth, authError }: SignInGateProps) {
             {PLAYABLE_GAME_CATALOG.length} games in your browser. Your first is free.
           </h2>
           <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted md:text-base">
-            Make a free account, pick one of these {STARTER_GAMES.length} and play. You earn
-            coins by playing, and coins unlock the rest. There is nothing to buy.
+            Pick one of these {STARTER_GAMES.length} and play. You earn coins by playing, and
+            coins unlock the rest. There is nothing to buy.
           </p>
-          <div className="mt-5">{signIn}</div>
+          <div className="mt-5">{ways}</div>
+          <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-muted">
+            Guests need no email: coins and scores are kept in this browser. A free account adds
+            the other {PLAYABLE_GAME_CATALOG.length - STARTER_GAMES.length} games, your saves on
+            other devices, daily challenges and achievements.
+          </p>
+          {waiting && (
+            <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-muted">
+              Progress from this browser is still waiting to go into an account. Sign in to that
+              account to finish.
+            </p>
+          )}
           {authError && (
             <p
               role="alert"
@@ -141,7 +167,7 @@ export function SignInGate({ onOpenAuth, authError }: SignInGateProps) {
             </li>
           ))}
         </ul>
-        <div className="mt-6 flex justify-center">{signIn}</div>
+        <div className="mt-6 flex justify-center">{ways}</div>
       </section>
     </div>
   );

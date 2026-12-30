@@ -23,6 +23,7 @@ export function ScoresTab({
   unlockedTiers,
   unlockedGames,
   onPlayGame,
+  guest,
 }: {
   supabaseService: SupabaseArcadeService | null;
   accessToken?: string;
@@ -32,6 +33,8 @@ export function ScoresTab({
   unlockedTiers: number[];
   unlockedGames: string[];
   onPlayGame: (gameId: string) => void;
+  /** No account: only what this browser holds, and nothing is asked for. */
+  guest?: boolean;
 }) {
   const [account, setAccount] = useState<{
     publicBoards: boolean;
@@ -84,12 +87,17 @@ export function ScoresTab({
             </Button>
           </div>
         )}
+        {guest && (
+          <p className="mt-1 text-sm text-ink-muted">Kept in this browser only.</p>
+        )}
         {rows.length === 0 ? (
           <div className="mt-3">
             <EmptyState
-              title={account || failed ? 'No scores yet' : 'Loading your scores…'}
+              title={guest || account || failed ? 'No scores yet' : 'Loading your scores…'}
               description={
-                account || failed ? 'Finish a run and your best shows up here.' : undefined
+                guest || account || failed
+                  ? 'Finish a run and your best shows up here.'
+                  : undefined
               }
               icon={<Icon name="trophy" size={22} />}
             />

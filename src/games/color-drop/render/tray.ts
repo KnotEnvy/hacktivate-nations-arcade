@@ -4,6 +4,7 @@
 
 import { roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
 import { createRng } from '@/games/shared/fx/juice';
+import { markBox } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { layer } from './art';
 import { CELL, FLAVOURS, TALL_RIM, TRAY, type Tall } from './layout';
@@ -201,6 +202,8 @@ export class TrayView {
           paintCrust(x, layers)
         ));
         ctx.drawImage(art, TRAY.x + c * CELL, TRAY.y + r * CELL, CELL, CELL);
+        const x = TRAY.x + c * CELL;
+        markBox(ctx, 'danger', x, TRAY.y + r * CELL, CELL, CELL, -4);
       }
     }
   }

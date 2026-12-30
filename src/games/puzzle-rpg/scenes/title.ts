@@ -4,10 +4,11 @@ import { DIFFICULTY } from '../battle/engine';
 import type { Difficulty } from '../battle/types';
 import { freshSave } from '../progress/save';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { brush, darkness, glow, INK, paintSoon, sheet, text, type Ctx, still, type Point } from '../render/paint';
+import { brush, darkness, glow, INK, paintSoon, paper, sheet, text, type Ctx, still, type Point } from '../render/paint';
 import { townBackdrop, BEACON_SPOTS } from '../render/scenery';
 import { regionOpen, storyDone } from '../progress/campaign';
 import { Screen, type Button, type Host } from './common';
+import { melt } from './tall';
 import { titleJobs } from './warm';
 
 // Letters as brush paths on a 10 x 14 grid.
@@ -73,30 +74,30 @@ export class TitleScreen extends Screen {
   }
 
   buttons(): Button[] {
-    const { save } = this.host;
+    const { save, tall } = this.host;
     if (this.confirmNew) {
+      const choice = tall ? { y: tall - 170, w: 350, h: 130 } : { y: 478, w: 190, h: 48 };
       return [
-        { id: 'no', x: 200, y: 478, w: 190, h: 48, label: 'Keep my road', run: () => { this.confirmNew = false; this.focus('go'); } },
-        { id: 'yes', x: 410, y: 478, w: 190, h: 48, label: 'Start over', run: () => this.begin() },
+        { id: 'no', x: tall ? 40 : 200, ...choice, label: 'Keep my road', run: () => { this.confirmNew = false; this.focus('go'); } },
+        { id: 'yes', x: 410, ...choice, label: 'Start over', run: () => this.begin() },
       ];
     }
+    // Upright, the choices stack up from the thumb.
+    const wide = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+    const go = tall ? wide(150, tall - (save.started ? 390 : 330), 500, 136) : wide(300, save.started ? 438 : 456, 200, 52);
+    const mode = tall ? wide(150, tall - (save.started ? 124 : 176), 500, 112) : wide(290, save.started ? 552 : 522, 220, 40);
+    const fresh = tall ? wide(150, tall - 244, 500, 112) : wide(300, 502, 200, 40);
     const list: Button[] = [
       {
         id: 'go',
-        x: 300,
-        y: save.started ? 438 : 456,
-        w: 200,
-        h: 52,
+        ...go,
         label: save.started ? 'Continue' : 'Light the lantern',
         tone: 'light',
         run: () => (save.started ? this.host.enter() : this.begin()),
       },
       {
         id: 'mode',
-        x: 290,
-        y: save.started ? 552 : 522,
-        w: 220,
-        h: 40,
+        ...mode,
         label: `${DIFFICULTY[save.difficulty].name} mode`,
         run: () => {
           const all: Difficulty[] = ['story', 'traveller', 'adept'];
@@ -106,7 +107,7 @@ export class TitleScreen extends Screen {
       },
     ];
     if (save.started) {
-      list.push({ id: 'new', x: 300, y: 502, w: 200, h: 40, label: 'New journey', run: () => { this.confirmNew = true; this.focus('no'); } });
+      list.push({ id: 'new', ...fresh, label: 'New journey', run: () => { this.confirmNew = true; this.focus('no'); } });
     }
     return list;
   }
@@ -122,27 +123,35 @@ export class TitleScreen extends Screen {
   }
 
   draw(ctx: Ctx): void {
-    const { save, clock } = this.host;
+    const { save, clock, tall } = this.host;
     const flicker = Math.sin(clock * 5.3) * 3 + Math.sin(clock * 13.1) * 1.5;
     const beacons = storyDone(save) ? 5 : [1, 2, 3, 4].filter(i => regionOpen(save, i)).length;
+    const height = tall ?? 600;
+    // Upright, the village stands above the buttons with more sky over it.
+    const dy = tall ? tall - 930 : 0;
     still(ctx, `title:${beacons}`, g => {
-      g.drawImage(townBackdrop(), 0, 0, 800, 600);
-      darkness(g, 0, 0, 800, 600, 0.55, [
-        { x: 446, y: 335, r: 300 },
-        { x: 400, y: 120, r: 280 },
-        ...BEACON_SPOTS.slice(0, beacons).map(([x, y]) => ({ x, y, r: 70 })),
+      if (tall) g.drawImage(paper('town-tall', '#141422', 19, tall), 0, 0, 800, tall);
+      g.drawImage(townBackdrop(), 0, dy, 800, 600);
+      if (tall) {
+        melt(g, '#141422', dy, 90);
+        melt(g, '#141422', dy + 600, -60);
+      }
+      darkness(g, 0, 0, 800, height, 0.55, [
+        { x: 446, y: 335 + dy, r: 300 },
+        { x: 400, y: 120 + dy, r: 280 },
+        ...BEACON_SPOTS.slice(0, beacons).map(([x, y]) => ({ x, y: y + dy, r: 70 })),
       ]);
-      glow(g, 446, 336, 200, '#ff9a4a', 0.34);
-      for (const [x, y] of BEACON_SPOTS.slice(0, beacons)) paperLantern(g, x, y - 8, 8);
-      g.drawImage(logo(), 0, 38, 800, 190);
-    });
-    for (const [x, y] of BEACON_SPOTS.slice(0, beacons)) glow(ctx, x, y, 46 + flicker, INK.lamp, 0.7);
-    glow(ctx, 446, 338, 70 + flicker, INK.lamp, 0.6);
-    drawFigure(ctx, 'wren', 388, 424, 1.35, 'calm', { breath: Math.sin(this.host.clock * 2) });
+      glow(g, 446, 336 + dy, 200, '#ff9a4a', 0.34);
+      for (const [x, y] of BEACON_SPOTS.slice(0, beacons)) paperLantern(g, x, y + dy - 8, 8);
+      g.drawImage(logo(), 0, tall ? Math.round(Math.max(40, dy * 0.45)) : 38, 800, 190);
+    }, height);
+    for (const [x, y] of BEACON_SPOTS.slice(0, beacons)) glow(ctx, x, y + dy, 46 + flicker, INK.lamp, 0.7);
+    glow(ctx, 446, 338 + dy, 70 + flicker, INK.lamp, 0.6);
+    drawFigure(ctx, 'wren', 388, 424 + dy, 1.35, 'calm', { breath: Math.sin(this.host.clock * 2) });
     if (this.confirmNew) {
-      text(ctx, 'Erase this road and start over?', 400, 458, { size: 23, align: 'center' });
+      text(ctx, 'Erase this road and start over?', 400, tall ? tall - 210 : 458, { size: tall ? 34 : 23, align: 'center' });
     } else if (!save.started) {
-      text(ctx, DIFFICULTY[save.difficulty].text, 400, 590, { size: 20, weight: 500, align: 'center', color: INK.paperDim });
+      text(ctx, DIFFICULTY[save.difficulty].text, 400, tall ? tall - 24 : 590, { size: tall ? 28 : 20, weight: 500, align: 'center', color: INK.paperDim, maxWidth: 780 });
     }
     this.drawButtons(ctx);
   }

@@ -9,7 +9,7 @@ import { COLS, ROWS, cellAt } from '../battle/path';
 import { ENEMIES } from '../content/enemies';
 import { ELEMENT_INFO } from '../content/elements';
 import { INK } from '../render/paint';
-import { foeSpots, heroSpot, type Spot } from './layout';
+import { BOARD, cellCentre, foeSpots, heroSpot, type Grid, type Spot } from './layout';
 
 export interface Shown {
   heroes: Array<{ hp: number; shield: number; charge: number }>;
@@ -46,6 +46,12 @@ export interface Streak {
 }
 
 export class Effects {
+  /**
+   * Where this layout puts things. Stage positions are given on the 4:3 page
+   * and pass through `place`; the board is wherever `grid` says it is.
+   */
+  place: (x: number, y: number) => Spot = (x, y) => ({ x, y });
+  grid: Grid = BOARD;
   readonly particles = new ParticlePool(220);
   readonly shake = new Shake(9, 0.012);
   readonly freeze = new HitStop();
@@ -59,27 +65,51 @@ export class Effects {
   fading: Array<{ foe: Foe; spot: Spot; age: number }> = [];
   banner: { text: string; life: number } | null = null;
 
-  float(x: number, y: number, value: string, color: string, size = 18): void {
+  float(sx: number, sy: number, value: string, color: string, size = 18): void {
+    const { x, y } = this.place(sx, sy);
     // Stack numbers that would land on each other.
     const near = this.floaters.filter(f => Math.abs(f.x - x) < 30 && f.life > 0.55).length;
     this.floaters.push({ x, y: y - near * 17, value, color, size, life: 0.95 });
     if (this.floaters.length > 24) this.floaters.shift();
   }
 
+  /** Sparks from somewhere on the stage. */
   splash(x: number, y: number, color: string, count: number): void {
+    const at = this.place(x, y);
+    this.burst(at.x, at.y, color, count, 1);
+  }
+
+  /** Sparks from a square of the board. */
+  splashCell(cell: number, color: string, count: number): void {
+    const at = cellCentre(cell, this.grid);
+    this.burst(at.x, at.y, color, count, this.grid.cell / BOARD.cell);
+  }
+
+  streak(from: Spot, to: Spot, color: string): void {
+    this.streaks.push({ from: this.place(from.x, from.y), to: this.place(to.x, to.y), color, age: 0 });
+  }
+
+  /** Forget whatever is in flight: it was thrown on a page that has changed. */
+  clear(): void {
+    this.particles.clear();
+    this.floaters = [];
+    this.streaks = [];
+  }
+
+  private burst(x: number, y: number, color: string, count: number, k: number): void {
     if (getPlayerSettings().reducedMotion) count = Math.ceil(count / 3);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const v = 40 + Math.random() * 170;
+      const v = (40 + Math.random() * 170) * k;
       this.particles.spawn({
         x,
         y,
         vx: Math.cos(a) * v,
-        vy: Math.sin(a) * v - 40,
-        gravity: 320,
+        vy: Math.sin(a) * v - 40 * k,
+        gravity: 320 * k,
         drag: 2,
         life: 0.35 + Math.random() * 0.4,
-        size: 1.5 + Math.random() * 3.5,
+        size: (1.5 + Math.random() * 3.5) * k,
         color,
       });
     }
@@ -166,9 +196,7 @@ export class Playback {
         for (const cell of e.cells) {
           const tile = shown.tiles[cell];
           if (!tile) continue;
-          const x = 250 + (cell % COLS) * 60;
-          const y = 322 + Math.floor(cell / COLS) * 60;
-          fx.splash(x, y, ELEMENT_INFO[tile.e].color, 4);
+          fx.splashCell(cell, ELEMENT_INFO[tile.e].color, 4);
           shown.tiles[cell] = null;
           this.cleared.push(cell);
         }
@@ -189,7 +217,7 @@ export class Playback {
         const at = this.foeAt(e.foe);
         const from = heroSpot(e.hero);
         const color = ELEMENT_INFO[state.heroes[e.hero].element].color;
-        fx.streaks.push({ from: { x: from.x + 34, y: from.y - 82 }, to: { x: at.x, y: at.y - 60 }, color, age: 0 });
+        fx.streak({ x: from.x + 34, y: from.y - 82 }, { x: at.x, y: at.y - 60 }, color);
         const foe = shown.foes.find(f => f.uid === e.foe);
         if (!foe) break;
         if (e.veiled) {
@@ -314,8 +342,7 @@ export class Playback {
         }
         break;
       case 'gust': {
-        const y = 322 + e.row * 60;
-        for (let x = 0; x < COLS; x++) fx.splash(250 + x * 60, y, '#d8fff2', 3);
+        for (let x = 0; x < COLS; x++) fx.splashCell(cellAt(x, e.row), '#d8fff2', 3);
         sounds.play('brush', 1, 0.7);
         break;
       }
