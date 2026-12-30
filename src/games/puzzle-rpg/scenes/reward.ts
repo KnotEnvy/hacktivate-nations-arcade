@@ -32,7 +32,9 @@ export class RewardScreen extends Screen {
   }
 
   buttons(): Button[] {
-    return [{ id: 'on', x: 320, y: 496, w: 160, h: 46, label: 'Onward', tone: 'light', run: () => this.host.go(this.next()) }];
+    const { tall } = this.host;
+    const on = tall ? { x: 200, y: tall - 180, w: 400, h: 140 } : { x: 320, y: 496, w: 160, h: 46 };
+    return [{ id: 'on', ...on, label: 'Onward', tone: 'light', run: () => this.host.go(this.next()) }];
   }
 
   update(dt: number): void {
@@ -41,23 +43,33 @@ export class RewardScreen extends Screen {
   }
 
   draw(ctx: Ctx): void {
-    const { save, clock } = this.host;
+    const { save, clock, tall } = this.host;
+    const height = tall ?? 600;
     still(ctx, 'reward', g => {
-      g.drawImage(paper('reward', '#17131f', 67), 0, 0, 800, 600);
-      darkness(g, 0, 0, 800, 600, 0.45, [{ x: 400, y: 250, r: 360 }]);
-    });
-    glow(ctx, 400, 96, 150 + Math.sin(clock * 5) * 6, INK.lamp, 0.5);
-    paperLantern(ctx, 400, 92, 24);
-    tag(ctx, 150, 152, 500, 66 + this.lines.length * 32, 'dark');
-    text(ctx, this.title, 400, 192, { size: 28, align: 'center' });
+      g.drawImage(paper('reward', '#17131f', 67, height), 0, 0, 800, height);
+      darkness(g, 0, 0, 800, height, 0.45, [{ x: 400, y: height * 0.42, r: tall ? 520 : 360 }]);
+    }, height);
+    // The lantern, the slip of winnings and the party, top to bottom.
+    const page = tall
+      ? {
+          lamp: { y: Math.round(tall * 0.12), r: 40 },
+          slip: { x: 40, y: Math.round(tall * 0.24), w: 720, row: 52, head: 104, title: 42, size: 34 },
+          party: { y: tall - 290, gap: 150, scale: 1.2 },
+        }
+      : { lamp: { y: 92, r: 24 }, slip: { x: 150, y: 152, w: 500, row: 32, head: 66, title: 28, size: 22 }, party: { y: 478, gap: 90, scale: 0.72 } };
+    const { lamp, slip, party } = page;
+    glow(ctx, 400, lamp.y + 4, lamp.r * 6.25 + Math.sin(clock * 5) * 6, INK.lamp, 0.5);
+    paperLantern(ctx, 400, lamp.y, lamp.r);
+    tag(ctx, slip.x, slip.y, slip.w, slip.head + this.lines.length * slip.row, 'dark');
+    text(ctx, this.title, 400, slip.y + (tall ? 62 : 40), { size: slip.title, align: 'center', maxWidth: slip.w - 24 });
     this.lines.forEach((line, i) => {
       const shown = this.age > 0.12 + i * 0.16;
-      if (shown) text(ctx, line.value, 400, 232 + i * 32, { size: 22, align: 'center', color: line.color });
+      if (shown) text(ctx, line.value, 400, slip.y + (tall ? 124 : 80) + i * slip.row, { size: slip.size, align: 'center', color: line.color });
     });
     save.party.forEach((id, i) => {
-      const x = 400 + (i - (save.party.length - 1) / 2) * 90;
+      const x = 400 + (i - (save.party.length - 1) / 2) * party.gap;
       const hop = Math.max(0, Math.sin(this.age * 6 - i * 0.9)) * (this.age < 2 ? 9 : 0);
-      drawFigure(ctx, id, x, 478 - hop, 0.72, 'glad', { pose: this.age < 2.4 ? 'win' : 'idle' });
+      drawFigure(ctx, id, x, party.y - hop, party.scale, 'glad', { pose: this.age < 2.4 ? 'win' : 'idle' });
     });
     this.drawButtons(ctx);
   }

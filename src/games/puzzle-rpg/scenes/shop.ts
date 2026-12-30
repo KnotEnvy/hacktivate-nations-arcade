@@ -3,7 +3,7 @@
 import { BRUSHES, CHARMS } from '../content/gear';
 import { buy, regionOpen } from '../progress/campaign';
 import { drawFigure, paperLantern } from '../render/heroes';
-import { darkness, INK, paper, tag, text, still, type Ctx } from '../render/paint';
+import { darkness, INK, paper, paragraph, tag, text, still, type Ctx } from '../render/paint';
 import { Screen, type Button } from './common';
 import { TownScreen } from './town';
 
@@ -11,16 +11,17 @@ const WARES = Object.values(CHARMS).filter(c => c.price);
 
 export class ShopScreen extends Screen {
   private items(): Array<Button & { title: string; note: string; price: string }> {
-    const { save } = this.host;
+    const { save, tall } = this.host;
+    // Upright, the two shelves run the height of the page.
+    const step = tall ? Math.min(170, Math.floor((tall - 232) / 8)) : 0;
+    const shelf = (column: number, i: number, x: number, y: number, h: number) =>
+      tall ? { x: column ? 404 : 8, y: 92 + i * step, w: 388, h: step - 8 } : { x, y, w: 380, h };
     const charms = WARES.map((c, i) => {
       const owned = save.charms.includes(c.id);
       const here = regionOpen(save, c.from);
       return {
         id: `charm:${c.id}`,
-        x: 14,
-        y: 68 + i * 63,
-        w: 380,
-        h: 59,
+        ...shelf(0, i, 14, 68 + i * 63, 59),
         bare: true,
         title: c.name,
         note: c.text,
@@ -39,10 +40,7 @@ export class ShopScreen extends Screen {
       const here = owned || regionOpen(save, b.from);
       return {
         id: `brush:${b.id}`,
-        x: 406,
-        y: 70 + i * 72,
-        w: 380,
-        h: 66,
+        ...shelf(1, i, 406, 70 + i * 72, 66),
         bare: true,
         title: b.name,
         note: b.text,
@@ -63,7 +61,12 @@ export class ShopScreen extends Screen {
   buttons(): Button[] {
     return [
       ...this.items(),
-      { id: 'back', x: 658, y: 548, w: 128, h: 42, label: 'Back', run: () => this.host.go(new TownScreen(this.host)) },
+      {
+        id: 'back',
+        ...(this.host.tall ? { x: 200, y: this.host.tall - 130, w: 400, h: 122 } : { x: 658, y: 548, w: 128, h: 42 }),
+        label: 'Back',
+        run: () => this.host.go(new TownScreen(this.host)),
+      },
     ];
   }
 
@@ -77,19 +80,21 @@ export class ShopScreen extends Screen {
   }
 
   draw(ctx: Ctx): void {
-    const { save } = this.host;
+    const { save, tall } = this.host;
+    const height = tall ?? 600;
     still(ctx, 'shop', g => {
-      g.drawImage(paper('shop', '#1d1618', 63), 0, 0, 800, 600);
-      darkness(g, 0, 0, 800, 600, 0.3, [
-        { x: 200, y: 260, r: 380 },
-        { x: 600, y: 260, r: 380 },
+      g.drawImage(paper('shop', '#1d1618', 63, height), 0, 0, 800, height);
+      darkness(g, 0, 0, 800, height, 0.3, [
+        { x: 200, y: tall ? tall * 0.43 : 260, r: tall ? tall * 0.55 : 380 },
+        { x: 600, y: tall ? tall * 0.43 : 260, r: tall ? tall * 0.55 : 380 },
       ]);
-    });
-    text(ctx, 'Charms', 24, 48, { size: 26 });
-    text(ctx, 'Brushes', 416, 48, { size: 26 });
-    tag(ctx, 610, 16, 176, 40, 'dark');
-    paperLantern(ctx, 634, 34, 7);
-    text(ctx, `${save.oil} oil`, 772, 44, { size: 22, mono: true, align: 'right', color: INK.coin });
+    }, height);
+    text(ctx, 'Charms', tall ? 20 : 24, tall ? 62 : 48, { size: tall ? 42 : 26 });
+    text(ctx, 'Brushes', 416, tall ? 62 : 48, { size: tall ? 42 : 26 });
+    if (tall) tag(ctx, 600, 10, 192, 66, 'dark');
+    else tag(ctx, 610, 16, 176, 40, 'dark');
+    paperLantern(ctx, tall ? 628 : 634, tall ? 43 : 34, tall ? 10 : 7);
+    text(ctx, `${save.oil} oil`, tall ? 778 : 772, tall ? 54 : 44, { size: tall ? 30 : 22, mono: true, align: 'right', color: INK.coin, maxWidth: tall ? 124 : undefined });
 
     for (const item of this.items()) {
       const hot = this.isHot(item);
@@ -97,18 +102,22 @@ export class ShopScreen extends Screen {
       ctx.save();
       if (item.disabled && !held && item.price !== 'owned') ctx.globalAlpha = 0.55;
       tag(ctx, item.x, item.y, item.w, item.h, held || hot ? 'lit' : 'dark');
-      text(ctx, item.title, item.x + 14, item.y + 25, { size: 22, color: hot ? INK.lampHot : INK.paper });
-      text(ctx, item.note, item.x + 14, item.y + 50, { size: 20, weight: 500, color: INK.paperDim });
       const cost = /^\d+$/.test(item.price);
-      text(ctx, cost ? `${item.price} oil` : item.price, item.x + item.w - 12, item.y + 25, {
-        size: 20,
-        mono: cost,
-        align: 'right',
-        color: cost ? INK.coin : INK.good,
-      });
+      const title = { color: hot ? INK.lampHot : INK.paper };
+      const price = { mono: cost, align: 'right' as const, color: cost ? INK.coin : INK.good };
+      const asked = cost ? `${item.price} oil` : item.price;
+      if (tall) {
+        text(ctx, item.title, item.x + 14, item.y + 38, { ...title, size: 30, maxWidth: 220 });
+        text(ctx, asked, item.x + item.w - 12, item.y + 38, { ...price, size: 28 });
+        paragraph(ctx, item.note, item.x + 14, item.y + 74, item.w - 24, { size: 28, leading: 32, weight: 500, color: INK.paperDim });
+      } else {
+        text(ctx, item.title, item.x + 14, item.y + 25, { ...title, size: 22 });
+        text(ctx, item.note, item.x + 14, item.y + 50, { size: 20, weight: 500, color: INK.paperDim });
+        text(ctx, asked, item.x + item.w - 12, item.y + 25, { ...price, size: 20 });
+      }
       ctx.restore();
     }
-    drawFigure(ctx, 'mei', 588, 596, 0.62, 'glad', { breath: Math.sin(this.host.clock * 2) });
+    if (!tall) drawFigure(ctx, 'mei', 588, 596, 0.62, 'glad', { breath: Math.sin(this.host.clock * 2) });
     this.drawButtons(ctx);
   }
 }

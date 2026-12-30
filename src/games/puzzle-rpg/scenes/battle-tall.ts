@@ -31,6 +31,7 @@ import {
 import type { Button, Host } from './common';
 import { foeSpots, STAGE_H, type BattleFrame, type Rect, type Spot } from './layout';
 import { snapshot, type Shown } from './playback';
+import { melt } from './tall';
 
 /** Draw in the 4:3 page's coordinates, where the upright page puts the scene. */
 function onStage(ctx: Ctx, frame: BattleFrame, draw: () => void): void {
@@ -51,11 +52,7 @@ function drawPage(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly Sp
     const backdrop = battleBackdrop(region);
     g.drawImage(backdrop, 0, 0, backdrop.width, (backdrop.height * STAGE_H) / 600, 0, 0, 800, STAGE_H);
     // The scene's top edge melts into the page above it.
-    const fade = g.createLinearGradient(0, 0, 0, 40);
-    fade.addColorStop(0, alpha(sky, 1));
-    fade.addColorStop(1, alpha(sky, 0));
-    g.fillStyle = fade;
-    g.fillRect(0, 0, 800, 40);
+    melt(g, sky, 0, 40);
     drawStageLight(g, screen, shown, spots);
   });
   drawBoardGround(g, frame.grid);
