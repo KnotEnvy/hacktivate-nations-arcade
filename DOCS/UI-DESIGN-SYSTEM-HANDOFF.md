@@ -17,6 +17,8 @@ Do not set the canvas's size or CSS from a game. `src/games/block` is the exampl
 
 ## Front door
 
+- Playing as a guest and signing in are the same size, side by side. A guest has the free tier only.
+- A guest's coins are this browser's count: label them so wherever they are a total, and say "this browser", never "this device". Ask for an account at natural moments (a locked game, the next shelf's price, a new best), once a visit each, never during a run.
 - Play comes before statistics. The featured card leads with a real save ("Continue: Spring, year 2"), then a score to beat. Never invent a score or a sample row.
 - A new account picks its free game, so do not assume it owns `runner`: ask `ownedGameIds` or the unlock state's `starter`.
 - `public/previews/` holds four-second recordings of the six free games. Record them again with `scripts/capture-previews.mjs` (needs the dev server and ffmpeg) after one of those games changes its look. Reduced motion and data saver get the still.

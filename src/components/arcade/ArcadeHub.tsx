@@ -271,10 +271,22 @@ export function ArcadeHub() {
   const runAchievements = isGuest ? guest.achievements : achievementService;
   /** Sign up or sign in, opened from somewhere that knows which is meant. */
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | null>(null);
-  const openAuth = useCallback((mode: 'signin' | 'signup' | null = null) => {
-    setAuthMode(mode);
-    setShowAuthModal(true);
-  }, []);
+  const openAuth = useCallback(
+    (mode: 'signin' | 'signup' | null = null) => {
+      // A guest can be playing where there are no accounts to sign in to.
+      if (authDisabled) {
+        addNotification(
+          'achievement',
+          'Signing in is not available',
+          'Accounts are not set up on this copy of the site.'
+        );
+        return;
+      }
+      setAuthMode(mode);
+      setShowAuthModal(true);
+    },
+    [addNotification, authDisabled]
+  );
   const signUp = useCallback(() => openAuth('signup'), [openAuth]);
   /** What a guest pressed that needs an account. */
   const [accountFor, setAccountFor] = useState<string | null>(null);
