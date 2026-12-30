@@ -397,7 +397,10 @@ export function GameLibrary({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {STATUS_TABS.map(tab => (
+          {STATUS_TABS.filter(
+            // Nothing in development: no filter that only ever shows nothing.
+            tab => tab.id !== 'coming-soon' || counts['coming-soon'] > 0
+          ).map(tab => (
             <Chip
               key={tab.id}
               selected={filters.status === tab.id}
