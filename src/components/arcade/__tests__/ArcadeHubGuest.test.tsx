@@ -322,4 +322,25 @@ describe('ArcadeHub for a guest', () => {
     expect(screen.queryByTestId('held-snake')).toBeNull();
     expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
   });
+
+  test('the account’s best comes to a browser that never saw it, ahead of the guest’s', async () => {
+    await row('far');
+    Object.assign(server.player('far'), {
+      unlocked_games: ['runner', 'snake'],
+      games_played: 5,
+      settings: { bestScoresByGame: { snake: 900 } },
+    });
+    const { view } = await playAsGuest();
+    signIn(view, 'far');
+
+    const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+    // The server's figure already beats the guest's 40: nothing to choose.
+    expect(dialog).not.toHaveTextContent(/you choose|comes with you: /i);
+    expect(screen.queryByTestId('move-bring')).toBeNull();
+    expect(localStorage.getItem(gameSaveKey('snake', 'far'))).toBe(
+      JSON.stringify({ snake_best: '900' })
+    );
+    // The guest's own is as it was.
+    expect(localStorage.getItem(gameSaveKey('snake', 'guest'))).toBe(SNAKE_BEST);
+  });
 });

@@ -1,5 +1,12 @@
 // The games whose save is nothing but best figures, and which way each is
-// better. Two such saves can be put together without losing anything.
+// better. Two such saves can be put together without losing anything, and an
+// account's best scores can follow it into a new browser.
+
+import { gameSaveKey } from '@/games/shared/save/GameSave';
+import { claimKey } from '@/games/shared/save/ownedBests';
+import { peekSlot, replaceSlot } from '@/games/shared/save/saveSlot';
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
+import { STARTER_GAMES } from '@/lib/unlocks';
 
 /** Best scores the server keeps too, under the key each game saves them as. */
 export const SCORE_BEST_KEYS: Record<string, string> = {
@@ -80,4 +87,31 @@ export const mergeBests = (gameId: string, account: string, browser: string): st
     } else if (beats(gameId, key, value, merged[key])) merged[key] = value;
   }
   return JSON.stringify(merged);
+};
+
+const raiseSlot = (gameId: string, owner: string, key: string, score: number): void => {
+  const slot = gameSaveKey(gameId, owner);
+  const saved = parseBests(peekSlot(slot));
+  const claimedBy = readDevice(claimKey(key));
+  // What the game would show now: this account's, or an old device-wide value it
+  // may still take over, which must not be hidden by a lower one.
+  const shown =
+    saved[key] ?? (claimedBy === null || claimedBy === owner ? readDevice(key) : null);
+  if (score <= (Number(shown) || 0)) return;
+  replaceSlot(slot, JSON.stringify({ ...saved, [key]: String(score) }), new Date().toISOString());
+};
+
+/**
+ * Raise this browser's bests in the free games to the ones the server holds for
+ * the account. Only ever upwards, and only in that account's own places.
+ */
+export const raiseAccountBests = (owner: string, scores: Record<string, number>): void => {
+  for (const { id } of STARTER_GAMES) {
+    const score = Number(scores[id]) || 0;
+    if (score <= 0) continue;
+    // The results panel's own best, then the one the game draws.
+    const panel = `hacktivate-best:${owner}:${id}`;
+    if (score > (Number(readDevice(panel)) || 0)) writeDevice(panel, String(score));
+    if (id in SCORE_BEST_KEYS) raiseSlot(id, owner, SCORE_BEST_KEYS[id], score);
+  }
 };
