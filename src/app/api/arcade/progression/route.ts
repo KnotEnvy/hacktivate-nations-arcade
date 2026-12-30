@@ -395,6 +395,9 @@ const recordSession = async (
     if (!response && arrival) {
       response = await client.rpc('commit_arcade_session_checked', { ...args, _arrival: arrival });
     }
+    if (response && isMissingFunction(response.error)) {
+      reportMissingMigration('New scores are not labelled live or late.', '007');
+    }
     if (!response || isMissingFunction(response.error)) {
       response = await client.rpc('commit_arcade_session', args);
     }
