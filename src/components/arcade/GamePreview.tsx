@@ -43,7 +43,11 @@ export function GamePreview({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting));
+    // Half of it at least: a sliver at the foot of a phone does not fetch a loop.
+    const observer = new IntersectionObserver(
+      ([entry]) => setOnScreen(entry.isIntersecting && entry.intersectionRatio >= 0.5),
+      { threshold: [0, 0.5] }
+    );
     observer.observe(video);
     return () => observer.disconnect();
   }, [still]);

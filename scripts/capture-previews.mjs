@@ -212,6 +212,7 @@ const record = ({ id, steps, search, every, width, height }) => {
     gc.step(1);
   }
   const frames = [];
+  const stills = [];
   const busy = [];
   for (let step = 0; step < steps + search; step += 1) {
     pilot.play(step);
@@ -219,6 +220,8 @@ const record = ({ id, steps, search, every, width, height }) => {
     if (step % every === 0) {
       ctx.drawImage(source, 0, 0, width, height);
       frames.push(small.toDataURL('image/jpeg', 0.92));
+      // The still is downloaded with the page, so it is squeezed harder.
+      stills.push(small.toDataURL('image/jpeg', 0.75));
       busy.push(pilot.busy?.() ?? 0);
     }
   }
@@ -232,7 +235,7 @@ const record = ({ id, steps, search, every, width, height }) => {
   // The still is the fullest moment; where nothing counts, a little past halfway.
   const fullest = Math.max(...kept);
   const still = fullest > 0 ? kept.indexOf(fullest) : Math.floor(length * 0.6);
-  return { frames: frames.slice(start, start + length), still, state: gc.state() };
+  return { frames: frames.slice(start, start + length), still: stills[start + still], state: gc.state() };
 };
 
 const bytes = dataUrl => Buffer.from(dataUrl.split(',')[1], 'base64');
@@ -249,7 +252,7 @@ let total = 0;
 for (const id of only.length ? only : GAMES) {
   await page.goto(`${URL_BASE}/dev/game?game=${id}&seed=7&scale=1`);
   await page.waitForFunction(() => window.__gc?.ready === true, undefined, { timeout: 90_000 });
-  const { frames, still: stillAt, state } = await page.evaluate(record, {
+  const { frames, still: poster, state } = await page.evaluate(record, {
     id,
     steps: STEPS,
     search: SEARCH[id] ?? 0,
@@ -263,13 +266,14 @@ for (const id of only.length ? only : GAMES) {
     [
       ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS)],
       ...['-c:v', 'mjpeg', '-i', 'pipe:0', '-an', '-c:v', 'libvpx'],
-      ...['-b:v', '220k', '-crf', '12', '-pix_fmt', 'yuv420p', video],
+      // Six of these share a phone's first screen: keep each one small.
+      ...['-b:v', '130k', '-crf', '30', '-pix_fmt', 'yuv420p', video],
     ],
     { input: Buffer.concat(frames.map(bytes)), maxBuffer: 1 << 26 }
   );
   if (encoded.status !== 0) throw new Error(`${id}: ${encoded.stderr}`);
   // The still: what reduced motion and data saver get, and the video's poster.
-  writeFileSync(path.join(OUT, `${id}.jpg`), bytes(frames[stillAt]));
+  writeFileSync(path.join(OUT, `${id}.jpg`), bytes(poster));
   const size = statSync(video).size;
   const still = statSync(path.join(OUT, `${id}.jpg`)).size;
   total += size + still;
