@@ -1311,19 +1311,20 @@ export function ArcadeHub() {
                     Local {offer.title} save found.
                   </span>{' '}
                   <span className="text-ink-muted">
-                    Bring it into your account, or leave it on this device?
+                    Bring it into your account, or leave it in this browser?
                   </span>
                 </div>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
+                    variant="secondary"
                     onClick={() => resolveGuestSaveOffer(offer.gameId, true)}
                   >
                     Bring it with me
                   </Button>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="secondary"
                     onClick={() => resolveGuestSaveOffer(offer.gameId, false)}
                   >
                     Leave it
