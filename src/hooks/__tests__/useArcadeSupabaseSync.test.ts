@@ -848,7 +848,7 @@ describe('useArcadeSupabaseSync', () => {
 
     await act(() => result.current.retryPendingSyncs());
     await waitFor(() => expect(result.current.accountProblem).toBe(false));
-    expect(services.currencyService.setBalance).toHaveBeenCalledWith(25);
+    expect(services.currencyService.setBalance).toHaveBeenCalledWith(25, { loaded: true });
   });
 
   it('gives up on an account that never answers, and tries again later', async () => {

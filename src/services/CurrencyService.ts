@@ -17,7 +17,7 @@ export interface RewardModifiers {
 export class CurrencyService {
   private currentCoins: number = 0;
   private transactions: CurrencyTransaction[] = [];
-  private listeners: Array<(coins: number) => void> = [];
+  private listeners: Array<(coins: number, loaded: boolean) => void> = [];
   private bonusMultiplier: number = 1;
   private rewardModifiers: RewardModifiers = {
     coinMultiplier: 1,
@@ -44,10 +44,11 @@ export class CurrencyService {
     return this.currentCoins;
   }
 
-  setBalance(amount: number): void {
+  /** `loaded`: the balance was read, so nothing was earned or spent just now. */
+  setBalance(amount: number, { loaded = false }: { loaded?: boolean } = {}): void {
     this.currentCoins = amount;
     this.saveToStorage();
-    this.notifyListeners();
+    this.notifyListeners(loaded);
   }
 
   getBonusMultiplier(): number {
@@ -112,7 +113,7 @@ export class CurrencyService {
     return runCoins(run, this.rewardModifiers, bonusMultiplier);
   }
 
-  onCoinsChanged(callback: (coins: number) => void): () => void {
+  onCoinsChanged(callback: (coins: number, loaded: boolean) => void): () => void {
     this.listeners.push(callback);
     return () => {
       const index = this.listeners.indexOf(callback);
@@ -127,8 +128,8 @@ export class CurrencyService {
     writeDevice('hacktivate-coins', this.currentCoins.toString());
   }
 
-  private notifyListeners(): void {
-    this.listeners.forEach(callback => callback(this.currentCoins));
+  private notifyListeners(loaded = false): void {
+    this.listeners.forEach(callback => callback(this.currentCoins, loaded));
   }
 
   getTransactionHistory(): CurrencyTransaction[] {

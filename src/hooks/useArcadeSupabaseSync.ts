@@ -792,7 +792,7 @@ export function useArcadeSupabaseSync({
 
         // A run or purchase confirmed while this loaded has the newer figure.
         const newest = balancesRef.current === balancesBefore;
-        if (newest) currencyService.setBalance(hydratedWallet.balance);
+        if (newest) currencyService.setBalance(hydratedWallet.balance, { loaded: true });
         nextProfile = {
           ...nextProfile,
           totalCoins: newest ? hydratedWallet.balance : currencyService.getCurrentCoins(),
