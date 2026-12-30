@@ -66,6 +66,8 @@ import {
   TAP_HOLD,
   TAP_SLOP,
   VIEW_H,
+  VIEW_W,
+  HUD_BAND,
   WIDEN_TIME,
 } from './constants';
 import {
@@ -107,6 +109,13 @@ import {
   type HudState,
 } from './systems/HudRenderer';
 import { isSmallScreen, isTouchScreen } from './systems/device';
+import { COURT_H, isTall, tallCourt } from './systems/upright';
+import {
+  drawTallBand,
+  drawTallEnd,
+  drawThumbPad,
+  tallCoinTarget,
+} from './systems/TallHud';
 
 export type BreakoutState = 'ready' | 'playing' | 'lost' | 'clear' | 'gameover';
 
@@ -198,6 +207,11 @@ export class BreakoutGame extends BaseGame {
   private brickArt = new BrickRenderer();
   private art = new EntityRenderer();
   private hud = new HudRenderer();
+
+  /** An upright phone's tall canvas. Changes only where things are drawn. */
+  private get tall(): boolean {
+    return isTall(this.canvas.height);
+  }
 
   private handlers: CollisionHandlers = {
     wall: (side, x, y) => this.onRail(side, x, y),
@@ -294,6 +308,9 @@ export class BreakoutGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    // Upright, the canvas shows smaller still, and the phone can turn mid-run.
+    this.particles.textScale = this.tall ? 2.6 : this.compact ? 1.8 : 1;
+    this.particles.coinScale = this.tall ? 2.4 : 1;
     this.tracker.update(this.services.input, KEYS, dt);
     // A key or finger still down from the Start button is not an input, and
     // neither is letting it go.
@@ -350,9 +367,7 @@ export class BreakoutGame extends BaseGame {
       t.anyJustPressed(LAUNCH_KEYS) ||
       (t.pointerJustPressed() && !t.isTouch()) ||
       // A tap serves; a finger that dragged the paddle does not.
-      (t.isTouch() &&
-        t.tapped(TAP_HOLD, TAP_SLOP) &&
-        !this.controller.dragged)
+      (t.isTouch() && t.tapped(TAP_HOLD, TAP_SLOP) && !this.controller.dragged)
     );
   }
 
@@ -589,7 +604,8 @@ export class BreakoutGame extends BaseGame {
       // whatever the ball happens to do on its own.
       if (this.gameTime - this.movedAt <= IDLE_PAYS_FOR) {
         this.pickups += 1;
-        this.particles.coin(cx, cy, COIN_TARGET.x, COIN_TARGET.y);
+        const to = this.coinTarget();
+        this.particles.coin(cx, cy, to.x, to.y);
       } else if (!this.stillWarned) {
         this.stillWarned = true;
         this.particles.popup(
@@ -597,7 +613,7 @@ export class BreakoutGame extends BaseGame {
           this.paddle.y - 24,
           'MOVE TO EARN COINS',
           UI.inkMuted,
-          this.compact ? 22 : 13
+          this.compact && !this.tall ? 22 : 13
         );
       }
     }
@@ -615,6 +631,14 @@ export class BreakoutGame extends BaseGame {
     this.services?.analytics?.trackFeatureUsage?.('breakout_brick_break', {
       level: this.level,
     });
+  }
+
+  /** The coin readout, in the court's own coordinates. */
+  private coinTarget(): { x: number; y: number } {
+    if (!this.tall) return COIN_TARGET;
+    const court = tallCourt(this.canvas.height);
+    const at = tallCoinTarget(court);
+    return { x: at.x, y: at.y - court.dy };
   }
 
   /** BLAST: the brick that was hit and everything touching it goes. */
@@ -914,8 +938,18 @@ export class BreakoutGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const o = this.shake.getOffset();
+    const court = this.tall ? tallCourt(this.canvas.height) : null;
+    if (court) {
+      ctx.fillStyle = COURT.void;
+      ctx.fillRect(0, 0, VIEW_W, court.height);
+    }
     ctx.save();
-    ctx.translate(o.x, o.y);
+    ctx.translate(o.x, o.y + (court?.dy ?? 0));
+    if (court) {
+      ctx.beginPath();
+      ctx.rect(0, HUD_BAND, VIEW_W, COURT_H);
+      ctx.clip();
+    }
     this.arena.drawFloor(ctx);
     this.arena.drawFlashes(ctx, this.railFlashes);
     // Clip to the court so a set dropping in comes from behind the far rail
@@ -962,13 +996,37 @@ export class BreakoutGame extends BaseGame {
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
     const { flashes } = getPlayerSettings();
     const words = { compact: this.compact, touch: this.touchScreen };
+    const court = this.tall ? tallCourt(this.canvas.height) : null;
+    // Upright, the washes and banner belong to the court, further down.
+    ctx.save();
+    ctx.translate(0, court?.dy ?? 0);
     this.hud.overlays(ctx, {
       hurt: this.hurt * (flashes ? 1 : 0.35),
       flash: this.flash * (flashes ? 1 : 0.25),
       slowmo: this.slowmo / SLOWMO_TIME,
       dim: this.dim,
     });
-    if (this.banner) this.hud.banner(ctx, this.banner, this.compact);
+    if (this.banner) {
+      this.hud.banner(ctx, this.banner, this.compact, this.tall);
+    }
+    ctx.restore();
+    if (court) {
+      const stuck = this.balls.some(b => b.stuck);
+      drawTallBand(ctx, this.hudState(), court);
+      drawThumbPad(ctx, court, {
+        paddleX: this.paddle.cx,
+        paddleW: this.paddle.w,
+        verb: stuck ? (this.gameState === 'ready' ? 'SERVE' : 'RELEASE') : null,
+        card: this.cardAlpha,
+        level: this.level,
+        touch: this.touchScreen,
+      });
+      ctx.save();
+      ctx.translate(0, court.dy);
+      this.particles.renderOverlay(ctx);
+      ctx.restore();
+      return;
+    }
     if (this.cardAlpha > 0) {
       this.hud.serveCard(ctx, this.cardAlpha, this.level, words);
     } else if (this.balls.some(b => b.stuck)) {
@@ -988,11 +1046,28 @@ export class BreakoutGame extends BaseGame {
 
   /** The court as it stood at the final whistle, dimmed under the summary. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    // Upright, the court sits in the middle behind one large card.
+    const tall = this.tall;
+    const middle = this.canvas.height / 2;
+    ctx.save();
+    if (tall) {
+      ctx.fillStyle = COURT.void;
+      ctx.fillRect(0, 0, VIEW_W, this.canvas.height);
+      ctx.translate(0, Math.round(middle - COURT_H / 2) - HUD_BAND);
+      ctx.beginPath();
+      ctx.rect(0, HUD_BAND, VIEW_W, COURT_H);
+      ctx.clip();
+    }
     this.arena.drawFloor(ctx);
     this.brickArt.draw(ctx, this.bricks, false);
     this.art.paddle(ctx, this.paddle, false, this.gameTime);
     this.hud.overlays(ctx, { hurt: 0, flash: 0, slowmo: 0, dim: 1 });
-    this.hud.band(ctx, this.hudState());
+    ctx.restore();
+    if (tall) {
+      drawTallEnd(ctx, middle, this.level, this.bricksDestroyedThisGame);
+    } else {
+      this.hud.band(ctx, this.hudState());
+    }
   }
 
   // ============================================================= end ====

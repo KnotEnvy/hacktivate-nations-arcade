@@ -12,6 +12,7 @@ A 4:3 picture on an upright phone is about 390 × 290 CSS px. A game can ask for
 2. Draw from `this.canvas.height`. Above 600 means upright: lay the panels out above or below the play area and draw it larger. Check the height in both `onUpdate` and `onRender` (or in `onResize`), because the phone can turn mid-run, and `onRenderEnded` must handle both shapes too.
 3. Keep the run when it turns: change only layout, gesture distances and sprite detail. Never reset game state.
 4. Touch positions arrive in canvas units, so map them through the same offset and scale you draw with.
+5. Letter for the smallest phone: 320 px wide shows the canvas at 0.4, so 28 units is 11 CSS px and 110 units is a 44 px button. When a run ends the shell shrinks the picture (0.27 on a 320 × 568 phone), so what `onRenderEnded` draws needs 42 units.
 
 Do not set the canvas's size or CSS from a game. `src/games/block` is the example: `render/layout.ts` holds the tall layout, `fitScreen` in `BlockPuzzleGame.ts` picks it, and `useUprightCanvas.ts` is the shell's half.
 

@@ -51,10 +51,18 @@ import {
   drawBottomBand,
   drawReadyCard,
   drawRibbon,
+  drawTallBands,
+  drawTallEnd,
   drawTopHud,
   HudState,
   Ribbon,
 } from './systems/HudRenderer';
+import {
+  boardMatrix,
+  tallLayout,
+  TURNED_DIR,
+  type Tall,
+} from './systems/Layout';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 import { SFX } from './systems/sfx';
 import {
@@ -131,6 +139,8 @@ const SWIPE_PX = 22;
 const BITE_AT = 0.6;
 const HUNGRY_AFTER = 8;
 const RIBBON_LIFE = 1.6;
+/** Seconds the snake holds still when a turned phone turns the board round. */
+export const TURN_HOLD = 1;
 
 export class SnakeGame extends BaseGame {
   /** The run plays its own sign-off (see onGameEnd). */
@@ -207,6 +217,10 @@ export class SnakeGame extends BaseGame {
   /** False until the keys and finger held on the way in are let go. */
   private armed = false;
 
+  /** Which way up the board was last frame; null before the first. */
+  private wasTall: boolean | null = null;
+  private holdFor = 0;
+
   // Systems.
   private particles = new ParticleSystem();
   private screenShake = new ScreenShake();
@@ -242,13 +256,39 @@ export class SnakeGame extends BaseGame {
       : 'play';
   }
 
+  /** The upright layout while the phone is held that way, else null. */
+  private get tall(): Tall | null {
+    const height = this.canvas.height;
+    return height > CANVAS_H ? tallLayout(height) : null;
+  }
+
+  /**
+   * A phone turned mid-run swings the board a quarter turn. The run is kept as
+   * it is, and the snake waits a moment while the player finds it again.
+   */
+  private watchForTurn(dt: number): void {
+    const tall = this.tall !== null;
+    this.particles.turned = tall;
+    if (this.wasTall !== null && tall !== this.wasTall) {
+      // A finger's place on the old screen says nothing on the new one.
+      this.tracker.reset();
+      if (this.gameState === 'playing') {
+        this.holdFor = TURN_HOLD;
+        this.turns.clear();
+      }
+    }
+    this.wasTall = tall;
+    if (this.holdFor > 0) this.holdFor = Math.max(0, this.holdFor - dt);
+  }
+
   protected onUpdate(dt: number): void {
+    this.watchForTurn(dt);
     this.tracker.update(this.services.input, KEY_CODES, dt);
     this.stateTime += dt;
     this.screenShake.update(dt);
     this.particles.update(dt);
     this.food.update(dt);
-    const live = this.gameState === 'playing';
+    const live = this.gameState === 'playing' && this.holdFor === 0;
     for (const coin of this.coins) coin.update(dt, live);
     for (const p of this.powerUps) p.update(dt, live);
     this.updateFeel(dt);
@@ -275,15 +315,18 @@ export class SnakeGame extends BaseGame {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = PAL.case;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     const settings = getPlayerSettings();
     const off = this.screenShake.getOffset();
+    const tall = this.tall;
+    this.particles.turned = tall !== null;
+    this.particles.textScale = tall ? 1.8 : isSmallScreen() ? 1.7 : 1;
+    ctx.fillStyle = PAL.case;
+    ctx.fillRect(0, 0, CANVAS_W, this.canvas.height);
     ctx.save();
     ctx.translate(off.x * settings.screenShake, off.y * settings.screenShake);
-    this.board?.drawBoard(ctx);
+    this.drawBed(ctx, tall);
     ctx.save();
-    clipToBoard(ctx);
+    this.enterBoard(ctx, tall);
     this.board?.drawMotes(ctx, settings.reducedMotion ? 0 : this.gameTime);
     drawPlayfield(ctx, this.playfieldView());
     this.particles.render(ctx);
@@ -291,10 +334,28 @@ export class SnakeGame extends BaseGame {
     ctx.restore();
   }
 
+  private drawBed(ctx: CanvasRenderingContext2D, tall: Tall | null): void {
+    if (tall) this.board?.drawTallBoard(ctx, tall);
+    else this.board?.drawBoard(ctx);
+  }
+
+  /**
+   * Into the board's own coordinates, clipped to the bed: the same ones
+   * whichever way up it is drawn. Call inside save/restore.
+   */
+  private enterBoard(ctx: CanvasRenderingContext2D, tall: Tall | null): void {
+    if (tall) ctx.transform(...boardMatrix(tall));
+    clipToBoard(ctx);
+  }
+
+  private drawBands(ctx: CanvasRenderingContext2D, tall: Tall | null): void {
+    if (tall) drawTallBands(ctx, tall);
+    else this.board?.drawBands(ctx);
+  }
+
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
-    this.board?.drawBands(ctx);
     const hud = this.hudState();
-    this.particles.textScale = hud.compact ? 1.7 : 1;
+    this.drawBands(ctx, hud.tall ?? null);
     drawTopHud(ctx, hud);
     drawBottomBand(ctx, hud);
 
@@ -314,20 +375,27 @@ export class SnakeGame extends BaseGame {
         hud
       );
     }
-    if (this.ribbons.length > 0) drawRibbon(ctx, this.ribbons[0], hud.compact);
+    if (this.ribbons.length > 0) {
+      drawRibbon(ctx, this.ribbons[0], hud.compact, hud.tall);
+    }
   }
 
   /** The finished run: the board and its shed skin, dimmed, under the HUD. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    const tall = this.tall;
     ctx.fillStyle = PAL.case;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    this.board?.drawBoard(ctx);
+    ctx.fillRect(0, 0, CANVAS_W, this.canvas.height);
+    this.drawBed(ctx, tall);
     ctx.save();
-    clipToBoard(ctx);
+    this.enterBoard(ctx, tall);
     drawPlayfield(ctx, { ...this.playfieldView(), ended: true });
     ctx.restore();
-    this.board?.drawBands(ctx);
+    this.drawBands(ctx, tall);
     const hud = this.hudState();
+    if (tall) {
+      drawTallEnd(ctx, tall, hud);
+      return;
+    }
     drawTopHud(ctx, hud);
     drawBottomBand(ctx, hud);
   }
@@ -429,6 +497,8 @@ export class SnakeGame extends BaseGame {
     this.ribbons = [];
     this.lastSound = {};
     this.armed = false;
+    this.wasTall = null;
+    this.holdFor = 0;
 
     this.particles.clear();
     this.screenShake.stop();
@@ -466,6 +536,8 @@ export class SnakeGame extends BaseGame {
 
   private updatePlaying(dt: number): void {
     this.turns.pushAll(this.readDirections());
+    // Turns are still taken in; nothing on the board moves or ages.
+    if (this.holdFor > 0) return;
     this.comboSystem.update(dt);
     this.tickPowerUps(dt);
     this.invulnerableFor = Math.max(0, this.invulnerableFor - dt);
@@ -888,7 +960,8 @@ export class SnakeGame extends BaseGame {
       out.push(swipe);
       this.tracker.rearmSwipe();
     }
-    return out;
+    // Arrows and swipes mean what they point at on the screen.
+    return this.tall ? out.map(d => TURNED_DIR[d]) : out;
   }
 
   // ========================================================= feel ====
@@ -965,14 +1038,14 @@ export class SnakeGame extends BaseGame {
         2.6
       );
       this.particles.burst(x, y, 3, 'leaf', [PAL.leaf], 90, 4);
-      this.particles.popup(x, y - 14, m.text, PAL.bone);
+      this.popupAbove(x, y, 14, m.text, PAL.bone);
       this.squash = 1;
       this.bulges.push(0);
       this.screenShake.shake(1.5, 0.12);
       this.play('apple', 0.05);
     } else if (m.kind === 'coin') {
       this.particles.burst(x, y, 8, 'spark', [UI.coin, '#fff4d6'], 110, 4.5);
-      this.particles.popup(x, y - 14, m.text, PAL.bone);
+      this.popupAbove(x, y, 14, m.text, PAL.bone);
       this.rainbowTimer = 1.2;
       this.screenShake.shake(1.2, 0.1);
       this.play('coin', 0.05);
@@ -980,7 +1053,7 @@ export class SnakeGame extends BaseGame {
       const color = POWERUP_CONFIGS[m.type].color;
       this.particles.ring(x, y, 8, 40, color, 0.5, 3);
       this.particles.burst(x, y, 12, 'dot', [color], 130, 2.4);
-      this.particles.popup(x, y - 16, m.text, color, 13);
+      this.popupAbove(x, y, 16, m.text, color, 13);
       this.screenShake.shake(2.5, 0.16);
       this.play('power');
     }
@@ -988,9 +1061,10 @@ export class SnakeGame extends BaseGame {
       this.comboFlash = 1;
       const head = this.headCentre();
       this.particles.ring(head.x, head.y, 10, 64, PAL.sprout, 0.6, 3);
-      this.particles.popup(
+      this.popupAbove(
         head.x,
-        head.y - 30,
+        head.y,
+        30,
         `FEAST x${m.milestone}`,
         PAL.sprout,
         15,
@@ -998,6 +1072,20 @@ export class SnakeGame extends BaseGame {
       );
       this.play('feast', 0.3);
     }
+  }
+
+  /** A popup `lift` above a point, as the player sees it. */
+  private popupAbove(
+    x: number,
+    y: number,
+    lift: number,
+    text: string,
+    color: string,
+    size?: number,
+    life?: number
+  ): void {
+    if (this.tall) this.particles.popup(x + lift, y, text, color, size, life);
+    else this.particles.popup(x, y - lift, text, color, size, life);
   }
 
   private announce(eyebrow: string, title: string, accent: string): void {
@@ -1065,13 +1153,15 @@ export class SnakeGame extends BaseGame {
       boardFlash: this.boardFlash * (flashes ? 1 : 0.35),
       powers: this.activePowerUps.map(p => p.type),
       ended: false,
+      turned: this.tall !== null,
     };
   }
 
   /** Whole seconds until a replay starts itself; null when it is waiting. */
   private countdown(): number | null {
     if (!this.countIn) return null;
-    const waited = this.gameState === 'ready' ? this.stateTime : READY_AUTO_START;
+    const waited =
+      this.gameState === 'ready' ? this.stateTime : READY_AUTO_START;
     return Math.max(1, Math.ceil(READY_AUTO_START - waited));
   }
 
@@ -1103,6 +1193,7 @@ export class SnakeGame extends BaseGame {
       time: this.gameTime,
       compact: isSmallScreen(),
       touch: isTouchScreen(),
+      tall: this.tall,
     };
   }
 }

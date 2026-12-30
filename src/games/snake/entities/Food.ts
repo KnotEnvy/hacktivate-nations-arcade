@@ -6,6 +6,7 @@
 
 import { ease, withAlpha } from '@/games/shared/hud/canvasUi';
 import { CELL, PAL } from '../constants';
+import { standUp } from '../systems/Layout';
 
 export class Food {
   /** Seconds since this apple appeared (drives the pop-in). */
@@ -31,13 +32,17 @@ export class Food {
     return this.x >= 0 && this.y >= 0;
   }
 
-  /** `hunger` is 0..1: how long the snake has gone without an apple. */
+  /**
+   * `hunger` is 0..1: how long the snake has gone without an apple. `turned`
+   * says the context is the upright board's quarter turn.
+   */
   render(
     ctx: CanvasRenderingContext2D,
     ox: number,
     oy: number,
     time: number,
-    hunger = 0
+    hunger = 0,
+    turned = false
   ): void {
     if (!this.isPlaced()) return;
     const cx = ox + this.x * CELL + CELL / 2;
@@ -57,7 +62,10 @@ export class Food {
     ctx.fill();
     ctx.restore();
 
+    ctx.save();
+    if (turned) standUp(ctx, cx, cy);
     drawApple(ctx, cx, cy, r);
+    ctx.restore();
   }
 }
 

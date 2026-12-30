@@ -15,6 +15,8 @@ import type { GameDefinition } from '@/games/shared/definition';
 export const definition: GameDefinition = {
   id: 'minesweeper',
   ownTitle: true,
+  // A taller field window and thumb controls on an upright phone.
+  upright: true,
   // Every row has touch wording: the pause menu shows these on a phone.
   controls: [
     { action: 'Open a tile', keys: 'Click, or arrows and Space', touch: 'Tap' },

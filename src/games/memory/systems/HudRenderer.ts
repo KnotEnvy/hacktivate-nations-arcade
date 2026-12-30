@@ -20,7 +20,7 @@ import {
   trackedWidth,
   withAlpha,
 } from '@/games/shared/hud/canvasUi';
-import { BOTTOM_BAND, bottomBand, TOP_BAND } from '../entities/Card';
+import { BOTTOM_BAND, bottomBand, isTall, topBand } from '../entities/Card';
 import {
   arrowGlyph,
   cardPairMark,
@@ -32,13 +32,7 @@ import {
   rhombus,
 } from './glyphs';
 import { P } from './palette';
-import {
-  clockText,
-  HINT_COST,
-  Mode,
-  PEEK_COST,
-  TableResult,
-} from './rules';
+import { clockText, HINT_COST, Mode, PEEK_COST, TableResult } from './rules';
 
 export interface Rect {
   x: number;
@@ -85,6 +79,11 @@ export interface Placard {
   tag?: string;
   /** Problem placards carry a red rule instead of a rose one. */
   problem?: boolean;
+  /**
+   * Upright, behind the results: the shell shows that picture shrunk, so
+   * nothing on the card is set under 42.
+   */
+  big?: boolean;
   alpha: number;
 }
 
@@ -97,6 +96,12 @@ const PLATE = { w: 132, h: 124, inset: 8 };
 /** The phone mode card. */
 const CARD_W = 712;
 const CARD_H = 430;
+/**
+ * The upright table. The canvas is shown at 0.4 to 0.49 of its size there, so
+ * type starts at 28 (11 css px) and a button is 110 or more (44 css px).
+ */
+const TALL_PLATE = { h: 132, inset: 16 };
+const TALL_CARD = { w: 752, h: 720, ticket: 190, gap: 20 };
 
 /** What an assist would take right now: the score never goes below zero. */
 function price(cost: number, score: number): string {
@@ -114,7 +119,15 @@ export class HudRenderer {
   ) {}
 
   private band(): number {
-    return bottomBand(this.compact);
+    return bottomBand(this.compact, this.height);
+  }
+
+  private get tall(): boolean {
+    return isTall(this.height);
+  }
+
+  private top(): number {
+    return topBand(this.height);
   }
 
   resize(width: number, height: number): void {
@@ -124,10 +137,20 @@ export class HudRenderer {
 
   /** Where the two power-up plates sit (also their touch targets). */
   plates(): { peek: Rect; hint: Rect } {
+    if (this.tall) {
+      // Side by side along the foot of the table, under the thumb.
+      const { h, inset } = TALL_PLATE;
+      const w = (this.width - inset * 3) / 2;
+      const y = this.height - h - inset;
+      return {
+        peek: { x: inset, y, w, h },
+        hint: { x: inset * 2 + w, y, w, h },
+      };
+    }
     if (this.compact) {
       const { w, h, inset } = PLATE;
       const y = Math.round(
-        TOP_BAND + (this.height - TOP_BAND - this.band() - h) / 2
+        this.top() + (this.height - this.top() - this.band() - h) / 2
       );
       return {
         peek: { x: inset, y, w, h },
@@ -149,7 +172,9 @@ export class HudRenderer {
   renderRails(ctx: CanvasRenderingContext2D, s: HudState): void {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
-    if (this.compact) {
+    if (this.tall) {
+      this.renderTallRails(ctx, s);
+    } else if (this.compact) {
       this.renderCompactRails(ctx, s);
     } else {
       this.renderTop(ctx, s);
@@ -168,10 +193,7 @@ export class HudRenderer {
    * dealer's line are left off: neither can be read at that size alongside
    * these.
    */
-  private renderCompactRails(
-    ctx: CanvasRenderingContext2D,
-    s: HudState
-  ): void {
+  private renderCompactRails(ctx: CanvasRenderingContext2D, s: HudState): void {
     const label = (
       text: string,
       x: number,
@@ -259,6 +281,118 @@ export class HudRenderer {
     ctx.font = sansFont(20, 500);
     ctx.fillStyle = P.textMuted;
     ctx.fillText(o.sub, mid, r.y + 108);
+    ctx.restore();
+  }
+
+  /**
+   * Upright rails: two rows of readouts on top; the dealer's line, then PEEK
+   * and HINT, at the foot.
+   */
+  private renderTallRails(ctx: CanvasRenderingContext2D, s: HudState): void {
+    const readout = (
+      label: string,
+      value: string,
+      col: number,
+      row: number,
+      color: string = P.text
+    ): void => {
+      const x = (this.width / 8) * (col * 2 + 1);
+      const y = 38 + row * 82;
+      ctx.textAlign = 'center';
+      ctx.font = sansFont(28, 700);
+      ctx.fillStyle = LABEL;
+      ctx.fillText(label, x, y);
+      ctx.font = monoFont(36, 700);
+      ctx.fillStyle = color;
+      ctx.fillText(value, x, y + 38);
+    };
+    const low = s.mode === 'timed' && s.seconds < 10;
+    readout('SCORE', s.score.toLocaleString('en-US'), 0, 0);
+    readout('TABLE', `${s.table}/${s.tables}`, 1, 0);
+    readout(
+      'MOVES',
+      `${s.moves}/${s.par}`,
+      2,
+      0,
+      s.moves > s.par ? P.textMuted : P.text
+    );
+    readout(
+      s.mode === 'timed' ? 'CLOCK' : 'TIME',
+      clockText(s.seconds),
+      3,
+      0,
+      low ? P.bad : P.text
+    );
+    readout(
+      s.mode === 'classic' ? 'BEST MOVES' : 'BEST TIME',
+      s.bestText,
+      0,
+      1,
+      s.bestText === '\u2014' ? P.textFaint : P.text
+    );
+    readout('PAIRS', `${s.pairsFound}/${s.pairsTotal}`, 1, 1);
+    readout(
+      'STREAK',
+      s.streak >= 2 ? `\u00d7${s.streak}` : '\u2014',
+      2,
+      1,
+      s.streak >= 2 ? P.rose : P.textFaint
+    );
+
+    const { peek, hint } = this.plates();
+    ctx.textAlign = 'center';
+    ctx.font = sansFont(28, 500);
+    ctx.fillStyle = P.textMuted;
+    ctx.fillText(
+      this.fit(ctx, s.hintLine, this.width - 32),
+      this.width / 2,
+      peek.y - 26
+    );
+    const cooling = s.hintCooldown > 0;
+    this.tallPlate(ctx, peek, {
+      title: 'PEEK',
+      sub: s.peekUsed ? 'used' : `${price(PEEK_COST, s.score)}, once`,
+      ready: !s.peekUsed && s.powersOpen,
+      icon: (x, y, c) => eye(ctx, x, y, 46, c),
+    });
+    this.tallPlate(ctx, hint, {
+      title: 'HINT',
+      sub: cooling
+        ? `ready in ${Math.ceil(s.hintCooldown)}s`
+        : `${price(HINT_COST, s.score)}, a pair`,
+      ready: !cooling && s.powersOpen,
+      icon: (x, y, c) => lamp(ctx, x, y + 2, 46, c, !cooling),
+    });
+  }
+
+  private tallPlate(
+    ctx: CanvasRenderingContext2D,
+    r: Rect,
+    o: {
+      title: string;
+      sub: string;
+      ready: boolean;
+      icon: (x: number, y: number, color: string) => void;
+    }
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = o.ready ? 1 : 0.6;
+    roundRectPath(ctx, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 14);
+    ctx.fillStyle = 'rgba(10, 4, 8, 0.45)';
+    ctx.fill();
+    ctx.strokeStyle = o.ready
+      ? withAlpha(P.rose, 0.6)
+      : 'rgba(244, 234, 216, 0.2)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    o.icon(r.x + 70, r.y + r.h / 2, o.ready ? P.rose : P.textMuted);
+    ctx.textAlign = 'left';
+    ctx.font = sansFont(42, 800);
+    ctx.fillStyle = o.ready ? P.text : P.textMuted;
+    ctx.fillText(o.title, r.x + 132, r.y + 62);
+    ctx.font = sansFont(30, 500);
+    ctx.fillStyle = P.textMuted;
+    ctx.fillText(o.sub, r.x + 132, r.y + 106);
     ctx.restore();
   }
 
@@ -554,13 +688,17 @@ export class HudRenderer {
   // ============================================================= placards ==
 
   private placardMiddle(): number {
-    return TOP_BAND + (this.height - TOP_BAND - this.band()) / 2;
+    return this.top() + (this.height - this.top() - this.band()) / 2;
   }
 
   private placardHeight(p: Placard): number {
-    const z = this.compact
-      ? { base: 100, step: 30, bonus: 34, tag: 40 }
-      : { base: 70, step: 19, bonus: 22, tag: 28 };
+    const z = p.big
+      ? { base: 186, step: 58, bonus: 58, tag: 74 }
+      : this.tall
+        ? { base: 136, step: 42, bonus: 46, tag: 52 }
+        : this.compact
+          ? { base: 100, step: 30, bonus: 34, tag: 40 }
+          : { base: 70, step: 19, bonus: 22, tag: 28 };
     return (
       z.base +
       p.lines.length * z.step +
@@ -582,27 +720,54 @@ export class HudRenderer {
     ctx.textBaseline = 'alphabetic';
 
     // Type and spacing, at desk size or phone size.
-    const z = this.compact
+    const z = p.big
       ? {
-          title: 34,
-          line: 22,
-          eyebrow: 20,
-          step: 30,
-          first: 108,
-          bonus: 34,
-          min: 440,
+          title: 64,
+          line: 42,
+          eyebrow: 42,
+          step: 58,
+          first: 208,
+          bonus: 58,
+          min: 660,
         }
-      : {
-          title: 20,
-          line: 12,
-          eyebrow: 9,
-          step: 19,
-          first: 76,
-          bonus: 22,
-          min: 260,
-        };
+      : this.tall
+        ? {
+            title: 46,
+            line: 30,
+            eyebrow: 28,
+            step: 42,
+            first: 142,
+            bonus: 46,
+            min: 560,
+          }
+        : this.compact
+          ? {
+              title: 34,
+              line: 22,
+              eyebrow: 20,
+              step: 30,
+              first: 108,
+              bonus: 34,
+              min: 440,
+            }
+          : {
+              title: 20,
+              line: 12,
+              eyebrow: 9,
+              step: 19,
+              first: 76,
+              bonus: 22,
+              min: 260,
+            };
     ctx.font = displayFont(z.title);
     let w = ctx.measureText(p.title).width;
+    // Upright, a long table name is set smaller rather than run off the card.
+    const room = this.width - 64;
+    const title =
+      this.tall && w > room
+        ? Math.max(p.big ? 46 : 30, Math.floor((z.title * room) / w))
+        : z.title;
+    w = Math.min(w, room);
     ctx.font = sansFont(z.line, 600);
     for (const l of p.lines) w = Math.max(w, ctx.measureText(l).width);
     if (p.bonus) {
@@ -618,27 +783,32 @@ export class HudRenderer {
     this.paper(ctx, x, y, w, h);
 
     const rule = p.problem ? P.bad : P.roseDeep;
+    const ruleY = y + (p.big ? 42 : 22);
     ctx.fillStyle = rule;
-    ctx.fillRect(x + 22, y + 22, w - 44, 1);
+    ctx.fillRect(x + 22, ruleY, w - 44, 1);
     ctx.font = sansFont(z.eyebrow, 800);
     const ew = trackedWidth(ctx, p.eyebrow, 2);
     const eh = z.eyebrow + 3;
     ctx.fillStyle = P.ivory;
-    ctx.fillRect(this.width / 2 - ew / 2 - 10, y + 22 - eh / 2, ew + 20, eh);
+    ctx.fillRect(this.width / 2 - ew / 2 - 10, ruleY - eh / 2, ew + 20, eh);
     ctx.fillStyle = rule;
     ctx.textAlign = 'left';
     tracked(
       ctx,
       p.eyebrow,
       this.width / 2 - ew / 2,
-      y + 22 + z.eyebrow * 0.4,
+      ruleY + z.eyebrow * 0.4,
       2
     );
 
     ctx.textAlign = 'center';
     ctx.fillStyle = P.ink;
-    ctx.font = displayFont(z.title);
-    ctx.fillText(p.title, this.width / 2, y + (this.compact ? 70 : 54));
+    ctx.font = displayFont(title);
+    ctx.fillText(
+      p.title,
+      this.width / 2,
+      y + (p.big ? 136 : this.tall ? 94 : this.compact ? 70 : 54)
+    );
 
     let ly = y + z.first;
     ctx.font = sansFont(z.line, 600);
@@ -653,7 +823,7 @@ export class HudRenderer {
       ctx.fillText(p.bonus, this.width / 2, ly + (this.compact ? 4 : 3));
     }
     if (p.tag) {
-      const size = this.compact ? 20 : 9;
+      const size = p.big ? 42 : this.tall ? 28 : this.compact ? 20 : 9;
       const th = size + 7;
       ctx.font = sansFont(size, 800);
       const tw = trackedWidth(ctx, p.tag, 1.6) + 16;
@@ -698,6 +868,15 @@ export class HudRenderer {
 
   /** Mode tickets, as touch targets. */
   modeTickets(): { classic: Rect; timed: Rect } {
+    if (this.tall) {
+      const x = this.width / 2 - 350;
+      const size = { x, w: 700, h: TALL_CARD.ticket };
+      const y = this.tallCardY() + 150;
+      return {
+        classic: { ...size, y },
+        timed: { ...size, y: y + TALL_CARD.ticket + TALL_CARD.gap },
+      };
+    }
     if (this.compact) {
       const size = { y: this.compactCardY() + 126, w: 330, h: 180 };
       return {
@@ -723,7 +902,17 @@ export class HudRenderer {
   ): void {
     ctx.save();
     ctx.fillStyle = 'rgba(8, 3, 7, 0.45)';
-    ctx.fillRect(0, TOP_BAND, this.width, this.height - TOP_BAND - this.band());
+    ctx.fillRect(
+      0,
+      this.top(),
+      this.width,
+      this.height - this.top() - this.band()
+    );
+    if (this.tall) {
+      this.tallModeCard(ctx, selected, touch, bests);
+      ctx.restore();
+      return;
+    }
     if (this.compact) {
       this.compactModeCard(ctx, selected, touch, bests);
       ctx.restore();
@@ -733,7 +922,7 @@ export class HudRenderer {
     const w = 452;
     const h = 330;
     const x = this.width / 2 - w / 2;
-    const y = TOP_BAND + (this.height - TOP_BAND - BOTTOM_BAND - h) / 2;
+    const y = this.top() + (this.height - this.top() - BOTTOM_BAND - h) / 2;
     this.paper(ctx, x, y, w, h);
 
     const cx = this.width / 2;
@@ -817,7 +1006,98 @@ export class HudRenderer {
   }
 
   private compactCardY(): number {
-    return TOP_BAND + (this.height - TOP_BAND - this.band() - CARD_H) / 2;
+    return this.top() + (this.height - this.top() - this.band() - CARD_H) / 2;
+  }
+
+  private tallCardY(): number {
+    return Math.round(
+      this.top() + (this.height - this.top() - this.band() - TALL_CARD.h) / 2
+    );
+  }
+
+  /** The two modes one above the other, each a button the width of a phone. */
+  private tallModeCard(
+    ctx: CanvasRenderingContext2D,
+    selected: Mode,
+    touch: boolean,
+    bests: { classic: string; timed: string }
+  ): void {
+    const cx = this.width / 2;
+    const y = this.tallCardY();
+    this.paper(ctx, cx - TALL_CARD.w / 2, y, TALL_CARD.w, TALL_CARD.h);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = P.ink;
+    ctx.font = displayFont(50);
+    ctx.fillText('MEMORY MATCH', cx, y + 76);
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = sansFont(30, 500);
+    ctx.fillText('Five tables, each one bigger.', cx, y + 124);
+
+    const t = this.modeTickets();
+    for (const mode of ['classic', 'timed'] as const) {
+      this.phoneTicket(ctx, t[mode], mode, selected === mode, bests[mode], {
+        name: 46,
+        line: 30,
+        best: 28,
+        rows: [62, 106, 140, 174],
+      });
+    }
+
+    const foot = t.timed.y + t.timed.h;
+    ctx.fillStyle = P.ink;
+    ctx.font = sansFont(34, 700);
+    ctx.fillText(
+      touch ? 'Tap a mode to deal.' : 'Click a mode to deal.',
+      cx,
+      foot + 66
+    );
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = sansFont(30, 500);
+    ctx.fillText(
+      touch ? 'Tap cards to find the pairs.' : 'Find every pair of cards.',
+      cx,
+      foot + 112
+    );
+  }
+
+  /** One mode, as a large ticket on a phone. */
+  private phoneTicket(
+    ctx: CanvasRenderingContext2D,
+    r: Rect,
+    mode: Mode,
+    on: boolean,
+    best: string,
+    z: { name: number; line: number; best: number; rows: number[] }
+  ): void {
+    ctx.save();
+    roundRectPath(ctx, r.x, r.y, r.w, r.h, 12);
+    ctx.fillStyle = on ? P.felt : 'rgba(42, 20, 38, 0.05)';
+    ctx.fill();
+    ctx.strokeStyle = on ? P.rose : withAlpha(P.ink, 0.35);
+    ctx.lineWidth = on ? 3 : 2;
+    ctx.stroke();
+    const mx = r.x + r.w / 2;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = on ? P.text : P.ink;
+    ctx.font = displayFont(z.name);
+    ctx.fillText(mode === 'classic' ? 'CLASSIC' : 'TIMED', mx, r.y + z.rows[0]);
+    ctx.fillStyle = on ? P.textMuted : P.inkSoft;
+    ctx.font = sansFont(z.line, 600);
+    ctx.fillText(
+      mode === 'classic' ? 'No clock.' : 'A clock on every table.',
+      mx,
+      r.y + z.rows[1]
+    );
+    ctx.fillText(
+      mode === 'classic' ? 'Fewest moves wins.' : 'Run out and it ends.',
+      mx,
+      r.y + z.rows[2]
+    );
+    ctx.fillStyle = on ? P.rose : P.roseDeep;
+    ctx.font = monoFont(z.best, 700);
+    ctx.fillText(best, mx, r.y + z.rows[3]);
+    ctx.restore();
   }
 
   private compactModeCard(
@@ -840,35 +1120,12 @@ export class HudRenderer {
 
     const t = this.modeTickets();
     for (const mode of ['classic', 'timed'] as const) {
-      const r = t[mode];
-      const on = selected === mode;
-      ctx.save();
-      roundRectPath(ctx, r.x, r.y, r.w, r.h, 12);
-      ctx.fillStyle = on ? P.felt : 'rgba(42, 20, 38, 0.05)';
-      ctx.fill();
-      ctx.strokeStyle = on ? P.rose : withAlpha(P.ink, 0.35);
-      ctx.lineWidth = on ? 3 : 2;
-      ctx.stroke();
-      const mx = r.x + r.w / 2;
-      ctx.fillStyle = on ? P.text : P.ink;
-      ctx.font = displayFont(32);
-      ctx.fillText(mode === 'classic' ? 'CLASSIC' : 'TIMED', mx, r.y + 52);
-      ctx.fillStyle = on ? P.textMuted : P.inkSoft;
-      ctx.font = sansFont(22, 600);
-      ctx.fillText(
-        mode === 'classic' ? 'No clock.' : 'A clock on every table.',
-        mx,
-        r.y + 94
-      );
-      ctx.fillText(
-        mode === 'classic' ? 'Fewest moves wins.' : 'Run out and it ends.',
-        mx,
-        r.y + 122
-      );
-      ctx.fillStyle = on ? P.rose : P.roseDeep;
-      ctx.font = monoFont(20, 700);
-      ctx.fillText(bests[mode], mx, r.y + 162);
-      ctx.restore();
+      this.phoneTicket(ctx, t[mode], mode, selected === mode, bests[mode], {
+        name: 32,
+        line: 22,
+        best: 20,
+        rows: [52, 94, 122, 162],
+      });
     }
 
     ctx.fillStyle = P.ink;

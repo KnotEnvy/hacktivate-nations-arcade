@@ -7,7 +7,7 @@
 
 import { roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
 import { P } from './palette';
-import { BOTTOM_BAND, GridLayout, TOP_BAND } from '../entities/Card';
+import { BOTTOM_BAND, GridLayout, isTall, topBand } from '../entities/Card';
 
 /** Small deterministic PRNG so the felt nap never shimmers between builds. */
 function lcg(seed: number): () => number {
@@ -71,7 +71,8 @@ export class TableRenderer {
     bottom: number
   ): void {
     ctx.save();
-    const feltTop = TOP_BAND;
+    const tall = isTall(h);
+    const feltTop = topBand(h);
     const feltBottom = h - bottom;
     const cy = feltTop + (feltBottom - feltTop) * 0.42;
 
@@ -99,7 +100,9 @@ export class TableRenderer {
 
     // Nap: short fibres, a few light and a few dark.
     const rand = lcg(1873);
-    for (let i = 0; i < 2600; i++) {
+    // The same nap to the square inch on the longer upright table.
+    const fibres = tall ? Math.round((2600 * h) / 600) : 2600;
+    for (let i = 0; i < fibres; i++) {
       const x = rand() * w;
       const y = feltTop + rand() * (feltBottom - feltTop);
       const light = rand() < 0.5;
@@ -113,10 +116,10 @@ export class TableRenderer {
     const v = ctx.createRadialGradient(
       w / 2,
       cy,
-      h * 0.35,
+      tall ? w * 0.45 : h * 0.35,
       w / 2,
       cy,
-      w * 0.72
+      tall ? h * 0.62 : w * 0.72
     );
     v.addColorStop(0, 'rgba(0, 0, 0, 0)');
     v.addColorStop(1, 'rgba(0, 0, 0, 0.55)');

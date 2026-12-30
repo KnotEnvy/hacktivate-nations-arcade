@@ -8,6 +8,10 @@
 // readouts stranded at the top of the screen. Nothing here draws; the
 // renderers and the input path both read the same rects, so what is drawn
 // is exactly what is clickable.
+//
+// An upright phone gives a taller canvas (see tallLayout): the field fills
+// the width and the controls stack under it. A field too wide for squares of
+// TALL_CELL shows through a window that the player drags.
 
 import type { Difficulty } from './Board';
 
@@ -50,9 +54,27 @@ export interface Rect {
   h: number;
 }
 
+/** The square of the field in the middle of the window, in tiles. */
+export interface ViewAt {
+  col: number;
+  row: number;
+}
+
 export interface FieldLayout {
   /** The phone arrangement: large type and keys, no hint line. */
   compact: boolean;
+  /** The upright-phone stack. */
+  tall: boolean;
+  /** Upright, the run over: the field alone, without the dead controls. */
+  done: boolean;
+  /** The field is wider or taller than the window and can be dragged. */
+  scroll: boolean;
+  /** The part of the canvas the tiles show through: `board` unless scrolling. */
+  window: Rect;
+  /** Scrolling only: what to press to jump, and the little field drawn there. */
+  map: { hit: Rect; board: Rect } | null;
+  /** Upright only: the first baseline of the guidance, when there is room. */
+  noteY: number | null;
   cols: number;
   rows: number;
   cell: number;
@@ -81,7 +103,8 @@ export type HudTarget =
   | { kind: 'face' }
   | { kind: 'key'; id: Difficulty }
   | { kind: 'flagSwitch' }
-  | { kind: 'hint' };
+  | { kind: 'hint' }
+  | { kind: 'map' };
 
 const KEY_W: Record<Difficulty, number> = { easy: 96, medium: 128, hard: 114 };
 const COMPACT_KEY_W: Record<Difficulty, number> = {
@@ -97,13 +120,211 @@ const GROUP_GAP = 22;
 const HINT_GAP = 8;
 const ROW_H = 26;
 
+/**
+ * Upright: a scrolling field's squares, in canvas units. 32 css px on the
+ * narrowest phone (320 css px for 800 units).
+ */
+export const TALL_CELL = 80;
+const TALL = {
+  gap: 8,
+  header: 124,
+  margin: 6,
+  /** The flag switch, HINT and BEST. */
+  row: 128,
+  /** The size keys; a scrolling field puts its map there once under way. */
+  keys: 112,
+  mapKeys: 150,
+  maxCell: 88,
+  note: 80,
+};
+
+export const isTall = (height: number): boolean => height > CANVAS_H;
+
+function tallLayout(
+  cols: number,
+  rows: number,
+  width: number,
+  height: number,
+  view: ViewAt | undefined,
+  done: boolean
+): FieldLayout {
+  const { gap, margin } = TALL;
+  const headerH = TALL.header;
+  const spare = Math.max(0, height - 1200);
+  const rowH = TALL.row + Math.min(32, Math.floor(spare * 0.1));
+  const inner = width - SIDE_GUTTER * 2;
+  const fitW = Math.floor((inner - margin * 2) / cols);
+  const scroll = fitW < TALL_CELL;
+  const keysH =
+    (scroll ? TALL.mapKeys : TALL.keys) +
+    Math.min(50, Math.floor(spare * 0.15));
+  const footerH = done ? gap : rowH + keysH + gap * 3;
+  const footer: Rect = { x: 0, y: height - footerH, w: width, h: footerH };
+
+  const room = footer.y - gap - headerH - margin * 2;
+  const cell = scroll
+    ? TALL_CELL
+    : Math.max(MIN_CELL, Math.min(TALL.maxCell, fitW, Math.floor(room / rows)));
+  const boardW = cols * cell;
+  const boardH = rows * cell;
+  const winW = Math.min(boardW, inner - margin * 2);
+  const winH = Math.min(boardH, room);
+  const housingH = headerH + winH + margin * 2;
+  const slack = footer.y - housingH;
+  const noted = !done && slack >= TALL.note + gap * 2;
+  // In play, sat toward the thumb rather than in the middle of what is left.
+  const top = Math.max(
+    gap,
+    Math.floor((slack - (noted ? TALL.note : 0)) * (done ? 0.5 : 0.6))
+  );
+
+  const window: Rect = {
+    x: Math.round((width - winW) / 2),
+    y: top + headerH + margin,
+    w: winW,
+    h: winH,
+  };
+  const at = view ?? { col: cols / 2, row: rows / 2 };
+  const offset = (centre: number, size: number, whole: number): number =>
+    Math.round(Math.max(0, Math.min(whole - size, centre * cell - size / 2)));
+  const board: Rect = {
+    x: window.x - offset(at.col, winW, boardW),
+    y: window.y - offset(at.row, winH, boardH),
+    w: boardW,
+    h: boardH,
+  };
+  const well: Rect = {
+    x: window.x - margin,
+    y: window.y - margin,
+    w: winW + margin * 2,
+    h: winH + margin * 2,
+  };
+  const housing: Rect = { x: SIDE_GUTTER, y: top, w: inner, h: housingH };
+  const header: Rect = { x: SIDE_GUTTER, y: top, w: inner, h: headerH };
+  const readoutW = 268;
+  const readoutH = 92;
+  const minesReadout: Rect = {
+    x: header.x + 16,
+    y: header.y + 18,
+    w: readoutW,
+    h: readoutH,
+  };
+  const timeReadout: Rect = {
+    x: header.x + header.w - 16 - readoutW,
+    y: header.y + 18,
+    w: readoutW,
+    h: readoutH,
+  };
+
+  const rowY = footer.y + gap;
+  const flagSwitch: Rect = { x: SIDE_GUTTER, y: rowY, w: 420, h: rowH };
+  const hintKey: Rect = { x: 436, y: rowY, w: 196, h: rowH };
+  const best: Rect = { x: 640, y: rowY, w: 152, h: rowH };
+  const keysY = rowY + rowH + gap;
+  const keyW = Math.floor((inner - gap * 2) / 3);
+  const keys = {} as Record<Difficulty, Rect>;
+  (['easy', 'medium', 'hard'] as const).forEach((id, i) => {
+    keys[id] = {
+      x: SIDE_GUTTER + i * (keyW + gap),
+      y: keysY,
+      w: keyW,
+      h: keysH,
+    };
+  });
+
+  let map: FieldLayout['map'] = null;
+  if (scroll) {
+    const s = Math.max(4, Math.floor((keysH - 12) / rows));
+    const mapBoard: Rect = {
+      x: SIDE_GUTTER + 16,
+      y: keysY + Math.floor((keysH - rows * s) / 2),
+      w: cols * s,
+      h: rows * s,
+    };
+    map = {
+      hit: { x: SIDE_GUTTER, y: keysY, w: mapBoard.w + 32, h: keysH },
+      board: mapBoard,
+    };
+  }
+
+  return {
+    compact: true,
+    tall: true,
+    done,
+    scroll,
+    window,
+    map,
+    noteY: noted ? well.y + well.h + gap + 30 : null,
+    cols,
+    rows,
+    cell,
+    board,
+    well,
+    header,
+    housing,
+    footer,
+    face: { x: width / 2, y: header.y + headerH / 2 + 2, r: 52 },
+    minesReadout,
+    timeReadout,
+    keys,
+    flagSwitch,
+    hintKey,
+    best,
+    hintY: 0,
+  };
+}
+
+/** The view a layout actually shows, after it has been held to the edges. */
+export function viewOf(L: FieldLayout): ViewAt {
+  return {
+    col: (L.window.x + L.window.w / 2 - L.board.x) / L.cell,
+    row: (L.window.y + L.window.h / 2 - L.board.y) / L.cell,
+  };
+}
+
+/** The view that brings a tile into the window, or null if it is there. */
+export function viewToShow(
+  L: FieldLayout,
+  row: number,
+  col: number
+): ViewAt | null {
+  const x = L.board.x + col * L.cell;
+  const y = L.board.y + row * L.cell;
+  const w = L.window;
+  if (
+    x >= w.x &&
+    y >= w.y &&
+    x + L.cell <= w.x + w.w &&
+    y + L.cell <= w.y + w.h
+  ) {
+    return null;
+  }
+  return { col: col + 0.5, row: row + 0.5 };
+}
+
+/** The view a press on the map asks for. */
+export function viewFromMap(L: FieldLayout, x: number, y: number): ViewAt {
+  const m = L.map!.board;
+  const clamp = (v: number): number => Math.max(0, Math.min(1, v));
+  return {
+    col: clamp((x - m.x) / m.w) * L.cols,
+    row: clamp((y - m.y) / m.h) * L.rows,
+  };
+}
+
 export function computeLayout(
   cols: number,
   rows: number,
   width = CANVAS_W,
   height = CANVAS_H,
-  compact = false
+  compact = false,
+  view?: ViewAt,
+  /** Upright only: the run is over, so the controls go. */
+  done = false
 ): FieldLayout {
+  if (isTall(height)) {
+    return tallLayout(cols, rows, width, height, view, done);
+  }
   const footerH = compact ? COMPACT.footer : FOOTER_H;
   const headerH = compact ? COMPACT.header : HEADER_H;
   const margin = compact ? COMPACT.margin : BOARD_MARGIN;
@@ -168,8 +389,7 @@ export function computeLayout(
   const groupGap = compact ? 12 : GROUP_GAP;
   const rowH = compact ? 58 : ROW_H;
   const keysW = keyW.easy + keyW.medium + keyW.hard + KEY_GAP * 2;
-  const rowW =
-    keysW + groupGap + switchW + HINT_GAP + hintW + groupGap + bestW;
+  const rowW = keysW + groupGap + switchW + HINT_GAP + hintW + groupGap + bestW;
   const rowY = footer.y + (compact ? 5 : 7);
   let x = Math.round((width - rowW) / 2);
   const keys = {} as Record<Difficulty, Rect>;
@@ -186,6 +406,12 @@ export function computeLayout(
 
   return {
     compact,
+    tall: false,
+    done: false,
+    scroll: false,
+    window: board,
+    map: null,
+    noteY: null,
     cols,
     rows,
     cell,
@@ -222,6 +448,7 @@ export function cellAt(
   y: number
 ): { row: number; col: number } | null {
   if (!contains(layout.board, x, y)) return null;
+  if (!contains(layout.window, x, y)) return null;
   const col = Math.floor((x - layout.board.x) / layout.cell);
   const row = Math.floor((y - layout.board.y) / layout.cell);
   if (row < 0 || row >= layout.rows || col < 0 || col >= layout.cols) {
@@ -242,11 +469,15 @@ export function cellCentre(
   };
 }
 
-/** Everything the pointer can press, in one place. */
+/**
+ * Everything the pointer can press, in one place. `mapShown`: the map has
+ * taken the size keys' row (a scrolling field, once under way).
+ */
 export function hitTest(
   layout: FieldLayout,
   x: number,
-  y: number
+  y: number,
+  mapShown = false
 ): HudTarget | null {
   const cell = cellAt(layout, x, y);
   if (cell) return { kind: 'cell', ...cell };
@@ -254,8 +485,12 @@ export function hitTest(
   const dy = y - layout.face.y;
   const reach = layout.face.r + 5;
   if (dx * dx + dy * dy <= reach * reach) return { kind: 'face' };
-  for (const id of ['easy', 'medium', 'hard'] as const) {
-    if (contains(layout.keys[id], x, y)) return { kind: 'key', id };
+  if (mapShown && layout.map) {
+    if (contains(layout.map.hit, x, y)) return { kind: 'map' };
+  } else {
+    for (const id of ['easy', 'medium', 'hard'] as const) {
+      if (contains(layout.keys[id], x, y)) return { kind: 'key', id };
+    }
   }
   if (contains(layout.flagSwitch, x, y)) return { kind: 'flagSwitch' };
   if (contains(layout.hintKey, x, y)) return { kind: 'hint' };
