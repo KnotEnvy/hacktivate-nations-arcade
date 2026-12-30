@@ -15,10 +15,11 @@
 // for scoring, streaks, power-ups and beats.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import { dimScenery, screenFlash } from '@/games/shared/fx/comfort';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { UI } from '@/games/shared/hud/canvasUi';
+import { roundRectPath, UI } from '@/games/shared/hud/canvasUi';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
   ARENA,
@@ -951,7 +952,10 @@ export class BreakoutGame extends BaseGame {
       ctx.clip();
     }
     this.arena.drawFloor(ctx);
-    this.arena.drawFlashes(ctx, this.railFlashes);
+    dimScenery(ctx, 0, 0, VIEW_W, VIEW_H, 0.5);
+    if (getPlayerSettings().flashes) {
+      this.arena.drawFlashes(ctx, this.railFlashes);
+    }
     // Clip to the court so a set dropping in comes from behind the far rail
     // and never crosses into the band.
     ctx.save();
@@ -966,6 +970,7 @@ export class BreakoutGame extends BaseGame {
     this.particles.render(ctx);
     for (const c of this.capsules) this.art.capsule(ctx, c);
     this.art.paddle(ctx, this.paddle, this.powers.catch > 0, this.gameTime);
+    this.drawHurtOutline(ctx);
 
     const look = {
       color: STREAK_COLORS[this.streak.mult - 1],
@@ -993,17 +998,28 @@ export class BreakoutGame extends BaseGame {
     ctx.restore();
   }
 
+  /** With flashes off a lost ball is a red box round the paddle, not a wash. */
+  private drawHurtOutline(ctx: CanvasRenderingContext2D): void {
+    if (this.hurt <= 0 || getPlayerSettings().flashes) return;
+    const p = this.paddle;
+    ctx.save();
+    ctx.strokeStyle = UI.bad;
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, p.cx - p.w / 2 - 8, p.y - 8, p.w + 16, p.h + 16, 10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
-    const { flashes } = getPlayerSettings();
     const words = { compact: this.compact, touch: this.touchScreen };
     const court = this.tall ? tallCourt(this.canvas.height) : null;
     // Upright, the washes and banner belong to the court, further down.
     ctx.save();
     ctx.translate(0, court?.dy ?? 0);
     this.hud.overlays(ctx, {
-      hurt: this.hurt * (flashes ? 1 : 0.35),
-      flash: this.flash * (flashes ? 1 : 0.25),
-      slowmo: this.slowmo / SLOWMO_TIME,
+      hurt: screenFlash(this.hurt),
+      flash: screenFlash(this.flash),
+      slowmo: screenFlash(this.slowmo / SLOWMO_TIME),
       dim: this.dim,
     });
     if (this.banner) {
