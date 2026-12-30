@@ -1,6 +1,7 @@
 // A match on screen: stepping the simulation, calling the big moments,
 // replaying goals and paying for them.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { HitStop } from '@/games/shared/fx/juice';
 import {
   DIFFICULTIES,
@@ -423,7 +424,7 @@ export class PlayScreen implements Screen {
     }
     for (const p of this.popups) {
       ctx.globalAlpha = Math.min(1, (0.9 - p.age) * 4);
-      text(ctx, p.text, p.x, p.y - p.age * 26, {
+      text(ctx, p.text, p.x, p.y - (getPlayerSettings().reducedMotion ? 0 : p.age * 26), {
         // The same size on screen whatever the camera is doing.
         font: displayFont((this.app.small ? 22 : 18) / view.zoom, 800),
         halo: 5 / view.zoom,

@@ -2,6 +2,7 @@
 // and hold the toy box against the wind-up army. This class owns the run, the
 // screens and the input; rules live in sim/, drawing in render/ and ui/.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
@@ -402,7 +403,7 @@ export class BlockDefenseGame extends BaseGame {
       campaign: this.campaign,
       state: this.table,
       art: this.art,
-      time: this.time,
+      time: idleTime(this.time),
       choose: (sheet: number) => {
         this.table.sheet = sheet;
         this.table.confirmScrap = false;
@@ -432,7 +433,7 @@ export class BlockDefenseGame extends BaseGame {
       const hud: HudEnv = {
         battle: this.battle,
         art: this.art,
-        time: this.time,
+        time: idleTime(this.time),
         touch: this.fingers,
         layout: this.arrangement,
         toTable: () => this.toTable(),
@@ -1075,7 +1076,7 @@ export class BlockDefenseGame extends BaseGame {
   private drawCoach(ctx: CanvasRenderingContext2D, battle: Battle): void {
     const step = this.coach(battle);
     if (!step) return;
-    const bob = Math.sin(this.time * 6) * 4;
+    const bob = Math.sin(idleTime(this.time) * 6) * 4;
     ctx.font = 'bold 21px sans-serif';
     const w = Math.max(180, ctx.measureText(step.say).width + 44);
     const x = Math.max(6, Math.min(794 - w, step.x - w / 2));

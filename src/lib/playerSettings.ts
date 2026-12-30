@@ -6,9 +6,9 @@ export interface PlayerSettings {
   reducedMotion: boolean;
   /** 0..1 multiplier on camera shake. Always 0 with reducedMotion. */
   screenShake: number;
-  /** False caps full-screen flashes to a soft tint. */
+  /** False means no flashes: nothing strobes, no screen-wide burst of light. */
   flashes: boolean;
-  /** Stronger outlines and shape cues on anything told apart by colour. */
+  /** Text, players, dangers and pickups stand clearly off the background. */
   highContrast: boolean;
 }
 

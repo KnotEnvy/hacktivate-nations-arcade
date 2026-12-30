@@ -3,6 +3,8 @@
 // painted once facing right; wheels, legs, keys and rotors are drawn live so
 // every toy visibly works. All shapes are measured in the toy's own radius.
 
+import { idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { ENEMIES } from '../content/enemies';
 import type { Enemy, EnemyKind } from '../sim/types';
 import {
@@ -1163,7 +1165,7 @@ export class ToyArt {
     if (e.under > 0) {
       // Only a mound of shavings shows where it is digging.
       for (let i = 0; i < 7; i++) {
-        const a = i * 1.05 + time * 7;
+        const a = i * 1.05 + idleTime(time) * 7;
         disc(
           ctx,
           x + Math.cos(a) * r * 0.7,
@@ -1190,15 +1192,16 @@ export class ToyArt {
     );
     ctx.fill();
     // A clockwork waddle: a little hop and a rock.
-    const bob = still ? 0 : Math.abs(Math.sin(beat)) * 2.2;
+    const calm = getPlayerSettings().reducedMotion;
+    const bob = still || calm ? 0 : Math.abs(Math.sin(beat)) * 2.2;
     ctx.translate(x, y - air - bob);
     ctx.scale(facing, 1);
     if (!flying) {
       ctx.translate(0, r * 0.85);
-      ctx.rotate(Math.sin(beat) * 0.055);
+      ctx.rotate(calm ? 0 : Math.sin(beat) * 0.055);
       ctx.translate(0, -r * 0.85);
     } else {
-      ctx.translate(0, Math.sin(time * 4 + e.id) * 2);
+      if (!calm) ctx.translate(0, Math.sin(time * 4 + e.id) * 2);
     }
     stamp(ctx, this.pose(e.kind, poseAt(beat), e.leap > 0), 0, 0);
     lid(ctx, e.kind, r, e.shield);

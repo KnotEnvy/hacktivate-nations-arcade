@@ -2,7 +2,8 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
-import { HitStop, ParticlePool, Shake, createRng, flashAlpha } from '@/games/shared/fx/juice';
+import { HitStop, ParticlePool, Shake, createRng } from '@/games/shared/fx/juice';
+import { dimScenery, mark, screenFlash } from '@/games/shared/fx/comfort';
 import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, RunPhase } from '@/lib/types';
@@ -34,6 +35,7 @@ import {
 import type { Hole, Vec } from './logic/types';
 import { paintCourse } from './render/course';
 import {
+  drawHazardEdges,
   drawAim,
   drawBall,
   drawBumpers,
@@ -691,6 +693,8 @@ export class MiniGolfGame extends BaseGame {
       ctx.fillStyle = theme.ground;
       ctx.fillRect(0, 0, 800, 600);
     }
+    // The course drops back so the ball, the cup and the toys stand off it.
+    dimScenery(ctx, 0, 0, 800, 600, 0.35);
     drawWater(ctx, hole, t);
     drawSlopeFlow(ctx, hole, t);
     drawTunnels(ctx, hole, theme, t);
@@ -701,6 +705,11 @@ export class MiniGolfGame extends BaseGame {
     if (!flying) this.drawTheBall(ctx);
     drawMechanisms(ctx, hole, theme, this.holeTime);
     if (flying) this.drawTheBall(ctx);
+    drawHazardEdges(ctx, hole);
+    if (this.state !== 'title') {
+      mark(ctx, 'pickup', hole.cup.x, hole.cup.y, 23);
+      if (this.state !== 'holed' && this.state !== 'water') mark(ctx, 'player', this.ball.x, this.ball.y, 17);
+    }
     if (this.state === 'aim' && !this.peeking && !over) {
       drawAim(
         ctx,
@@ -743,7 +752,7 @@ export class MiniGolfGame extends BaseGame {
     drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, this.coinsSoFar());
 
     if (this.flash > 0) {
-      ctx.fillStyle = `rgba(255, 244, 190, ${flashAlpha(this.flash * 0.45)})`;
+      ctx.fillStyle = `rgba(255, 244, 190, ${screenFlash(this.flash * 0.45)})`;
       ctx.fillRect(0, 0, 800, 600);
     }
     if (this.state === 'card' || this.peeking) this.drawCard(ctx);
@@ -765,7 +774,8 @@ export class MiniGolfGame extends BaseGame {
 
   /** A ghost finger showing the pull, until the first putt. */
   private drawCoach(ctx: CanvasRenderingContext2D): void {
-    const k = (this.clock % 2) / 2;
+    // With Reduce motion on the finger holds mid-pull.
+    const k = getPlayerSettings().reducedMotion ? 0.55 : (this.clock % 2) / 2;
     const pull = Math.min(1, k * 1.6);
     const x = this.ball.x - 20 - pull * 70;
     const y = this.ball.y + 34 + pull * 6;
@@ -817,7 +827,10 @@ export class MiniGolfGame extends BaseGame {
   }
 
   private drawParticles(ctx: CanvasRenderingContext2D): void {
+    // Reduce motion keeps the sparks of a knock; no confetti, spray or dust.
+    const calm = getPlayerSettings().reducedMotion;
     this.particles.forEach((p, t) => {
+      if (calm && p.kind !== 3 && p.kind !== 5) return;
       ctx.globalAlpha = Math.min(1, t * 2);
       ctx.fillStyle = p.color;
       if (p.kind === 0) {

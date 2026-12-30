@@ -1,6 +1,7 @@
 // The Rustline instrument panel: riveted health plates, a pressure dial for
 // barrel heat, a stamped ticket for the score and a track for boss health.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { VIEW_H, VIEW_W } from '../core/constants';
 import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { STAGES } from '../content';
@@ -61,7 +62,7 @@ function health(ctx: Ctx, world: World): void {
     ctx.lineWidth = 2.5;
     ctx.stroke();
     if (i < p.hp) {
-      hex(ctx, x, 30, 8 + (low ? Math.sin(world.time * 10) : 0));
+      hex(ctx, x, 30, 8 + (low ? Math.sin(idleTime(world.time) * 10) : 0));
       ctx.fillStyle = low ? DANGER : ALLY;
       ctx.fill();
     } else {
@@ -99,7 +100,7 @@ function dial(ctx: Ctx, world: World, keyHint: string): void {
   ctx.beginPath();
   ctx.arc(cx, cy, 29, from, from + sweep * slot.heat);
   ctx.stroke();
-  const a = from + sweep * slot.heat + (slot.overheated ? Math.sin(world.time * 60) * 0.06 : 0);
+  const a = from + sweep * slot.heat + (slot.overheated ? Math.sin(idleTime(world.time) * 60) * 0.06 : 0);
   ctx.strokeStyle = BONE;
   ctx.lineWidth = 3;
   ctx.beginPath();

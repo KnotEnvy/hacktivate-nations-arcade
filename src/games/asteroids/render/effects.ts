@@ -1,11 +1,12 @@
 // Vector shatter, sparks, shock rings and score pops. Driven by world events.
+import { screenFlash } from '@/games/shared/fx/comfort';
 import {
-  flashAlpha,
   HitStop,
   ParticlePool,
   Shake,
   createRng,
 } from '@/games/shared/fx/juice';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { VIEW } from '../data/constants';
 import type { GameEvent, Tone } from '../sim/types';
 import type { Beam, Ctx, Point } from './beam';
@@ -267,7 +268,11 @@ export class Effects {
   }
 
   draw(beam: Beam): void {
+    // Reduce motion keeps the chain arc, which says what hit what, and drops
+    // the flying debris, sparks and rings.
+    const still = getPlayerSettings().reducedMotion;
     this.pool.forEach((p, t) => {
+      if (still && p.kind !== LINK) return;
       const alpha = Math.min(1, t * 1.8);
       if (p.kind === SEGMENT) {
         const dx = (Math.cos(p.rotation) * p.size) / 2;
@@ -329,8 +334,9 @@ export class Effects {
   }
 
   drawFlash(ctx: Ctx): void {
-    if (this.flash <= 0.01) return;
-    ctx.fillStyle = `rgba(${this.flashRgb}, ${flashAlpha(this.flash)})`;
+    const alpha = screenFlash(this.flash);
+    if (alpha <= 0.01) return;
+    ctx.fillStyle = `rgba(${this.flashRgb}, ${alpha})`;
     ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   }
 }

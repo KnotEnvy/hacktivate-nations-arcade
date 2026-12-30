@@ -1,5 +1,7 @@
 // ===== src/games/runner/entities/Boss.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { blink, idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 
 export type BossType = 'sun' | 'phoenix' | 'shadow' | 'sandworm' | 'treant';
 
@@ -582,15 +584,20 @@ export class Boss {
 
     // Damage flash
     if (this.damageFlashTimer > 0) {
-      ctx.globalAlpha = 0.5 + Math.sin(this.damageFlashTimer * 50) * 0.5;
+      // Steadily dimmed, not strobed, with flashes off.
+      ctx.globalAlpha = blink(
+        0.5 + Math.sin(this.damageFlashTimer * 50) * 0.5,
+        0.7
+      );
     }
 
     // Rage shake
     let offsetX = 0;
     let offsetY = 0;
     if (this.phase === 'rage') {
-      offsetX = (Math.random() - 0.5) * 4 * this.rageIntensity;
-      offsetY = (Math.random() - 0.5) * 4 * this.rageIntensity;
+      const shake = this.rageIntensity * getPlayerSettings().screenShake;
+      offsetX = (Math.random() - 0.5) * 4 * shake;
+      offsetY = (Math.random() - 0.5) * 4 * shake;
     }
 
     const pose = this.chargePose();
@@ -682,9 +689,13 @@ export class Boss {
     if (this.phase === 'rage') {
       ctx.strokeStyle = '#EF4444';
       ctx.lineWidth = 3;
-      ctx.globalAlpha = 0.5 + Math.sin(this.animationTime * 10) * 0.3;
+      ctx.globalAlpha = blink(
+        0.5 + Math.sin(this.animationTime * 10) * 0.3,
+        0.8
+      );
       ctx.beginPath();
-      ctx.arc(cx, cy, w * 0.6 + Math.sin(this.animationTime * 8) * 5, 0, Math.PI * 2);
+      const breathe = Math.sin(idleTime(this.animationTime) * 8) * 5;
+      ctx.arc(cx, cy, w * 0.6 + breathe, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -1384,15 +1395,17 @@ export class Boss {
     ctx.globalAlpha = 0.35 + t * 0.4;
     ctx.lineWidth = 3;
     ctx.setLineDash([10, 8]);
-    ctx.lineDashOffset = -this.animationTime * 30;
+    ctx.lineDashOffset = -idleTime(this.animationTime) * 30;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
     // A down-chevron over the crown: land HERE.
-    const bob = Math.sin(this.animationTime * 9) * 4;
-    ctx.globalAlpha = 0.55 + Math.abs(Math.sin(this.animationTime * 6)) * 0.45;
+    const bob = Math.sin(idleTime(this.animationTime) * 9) * 4;
+    ctx.globalAlpha = blink(
+      0.55 + Math.abs(Math.sin(this.animationTime * 6)) * 0.45
+    );
     ctx.fillStyle = '#FFF6C9';
     const topY = cy - w * 0.52 - 16 + bob;
     ctx.beginPath();
@@ -1545,7 +1558,9 @@ export class Boss {
     const lw = ctx.measureText(label).width + 16;
 
     // Flash the plate faster as the windup completes.
-    const urgency = 0.55 + Math.abs(Math.sin(progress * Math.PI * 6)) * 0.45;
+    const urgency = blink(
+      0.55 + Math.abs(Math.sin(progress * Math.PI * 6)) * 0.45
+    );
     ctx.globalAlpha = urgency;
     ctx.fillStyle = '#B91C1C';
     ctx.fillRect(cx - lw / 2, ly - half, lw, half * 2);

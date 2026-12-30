@@ -6,7 +6,7 @@ import { Sound } from './audio/sfx';
 import { Effects } from './render/effects';
 import { drawBanner, drawHints, drawHud, type Learned } from './render/hud';
 import { Phosphor } from './render/phosphor';
-import { drawCraft, drawScene } from './render/scene';
+import { drawCraft, drawMarks, drawScene } from './render/scene';
 import { drawEnd, drawRefit } from './render/screens';
 import { World } from './sim/world';
 import { Input, type Intent } from './ui/input';
@@ -196,7 +196,10 @@ export class AsteroidsGame extends BaseGame {
         this.effects.draw(beam);
       },
       beam => {
-        if (world.phase !== 'upgrade') drawCraft(beam, world, this.time);
+        if (world.phase !== 'upgrade') {
+          drawCraft(beam, world, this.time);
+          drawMarks(beam, world);
+        }
         this.effects.drawPopups(beam);
         if (world.phase === 'upgrade') {
           drawRefit(

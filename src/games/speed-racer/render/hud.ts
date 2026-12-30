@@ -1,6 +1,8 @@
 // The dashboard lives in the four corners and along the bottom edge, so the road
 // and whatever is coming down it stay clear.
 
+import { blink } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { STAGES, type RivalId } from '../content/stages';
 import type { Race } from '../sim/race';
 import { CIVILIAN_LIMIT, MAX_HP, RIVALS, WEAPON_NAMES } from '../sim/tuning';
@@ -111,7 +113,7 @@ export function drawHud(g: Ctx, race: Race, time: number): void {
   if (race.lap > 1) label(g, `LAP ${race.lap}`, WIDTH - 222, 70, 17, '#ffd35c');
 
   const low = p.hp <= 1;
-  panel(g, 10, 496, 176, 94, low && Math.sin(time * 9) > 0 ? '#ff5a6e' : EDGE);
+  panel(g, 10, 496, 176, 94, low && blink(Math.sin(time * 9) > 0 ? 1 : 0) ? '#ff5a6e' : EDGE);
   label(g, 'CAR', 22, 514, 13, '#9df3ff');
   for (let i = 0; i < MAX_HP; i++) {
     const x = 74 + i * 34;
@@ -167,7 +169,7 @@ export function banner(g: Ctx, title: string, line: string, colour: string, t: n
   if (appear <= 0) return;
   g.save();
   g.globalAlpha = appear;
-  const y = 130 - (1 - appear) * 18;
+  const y = getPlayerSettings().reducedMotion ? 130 : 130 - (1 - appear) * 18;
   const wide = 440;
   box(g, 400 - wide / 2, y - 36, wide, 78, 14, PANEL);
   box(g, 400 - wide / 2, y - 36, wide, 4, 2, colour);

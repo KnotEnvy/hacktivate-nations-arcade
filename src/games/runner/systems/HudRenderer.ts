@@ -9,6 +9,7 @@
 // stage accent used only to tint the frame the run is currently in.
 
 import { PowerUpType, powerUpStyle } from '../entities/PowerUp';
+import { blink } from '@/games/shared/fx/comfort';
 
 /** Design tokens, mirrored from globals.css so canvas can use them. */
 export const UI = {
@@ -244,7 +245,7 @@ export class HudRenderer {
       // In the fight: the whole track burns, so the bar reads as "this is the
       // end of the stage" rather than as stalled progress.
       const pulse = 0.55 + Math.abs(Math.sin(this.time * 6)) * 0.45;
-      ctx.globalAlpha = pulse;
+      ctx.globalAlpha = blink(pulse);
       ctx.fillStyle = UI.bad;
       ctx.fillRect(0, 0, this.width, h);
       ctx.globalAlpha = 1;
@@ -351,7 +352,7 @@ export class HudRenderer {
       // The last life pulses, and the whole row flashes while invulnerable.
       const pulse =
         alive && i === s.lives - 1 && s.lives === 1
-          ? 0.55 + Math.abs(Math.sin(this.time * 6)) * 0.45
+          ? blink(0.55 + Math.abs(Math.sin(this.time * 6)) * 0.45)
           : 1;
 
       ctx.save();
@@ -468,7 +469,7 @@ export class HudRenderer {
 
       ctx.textAlign = 'right';
       // Blink the clock once it is nearly out.
-      ctx.fillStyle = p.duration < 2 && Math.sin(this.time * 12) < 0 ? UI.bad : UI.inkMuted;
+      ctx.fillStyle = p.duration < 2 && blink(Math.sin(this.time * 12), -1) < 0 ? UI.bad : UI.inkMuted;
       ctx.font = monoFont(11, 700);
       ctx.fillText(`${Math.ceil(p.duration)}s`, x + w - 10, y + 17);
 
@@ -523,7 +524,7 @@ export class HudRenderer {
     const t = Math.max(0, Math.min(1, s.eventTimeLeft / s.eventDuration));
 
     // The banner pulses so it cannot be missed during a busy screen.
-    const pulse = 0.72 + Math.abs(Math.sin(this.time * 5)) * 0.28;
+    const pulse = blink(0.72 + Math.abs(Math.sin(this.time * 5)) * 0.28);
     ctx.save();
     ctx.globalAlpha = pulse;
     ctx.fillStyle = color;
@@ -633,7 +634,7 @@ export class HudRenderer {
     // Fill.
     const fill = ctx.createLinearGradient(x, 0, x + barW, 0);
     if (raging) {
-      const pulse = 0.6 + Math.abs(Math.sin(this.time * 9)) * 0.4;
+      const pulse = blink(0.6 + Math.abs(Math.sin(this.time * 9)) * 0.4);
       fill.addColorStop(0, `rgba(248, 113, 113, ${pulse})`);
       fill.addColorStop(1, '#dc2626');
     } else {
@@ -666,7 +667,7 @@ export class HudRenderer {
 
     if (boss.exposed) {
       // The opening is the most urgent thing on screen while it lasts.
-      const pulse = 0.6 + Math.abs(Math.sin(this.time * 10)) * 0.4;
+      const pulse = blink(0.6 + Math.abs(Math.sin(this.time * 10)) * 0.4);
       ctx.globalAlpha = pulse;
       ctx.fillStyle = UI.good;
       ctx.font = displayFont(12);
@@ -691,7 +692,7 @@ export class HudRenderer {
   private renderBossWarning(ctx: CanvasRenderingContext2D, s: HudState): void {
     if (s.bossIn === null) return;
     const cx = this.width / 2;
-    const pulse = 0.65 + Math.abs(Math.sin(this.time * 6)) * 0.35;
+    const pulse = blink(0.65 + Math.abs(Math.sin(this.time * 6)) * 0.35);
 
     ctx.save();
     ctx.globalAlpha = pulse;
@@ -788,7 +789,7 @@ export class HudRenderer {
 
       if (active) {
         // The selected row gets the brand; nothing else in the menu does.
-        const pulse = 0.85 + Math.abs(Math.sin(this.time * 3)) * 0.15;
+        const pulse = blink(0.85 + Math.abs(Math.sin(this.time * 3)) * 0.15);
         ctx.globalAlpha = pulse;
         ctx.fillStyle = UI.brand;
         ctx.fillRect(x, y - 26, w, 56);
@@ -1151,7 +1152,7 @@ export class HudRenderer {
       ctx.font = sansFont(20, 700);
       ctx.fillText(style.label, right - 198, y + 27);
       ctx.textAlign = 'right';
-      ctx.fillStyle = p.duration < 2 && Math.sin(this.time * 12) < 0 ? UI.bad : UI.ink;
+      ctx.fillStyle = p.duration < 2 && blink(Math.sin(this.time * 12), -1) < 0 ? UI.bad : UI.ink;
       ctx.font = monoFont(20, 700);
       ctx.fillText(`${Math.ceil(p.duration)}s`, right - 12, y + 27);
       const t = Math.max(0, Math.min(1, p.duration / p.maxDuration));

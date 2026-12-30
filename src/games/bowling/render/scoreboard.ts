@@ -1,5 +1,6 @@
 // The overhead console: both cards, always on screen.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { maxPossible, postedScore, scoreSheet } from '../logic/scoring';
 import { star } from '../ui/paint';
@@ -69,7 +70,7 @@ function row(ctx: Ctx, data: BoardRow, y: number, time: number): void {
       ctx.fillText(String(frame.total), x + w / 2, y + 31);
     }
     if (f === data.frame) {
-      ctx.strokeStyle = `rgba(255,245,220,${0.55 + Math.sin(time * 4) * 0.35})`;
+      ctx.strokeStyle = `rgba(255,245,220,${blink(0.55 + Math.sin(time * 4) * 0.35, 0.9)})`;
       ctx.lineWidth = 2;
       ctx.strokeRect(x + 2, y + 1, w - 4, 38);
     }

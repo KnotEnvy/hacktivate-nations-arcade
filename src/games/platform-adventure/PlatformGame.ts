@@ -18,7 +18,7 @@ import { drawCutscene } from './rendering/cutscenes';
 import { Effects } from './rendering/effects';
 import { react, type Stage } from './rendering/feedback';
 import { captionLow, drawCaption, drawHud, freshHud, updateHud, type HudState } from './rendering/hud';
-import { drawTriumph, Scene } from './rendering/scene';
+import { drawTriumph, Scene, STILL } from './rendering/scene';
 import {
     BACK_RECT, CHAMBER_CARD_SECONDS, choiceRects, dialogueSkip, drawChamberCard, drawChoice, drawDialogue, drawFall, drawLevelSelect,
     drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, type VictoryView, fallRects, levelRects, nameRects, NUMERALS,
@@ -697,6 +697,11 @@ export class PlatformGame extends BaseGame {
 
     // ===== Render =====
 
+    /** The clock for decoration: it stands still with Reduce motion on. */
+    private get decor(): number {
+        return getPlayerSettings().reducedMotion ? STILL : this.clock;
+    }
+
     protected onRender(ctx: CanvasRenderingContext2D): void {
         const session = this.session;
         const needsWorld = this.screen !== 'title' && this.screen !== 'levels' && this.screen !== 'cutscene';
@@ -733,7 +738,7 @@ export class PlatformGame extends BaseGame {
     protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
         this.onRender(ctx);
         const session = this.session;
-        if (this.screen === 'victory') drawVictory(ctx, this.victory(''), this.clock);
+        if (this.screen === 'victory') drawVictory(ctx, this.victory(''), this.decor);
         else if (this.screen === 'fall') {
             drawFall(ctx, { ...this.fall, score: this.run.score, items: [], rects: [], selected: 0 }, this.age);
         } else if (session) drawHud(ctx, session, { ...this.hud, hint: null }, session.world.totalGems, false);
@@ -762,7 +767,7 @@ export class PlatformGame extends BaseGame {
         switch (this.screen) {
             case 'title': {
                 const items = this.titleItems();
-                drawTitle(ctx, this.clock, items, titleRects(items.length), this.selected, touch ? 'Tap to choose' : 'Arrows to choose, Enter to begin');
+                drawTitle(ctx, this.decor, items, titleRects(items.length), this.selected, touch ? 'Tap to choose' : 'Arrows to choose, Enter to begin');
                 break;
             }
             case 'levels':
@@ -770,7 +775,7 @@ export class PlatformGame extends BaseGame {
                 break;
             case 'cutscene': {
                 const scene = this.cutscene;
-                if (scene) drawCutscene(ctx, scene.line, scene.characters, scene.index === 0 ? scene.age : 1, this.clock, skipPrompt);
+                if (scene) drawCutscene(ctx, scene.line, scene.characters, scene.index === 0 ? scene.age : 1, this.decor, skipPrompt);
                 break;
             }
             case 'playing':
@@ -796,7 +801,7 @@ export class PlatformGame extends BaseGame {
                 drawNameEntry(ctx, this.entry.letters, this.entry.cursor, this.run.score);
                 break;
             case 'victory':
-                drawVictory(ctx, this.victory(press), this.clock);
+                drawVictory(ctx, this.victory(press), this.decor);
                 break;
         }
         this.effects.drawFlash(ctx);
@@ -817,9 +822,9 @@ export class PlatformGame extends BaseGame {
             const atTop = this.dialogueAtTop(session);
             const { text, characters, position } = story;
             const prompt = position ? `${position}  ${press}` : press;
-            drawDialogue(ctx, line, text, characters, this.clock, this.scene.theme, atTop, prompt, dialogueSkip(atTop));
+            drawDialogue(ctx, line, text, characters, this.decor, this.scene.theme, atTop, prompt, dialogueSkip(atTop));
         } else if (session.choiceOpen) {
-            drawChoice(ctx, SEEKER_CHOICES.map(c => ({ label: c.label, detail: c.cost })), this.selected, this.clock);
+            drawChoice(ctx, SEEKER_CHOICES.map(c => ({ label: c.label, detail: c.cost })), this.selected, this.decor);
         }
     }
 }

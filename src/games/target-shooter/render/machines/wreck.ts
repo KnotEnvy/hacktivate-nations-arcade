@@ -1,6 +1,7 @@
 // Takes a machine apart as the fight goes: ornaments shaken loose, sails and
 // pipes knocked off, steam from the holes, the whole lot coming down at the end.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng } from '@/games/shared/fx/juice';
 import type { DrillRun } from '../../core/drill';
 import type { Target, Vec } from '../../core/types';
@@ -176,6 +177,7 @@ export class MachineShow {
   }
 
   drawDebris(ctx: Ctx): void {
+    if (getPlayerSettings().reducedMotion) return;
     for (const d of this.debris) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, d.life * 2);

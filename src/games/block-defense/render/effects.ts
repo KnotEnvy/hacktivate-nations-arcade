@@ -1,6 +1,7 @@
 // Everything that flies, flashes or falls: turns the battle's events into
 // splinters and cogs, and draws shots in the air. Positions arrive in cells.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { Shake, ParticlePool, createRng } from '@/games/shared/fx/juice';
 import { ENEMIES } from '../content/enemies';
 import type { Shot, SimEvent } from '../sim/types';
@@ -309,10 +310,13 @@ export class Effects {
   }
 
   draw(ctx: Ctx): void {
+    const { reducedMotion, flashes } = getPlayerSettings();
     for (const r of this.rings) {
-      const k = r.t / r.life;
+      // A still ring fades where it is instead of growing.
+      const k = reducedMotion ? Math.min(1, r.t / r.life) : r.t / r.life;
+      const grow = reducedMotion ? 0.7 : k;
       ctx.globalAlpha = 1 - k;
-      ring(ctx, r.x, r.y, r.r * (0.35 + 0.65 * k), r.color, r.width);
+      ring(ctx, r.x, r.y, r.r * (0.35 + 0.65 * grow), r.color, r.width);
     }
     for (const l of this.lines) {
       ctx.globalAlpha = 1 - l.t / l.life;
@@ -324,7 +328,8 @@ export class Effects {
         if (l.jagged) {
           const mx = (l.points[i - 2] + l.points[i]) / 2;
           const my = (l.points[i - 1] + l.points[i + 1]) / 2;
-          const j = Math.sin(l.t * 190 + i) * 7;
+          // The bolt keeps one shape when it may not flicker.
+          const j = Math.sin((flashes && !reducedMotion ? l.t * 190 : 0) + i) * 7;
           ctx.lineTo(mx + j, my - j);
         }
         ctx.lineTo(l.points[i], l.points[i + 1]);
@@ -333,6 +338,8 @@ export class Effects {
     }
     ctx.globalAlpha = 1;
     this.bits.forEach((p, left) => {
+      // Chips and splinters only fly about.
+      if (reducedMotion) return;
       ctx.globalAlpha = Math.min(1, left * 1.6);
       ctx.fillStyle = p.color;
       ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
@@ -340,8 +347,8 @@ export class Effects {
     for (const f of this.floats) {
       const k = f.t / 0.9;
       ctx.globalAlpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
-      const y = f.y - k * 24;
-      if (f.cog) cog(ctx, f.x - f.size, y, f.size * 0.45, f.t * 6);
+      const y = f.y - (reducedMotion ? 0 : k * 24);
+      if (f.cog) cog(ctx, f.x - f.size, y, f.size * 0.45, reducedMotion ? 0 : f.t * 6);
       text(ctx, f.value, f.x, y, {
         size: f.size,
         weight: 800,

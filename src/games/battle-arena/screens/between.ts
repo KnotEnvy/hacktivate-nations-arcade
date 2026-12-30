@@ -2,6 +2,7 @@
 // draft, the bracket, the ending card and the final reckoning. All of it is
 // lettered to be read on an upright phone.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { schoolCount, SCHOOLS, type Boon, type School } from '../content/boons';
 import { ARENAS } from '../content/arenas';
 import { BOSSES } from '../content/bosses';
@@ -79,7 +80,9 @@ export function drawIntro(
   age: number,
   time: number
 ): void {
-  const k = Math.min(1, age / 0.25);
+  // Reduce motion: cards and titles arrive in place.
+  const calm = getPlayerSettings().reducedMotion;
+  const k = calm ? 1 : Math.min(1, age / 0.25);
   const slide = (1 - k) * (1 - k) * 500;
   ctx.fillStyle = `rgba(42, 18, 48, ${0.62 * k})`;
   ctx.fillRect(0, 0, 800, 600);
@@ -153,7 +156,7 @@ export function drawVerdict(
   age: number,
   line: string
 ): void {
-  const k = Math.min(1, age / 0.22);
+  const k = getPlayerSettings().reducedMotion ? 1 : Math.min(1, age / 0.22);
   ctx.save();
   ctx.translate(400, 210);
   ctx.scale(1.5 - 0.5 * k, 1.5 - 0.5 * k);
@@ -193,7 +196,9 @@ export function drawDraft(
   boons.forEach((boon, i) => {
     const x = CARD_X(i);
     const on = focus === boon.id;
-    const rise = Math.max(0, 1 - (age - i * 0.07) / 0.2);
+    const rise = getPlayerSettings().reducedMotion
+      ? 0
+      : Math.max(0, 1 - (age - i * 0.07) / 0.2);
     const y = 112 + rise * rise * 240 - (on ? 6 : 0);
     const school = SCHOOLS[boon.school];
     slab(ctx, x, y, 248, 352, on ? '#5a2b55' : INK, on);

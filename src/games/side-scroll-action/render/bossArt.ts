@@ -1,6 +1,8 @@
 // Each boss is its own silhouette. Weak points glow and pulse when they can be
 // hurt, and sit dark and shuttered when they cannot.
 
+import { idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { DEATH_TIME, ENTER_TIME } from '../sim/bosses';
 import { partOf } from '../sim/bosses/shared';
 import type { Boss, BossPart, World } from '../sim/types';
@@ -52,7 +54,7 @@ function weak(ctx: Ctx, part: BossPart, r: number, t: number): void {
   if (part.open) {
     const pulse = 0.5 + Math.sin(t * 9) * 0.5;
     light(ctx, x, y, r * 2.6, SODIUM, 0.55 + pulse * 0.35);
-    circle(ctx, x, y, r, part.flash > 0 ? BONE : EMBER);
+    circle(ctx, x, y, r, part.flash > 0 && getPlayerSettings().flashes ? BONE : EMBER);
     circle(ctx, x, y, r * 0.5, BONE);
     // Corner brackets: a shape cue that does not rely on colour.
     ctx.strokeStyle = BONE;
@@ -741,11 +743,13 @@ export function drawBoss(ctx: Ctx, world: World): void {
     const fromSide = b.id === 'shunter' || b.id === 'warden' || b.id === 'crucible';
     ctx.translate(fromSide ? ease * 320 : 0, fromSide ? 0 : -ease * 420);
   }
-  if (b.state === 'shift') ctx.translate(Math.sin(world.time * 80) * 4, 0);
+  const shaking = getPlayerSettings().screenShake > 0;
+  if (b.state === 'shift' && shaking) ctx.translate(Math.sin(world.time * 80) * 4, 0);
   if (b.dying > 0) {
-    ctx.translate(Math.sin(world.time * 90) * 5, (DEATH_TIME - b.dying) * 26);
+    ctx.translate(shaking ? Math.sin(world.time * 90) * 5 : 0, (DEATH_TIME - b.dying) * 26);
     ctx.globalAlpha = Math.min(1, b.dying / (DEATH_TIME * 0.6));
   }
-  ART[b.id](ctx, b, world.time);
+  // Sways and pulses are decoration; the boss's moves come from its state.
+  ART[b.id](ctx, b, idleTime(world.time));
   ctx.restore();
 }

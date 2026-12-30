@@ -384,7 +384,8 @@ export class Backdrop {
   }
 
   update(dt: number, reducedMotion: boolean): void {
-    const pace = reducedMotion ? 0.35 : 1;
+    // Reduce motion holds the painted sky and its stars still.
+    const pace = reducedMotion ? 0 : 1;
     this.time += dt;
     this.scroll += dt * pace;
     for (const s of this.stars) {

@@ -4,6 +4,7 @@
  */
 import { BaseGame } from '@/games/shared/BaseGame';
 import { createRng } from '@/games/shared/fx/juice';
+import { dimScenery } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest } from '@/lib/types';
 import { Sound } from './audio/sfx';
@@ -19,7 +20,7 @@ import {
   type Learned,
 } from './render/hud';
 import { makeLayer, stamp, type Layer } from './render/layer';
-import { drawBattle } from './render/scene';
+import { drawBattle, drawMarks } from './render/scene';
 import { drawDebrief, drawEnd, drawHangar } from './render/screens';
 import { paintSprites, type SpriteSheet } from './render/sprites';
 import { TITLE_HOLD } from './sim/director';
@@ -262,6 +263,7 @@ export class SpaceShooterGame extends BaseGame {
     ctx.save();
     this.effects.shake.apply(ctx);
     this.backdrop.draw(ctx, settings.flashes);
+    dimScenery(ctx, -40, -40, VIEW.w + 80, VIEW.h + 80);
     // Advice goes under the ships and their fire, so it never hides either
     if (
       world.stage === 1 &&
@@ -273,6 +275,7 @@ export class SpaceShooterGame extends BaseGame {
       drawHint(ctx, this.input.touch, this.learned, fade);
     }
     drawBattle(ctx, this.art, world, this.time);
+    drawMarks(ctx, world);
     this.effects.draw(ctx);
     this.effects.drawPopups(ctx);
     ctx.restore();
@@ -304,6 +307,7 @@ export class SpaceShooterGame extends BaseGame {
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
     this.backdrop.draw(ctx, false);
+    dimScenery(ctx, 0, 0, VIEW.w, VIEW.h);
     drawBattle(ctx, this.art, this.world, this.time);
     stamp(ctx, this.vignette, VIEW.w / 2, VIEW.h / 2);
     drawEnd(ctx, this.world);

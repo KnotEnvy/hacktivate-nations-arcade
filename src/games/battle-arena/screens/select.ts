@@ -1,6 +1,7 @@
 // Choosing a fighter: a large rehearsal of their moves beside what makes them
 // different, how far they have been mastered, and which moves they bring.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { ALTERNATES } from '../content/alternates';
 import { KIND_IDS, KITS } from '../content/fighters';
 import {
@@ -86,7 +87,7 @@ export function drawSelect(
     150,
     322,
     2.05,
-    Math.PI * 0.32 + Math.sin(time * 0.5) * 0.25,
+    Math.PI * 0.32 + Math.sin(idleTime(time) * 0.5) * 0.25,
     time,
     open
   );

@@ -1,4 +1,5 @@
 // The cockpit readouts and the title cards that run over the fight.
+import { idleTime } from '@/games/shared/fx/comfort';
 import { coinGlyph, monoFont, UI } from '@/games/shared/hud/canvasUi';
 import { GUNS, VIEW } from '../data/constants';
 import { stageFor, WAVES_PER_STAGE } from '../data/stages';
@@ -221,7 +222,8 @@ export function drawCard(ctx: Ctx, w: World, card: Card): void {
       ctx.fillStyle = 'rgba(120, 16, 30, 0.9)';
       ctx.fillRect(0, y, VIEW.w, 16);
       ctx.fillStyle = IVORY;
-      for (let x = -20 + ((card.t * 60) % 32); x < VIEW.w; x += 32) {
+      const crawl = (idleTime(card.t) * 60) % 32;
+      for (let x = -20 + crawl; x < VIEW.w; x += 32) {
         poly(ctx, [
           [x, y + 16],
           [x + 12, y],

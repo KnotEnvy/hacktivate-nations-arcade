@@ -994,6 +994,9 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
                 <div className="text-3xl mb-2">🔬🎵✨</div>
                 <h4 className="text-lg font-bold text-white">Music Laboratory</h4>
                 <p className="text-sm text-gray-400 mb-3">Create your own procedural masterpiece!</p>
+                <p className="mb-3 text-xs text-gray-300">
+                  Music Lab awards are saved on this device only. They do not follow your account.
+                </p>
 
                 {/* Mode Toggle */}
                 <div className="flex justify-center gap-2">

@@ -1,5 +1,6 @@
 // Draws one frame of play: scenery, world, figures, effects, prompts.
 
+import { dimScenery, idleTime, mark, markBox } from '@/games/shared/fx/comfort';
 import { VIEW_H, VIEW_W } from '../core/constants';
 import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -86,6 +87,22 @@ function aimGuide(ctx: Ctx, p: World['player']): void {
   ctx.fillRect(p.x + 6, p.y - 3, 8, 3);
 }
 
+/** High contrast: what can hurt is boxed, what can be taken is ringed. */
+function outline(ctx: Ctx, world: World): void {
+  for (const e of world.enemies) {
+    if (e.hp > 0) markBox(ctx, 'danger', e.x - e.w / 2, e.y - e.h, e.w, e.h, 3, 2);
+  }
+  for (const part of world.boss?.parts ?? []) {
+    if (!part.dead && part.open) markBox(ctx, 'danger', part.x - part.w / 2, part.y - part.h / 2, part.w, part.h, 3, 2);
+  }
+  for (const b of world.bullets) {
+    if (!b.friendly) mark(ctx, 'danger', b.x, b.y, 11, 11, 1.5);
+  }
+  for (const item of world.pickups) mark(ctx, 'pickup', item.x, item.y - 8, 17, 17, 2);
+  const p = world.player;
+  if (!p.dead) mark(ctx, 'player', p.x, p.y - p.h / 2, p.w / 2 + 8, p.h / 2 + 6, 2);
+}
+
 export class SceneRenderer {
 
   /** `live` is false once the run has ended: the key prompts no longer apply. */
@@ -96,10 +113,12 @@ export class SceneRenderer {
     backdropFor(world.stage).draw(
       ctx,
       settings.reducedMotion ? 0 : world.cam.x,
-      world.cam.y,
+      // Held at the foot of the stage, so the skyline does not ride up and down.
+      settings.reducedMotion ? stage.height - VIEW_H : world.cam.y,
       settings.reducedMotion ? 0 : world.time,
       stage.height - VIEW_H
     );
+    dimScenery(ctx, 0, 0, VIEW_W, VIEW_H, 0.45);
 
     ctx.save();
     fx.shake.apply(ctx, VIEW_W / 2, VIEW_H / 2);
@@ -116,7 +135,7 @@ export class SceneRenderer {
     const p = world.player;
     const runner = world.loadout.runner;
     const slot = p.slots[p.active] ?? p.slots[0];
-    const view: RunnerView = { runner, weapon: slot.id, heat: slot.heat, t: world.time };
+    const view: RunnerView = { runner, weapon: slot.id, heat: slot.heat, t: idleTime(world.time) };
     for (const g of fx.ghosts) {
       ctx.globalAlpha = g.life * 0.35;
       drawRunner(ctx, { ...p, x: g.x, y: g.y, meleeT: 0, recoil: 9, dead: false }, view, ACCENT[runner]);
@@ -125,11 +144,22 @@ export class SceneRenderer {
     // A soft pool of light keeps the runner findable in the thick of it.
     light(ctx, p.x, p.y - p.h / 2, 46, ALLY, 0.2);
     // While hit protection lasts the edge light strobes; the figure never fades out.
-    const blink = p.invuln > 0 && p.dashT <= 0 && !p.dead && Math.floor(world.time * 14) % 2 === 0;
-    ctx.globalAlpha = blink ? 0.78 : 1;
-    drawRunner(ctx, p, view, blink || settings.highContrast ? BONE : ACCENT[runner]);
+    const guarded = p.invuln > 0 && p.dashT <= 0 && !p.dead;
+    const strobe = settings.flashes && guarded && Math.floor(world.time * 14) % 2 === 0;
+    ctx.globalAlpha = strobe ? 0.78 : 1;
+    drawRunner(ctx, p, view, strobe || settings.highContrast ? BONE : ACCENT[runner]);
     ctx.globalAlpha = 1;
-    if (slot.overheated) {
+    if (guarded && !settings.flashes) {
+      // With no strobe, a broken ring says the runner cannot be hit yet.
+      ctx.strokeStyle = BONE;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 8]);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y - p.h / 2, p.w / 2 + 11, p.h / 2 + 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (slot.overheated && !settings.reducedMotion) {
       for (let i = 0; i < 3; i++) {
         const k = (world.time * 2 + i / 3) % 1;
         ctx.globalAlpha = 0.6 * (1 - k);
@@ -145,6 +175,7 @@ export class SceneRenderer {
 
     drawBullets(ctx, world);
     fx.draw(ctx);
+    outline(ctx, world);
     ctx.restore();
     fx.drawFlash(ctx, VIEW_W, VIEW_H);
   }

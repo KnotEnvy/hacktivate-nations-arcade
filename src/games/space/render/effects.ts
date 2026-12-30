@@ -1,8 +1,9 @@
 // Explosions, sparks, score pops, shake and flash. Driven by world events;
 // nothing here feeds back into the rules.
+import { screenFlash } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   createRng,
-  flashAlpha,
   HitStop,
   ParticlePool,
   Shake,
@@ -293,7 +294,11 @@ export class Effects {
   }
 
   draw(ctx: Ctx): void {
+    // Reduce motion keeps the fireball and the bombers, and drops the smoke,
+    // sparks, shards and rings that fly off.
+    const still = getPlayerSettings().reducedMotion;
     this.pool.forEach((p, t) => {
+      if (still && p.kind !== FIRE && p.kind !== BOMBER) return;
       if (p.kind === SMOKE && this.smoke) {
         const s = p.size * (1.7 - t);
         ctx.globalAlpha = Math.min(1, t * 1.4);
@@ -361,7 +366,8 @@ export class Effects {
     ctx.textBaseline = 'middle';
     for (const p of this.popups) {
       const [color, size] = TONES[p.tone];
-      const pop = p.t < 0.12 ? 1 + (0.12 - p.t) * 3 : 1;
+      const punch = p.t < 0.12 && !getPlayerSettings().reducedMotion;
+      const pop = punch ? 1 + (0.12 - p.t) * 3 : 1;
       ctx.globalAlpha = Math.min(1, (1.1 - p.t) * 2.5);
       ctx.font = displayFont(Math.round(size * pop), 800);
       ctx.fillStyle = 'rgba(8, 6, 14, 0.8)';
@@ -373,8 +379,8 @@ export class Effects {
   }
 
   drawFlash(ctx: Ctx): void {
-    if (this.flash <= 0.01) return;
-    const alpha = flashAlpha(this.flash);
+    const alpha = screenFlash(this.flash);
+    if (alpha <= 0.01) return;
     ctx.fillStyle = `rgba(${this.flashRgb}, ${alpha})`;
     ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   }

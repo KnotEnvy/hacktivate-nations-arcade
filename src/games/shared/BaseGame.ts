@@ -12,6 +12,7 @@ import type { SoundName } from '@/services/AudioManager';
 import type { SessionOutcome } from '@/services/Analytics';
 import { GAME_CONFIG } from '@/lib/constants';
 import { announceRun } from '@/services/runReceipts';
+import { contrastText } from './fx/comfort';
 
 export abstract class BaseGame implements GameModule {
   protected canvas!: HTMLCanvasElement;
@@ -143,15 +144,21 @@ export abstract class BaseGame implements GameModule {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    if (!this.isRunning) {
-      this.onRenderEnded?.(ctx);
-      return;
+    // High contrast rims every word the frame writes, in every game.
+    const restoreText = contrastText(ctx);
+    try {
+      if (!this.isRunning) {
+        this.onRenderEnded?.(ctx);
+        return;
+      }
+
+      this.onRender(ctx);
+
+      // Render UI overlay
+      this.renderUI(ctx);
+    } finally {
+      restoreText();
     }
-
-    this.onRender(ctx);
-
-    // Render UI overlay
-    this.renderUI(ctx);
   }
 
   pause(): void {

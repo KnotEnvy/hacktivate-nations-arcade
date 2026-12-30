@@ -1,5 +1,6 @@
 // Turns a fighter's state into a pose, a facing and a height off the floor.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { KITS } from '../content/fighters';
 import { startupOf } from '../sim/fighter';
 import { angleDiff, clamp, easeInOut, easeOut, lerp } from '../sim/math';
@@ -292,7 +293,10 @@ export function animate(
     }
     case 'victory': {
       blend(out, set.idle, set.victory, easeOut(clamp(f.t / 0.35, 0, 1)));
-      stance.lift = Math.max(0, Math.sin(f.t * 6)) * 7;
+      // The winner's hop is for show.
+      stance.lift = getPlayerSettings().reducedMotion
+        ? 0
+        : Math.max(0, Math.sin(f.t * 6)) * 7;
       break;
     }
     case 'script':
