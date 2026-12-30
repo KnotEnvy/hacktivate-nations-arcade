@@ -113,20 +113,22 @@ export function HubHeader({
           </Button>
         )}
 
-        <div className="flex min-w-0 items-center gap-2.5">
+        {/* The name is never cut off: two lines on a narrow screen, one after. */}
+        <div className="flex min-w-0 items-center gap-2.5 md:shrink-0">
           {/* In a run the game's own title bar identifies the screen, so the
               wordmark steps aside and only the back action leads. */}
           {!inGame && (
             <span
               aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white max-[359px]:hidden"
             >
               <Icon name="games" size={18} />
             </span>
           )}
           <h1
             className={cn(
-              'truncate font-display text-sm font-bold tracking-tight text-ink sm:text-base',
+              'font-display text-[13px] font-bold leading-tight tracking-tight text-ink',
+              'md:whitespace-nowrap md:text-base',
               // In a run the wordmark yields to the game's own title bar.
               inGame && 'sr-only'
             )}
@@ -139,7 +141,9 @@ export function HubHeader({
           <TabList
             activeTab={activeTab}
             onTabChange={onTabChange}
-            className="mx-auto hidden lg:flex"
+            // Room for the name: inline only on wide screens, without icons
+            // until there is room for those too.
+            className="mx-auto hidden xl:flex xl:max-2xl:[&_svg]:hidden"
           />
         )}
 
@@ -215,7 +219,7 @@ export function HubHeader({
       </div>
 
       {showTabs && (
-        <div className="mx-auto max-w-7xl pb-3 lg:hidden">
+        <div className="mx-auto max-w-7xl pb-3 xl:hidden">
           {/* All five fit a phone: icon over label, stretched edge to edge. */}
           <TabList
             activeTab={activeTab}
