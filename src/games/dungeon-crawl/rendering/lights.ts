@@ -13,6 +13,7 @@ import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { Lighting, LightSource, Tint } from '../systems/Lighting';
 import { ParticleSystem } from '../systems/ParticleSystem';
+import { ContrastView, renderContrastMarks } from './contrast';
 import { TOWN_LIGHTS } from './townscape';
 
 /** Sparks drift off the wall torches near the hero. */
@@ -98,7 +99,7 @@ export function gatherLights(view: LightGatherView): LightSource[] {
  * it names its own light. Undefined on every dungeon floor, which keeps the
  * floor-derived torchlit dark exactly as it was.
  */
-export interface DarknessView extends LightGatherView {
+export interface DarknessView extends LightGatherView, ContrastView {
   /** Wave K — transient explosion/spell flashes, appended after the gather. */
   flashLights: readonly LightSource[];
   camX: number;
@@ -116,8 +117,11 @@ export function renderDarkness(
   lighting: Lighting,
   view: DarknessView,
 ): void {
-  const lights = gatherLights(view);
-  if (getPlayerSettings().flashes) lights.push(...view.flashLights);
+  let lights = gatherLights(view);
+  const { flashes, reducedMotion, highContrast } = getPlayerSettings();
+  if (flashes) lights.push(...view.flashLights);
+  // The flames hold still: no edge of the dark breathes or crackles.
+  if (!flashes || reducedMotion) lights = lights.map((light) => ({ ...light, flicker: 0 }));
   lighting.render(
     ctx,
     view.width,
@@ -129,4 +133,10 @@ export function renderDarkness(
     view.darkness,
     view.tint,
   );
+  if (!highContrast) return;
+  // High contrast: outlines over the dark, where the light already reaches.
+  ctx.save();
+  ctx.translate(-view.camX, -view.camY);
+  renderContrastMarks(ctx, view, lights, Lighting.darknessFor(view.floor, view.darkness));
+  ctx.restore();
 }

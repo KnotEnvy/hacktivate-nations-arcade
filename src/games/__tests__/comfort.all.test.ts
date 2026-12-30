@@ -440,6 +440,22 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     play.highway.hit(play.layout(), play.song.palette, 0, 'miss', 0);
     gc.step(3);
   },
+  'dungeon-crawl'(gc) {
+    const g = gc.game;
+    gc.step(10);
+    g.state = 'playing'; // straight down to the first floor
+    g.loadFloor();
+    // Monster ids count up across runs and decide which way each one faces.
+    g.enemies.forEach((e: any, i: number) => (e.id = i));
+    gc.step(30);
+    const { player } = g;
+    player.hitFlash = 0.4; // just struck
+    player.invuln = 1;
+    const enemy = g.enemies.find((e: any) => !e.dormant) ?? g.enemies[0];
+    Object.assign(enemy, { x: player.x + 60, y: player.y, windup: 0.5, flash: 1 });
+    g.shake.add(0.8);
+    gc.step(1);
+  },
 };
 
 const mulberry32 = (seed: number) => () => {

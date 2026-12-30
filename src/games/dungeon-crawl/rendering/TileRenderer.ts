@@ -17,6 +17,7 @@ import { Projectile } from '../entities/Projectile';
 import { Urn } from '../entities/Urn';
 import { Cast } from './cast';
 import { VendorId, VENDORS } from './figures/folk';
+import { blink } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { drawCliff, drawCrackedWall, drawDoor, drawFloor, drawStairs, drawWall } from './terrain';
 
@@ -214,7 +215,8 @@ export class TileRenderer {
   drawPlayer(ctx: CanvasRenderingContext2D, player: Player, time: number, fallen = false): void {
     if (fallen) return this.cast.heroFallen(ctx, player, time);
     // Sword slash arc (visual tail) + Wave K bright inner edge.
-    if (player.swingAnim > 0 && !(player.invuln > 0 && Math.floor(time * 16) % 2 === 0)) {
+    const flicker = getPlayerSettings().flashes && player.invuln > 0 && Math.floor(time * 16) % 2 === 0;
+    if (player.swingAnim > 0 && !flicker) {
       const swingProgress = 1 - player.swingAnim / 0.22;
       const lunge = Math.sin(Math.min(1, swingProgress) * Math.PI) * 3;
       const px = Math.round(player.x + player.faceX * lunge);
@@ -284,7 +286,7 @@ export class TileRenderer {
 
     // Telegraph ring — the dodge cue.
     if (telegraph) {
-      const pulse = 0.5 + 0.5 * Math.sin(time * 20);
+      const pulse = blink(0.5 + 0.5 * Math.sin(time * 20));
       ctx.strokeStyle = kit.crackColor;
       ctx.globalAlpha = 0.35 + 0.5 * pulse;
       ctx.lineWidth = 3;
@@ -416,7 +418,7 @@ export class TileRenderer {
         ctx.fillRect(px - 2, iy - 7, 4, 5);
         break;
       case 'relic': {
-        const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+        const pulse = blink(0.5 + 0.5 * Math.sin(time * 5));
         ctx.fillStyle = `rgba(200, 120, 255, ${0.6 + 0.4 * pulse})`;
         ctx.fillRect(px - 4, iy - 4, 8, 8);
         ctx.fillStyle = '#ffffff';
@@ -542,13 +544,13 @@ export class TileRenderer {
       ctx.fillRect(px - 1, py - 1, 3, 2);
       ctx.fillRect(px + 5, py - 1, 3, 2);
       if (hazard.phase === 'telegraph') {
-        const hiss = Math.floor(time * 16) % 2 === 0;
+        const hiss = blink(Math.floor(time * 16) % 2 === 0 ? 1 : 0) === 1;
         if (hiss) {
           ctx.fillStyle = 'rgba(255, 122, 26, 0.5)';
           ctx.fillRect(px - 4, py - 8, 8, 5);
         }
       } else if (hazard.phase === 'up') {
-        const flick = Math.sin(time * 22 + px) > 0 ? 1 : 0;
+        const flick = blink(Math.sin(time * 22 + px) > 0 ? 1 : 0, 0);
         ctx.fillStyle = PALETTE.ember;
         ctx.fillRect(px - 6, py - 16 - flick * 2, 12, 16);
         ctx.fillStyle = PALETTE.emberBright;
@@ -569,7 +571,7 @@ export class TileRenderer {
         ctx.fillStyle = '#b8860b';
         ctx.fillRect(px - 1, py - 3, 2, 6);
         // Wave K — a passing glint catches the torchlight.
-        if (Math.floor(time * 3 + pickup.bobPhase) % 4 === 0) {
+        if (blink(Math.floor(time * 3 + pickup.bobPhase) % 4 === 0 ? 1 : 0) === 1) {
           ctx.fillStyle = '#fff6d8';
           ctx.fillRect(px - 3, py - 3, 2, 2);
         }
@@ -577,7 +579,7 @@ export class TileRenderer {
       }
       case 'heart': {
         // Wave K — a soft beat: the heart glows on its pulse.
-        if (Math.sin(time * 4 + pickup.bobPhase) > 0.55) {
+        if (blink(Math.sin(time * 4 + pickup.bobPhase) > 0.55 ? 1 : 0) === 1) {
           ctx.globalAlpha = 0.25;
           ctx.fillStyle = PALETTE.heart;
           ctx.fillRect(px - 8, py - 6, 16, 15);
@@ -619,7 +621,7 @@ export class TileRenderer {
         ctx.fillStyle = '#4d4238';
         ctx.fillRect(px - 8, py + 2, 16, 8);
         ctx.fillRect(px - 5, py - 2, 10, 5);
-        const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+        const pulse = blink(0.5 + 0.5 * Math.sin(time * 5));
         ctx.fillStyle = `rgba(200, 120, 255, ${0.6 + 0.4 * pulse})`;
         ctx.fillRect(px - 4, py - 10, 8, 8);
         ctx.fillStyle = '#ffffff';
@@ -634,7 +636,7 @@ export class TileRenderer {
         ctx.fillRect(px - 6, py - 3, 12, 2);
         ctx.fillStyle = '#c22f2f';
         ctx.fillRect(px - 1, py - 4, 2, 9);
-        const shimmer = Math.floor(time * 4 + pickup.bobPhase) % 3 === 0;
+        const shimmer = blink(Math.floor(time * 4 + pickup.bobPhase) % 3 === 0 ? 1 : 0) === 1;
         if (shimmer) {
           ctx.fillStyle = 'rgba(255, 224, 138, 0.5)';
           ctx.fillRect(px - 7, py - 5, 2, 2);
@@ -648,7 +650,7 @@ export class TileRenderer {
         ctx.fillRect(px - 7, py - 4, 14, 10);
         ctx.fillStyle = '#3a2414';
         ctx.fillRect(px - 7, py - 1, 14, 2);
-        const pulse = 0.5 + 0.5 * Math.sin(time * 5 + pickup.bobPhase);
+        const pulse = blink(0.5 + 0.5 * Math.sin(time * 5 + pickup.bobPhase));
         ctx.globalAlpha = 0.6 + 0.4 * pulse;
         ctx.fillStyle = glow;
         ctx.fillRect(px - 2, py - 3, 4, 5);

@@ -3,6 +3,7 @@
 // Depth comes from three things: walls that show a lit cap and a front face,
 // shadow where floor meets masonry, and on the planes, rims over a drop.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { BiomePalette, PALETTE, TILE, mixHex } from '../data/constants';
 import { TileMap } from '../dungeon/TileMap';
 
@@ -319,7 +320,7 @@ export function drawStairs(
     for (let bar = 0; bar < 4; bar++) rect(ctx, '#6a6a78', px + 5 + bar * 7, py + 2, 2, TILE - 4);
     return;
   }
-  const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+  const pulse = blink(0.5 + 0.5 * Math.sin(time * 4), 0.5);
   rect(ctx, `rgba(255, 184, 77, ${0.14 + 0.2 * pulse})`, px + 4, py + 4, TILE - 8, TILE - 8);
   // Motes rise from the open stairwell, beckoning down.
   for (let m = 0; m < 3; m++) {
