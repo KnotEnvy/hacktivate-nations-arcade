@@ -38,6 +38,11 @@
 
 - Upright, the 800×600 court is only drawn lower (`systems/upright.ts`), with readouts above and thumb room below. Don't stretch it or move the paddle for the tall layout: flight time is the difficulty.
 
+## Puzzle Quest, Puzzle RPG and Rhythm Challenge
+
+- Upright, Puzzle Quest and Puzzle RPG only rearrange: a full-width board with the fight above it, and the same rules and rolls. Turning the phone mid-stroke in Puzzle RPG drops the stroke without spending a turn.
+- Rhythm Challenge's upright lanes are longer, so notes fall faster by the same factor (`travelStretch` in `render/highway.ts`): a note is on screen exactly as long on every layout. Keep it that way. The upright page leaves out lane key binding, the early/late bar and the section list.
+
 ## Dungeon Crawl
 
 - All text is original, terse and mythic, in second person. No TSR or Wizards of the Coast names. Never commit or quote the reference books in `DOCS/ADD2ndEdition/`.
@@ -48,6 +53,7 @@
 - In a draft, 1–4 only moves the cursor; Space or Enter takes it. The Quest Board turns its page with Left and Right.
 - The cast is drawn in code (`rendering/figures/`): flat cut facets rimmed by the torch, one outline per character. Figures stand on their origin and the hitbox ends at the feet (`figures.test.ts`).
 - `Lighting` samples its soft layers to the nearest texel on purpose; smoothing them looks the same and costs more than the whole cast.
+- Upright is a closer camera under a band of readouts (`rendering/view.ts`). The zoom is the closest that keeps the whole pool of torchlight on screen, never farther than the wide view sees sideways, and off-screen wind-ups and bolts are marked at the edge. No rule may read the camera.
 - Waiting on the owner (new content): few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two.
 
 ## Sim Farm

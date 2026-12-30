@@ -101,8 +101,11 @@ export function tallInterlude(
   ctx.globalAlpha = Math.min(1, timer / 0.3);
   tallScrim(ctx, hits, 0.92);
   frame(ctx, 16, 16, 768, h - 32);
-  label(ctx, view.sagaName, 400, 90, { size: TEXT, bold: true, align: 'center', color: PALETTE.textDim });
-  const y = paragraph(ctx, view.title, 400, 144, 700, {
+  // The tale sits in the middle of the height there is to spare.
+  const body = wrap(ctx, view.text, 700, 32).length * 42;
+  const top = Math.max(90, Math.round((h - TALL_FOOTER - 140 - body) / 2));
+  label(ctx, view.sagaName, 400, top, { size: TEXT, bold: true, align: 'center', color: PALETTE.textDim });
+  const y = paragraph(ctx, view.title, 400, top + 54, 700, {
     size: 40,
     bold: true,
     align: 'center',
@@ -161,7 +164,7 @@ export function tallRecap(ctx: CanvasRenderingContext2D, hits: UiHits, recap: Re
 
   // Two to a line with the value under its name, so neither is cramped.
   const floor = h - TALL_FOOTER - 16;
-  const pitch = Math.max(66, Math.min(96, Math.floor((floor - y - 20 - notes.length * 36) / 4)));
+  const pitch = Math.max(66, Math.min(128, Math.floor((floor - y - 20 - notes.length * 36) / 4)));
   y += 24;
   cells.forEach(([name, value], i) => {
     const x = 220 + (i % 2) * 360;
