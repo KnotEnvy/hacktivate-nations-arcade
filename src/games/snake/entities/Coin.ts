@@ -7,6 +7,7 @@
 
 import { UI, withAlpha } from '@/games/shared/hud/canvasUi';
 import { CELL } from '../constants';
+import { standUp } from '../systems/Layout';
 
 export class Coin {
   /** Lifetime on the board; frozen while the run is frozen. */
@@ -58,7 +59,8 @@ export class Coin {
     ctx: CanvasRenderingContext2D,
     ox: number,
     oy: number,
-    time: number
+    time: number,
+    turned = false
   ): void {
     if (this.isExpired()) return;
     const left = this.lifetime - this.age;
@@ -68,9 +70,14 @@ export class Coin {
     const gx = this.fromX + (this.x - this.fromX) * k;
     const gy = this.fromY + (this.y - this.fromY) * k;
     const pop = Math.min(1, this.anim / 0.25);
-    const cx = ox + gx * CELL + CELL / 2;
-    const cy = oy + gy * CELL + CELL / 2 + Math.sin(time * 3 + this.phase);
+    // The bob is up and down the screen, whichever way the board is.
+    const bob = Math.sin(time * 3 + this.phase);
+    const cx = ox + gx * CELL + CELL / 2 + (turned ? -bob : 0);
+    const cy = oy + gy * CELL + CELL / 2 + (turned ? 0 : bob);
+    ctx.save();
+    if (turned) standUp(ctx, cx, cy);
     drawCoin(ctx, cx, cy, (CELL / 2 - 4) * pop, time * 4 + this.phase);
+    ctx.restore();
   }
 }
 

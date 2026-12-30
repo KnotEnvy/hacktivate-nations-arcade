@@ -1,0 +1,293 @@
+// Play with no email, then an account: the hub against the real progression
+// route and an in-memory database.
+
+import { useEffect } from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { deviceKeys, removeDevice } from '@/lib/deviceStorage';
+import { gameSaveKey } from '@/games/shared/save/GameSave';
+import { replaceSlot } from '@/games/shared/save/saveSlot';
+import { announceRun } from '@/services/runReceipts';
+import { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
+import { recordGuestRun, readGuest } from '@/services/guest/guestStore';
+import { createServer } from '@/services/guest/testing/fakeServer';
+import type { GameModule, GameScore } from '@/lib/types';
+import { ArcadeHub } from '../ArcadeHub';
+
+const score: GameScore = { score: 700, pickups: 2, timePlayedMs: 30_000, coinsEarned: 9 };
+const game = {
+  manifest: { id: 'runner', title: 'Runner' },
+  init: jest.fn(),
+  destroy: jest.fn(),
+  getScore: () => score,
+  isGameOver: () => false,
+  finishRun: jest.fn(() => announceRun('runner', score)),
+} as unknown as GameModule;
+
+const auth = {
+  session: null as unknown,
+  profile: null,
+  loading: false,
+  error: null,
+  emailSentMode: null,
+  pendingEmail: null,
+  authDisabled: false,
+  signInWithEmail: jest.fn(),
+  signInWithPassword: jest.fn(),
+  signUpWithPassword: jest.fn(),
+  resendEmail: jest.fn(),
+  clearAuthMessages: jest.fn(),
+  signOut: jest.fn(async () => {}),
+};
+
+jest.mock('@/hooks/useSupabaseAuth', () => ({ useSupabaseAuth: () => auth }));
+jest.mock('@/lib/supabase', () => ({
+  getSupabaseBrowserClient: () => ({}),
+  createSupabaseServerClient: jest.fn(),
+}));
+jest.mock('@/services/AudioManager', () => ({
+  AudioManager: class {
+    init = async () => {};
+    playSound = () => {};
+    playGameMusic = () => {};
+    stopMusic = () => {};
+    startHubMusicRotation = () => {};
+    stopHubMusicRotation = () => {};
+  },
+}));
+jest.mock('@/games/registry', () => ({
+  gameLoader: {
+    getAvailableGames: () => ['runner', 'snake', 'bubble'],
+    loadGame: async () => game,
+    preloadGames: async () => {},
+  },
+}));
+jest.mock('../GameLibrary', () => ({
+  GameLibrary: (props: {
+    bests?: Record<string, number>;
+    unlockedGames: string[];
+    currentCoins: number;
+    onGameSelect: (id: string) => void;
+    onGameUnlock: (id: string, cost: number) => void;
+    onNeedAccount?: (what: string) => void;
+  }) => (
+    <>
+      <p data-testid="owns">{props.unlockedGames.join(',')}</p>
+      <p data-testid="runner-best">{props.bests?.runner ?? 0}</p>
+      <button onClick={() => props.onGameSelect('runner')}>play runner</button>
+      <button onClick={() => props.onGameSelect('snake')}>play snake</button>
+      <button onClick={() => props.onGameUnlock('snake', 100)}>buy snake</button>
+      <button onClick={() => props.onNeedAccount?.('Bubble Pop')}>locked tier game</button>
+    </>
+  ),
+}));
+jest.mock('../ThemedGameCanvas', () => ({
+  ThemedGameCanvas: function Stub({ game }: { game: GameModule }) {
+    useEffect(() => {
+      game.init(null as never, null as never);
+      return () => game.destroy?.();
+    }, [game]);
+    return <div>the game is on screen</div>;
+  },
+}));
+
+const SNAKE_BEST = JSON.stringify({ snake_best: '40' });
+const onScreen = () => screen.findByText('the game is on screen', {}, { timeout: 5000 });
+const library = () => screen.findByText('play runner', {}, { timeout: 5000 });
+const leaveGame = async () => {
+  fireEvent.click(screen.getByRole('button', { name: /back to hub/i }));
+  await library();
+};
+
+jest.setTimeout(30_000);
+
+describe('ArcadeHub for a guest', () => {
+  let server: ReturnType<typeof createServer>;
+  const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+  /** An account has its rows from the first time it is read. */
+  const row = async (user: string) => {
+    if (!server.player(user)) await server.service.bootstrapTrusted({ accessToken: user });
+    return server.player(user);
+  };
+
+  beforeEach(() => {
+    deviceKeys('').forEach(removeDevice);
+    sessionStorage.clear();
+    localStorage.setItem('hacktivate-onboarding-shown', 'true');
+    auth.session = null;
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    server = createServer();
+    const service = SupabaseArcadeService.prototype;
+    jest.spyOn(service, 'fetchProfile').mockResolvedValue({ username: 'qa' } as never);
+    jest
+      .spyOn(service, 'fetchPlayerState')
+      .mockImplementation(async user => copy(await row(user)) as never);
+    jest.spyOn(service, 'fetchWallet').mockImplementation(async user => {
+      await row(user);
+      return copy(server.wallet(user)) as never;
+    });
+    jest.spyOn(service, 'fetchAchievements').mockResolvedValue([]);
+    jest.spyOn(service, 'fetchChallenges').mockResolvedValue([]);
+    jest.spyOn(service, 'fetchGameSave').mockResolvedValue(null);
+    jest.spyOn(service, 'syncChallengesTrusted').mockResolvedValue({ synced: 0 });
+    jest.spyOn(service, 'upsertProfile').mockResolvedValue({} as never);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  /** Picks the runner, plays it, earns enough for the snake, buys and saves in it. */
+  const playAsGuest = async () => {
+    const view = render(<ArcadeHub />);
+    // Offered at the top of the front page and again at the foot of it.
+    fireEvent.click((await screen.findAllByTestId('gate-guest', {}, { timeout: 5000 }))[0]);
+    fireEvent.click(await screen.findByTestId('choose-runner'));
+    await onScreen();
+    await leaveGame();
+    expect(readGuest().runs).toBe(1);
+
+    for (let i = 0; readGuest().coins < 100; i += 1) {
+      recordGuestRun({
+        gameId: 'runner',
+        score: 700,
+        pickups: 2,
+        timePlayedMs: 30_000,
+        metrics: {},
+        clientMutationId: `guest-run-${i}`,
+        finishedAt: Date.now(),
+      });
+    }
+    await waitFor(() =>
+      expect(screen.getByTestId('guest-coins')).toHaveTextContent(String(readGuest().coins))
+    );
+    fireEvent.click(screen.getByText('buy snake'));
+    expect(screen.getByTestId('owns')).toHaveTextContent('runner,snake');
+    replaceSlot(gameSaveKey('snake', 'guest'), SNAKE_BEST, new Date().toISOString());
+    const coins = readGuest().coins;
+
+    // Reloaded.
+    view.unmount();
+    const again = render(<ArcadeHub />);
+    await library();
+    expect(screen.getByTestId('guest-coins')).toHaveTextContent(String(coins));
+    expect(screen.getByTestId('owns')).toHaveTextContent('runner,snake');
+    return { view: again, coins };
+  };
+
+  const signIn = (view: ReturnType<typeof render>, id: string) => {
+    auth.session = { access_token: id, user: { id, email: `${id}@qa.test`, user_metadata: {} } };
+    view.rerender(<ArcadeHub />);
+  };
+
+  test('nothing about a guest is sent anywhere', async () => {
+    const { coins } = await playAsGuest();
+    expect(coins).toBeGreaterThanOrEqual(0);
+    expect(server.state.requests).toEqual([]);
+    const service = SupabaseArcadeService.prototype;
+    expect(service.fetchPlayerState).not.toHaveBeenCalled();
+    expect(service.fetchGameSave).not.toHaveBeenCalled();
+    expect(service.upsertProfile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('locked tier game'));
+    expect(screen.getByTestId('account-dialog')).toHaveTextContent('Bubble Pop');
+  });
+
+  test('a new account is asked, then gets the games, the server’s coins and the save', async () => {
+    const { view } = await playAsGuest();
+    // The best the results panel keeps, which the stand-in canvas has none of.
+    localStorage.setItem('hacktivate-best:guest:runner', '700');
+    signIn(view, 'new');
+
+    const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+    expect(server.receipts('new')).toBe(0);
+    expect(within(dialog).getByTestId('move-summary')).toHaveTextContent(/Snake/);
+
+    const played = readGuest().runs;
+    fireEvent.click(within(dialog).getByTestId('move-bring'));
+    await waitFor(() => expect(server.receipts('new')).toBe(played), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByTestId('carry-moving')).toBeNull());
+    expect(server.player('new').unlocked_games).toEqual(['runner', 'snake']);
+    expect(localStorage.getItem(gameSaveKey('snake', 'new'))).toBe(SNAKE_BEST);
+    // Without a reload, the library leads with the best that came across.
+    await waitFor(() => expect(screen.getByTestId('runner-best')).toHaveTextContent('700'));
+    expect(screen.queryByTestId('held-saves')).toBeNull();
+
+    // A second new account here is offered nothing, and nothing is paid again.
+    auth.session = null;
+    view.rerender(<ArcadeHub />);
+    await screen.findAllByTestId('gate-guest', {}, { timeout: 5000 });
+    signIn(view, 'second');
+    await screen.findByTestId('first-game-chooser', {}, { timeout: 5000 });
+    expect(screen.queryByTestId('move-dialog')).toBeNull();
+    expect(server.receipts('second')).toBe(0);
+    expect(localStorage.getItem(gameSaveKey('snake', 'second'))).toBeNull();
+  });
+
+  test('a new account that cannot be checked is not asked to choose over the guest’s game', async () => {
+    const { view } = await playAsGuest();
+    // Its rows are there already, so only the check itself fails.
+    await row('slow');
+    const failing = jest
+      .spyOn(SupabaseArcadeService.prototype, 'bootstrapTrusted')
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    signIn(view, 'slow');
+    await screen.findByTestId('account-unreachable', {}, { timeout: 5000 });
+    expect(screen.queryByTestId('first-game-chooser')).toBeNull();
+
+    failing.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+  });
+
+  test('an account without that game keeps the save, locked, until it has it', async () => {
+    await row('old');
+    Object.assign(server.player('old'), { unlocked_games: ['runner'], games_played: 5 });
+    Object.assign(server.wallet('old'), { balance: 500, lifetime_earned: 500 });
+    const { view } = await playAsGuest();
+    signIn(view, 'old');
+
+    const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+    expect(dialog).toHaveTextContent(/kept, but locked/i);
+    expect(dialog).toHaveTextContent(/does not come with you/i);
+    fireEvent.click(within(dialog).getByTestId('move-bring'));
+
+    const held = await screen.findByTestId('held-snake');
+    expect(held).toHaveAttribute('data-status', 'locked');
+    expect(localStorage.getItem(gameSaveKey('snake', 'old'))).toBeNull();
+    // The account's own coins and runs are as they were.
+    expect(server.wallet('old').balance).toBe(500);
+    expect(server.receipts('old')).toBe(0);
+
+    fireEvent.click(screen.getByText('buy snake'));
+    await waitFor(() =>
+      expect(screen.getByTestId('held-snake')).toHaveAttribute('data-status', 'ready')
+    );
+    expect(localStorage.getItem(gameSaveKey('snake', 'old'))).toBeNull();
+
+    // Opening the game asks, and only then does the save go in.
+    fireEvent.click(screen.getByText('play snake'));
+    fireEvent.click(within(await screen.findByTestId('held-dialog')).getByTestId('held-use-snake'));
+    await onScreen();
+    expect(localStorage.getItem(gameSaveKey('snake', 'old'))).toBe(SNAKE_BEST);
+  });
+
+  test('an account’s own save is not replaced without a choice that shows both', async () => {
+    await row('vet');
+    Object.assign(server.player('vet'), { unlocked_games: ['runner', 'snake'], games_played: 5 });
+    const own = JSON.stringify({ snake_best: '900' });
+    const { view } = await playAsGuest();
+    localStorage.setItem(gameSaveKey('snake', 'vet'), own);
+    signIn(view, 'vet');
+
+    const dialog = await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+    fireEvent.click(within(dialog).getByTestId('move-bring'));
+    const held = await screen.findByTestId('held-snake');
+    expect(held).toHaveAttribute('data-status', 'clash');
+    expect(held).toHaveTextContent('Best score 40');
+    expect(held).toHaveTextContent('Best score 900');
+    expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
+
+    fireEvent.click(within(held).getByTestId('held-keep-snake'));
+    await waitFor(() => expect(screen.queryByTestId('held-snake')).toBeNull());
+    expect(localStorage.getItem(gameSaveKey('snake', 'vet'))).toBe(own);
+  });
+});
