@@ -100,7 +100,7 @@ export class CalibrateScreen extends MenuScreen {
       button({
         id: 'start',
         ...(tall
-          ? { x: 40, y: 700 + down, w: 720, h: 130 }
+          ? { x: 40, y: 678 + down, w: 720, h: 130 }
           : { x: 190, y: 362, w: 420, h: 62 }),
         label: this.phase === 'done' ? 'MEASURE AGAIN' : 'START THE CLICK',
         ink: INK,
@@ -110,7 +110,7 @@ export class CalibrateScreen extends MenuScreen {
       }),
       step({
         id: 'input',
-        ...row(842, 438),
+        ...row(824, 438),
         label: 'TAP OFFSET',
         value: `${Math.round(app.settings.inputOffset * 1000)} ms`,
         ink: INK,
@@ -118,7 +118,7 @@ export class CalibrateScreen extends MenuScreen {
       }),
       step({
         id: 'visual',
-        ...row(966, 484),
+        ...row(944, 484),
         label: 'PICTURE OFFSET',
         value: `${Math.round(app.settings.visualOffset * 1000)} ms`,
         ink: INK,
@@ -305,10 +305,10 @@ export class CalibrateScreen extends MenuScreen {
     const { beats, live } = this.disc(ctx, 390 + down, 1.7);
     const [main, small] = this.words(live, beats);
     // Two short lines read better than one squeezed one.
-    wrapped(main, 42).forEach((line, i) => say(line, 580 + down + i * 40, 32));
-    if (small) say(small, 670 + down, 28);
+    wrapped(main, 42).forEach((line, i) => say(line, 562 + down + i * 40, 32));
+    if (small) say(small, 648 + down, 28);
     else if (!live) {
-      say('Raise the picture offset if the disc looks late.', 670 + down, 28);
+      say('Raise the picture offset if the disc looks late.', 648 + down, 28);
     }
     tooth(ctx, height);
   }
