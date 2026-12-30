@@ -31,6 +31,7 @@ import { SFX } from './systems/sfx';
 import { gradeRun } from './systems/recap';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 import { getPlayerSettings } from '@/lib/playerSettings';
+import { dimScenery, mark, markBox, screenFlash } from '@/games/shared/fx/comfort';
 import type { SfxOptions } from '@/services/sfxSynth';
 
 /** How long a first-encounter hint stays up, in seconds. */
@@ -1207,6 +1208,14 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.camera.apply(ctx);
 
     this.renderEnhancedBackground(ctx);
+    // Past the frame, as far as the backdrop itself reaches.
+    dimScenery(
+      ctx,
+      -WORLD_OVERSCAN,
+      -WORLD_OVERSCAN,
+      this.canvas.width + WORLD_OVERSCAN * 2,
+      this.groundY + WORLD_OVERSCAN
+    );
     this.world.renderGround(
       ctx,
       this.environmentSystem.getPalette(),
@@ -1230,9 +1239,19 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
     this.bossProjectiles.forEach(proj => proj.render(ctx));
     this.groundPounds.forEach(gp => gp.render(ctx));
+    this.markHazardsAndPickups(ctx);
 
     // Apply death animation scale
-    if (this.gameState === 'death-animation') {
+    if (
+      this.gameState === 'death-animation' &&
+      getPlayerSettings().reducedMotion
+    ) {
+      // No spinning away: the runner just fades.
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, this.deathAnimationScale);
+      this.player.render(ctx);
+      ctx.restore();
+    } else if (this.gameState === 'death-animation') {
       ctx.save();
       ctx.translate(
         this.player.position.x + this.player.size.x / 2,
@@ -1279,9 +1298,18 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       this.player.render(ctx);
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
+      const { position, size } = this.player;
+      mark(
+        ctx,
+        'player',
+        position.x + size.x / 2,
+        position.y + size.y / 2 - 8,
+        size.x / 2 + 12,
+        size.y / 2 + 14
+      );
     }
 
-    this.particles.render(ctx);
+    if (!getPlayerSettings().reducedMotion) this.particles.render(ctx);
 
     // The occluding band goes over the entities but under the readouts.
     this.parallaxSystem.renderForeground(
@@ -1299,9 +1327,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     const settings = getPlayerSettings();
     this.world.renderAmbientLight(ctx, this.environmentSystem.getPalette());
     this.world.renderVignettes(ctx, {
-      hurt:
-        (this.hurtFlashTimer / HURT_FLASH_DURATION) *
-        (settings.flashes ? 1 : 0.35),
+      hurt: screenFlash(this.hurtFlashTimer / HURT_FLASH_DURATION),
       lastLife: this.lives === 1 && this.gameState === 'playing',
       time: settings.flashes ? this.gameTime : 0,
     });
@@ -1310,10 +1336,36 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
 
     // Render combo flash overlay (on top of everything in game layer)
-    ctx.save();
-    if (!settings.flashes) ctx.globalAlpha = 0.25;
     this.comboFlash.render(ctx, this.canvas.width, this.canvas.height);
-    ctx.restore();
+  }
+
+  /** High contrast: what hurts gets square corners, what pays a dashed ring. */
+  private markHazardsAndPickups(ctx: CanvasRenderingContext2D): void {
+    if (!getPlayerSettings().highContrast) return;
+    const danger = [
+      ...this.obstacles,
+      ...this.flyingEnemies,
+      ...this.hoverEnemies,
+      ...this.bossProjectiles,
+      ...this.groundPounds,
+      ...(this.boss && !this.boss.isDefeated() ? [this.boss] : []),
+      // Only the geyser among the stage features ever hurts.
+      ...this.stageFeatures.filter(f => f.kind === 'geyser'),
+    ];
+    for (const thing of danger) {
+      const box = thing.getBounds();
+      markBox(ctx, 'danger', box.x, box.y, box.width, box.height, 5);
+    }
+    for (const thing of [...this.coins, ...this.powerUps]) {
+      const box = thing.getBounds();
+      mark(
+        ctx,
+        'pickup',
+        box.x + box.width / 2,
+        box.y + box.height / 2,
+        box.width / 2 + 6
+      );
+    }
   }
 
   /** Behind the run summary: the world where the run stopped, dimmed. */

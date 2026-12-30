@@ -1,6 +1,7 @@
 // The room: lane, neighbours, gutters, pit, masking unit and lounges. It never
 // moves, so each house is painted once into a cache.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng } from '@/games/shared/fx/juice';
 import { displayFont } from '@/games/shared/hud/canvasUi';
 import { VENUES, type Venue, type VenueId } from '../content/venues';
@@ -144,6 +145,24 @@ function paintPit(ctx: Ctx, v: Venue): void {
   ctx.globalAlpha = 1;
 }
 
+function paintSign(ctx: Ctx, v: Venue, name: string): void {
+  // Name board.
+  ctx.font = displayFont(22, 800);
+  const plate = Math.min(400, ctx.measureText(name.toUpperCase()).width + 44 || 300);
+  ctx.fillStyle = v.wall;
+  ctx.strokeStyle = v.cream;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(400 - plate / 2, MASK_TOP + 9, plate, 36, 18);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = v.cream;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name.toUpperCase(), 400, MASK_TOP + 28);
+  ctx.textBaseline = 'alphabetic';
+}
+
 function paintMasking(ctx: Ctx, v: Venue, name: string): void {
   const left = 176;
   const width = 448;
@@ -177,21 +196,7 @@ function paintMasking(ctx: Ctx, v: Venue, name: string): void {
   ctx.arc(400, MASK_BOTTOM + 6, 24, Math.PI, 0);
   ctx.fill();
   ctx.restore();
-  // Name board.
-  ctx.font = displayFont(22, 800);
-  const plate = Math.min(400, ctx.measureText(name.toUpperCase()).width + 44 || 300);
-  ctx.fillStyle = v.wall;
-  ctx.strokeStyle = v.cream;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.roundRect(400 - plate / 2, MASK_TOP + 9, plate, 36, 18);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = v.cream;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(name.toUpperCase(), 400, MASK_TOP + 28);
-  ctx.textBaseline = 'alphabetic';
+  paintSign(ctx, v, name);
   // Chrome lip.
   ctx.fillStyle = '#d9dde2';
   ctx.fillRect(left, MASK_BOTTOM - 7, width, 4);
@@ -295,6 +300,12 @@ function paintAlley(ctx: Ctx, id: VenueId): void {
 }
 
 const cache = new Map<VenueId, HTMLCanvasElement | null>();
+
+/** High contrast: the name board again, over the dimmed house. */
+export function drawSign(ctx: Ctx, id: VenueId): void {
+  if (!getPlayerSettings().highContrast) return;
+  paintSign(ctx, VENUES[id], VENUES[id].name);
+}
 
 export function drawAlley(ctx: Ctx, id: VenueId): void {
   let layer = cache.get(id);

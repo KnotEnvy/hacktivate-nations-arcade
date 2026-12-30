@@ -1,5 +1,6 @@
 // Buttons that work the same by mouse, finger, keys and pad.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import {
   BRASS,
   BRASS_HI,
@@ -192,7 +193,7 @@ export function focusRing(
   time: number,
   radius = 14
 ): void {
-  const pulse = 3 + Math.sin(time * 6) * 1.2;
+  const pulse = 3 + Math.sin(idleTime(time) * 6) * 1.2;
   ctx.strokeStyle = BRASS_HI;
   ctx.lineWidth = 4;
   rrect(

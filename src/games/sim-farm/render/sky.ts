@@ -1,5 +1,6 @@
 // Weather you can feel: rain, snow, falling leaves, heat, frost and lightning.
 
+import { screenFlash } from '@/games/shared/fx/comfort';
 import { flashAlpha } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Weather } from '../sim/types';
@@ -108,7 +109,8 @@ export function drawWeather(
     ctx.fillRect(0, 0, 800, 502);
     shadows(ctx, t * 3, 0.15);
     rain(ctx, t, true);
-    if (storm.flash > 0) {
+    // Lightning, sheet and bolt alike, is left out with flashes off.
+    if (screenFlash(storm.flash) > 0) {
       ctx.fillStyle = `rgba(240,246,255,${flashAlpha(storm.flash * 3)})`;
       ctx.fillRect(0, 0, 800, 502);
       let x = 560;
@@ -174,15 +176,19 @@ export function drawNight(ctx: Ctx, progress: number): void {
   // 0 -> 1: dark peaks in the middle.
   const dark = Math.sin(Math.min(1, Math.max(0, progress)) * Math.PI);
   if (dark <= 0) return;
+  const { flashes, reducedMotion } = getPlayerSettings();
+  // Days run quickly on fast forward, so with flashes off night barely dims.
+  const deep = flashes ? 0.72 : 0.25;
   ctx.save();
-  ctx.fillStyle = `rgba(20,24,62,${dark * 0.72})`;
+  ctx.fillStyle = `rgba(20,24,62,${dark * deep})`;
   ctx.fillRect(0, 0, 800, 502);
   ctx.globalAlpha = dark;
   for (let i = 0; i < 40; i++) {
     dab(ctx, hash(i + 60) * 800, 70 + hash(i + 61) * 90, 2.6, 2.6, 0, '#fff6c8');
   }
-  const x = 120 + progress * 540;
-  const y = 130 - dark * 40;
+  // The moon holds its place with Reduce motion on.
+  const x = 120 + (reducedMotion ? 0.5 : progress) * 540;
+  const y = 130 - (reducedMotion ? 1 : dark) * 40;
   stampBlob(ctx, x, y, 17, 17, '#fbeeb4', 90, { wobble: 0.03, rim: null });
   dab(ctx, x + 6, y - 5, 26, 26, 0, 'rgba(20,24,62,0.85)');
   ctx.restore();

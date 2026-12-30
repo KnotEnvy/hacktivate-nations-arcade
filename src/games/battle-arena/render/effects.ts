@@ -196,7 +196,16 @@ export class Effects {
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
+    // Read as it draws, so the pause card's frame changes at once.
+    const { reducedMotion, flashes } = getPlayerSettings();
     this.pool.forEach((p, t) => {
+      if (
+        reducedMotion &&
+        (p.kind === DUST || p.kind === PAINT || p.kind === PAPER)
+      ) {
+        return;
+      }
+      if (!flashes && p.kind === STAR) return;
       if (p.kind === DUST) {
         ctx.globalAlpha = t * 0.6;
         ctx.fillStyle = p.color;
@@ -253,12 +262,13 @@ export class Effects {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    const still = getPlayerSettings().reducedMotion;
     for (const c of this.callouts) {
       const k = c.t / c.life;
-      const pop = c.t < 0.08 ? 1.35 - (c.t / 0.08) * 0.35 : 1;
+      const pop = !still && c.t < 0.08 ? 1.35 - (c.t / 0.08) * 0.35 : 1;
       ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
       ctx.font = displayFont(Math.round(c.size * pop), 900);
-      const y = c.y - k * 20;
+      const y = c.y - (still ? 0 : k * 20);
       ctx.strokeStyle = INK;
       ctx.lineWidth = 4;
       ctx.strokeText(c.text, c.x, y);

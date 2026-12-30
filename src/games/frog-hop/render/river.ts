@@ -3,6 +3,7 @@
 // before they go, crocodiles have a jaw that lifts before it snaps.
 
 import { CROC_HEAD } from '../sim/lanes';
+import { blink } from '@/games/shared/fx/comfort';
 import type { Platform } from '../sim/types';
 import { box, ellipse, line, makeLayer, poly, type Ctx } from './draw';
 
@@ -209,7 +210,7 @@ function croc(g: Ctx, p: Platform, y: number, time: number): void {
     ellipse(g, hx + CROC_HEAD - 3, -4, 2, 2, '#1d3a1b');
     ellipse(g, hx + CROC_HEAD - 3, 5, 2, 2, '#1d3a1b');
   }
-  const eye = warn ? (Math.floor(time * 10) % 2 ? '#ff5348' : '#ffe14a') : '#ffe14a';
+  const eye = warn && blink(Math.floor(time * 10) % 2, 1) ? '#ff5348' : '#ffe14a';
   for (const side of [-9, 9]) {
     ellipse(g, hx + 3, side, 6, 5.5, '#2f5c2c');
     ellipse(g, hx + 3, side, warn ? 4.5 : 3.4, warn ? 4.5 : 3.4, eye);

@@ -1,6 +1,8 @@
 // Match furniture: the scoreboard, who you are, where the puck is going, and
 // the big calls.
 
+import { idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   inShootingZone,
   laneClear,
@@ -140,7 +142,7 @@ export function drawIceMarks(
   }
 
   // The chevron over your head.
-  const bob = Math.sin(time * 6) * 2;
+  const bob = Math.sin(idleTime(time) * 6) * 2;
   const y = s.y - 34 + bob;
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -175,7 +177,7 @@ function setMark(ctx: Ctx, m: Match, carrier: Skater, time: number): void {
     if (s.plan.kind !== 'set') continue;
     if (Math.hypot(s.x - s.plan.x, s.y - s.plan.y) > 62) continue;
     if (laneClear(m, s.side, carrier.x, carrier.y, s.x, s.y) < 0.45) continue;
-    const r = 27 + Math.sin(time * 10) * 3;
+    const r = 27 + Math.sin(idleTime(time) * 10) * 3;
     ctx.beginPath();
     ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
     ctx.lineWidth = 6;
@@ -323,7 +325,8 @@ export function drawCall(
   const y = big ? 146 : 130;
   ctx.save();
   ctx.translate(400, y);
-  ctx.scale(0.6 + grow * 0.4, 0.6 + grow * 0.4);
+  const swell = getPlayerSettings().reducedMotion ? 1 : 0.6 + grow * 0.4;
+  ctx.scale(swell, swell);
   ctx.globalAlpha = grow;
   ctx.font = displayFont(size, 800);
   const w = Math.max(ctx.measureText(title).width + 70, sub ? 360 : 200);

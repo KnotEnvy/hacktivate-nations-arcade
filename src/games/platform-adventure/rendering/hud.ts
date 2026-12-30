@@ -1,4 +1,5 @@
 // Health, clock, score and gems while playing; the boss bar and short cues.
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { VIEW_H, VIEW_W } from '../core/config';
 import type { Speaker, StoryEvent } from '../levels/StoryData';
 import type { LevelSession } from '../systems/level';
@@ -97,7 +98,7 @@ export function drawHud(
     const slots = player.maxHealth;
     panel(ctx, { x: 12, y: 12, w: 30 + slots * 26, h: 46 }, '#5a7a96');
     for (let i = 0; i < slots; i++) {
-        const pulse = hud.hurtPulse > 0 && i === player.health ? 1 + hud.hurtPulse * 1.6 : 1;
+        const pulse = hud.hurtPulse > 0 && i === player.health && !getPlayerSettings().reducedMotion ? 1 + hud.hurtPulse * 1.6 : 1;
         heart(ctx, 40 + i * 26, 35, i < player.health, pulse);
     }
     abilities(ctx, session);
@@ -107,7 +108,7 @@ export function drawHud(
     panel(ctx, { x: VIEW_W / 2 - 74, y: 12, w: 148, h: 46 }, low ? BAD : '#5a7a96');
     const minutes = Math.floor(run.time / 60);
     const seconds = Math.floor(run.time % 60).toString().padStart(2, '0');
-    const beat = low ? 1 + Math.max(0, Math.sin(hud.time * 7)) * 0.08 : 1;
+    const beat = low && !getPlayerSettings().reducedMotion ? 1 + Math.max(0, Math.sin(hud.time * 7)) * 0.08 : 1;
     text(ctx, `${minutes}:${seconds}`, VIEW_W / 2 + 12, 36, Math.round(28 * beat), low ? BAD : '#ffffff', 'mono', 'center', 800);
     // Hourglass
     const hx = VIEW_W / 2 - 50;
@@ -115,7 +116,7 @@ export function drawHud(
 
     panel(ctx, { x: VIEW_W - 182, y: 12, w: 170, h: 72 }, '#5a7a96');
     text(ctx, run.score.toLocaleString('en-US'), VIEW_W - 26, 34, 26, '#ffffff', 'mono', 'right', 800);
-    const gemScale = 1 + hud.gemPulse * 1.5;
+    const gemScale = getPlayerSettings().reducedMotion ? 1 : 1 + hud.gemPulse * 1.5;
     crystalShard(ctx, VIEW_W - 150, 72, 9 * gemScale, 18 * gemScale, '#8ff3e8', 0.1);
     text(ctx, `${run.level.gems}/${gemsInLevel}`, VIEW_W - 26, 63, 20, '#cfe4ff', 'mono', 'right');
 

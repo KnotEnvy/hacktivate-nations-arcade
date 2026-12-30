@@ -1,4 +1,5 @@
 // Kael: how each thing he does looks, and the scarf that follows him.
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { TILE_SIZE } from '../data/TileTypes';
 import type { Player } from '../entities/Player';
 import type { TileWorld } from '../world/physics';
@@ -188,7 +189,10 @@ export class HeroArt {
         // Blink while the last hit still protects him
         const blinking = player.invulnTimer > 0 && player.state !== 'dash' && player.isAlive && Math.floor(player.invulnTimer * 14) % 2 === 0;
         ctx.save();
-        if (blinking) ctx.globalAlpha = 0.45;
+        const { flashes } = getPlayerSettings();
+        const guarded = player.invulnTimer > 0 && player.state !== 'dash' && player.isAlive;
+        // With flashes off he stays faded for as long as he cannot be hurt
+        if (flashes ? blinking : guarded) ctx.globalAlpha = flashes ? 0.45 : 0.65;
         if (highContrast) glow(ctx, '#ffffff', x, y - 26, 36, 0.35);
 
         const dying = player.state === 'dying' || player.state === 'dead';
@@ -215,7 +219,7 @@ export class HeroArt {
         // Someone being spoken to stands and listens, wherever the words caught him
         const pose = atRest && player.isGrounded ? breathingPose(time) : poseFor(player, time);
         const joints = drawFigure(ctx, dying ? { ...pose, armFront: [1.6, 0.3], armBack: [-1.2, 0.4] } : pose, KAEL, gearFor(player), time);
-        if (player.flashTimer > 0) glow(ctx, '#ffffff', 0, -26, 34, player.flashTimer * 8);
+        if (flashes && player.flashTimer > 0) glow(ctx, '#ffffff', 0, -26, 34, player.flashTimer * 8);
         if (player.state === 'item_raise') glow(ctx, '#ffffff', joints.tip[0], joints.tip[1], 30, 0.9);
         ctx.restore();
 

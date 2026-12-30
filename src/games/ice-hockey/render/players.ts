@@ -1,6 +1,7 @@
 // Skaters and goalies seen from the floodlights, plus the puck. Everything is
 // drawn facing +x and turned to the heading.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { goalieHalves } from '../sim/goalie';
 import { attackDir, PUCK_R, SKATER_R } from '../sim/rink';
 import type { Goalie, Skater } from '../sim/types';
@@ -623,7 +624,7 @@ export function drawPuck(
   oval(ctx, x + 2, y + 3, PUCK_R + 1.4, PUCK_R + 0.4, 'rgba(6, 22, 52, 0.34)');
   // Black rubber, a thin white rim and a glow, so nothing else reads like it.
   if (loose) {
-    const pulse = 1 + Math.sin(time * 9) * 0.12;
+    const pulse = 1 + Math.sin(idleTime(time) * 9) * 0.12;
     ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(8, 17, 34, 0.55)';
     ctx.beginPath();

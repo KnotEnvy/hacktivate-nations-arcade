@@ -6,9 +6,12 @@ import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { Crossing, TIME_LIMIT, CLEARED_SKIP_AFTER } from '../sim/crossing';
 import { box, ellipse, line, star, type Ctx } from './draw';
 import { drawFrog } from './frog';
+import { getPlayerSettings } from '@/lib/playerSettings';
 
 const CREAM = '#fff3d2';
 const INK = '#2b1a0e';
+// Plain ink in high contrast, so the line takes no black rim on the pale card.
+const brownInk = () => (getPlayerSettings().highContrast ? INK : '#8a4a12');
 
 function text(g: Ctx, value: string, x: number, y: number, font: string, color: string, align: CanvasTextAlign = 'center'): void {
   g.font = font;
@@ -110,8 +113,9 @@ export function drawCleared(g: Ctx, sim: Crossing, touch: boolean): void {
     const x = 320 + i * 80;
     star(g, x, 220, 34, '#c9b58a');
     if (i < stars && pop > 0) {
-      star(g, x, 220, 36 * (pop + Math.sin(pop * Math.PI) * 0.25), '#2b1a0e');
-      star(g, x, 220, 30 * (pop + Math.sin(pop * Math.PI) * 0.25), '#ffd02e');
+      const size = getPlayerSettings().reducedMotion ? 1 : pop + Math.sin(pop * Math.PI) * 0.25;
+      star(g, x, 220, 36 * size, '#2b1a0e');
+      star(g, x, 220, 30 * size, '#ffd02e');
     }
   }
   const goals: Array<[string, boolean]> = [
@@ -128,7 +132,7 @@ export function drawCleared(g: Ctx, sim: Crossing, touch: boolean): void {
     }
     text(g, label, 290, y, sansFont(20, 700), done ? INK : '#6d5a3c', 'left');
   });
-  text(g, `Bonus +${bonus}${extraLife ? '  and a spare frog' : ''}`, WIDTH / 2, 380, sansFont(20, 800), '#8a4a12');
+  text(g, `Bonus +${bonus}${extraLife ? '  and a spare frog' : ''}`, WIDTH / 2, 380, sansFont(20, 800), brownInk());
 
   const next = placeForRound(round + 1);
   box(g, 230, 402, 340, 34, 17, next.palette.water);
@@ -155,5 +159,5 @@ export function drawFarewell(g: Ctx, sim: Crossing, title: string): void {
     text(g, String(value), 540, y, monoFont(22, 800), INK, 'right');
   });
   const ahead = placeForRound(sim.round);
-  text(g, `You reached ${ahead.name}`, WIDTH / 2, 276, sansFont(20, 800), '#8a4a12');
+  text(g, `You reached ${ahead.name}`, WIDTH / 2, 276, sansFont(20, 800), brownInk());
 }

@@ -1,5 +1,6 @@
 // Title, challenge farms, help, the season's summary and the endings.
 
+import { idleTime } from '@/games/shared/fx/comfort';
 import { CHALLENGES, CHALLENGE_IDS, type ChallengeId } from '../content/modes';
 import { brushLine, type Ctx } from '../render/brush';
 import { portrait } from '../render/creatures';
@@ -34,7 +35,7 @@ export function logo(ctx: Ctx, x: number, y: number, time: number): void {
     weight: 700,
   });
   // A sprig either side, nodding.
-  const sway = Math.sin(time * 1.4) * 0.06;
+  const sway = Math.sin(idleTime(time) * 1.4) * 0.06;
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.translate(x + side * 186, y + 34);

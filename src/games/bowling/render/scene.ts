@@ -1,13 +1,14 @@
 // The lane as it looks this frame: oil, pins, ball, posts and the pinsetter.
 
+import { dimScenery, mark, markBox } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { POST_R } from '../content/tricks';
 import type { VenueId } from '../content/venues';
 import { LANE_HALF, type OilLane } from '../logic/oil';
-import { PIN_R } from '../logic/physics';
+import { BALL_R, PIN_R } from '../logic/physics';
 import type { Deck } from '../state/deck';
 import { drawBall } from './ball';
-import { drawAlley } from './alley';
+import { drawAlley, drawSign } from './alley';
 import { lanePath, makeLayer, project, strip, type Ctx } from './camera';
 import { drawCrowd } from './crowd';
 import { drawPin, drawPinShadow } from './pins';
@@ -92,8 +93,9 @@ export interface SceneView {
 
 /** Applies the pin camera: a push in on the deck. */
 export function pinCamera(ctx: Ctx, zoom: number): void {
-  if (zoom <= 0.001) return;
-  const k = 1 + zoom * (getPlayerSettings().reducedMotion ? 0.3 : 0.85);
+  // No push in at all with Reduce motion: the view stays at the foul line.
+  if (zoom <= 0.001 || getPlayerSettings().reducedMotion) return;
+  const k = 1 + zoom * 0.85;
   ctx.translate(400, 262 + zoom * 130);
   ctx.scale(k, k);
   ctx.translate(-400, -262);
@@ -103,6 +105,9 @@ export function drawScene(ctx: Ctx, view: SceneView): void {
   const { deck, time } = view;
   drawAlley(ctx, view.venue);
   drawCrowd(ctx, time, view.mood);
+  // The house drops back behind the pins and the ball.
+  dimScenery(ctx, 0, 0, 800, 600, 0.45);
+  drawSign(ctx, view.venue);
   drawOil(ctx, deck);
 
   const ball = deck.delivery?.ball ?? null;
@@ -119,4 +124,13 @@ export function drawScene(ctx: Ctx, view: SceneView): void {
   items.sort((a, b) => b.z - a.z);
   for (const item of items) item.draw();
   drawSweep(ctx, deck);
+  for (const post of deck.posts) {
+    const base = project(post.x, 0, post.z);
+    const top = project(post.x, 11, post.z);
+    markBox(ctx, 'danger', base.x - POST_R * base.s, top.y, POST_R * base.s * 2, base.y - top.y, 3, 2);
+  }
+  if (ball) {
+    const at = project(ball.x, BALL_R, ball.z);
+    mark(ctx, 'player', at.x, at.y, BALL_R * at.s + 4);
+  }
 }

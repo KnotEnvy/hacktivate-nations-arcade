@@ -1,6 +1,7 @@
 // The live range: rails, chains, wheels and hatches, and the targets on them,
 // drawn far to near so what stands in front is painted last.
 
+import { mark, screenFlash } from '@/games/shared/fx/comfort';
 import type { DrillRun } from '../core/drill';
 import { poseOf } from '../core/pose';
 import type { Depth, Pose, Target } from '../core/types';
@@ -296,7 +297,7 @@ function drawTarget(ctx: Ctx, view: RangeView, t: Target): void {
   const age = run.time - t.born;
   const since = run.time - t.struck;
   // A struck target that is still standing rocks on its mount.
-  const flinch = since < 0.35 ? Math.sin(since * 42) * (0.35 - since) : 0;
+  const flinch = !still && since < 0.35 ? Math.sin(since * 42) * (0.35 - since) : 0;
   const enter = still ? 1 : Math.min(1, 0.55 + age * 3);
   let r =
     t.r * (t.motion.type === 'fixed' || t.motion.type === 'orbit' ? enter : 1);
@@ -329,7 +330,7 @@ function drawTarget(ctx: Ctx, view: RangeView, t: Target): void {
   }
   if (t.kind === 'clay') {
     // A spinning disc shows its edge now and then.
-    tilt = Math.sin(age * 9 + t.id) * 0.28;
+    tilt = still ? 0.14 : Math.sin(age * 9 + t.id) * 0.28;
   }
   if (t.kind === 'star' && !still) {
     tilt = Math.sin(time * 3 + t.id) * 0.2;
@@ -350,21 +351,15 @@ function drawTarget(ctx: Ctx, view: RangeView, t: Target): void {
     return;
   }
 
-  if (highContrast) {
-    ctx.strokeStyle = t.decoy ? '#ffffff' : INK;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(pose.x, pose.y, t.r + 3, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
   drawSprite(ctx, t, pose.x, pose.y, r, tilt, squash);
 
   if (t.order >= 0) bellNumber(ctx, view, t, pose);
   if (t.maxHp > 1) health(ctx, t, pose);
   cover(true);
+  // A dashed ring is a target to hit; square corners are a decoy to leave.
+  if (highContrast) mark(ctx, t.decoy ? 'danger' : 'pickup', pose.x, pose.y, t.r + 4);
   if (since < 0.09) {
-    ctx.fillStyle = `rgba(255, 248, 220, ${0.65 * (1 - since / 0.09)})`;
+    ctx.fillStyle = `rgba(255, 248, 220, ${screenFlash(0.65 * (1 - since / 0.09))})`;
     ctx.beginPath();
     ctx.arc(pose.x, pose.y, r * 0.9, 0, Math.PI * 2);
     ctx.fill();

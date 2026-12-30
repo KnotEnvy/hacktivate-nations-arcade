@@ -1,6 +1,7 @@
 // Sim Farm: the run shell's face of the farm. Input becomes commands, commands
 // become feedback, and each frame paints the valley and whatever screen is up.
 
+import { dimScenery, markBox } from '@/games/shared/fx/comfort';
 import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
@@ -674,6 +675,8 @@ export class SimFarmGame extends BaseGame {
     ctx.save();
     this.fx.shake.apply(ctx);
     blit(ctx, this.sceneLayer(), 0, 0);
+    // High contrast: the valley steps back behind beds, stock and cards.
+    dimScenery(ctx, 0, 0, 800, 600, 0.35);
     drawField(ctx, farm, {
       lens: app.lens,
       seed: app.screen === 'farm' && app.tool === 'seed' ? app.seed : null,
@@ -715,6 +718,7 @@ export class SimFarmGame extends BaseGame {
       ctx.strokeStyle = 'rgba(255,246,200,0.95)';
       ctx.lineWidth = 3;
       ctx.strokeRect(widget.x + 2, widget.y + 2, widget.w - 4, widget.h - 4);
+      markBox(ctx, 'player', widget.x, widget.y, widget.w, widget.h, 1, 3);
     }
   }
 

@@ -178,7 +178,7 @@ export class Background {
         for (const t of this.twinkles) {
             const x = ((t.x - cx * 0.2) % SPAN + SPAN) % SPAN - 100;
             if (x < -10 || x > VIEW_W + 10) continue;
-            const pulse = Math.max(0, Math.sin(time * t.speed + t.phase));
+            const pulse = still ? 0.6 : Math.max(0, Math.sin(time * t.speed + t.phase));
             glow(ctx, theme.crystal, x, t.y - cy * 0.08, t.size * 4, pulse * pulse * 0.7);
         }
         const nearY = -60 - cy * 0.08;

@@ -18,6 +18,7 @@ import type { CurrencyService } from '@/services/CurrencyService';
 import type { AudioManager } from '@/services/AudioManager';
 import type { AchievementService } from '@/services/AchievementService';
 import { getGameTheme } from '@/lib/gameThemes';
+import { onPlayerSettingsChange } from '@/lib/playerSettings';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { TouchPad } from './TouchPad';
@@ -268,6 +269,12 @@ export function ThemedGameCanvas({
     isInitialized && !!getGameDefinition(gameId ?? '')?.upright,
     renderFrame
   );
+
+  // A comfort setting changed from the pause card shows on the frame behind it.
+  useEffect(() => {
+    if (!isInitialized || isRunning) return;
+    return onPlayerSettingsChange(renderFrame);
+  }, [isInitialized, isRunning, renderFrame]);
 
   // Keep the picture sharp at any window size, redrawing if nothing else will.
   useEffect(() => {

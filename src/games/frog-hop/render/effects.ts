@@ -4,6 +4,7 @@
 import { HEIGHT, WIDTH } from '../content/layout';
 import type { Weather } from '../content/places';
 import { createRng, flashAlpha, HitStop, ParticlePool, Shake } from '@/games/shared/fx/juice';
+import { screenFlash } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { sansFont } from '@/games/shared/hud/canvasUi';
 import { ellipse, line, type Ctx } from './draw';
@@ -60,9 +61,10 @@ export class Effects {
     this.pool.update(dt);
     this.shake.update(dt);
     this.flash = Math.max(0, this.flash - dt * 3);
+    const rise = getPlayerSettings().reducedMotion ? 0 : 26;
     for (const p of this.popups) {
       p.life -= dt;
-      p.y -= dt * 26;
+      p.y -= dt * rise;
     }
     while (this.popups.length && this.popups[0].life <= 0) this.popups.shift();
   }
@@ -128,7 +130,10 @@ export class Effects {
   }
 
   drawParticles(g: Ctx): void {
+    // Reduce motion keeps only the ripples, which say where something landed.
+    const calm = getPlayerSettings().reducedMotion;
     this.pool.forEach((p, t) => {
+      if (calm && p.kind !== RING) return;
       g.globalAlpha = Math.min(1, t * 1.6);
       if (p.kind === RING) {
         g.strokeStyle = p.color;
@@ -169,19 +174,20 @@ export class Effects {
   }
 
   drawFlash(g: Ctx): void {
-    if (this.flash <= 0) return;
-    g.globalAlpha = flashAlpha(this.flash);
+    const alpha = screenFlash(flashAlpha(this.flash));
+    if (alpha <= 0) return;
+    g.globalAlpha = alpha;
     g.fillStyle = this.flashColor;
     g.fillRect(0, 0, WIDTH, HEIGHT);
     g.globalAlpha = 1;
   }
 
   drawWeather(g: Ctx, kind: Weather, time: number): void {
-    const calm = getPlayerSettings().reducedMotion;
+    // Weather only drifts, so Reduce motion leaves it out.
+    if (getPlayerSettings().reducedMotion) return;
     const count = kind === 'rain' ? 90 : kind === 'snow' ? 70 : kind === 'petals' ? 22 : 30;
-    const n = calm ? Math.floor(count / 4) : count;
-    const t = calm ? time * 0.3 : time;
-    for (let i = 0; i < n; i++) {
+    const t = time;
+    for (let i = 0; i < count; i++) {
       const m = this.motes[i];
       if (kind === 'rain') {
         const y = (m.y + t * 620 * m.speed) % HEIGHT;

@@ -1,6 +1,7 @@
 // The tube: a layer that fades slowly (the afterglow), a quarter-size copy of
 // it for bloom, and the glass in front.
 import { createRng } from '@/games/shared/fx/juice';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { VIEW } from '../data/constants';
 import { Beam, type Ctx } from './beam';
 
@@ -81,9 +82,12 @@ export class Phosphor {
     moving: (beam: Beam) => void,
     still: (beam: Beam) => void
   ): void {
-    if (this.glass) ctx.drawImage(this.glass.canvas, 0, 0, VIEW.w, VIEW.h);
-    else {
-      ctx.fillStyle = '#030b08';
+    // High contrast takes the tube away: plain black, no bloom or scanlines.
+    const { highContrast, reducedMotion } = getPlayerSettings();
+    if (this.glass && !highContrast) {
+      ctx.drawImage(this.glass.canvas, 0, 0, VIEW.w, VIEW.h);
+    } else {
+      ctx.fillStyle = highContrast ? '#000000' : '#030b08';
       ctx.fillRect(0, 0, VIEW.w, VIEW.h);
     }
     ctx.save();
@@ -97,7 +101,9 @@ export class Phosphor {
       if (this.stale > 0) {
         const g = glow.ctx;
         g.globalCompositeOperation = 'destination-out';
-        g.fillStyle = `rgba(0, 0, 0, ${1 - Math.exp(-this.stale * 26)})`;
+        // Reduce motion: no trails smeared behind whatever moves.
+        const fade = reducedMotion ? 1 : 1 - Math.exp(-this.stale * 26);
+        g.fillStyle = `rgba(0, 0, 0, ${fade})`;
         g.fillRect(0, 0, VIEW.w, VIEW.h);
         g.globalCompositeOperation = 'source-over';
         g.lineJoin = 'round';
@@ -111,7 +117,7 @@ export class Phosphor {
         }
       }
       ctx.globalCompositeOperation = 'lighter';
-      if (this.bloom) {
+      if (this.bloom && !highContrast) {
         ctx.globalAlpha = 1;
         ctx.drawImage(this.bloom.canvas, 0, 0, VIEW.w, VIEW.h);
         ctx.globalAlpha = 1;
@@ -121,6 +127,8 @@ export class Phosphor {
     ctx.globalCompositeOperation = 'lighter';
     still(new Beam(ctx));
     ctx.restore();
-    if (this.front) ctx.drawImage(this.front.canvas, 0, 0, VIEW.w, VIEW.h);
+    if (this.front && !highContrast) {
+      ctx.drawImage(this.front.canvas, 0, 0, VIEW.w, VIEW.h);
+    }
   }
 }

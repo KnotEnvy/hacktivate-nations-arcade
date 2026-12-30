@@ -1,5 +1,6 @@
 // Who is bowling and what they just did, during a rival's frame.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Rival } from '../content/rivals';
 import { heading, plate, text, INK, INK_DIM } from '../ui/paint';
 import type { Ctx } from './camera';
@@ -35,7 +36,7 @@ export function drawRivalTurn(ctx: Ctx, { rival, frame, note, touch }: RivalTurn
     const pop = Math.min(1, note.age / 0.14);
     plate(ctx, 160, 476, 440, note.quote ? 110 : 86, 'rgba(36,17,9,0.95)', '#e8a93c', 20);
     text(ctx, `${rival.nickname} bowls`, 380, 498, 20, INK_DIM, 'center', 420);
-    heading(ctx, note.title, 380, 533, 30 + pop * 8, note.mood === 'happy' ? '#ffd27a' : INK, 'center', 420);
+    heading(ctx, note.title, 380, 533, getPlayerSettings().reducedMotion ? 38 : 30 + pop * 8, note.mood === 'happy' ? '#ffd27a' : INK, 'center', 420);
     if (note.quote) text(ctx, `"${note.quote}"`, 380, 567, 20, INK, 'center', 420);
   }
 

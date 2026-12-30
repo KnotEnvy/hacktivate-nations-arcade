@@ -1,7 +1,9 @@
 // The fight's readouts, lettered for an upright phone: your health and meter,
 // the crowd, the bout, and whatever is being asked of you right now.
 
+import { blink } from '@/games/shared/fx/comfort';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { boonById, SCHOOLS } from '../content/boons';
 import { KITS } from '../content/fighters';
 import { GOAL_WORDS } from '../content/trials';
@@ -88,7 +90,7 @@ export function drawHud(
   slab(ctx, 8, 8, 270, 82);
   text(ctx, KITS[me.kind].name, 20, 32, 22, CREAM, 'left', 800);
   const low = me.hp < me.maxHp * 0.3;
-  const throb = low && Math.floor(info.time * 5) % 2;
+  const throb = low && blink(Math.floor(info.time * 5) % 2, 0);
   meter(
     ctx,
     20,
@@ -107,7 +109,7 @@ export function drawHud(
     160,
     11,
     me.sig / cost,
-    ready ? (Math.floor(info.time * 6) % 2 ? CREAM : TEAL) : TEAL
+    ready && blink(Math.floor(info.time * 6) % 2, 0) ? CREAM : TEAL
   );
   if (ready) {
     text(ctx, info.touch ? 'SIG' : 'E', 204, 83, 22, CREAM, 'center', 900);
@@ -154,9 +156,12 @@ export function drawHud(
     const x = 657 - (shown - 1) * 11 + i * 22;
     ctx.beginPath();
     ctx.arc(x, 50, 8, 0, TAU);
-    ctx.fillStyle = i < standing - info.waiting ? '#ff8a80' : '#8a5a86';
-    ctx.fill();
-    ctx.strokeStyle = INK;
+    const here = i < standing - info.waiting;
+    ctx.fillStyle = here ? '#ff8a80' : '#8a5a86';
+    // High contrast leaves those still behind the gates hollow.
+    const hollow = !here && getPlayerSettings().highContrast;
+    if (!hollow) ctx.fill();
+    ctx.strokeStyle = hollow ? CREAM : INK;
     ctx.lineWidth = 2;
     ctx.stroke();
   }

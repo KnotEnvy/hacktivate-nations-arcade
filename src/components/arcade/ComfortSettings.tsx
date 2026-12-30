@@ -19,7 +19,9 @@ export function ComfortSettings() {
     [
       'Reduce motion',
       settings.reducedMotion,
-      (on: boolean) => ({ reducedMotion: on, screenShake: on ? 0 : 1 }),
+      // Shake reads as off while this is on, and the player's own shake choice
+      // is still there when it is turned off again.
+      (on: boolean) => ({ reducedMotion: on }),
     ],
     [
       'Screen shake',

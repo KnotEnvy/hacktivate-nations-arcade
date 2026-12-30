@@ -1,5 +1,6 @@
 // The pins: one painted sprite, stood or thrown wherever the physics puts it.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { PIN_H, PIN_R, type Pin } from '../logic/physics';
 import { makeLayer, project, type Ctx } from './camera';
 
@@ -89,7 +90,7 @@ export function drawPin(ctx: Ctx, pin: Pin, time: number, lift = 0): void {
   // Seen end-on a fallen pin is still as deep as it is wide.
   const length = Math.max(PIN_R * 1.7 * base.s, Math.hypot(dx, dy));
   let angle = dx || dy ? Math.atan2(dx, -dy) : 0;
-  if (pin.wobble > 0) angle += Math.sin(time * 34 + pin.number) * pin.wobble * 0.13;
+  if (pin.wobble > 0 && !getPlayerSettings().reducedMotion) angle += Math.sin(time * 34 + pin.number) * pin.wobble * 0.13;
   const art = pinSprite();
   const width = PIN_R * 2 * base.s;
   ctx.save();

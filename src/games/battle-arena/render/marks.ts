@@ -1,7 +1,9 @@
 // Everything painted on or standing in the sand that is not a fighter:
 // attack warnings, swing trails, traps, the closing ring, crowd gifts.
 
+import { blink, idleTime } from '@/games/shared/fx/comfort';
 import { displayFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { chargedHeavy, reachScale, startupOf } from '../sim/fighter';
 import { hazardPhase } from '../sim/hazards';
 import { clamp, TAU } from '../sim/math';
@@ -265,7 +267,7 @@ export function drawRing(ctx: CanvasRenderingContext2D, w: World): void {
   if (w.ringRadius >= w.radius - 0.5) {
     // A short flicker warns that it is about to start closing.
     const left = w.ringDelay - w.time;
-    if (left > 3 || Math.floor(left * 4) % 2) return;
+    if (left > 3 || !blink(Math.floor(left * 4) % 2 ? 0 : 1)) return;
   }
   const r = w.ringRadius;
   ctx.save();
@@ -284,14 +286,15 @@ export function drawRing(ctx: CanvasRenderingContext2D, w: World): void {
   ctx.strokeStyle = '#ffd9a0';
   ctx.lineWidth = 3;
   ctx.setLineDash([18, 10]);
-  ctx.lineDashOffset = -w.time * 26;
+  const idle = idleTime(w.time);
+  ctx.lineDashOffset = -idle * 26;
   ctx.stroke();
   ctx.setLineDash([]);
   // Sun teeth biting inward.
   ctx.fillStyle = DANGER;
   for (let i = 0; i < 36; i++) {
-    const t = (i / 36) * TAU + w.time * 0.15;
-    const h = 8 + Math.sin(w.time * 6 + i * 2.3) * 3;
+    const t = (i / 36) * TAU + idle * 0.15;
+    const h = 8 + Math.sin(idle * 6 + i * 2.3) * 3;
     ctx.beginPath();
     ctx.moveTo(Math.cos(t - 0.035) * r, Math.sin(t - 0.035) * r);
     ctx.lineTo(Math.cos(t) * (r - h), Math.sin(t) * (r - h));
@@ -330,7 +333,8 @@ export function drawHazardFloor(
   const x = sx(h.x);
   const y = sy(h.y);
   const phase = hazardPhase(h);
-  const blink = Math.floor(time * 10) % 2 === 0;
+  // Which of its two warning shades a trap shows; the bright one if held.
+  const lit = blink(Math.floor(time * 10) % 2 ? 0 : 1) === 1;
   if (h.kind === 'spikes') {
     const jitter = phase === 'warn' ? Math.sin(time * 70) * 1.6 : 0;
     floorDisc(ctx, x + jitter, y, h.r, '#8d7466', INK, 3);
@@ -367,7 +371,7 @@ export function drawHazardFloor(
         x,
         y,
         h.r + 5,
-        blink ? 'rgba(232,50,63,0.28)' : 'rgba(232,50,63,0.12)',
+        lit ? 'rgba(232,50,63,0.28)' : 'rgba(232,50,63,0.12)',
         DANGER,
         3
       );
@@ -380,7 +384,7 @@ export function drawHazardFloor(
       x,
       y,
       h.r * 0.74,
-      phase === 'idle' ? '#a87359' : blink ? '#ffb057' : '#e0562f',
+      phase === 'idle' ? '#a87359' : lit ? '#ffb057' : '#e0562f',
       null
     );
     ctx.strokeStyle = '#6d4038';
@@ -432,7 +436,7 @@ export function drawHazardFloor(
     ctx.translate(x, y);
     ctx.scale(1, SQUASH);
     ctx.rotate(h.angle);
-    ctx.fillStyle = blink ? 'rgba(232,50,63,0.34)' : 'rgba(232,50,63,0.2)';
+    ctx.fillStyle = lit ? 'rgba(232,50,63,0.34)' : 'rgba(232,50,63,0.2)';
     ctx.fillRect(0, -h.r - 8, 820, (h.r + 8) * 2);
     ctx.fillStyle = CREAM;
     for (let d = (time * 220) % 46; d < 820; d += 46) {
@@ -600,8 +604,10 @@ export function drawGift(
   const height = Math.max(0, g.fall) * 190;
   const y = ground - height - 12 - (g.fall > 0 ? 0 : Math.sin(time * 5) * 2);
   floorDisc(ctx, x, ground, 13, 'rgba(42,26,48,0.28)', null);
+  // About to vanish: it blinks, or stands faded when flashes are off.
+  const leaving = g.fall <= 0 && g.life < 2.5;
   if (g.fall <= 0) {
-    if (g.life < 2.5 && Math.floor(time * 8) % 2) return;
+    if (leaving && !blink(Math.floor(g.life * 8) % 2 ? 0 : 1)) return;
     const k = (time * 1.4) % 1;
     ctx.globalAlpha = 1 - k;
     floorDisc(ctx, x, ground, 12 + k * 14, 'rgba(0,0,0,0)', CREAM, 2.5);
@@ -623,6 +629,7 @@ export function drawGift(
     ctx.lineWidth = 1;
     ctx.stroke();
   }
+  if (leaving && !getPlayerSettings().flashes) ctx.globalAlpha = 0.55;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   if (g.kind === 'gourd') {
@@ -650,6 +657,7 @@ export function drawGift(
     ctx.textAlign = 'center';
     ctx.fillText('S', x, y + 7);
   }
+  ctx.globalAlpha = 1;
 }
 
 /** The prize: a standard in a circle, filling toward whoever holds it. */
@@ -681,7 +689,12 @@ export function drawRelic(
     ctx.arc(0, 0, r - 7, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(hold, 0, 1));
     ctx.strokeStyle = tone;
     ctx.lineWidth = 8;
+    // A rival's hold is broken into dashes, so it is not told by colour alone.
+    if (getPlayerSettings().highContrast && relic.hold < 0) {
+      ctx.setLineDash([10, 6]);
+    }
     ctx.stroke();
+    ctx.setLineDash([]);
   }
   ctx.restore();
   // The standard itself.

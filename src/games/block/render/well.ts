@@ -1,6 +1,8 @@
 // The cabinet's own well: a dark lacquered case with a pewter inlay, side
 // lamps that take the mood's colour, and a light box behind the glass.
 
+import { blink, MARK_COLORS } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
 import { HIDDEN_ROWS, COLS, ROWS, cellsOf, type Board } from '../logic/board';
 import type { Round } from '../logic/round';
@@ -228,8 +230,11 @@ export class WellView {
     ctx.globalCompositeOperation = 'source-over';
     // About to set: the pane whitens, pulsing faster as time runs out.
     const setting = round.lockProgress;
-    const flash =
-      setting * (0.18 + 0.14 * Math.sin(look.time * (14 + setting * 22)));
+    // With flashes off the pane whitens steadily instead.
+    const flash = blink(
+      setting * (0.18 + 0.14 * Math.sin(look.time * (14 + setting * 22))),
+      setting * 0.3
+    );
     for (const [col, row] of cells) {
       this.tiles.draw(ctx, piece.kind, cellX(col), cellY(row));
       if (flash > 0.01) {
@@ -237,5 +242,20 @@ export class WellView {
         ctx.fillRect(cellX(col) + 2, cellY(row) + 2, CELL - 4, CELL - 4);
       }
     }
+    if (!getPlayerSettings().highContrast) return;
+    // High contrast: the pane in play is ringed, and where it lands is dashed.
+    ctx.save();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = MARK_COLORS.player;
+    for (const [col, row] of cells) {
+      ctx.strokeRect(cellX(col) + 1, cellY(row) + 1, CELL - 2, CELL - 2);
+    }
+    if (ghost !== piece.y) {
+      ctx.setLineDash([5, 4]);
+      for (const [col, row] of cellsOf({ ...piece, y: ghost })) {
+        ctx.strokeRect(cellX(col) + 3, cellY(row) + 3, CELL - 6, CELL - 6);
+      }
+    }
+    ctx.restore();
   }
 }

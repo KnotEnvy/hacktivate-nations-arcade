@@ -1,6 +1,8 @@
 // The bowler's controls in the two bottom corners, the aim guide on the lane
 // and the call-outs.
 
+import { mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { monoFont } from '@/games/shared/hud/canvasUi';
 import { BALLS, type BallId } from '../content/balls';
 import { LANE_HALF } from '../logic/oil';
@@ -200,6 +202,7 @@ export function drawHeldBall(ctx: Ctx, id: BallId, stance: number, lift: number,
   ctx.ellipse(floor.x, floor.y, BALL_R * floor.s, BALL_R * floor.s * 0.32, 0, 0, Math.PI * 2);
   ctx.fill();
   paintBall(ctx, id, at.x, at.y + Math.sin(time * 2.4) * 1.5, BALL_R * at.s);
+  mark(ctx, 'player', at.x, at.y, BALL_R * at.s + 4);
 }
 
 export interface CallView {
@@ -212,15 +215,18 @@ export interface CallView {
 }
 
 export function drawCall(ctx: Ctx, call: CallView): void {
+  // With Reduce motion the card fades in where it is, and its rays stay put.
+  const calm = getPlayerSettings().reducedMotion;
   const pop = Math.min(1, call.age / 0.16);
-  const scale = call.big ? 0.6 + pop * 0.4 + Math.sin(Math.min(1, call.age / 0.3) * Math.PI) * 0.14 : 0.8 + pop * 0.2;
+  const swell = call.big ? 0.6 + pop * 0.4 + Math.sin(Math.min(1, call.age / 0.3) * Math.PI) * 0.14 : 0.8 + pop * 0.2;
+  const scale = calm ? 1 : swell;
   ctx.save();
   ctx.translate(400, 500);
   ctx.scale(scale, scale);
   ctx.globalAlpha = pop;
   if (call.big) {
     for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + call.age * 0.5;
+      const a = (i / 16) * Math.PI * 2 + (calm ? 0 : call.age * 0.5);
       ctx.fillStyle = i % 2 ? '#ee7b25' : '#f4b63b';
       ctx.beginPath();
       ctx.moveTo(0, 0);
@@ -254,7 +260,9 @@ export function drawBanner(ctx: Ctx, value: string, y = 130): void {
 }
 
 /** Three strikes running earns a visit from the house turkey. */
-export function drawTurkey(ctx: Ctx, age: number): void {
+export function drawTurkey(ctx: Ctx, seconds: number): void {
+  // With Reduce motion the turkey stands mid-lane instead of strutting across.
+  const age = getPlayerSettings().reducedMotion ? 1 : seconds;
   const x = -70 + age * 470;
   const y = 372 + Math.abs(Math.sin(age * 13)) * -16;
   const disc = (dx: number, dy: number, r: number, color: string) => {

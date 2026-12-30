@@ -1,5 +1,6 @@
 // ===== src/games/runner/entities/Obstacle.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { blink } from '@/games/shared/fx/comfort';
 import { EnvironmentTheme, ThemePalette, EnvironmentSystem } from '../systems/EnvironmentSystem';
 
 export type ObstacleType = 'cactus' | 'high-barrier' | 'spike' | 'gap';
@@ -129,8 +130,8 @@ export class Obstacle {
         ctx.fillStyle = '#F5A524';
         ctx.fillRect(x + 2, y + h * 0.4, w - 4, 8);
         ctx.fillRect(x + 2, y + h * 0.66, w - 4, 8);
-        const blink = Math.sin(this.animationTime * 7) > 0 ? 1 : 0.3;
-        ctx.globalAlpha = blink;
+        const lamp = Math.sin(this.animationTime * 7) > 0 ? 1 : 0.3;
+        ctx.globalAlpha = blink(lamp);
         ctx.fillStyle = '#FF5A4A';
         ctx.beginPath();
         ctx.arc(x + w / 2, y + 5, 5, 0, Math.PI * 2);
@@ -171,7 +172,7 @@ export class Obstacle {
         for (let i = 0; i < 4; i++) {
           const gy = y + 8 + i * (h / 5);
           const glow = 0.45 + Math.sin(this.animationTime * 4 + i) * 0.35;
-          ctx.globalAlpha = glow;
+          ctx.globalAlpha = blink(glow, 0.7);
           ctx.fillRect(x + 3 + (i % 2) * 10, gy, 6, 3);
         }
         ctx.globalAlpha = 1;
@@ -237,7 +238,7 @@ export class Obstacle {
 
     // A lit underside edge marking the line you have to get below.
     const pulse = 0.55 + Math.sin(this.animationTime * 5) * 0.35;
-    ctx.globalAlpha = pulse;
+    ctx.globalAlpha = blink(pulse, 0.9);
     ctx.fillStyle = '#FF5A4A';
     ctx.fillRect(x - 2, y + h - 4, w + 4, 4);
     ctx.globalAlpha = 1;
@@ -339,7 +340,7 @@ export class Obstacle {
 
     // Warning chevrons on the approach edge.
     const pulse = 0.5 + Math.sin(this.animationTime * 6) * 0.4;
-    ctx.globalAlpha = pulse;
+    ctx.globalAlpha = blink(pulse, 0.9);
     ctx.fillStyle = '#FF7A3C';
     for (let i = 0; i < 3; i++) {
       const cx = x + 6 + i * 9;

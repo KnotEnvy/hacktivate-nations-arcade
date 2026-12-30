@@ -34,6 +34,8 @@ export class Shake {
 
   apply(ctx: CanvasRenderingContext2D, cx = 400, cy = 300): void {
     if (!this.x && !this.y && !this.angle) return;
+    // Turned off from the pause card: the frame behind it is still at once.
+    if (!getPlayerSettings().screenShake) return;
     ctx.translate(cx + this.x, cy + this.y);
     ctx.rotate(this.angle);
     ctx.translate(-cx, -cy);
@@ -64,7 +66,10 @@ export class HitStop {
   }
 }
 
-/** Opacity for a full-screen flash, softened when the player asks. */
+/**
+ * Opacity for a flash, softened when the player asks. A flash of the whole
+ * screen wants `screenFlash` from ./comfort instead: none at all.
+ */
 export const flashAlpha = (wanted: number): number =>
   getPlayerSettings().flashes ? wanted : Math.min(wanted, 0.12);
 

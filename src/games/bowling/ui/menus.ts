@@ -1,5 +1,6 @@
 // The front of house: title, ladder, trick board, ball rack and score cards.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { BALLS, BALL_ORDER } from '../content/balls';
 import { RIVALS, type Rival } from '../content/rivals';
 import { TRICKS } from '../content/tricks';
@@ -293,7 +294,7 @@ export function drawResult(ctx: Ctx, view: ResultView): void {
   });
   view.news.slice(0, 2).forEach((line, i) => text(ctx, line, 400, 434 + i * 24, 19, '#ffd27a', 'center', 540));
   if (view.coins) text(ctx, `+${view.coins} coins`, 400, 481, 19, '#f0b429');
-  if (won && view.news.length) {
+  if (won && view.news.length && !getPlayerSettings().reducedMotion) {
     // Down both sides of the panel, clear of the figures.
     for (let i = 0; i < 26; i++) {
       const x = (i % 2 ? 704 : 12) + ((i * 37) % 80);

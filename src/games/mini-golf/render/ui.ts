@@ -1,6 +1,7 @@
 // Menus and HUD: painted wooden tags and a paper scorecard.
 
 import { sansFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { BALL_SKINS } from '../content/balls';
 import { HOLES, TOTAL_PAR } from '../content/holes';
 import { COIN_CAP, MEDAL_NAMES, medalFor, relative, totals, type Medal } from '../logic/scoring';
@@ -9,6 +10,7 @@ import { drawBallSkin } from './scene';
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
 const INK = '#3a2716';
+const FADED_INK = '#7d5a35';
 const PAPER = '#fbf3dc';
 
 export interface Box {
@@ -37,7 +39,9 @@ export function text(
   weight = 800
 ): void {
   ctx.font = sansFont(size, weight);
-  ctx.fillStyle = color;
+  // In high contrast faded lettering turns full ink rather than taking the
+  // black rim that light words get, which muddies it on paper.
+  ctx.fillStyle = color === FADED_INK && getPlayerSettings().highContrast ? INK : color;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.fillText(value, x, y);
@@ -50,7 +54,8 @@ export function woodPanel(ctx: Ctx, b: Box, r = 12, face = '#c98f52'): void {
   ctx.fillStyle = '#7d4e25';
   rounded(ctx, b, r);
   ctx.fill();
-  ctx.fillStyle = face;
+  // The tags' lettering is dark, so high contrast paints every tag pale.
+  ctx.fillStyle = getPlayerSettings().highContrast ? '#f4ead2' : face;
   rounded(ctx, { x: b.x + 3, y: b.y + 3, w: b.w - 6, h: b.h - 6 }, r - 3);
   ctx.fill();
   ctx.save();

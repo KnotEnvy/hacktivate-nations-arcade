@@ -1,5 +1,6 @@
 // ===== src/games/runner/entities/StageFeature.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { blink } from '@/games/shared/fx/comfort';
 import { EnvironmentTheme } from '../systems/EnvironmentSystem';
 
 /**
@@ -194,7 +195,7 @@ export class StageFeature {
       // The tell. A bright, fast flicker and a rising spark column, for the
       // three tenths of a second before it fires.
       const urgency = (t - this.warnAt) / (this.eruptAt - this.warnAt);
-      ctx.globalAlpha = 0.5 + Math.abs(Math.sin(this.time * 28)) * 0.5;
+      ctx.globalAlpha = blink(0.5 + Math.abs(Math.sin(this.time * 28)) * 0.5);
       ctx.fillStyle = '#FFD37A';
       ctx.beginPath();
       ctx.ellipse(cx, base - 5, this.size.x / 2 - 4, 6, 0, 0, Math.PI * 2);

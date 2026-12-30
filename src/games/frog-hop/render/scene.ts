@@ -1,7 +1,9 @@
 // Draws one frame of the crossing, back to front.
 
 import { GOAL_ROW, PAD_REACH, PAD_X, ROW_Y, START_ROW, WIDTH } from '../content/layout';
+import { CROC_HEAD } from '../sim/lanes';
 import type { Place } from '../content/places';
+import { blink, dimScenery, idleTime, mark, markBox } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { Crossing, DEATH_TIME, GUARD, HERON } from '../sim/crossing';
 import type { PowerUp } from '../sim/types';
@@ -31,19 +33,25 @@ export class Scene {
     fx.shake.apply(g);
     this.backdrop(g, place);
     this.water(g, sim, time);
-    for (const p of sim.platforms) drawPlatform(g, p, ROW_Y[p.row], time);
+    // Road and river drop back so logs, traffic and the frog stand off them.
+    dimScenery(g, 0, 0, WIDTH, 600, 0.45);
+    for (const p of sim.platforms) drawPlatform(g, p, ROW_Y[p.row], idleTime(time));
     this.coves(g, sim, time);
     this.roadLife(g, sim, time);
     for (const p of sim.powers) this.power(g, sim, p, time);
     this.froglet(g, sim, time);
     this.frog(g, sim, time);
     fx.drawParticles(g);
-    g.fillStyle = place.palette.tint;
-    g.fillRect(0, 0, WIDTH, 600);
+    // The evening tint would dull the actors too, so high contrast leaves it off.
+    if (!getPlayerSettings().highContrast) {
+      g.fillStyle = place.palette.tint;
+      g.fillRect(0, 0, WIDTH, 600);
+    }
     if (place.night) this.lamps(g, sim);
     fx.drawWeather(g, place.weather, time);
     this.heron(g, sim, time);
     this.warnings(g, sim, time);
+    this.marks(g, sim);
     fx.drawPopups(g);
     g.restore();
   }
@@ -82,7 +90,7 @@ export class Scene {
       for (let i = 0; i < 5; i++) {
         const dir = Math.sign(sim.place.river[i].speed);
         for (let n = 0; n < 4; n++) {
-          const x = ((((n * 220 + i * 70 + time * dir * (strong ? 340 : 90)) % 880) + 880) % 880) - 40;
+          const x = ((((n * 220 + i * 70 + idleTime(time) * dir * (strong ? 340 : 90)) % 880) + 880) % 880) - 40;
           const y = ROW_Y[i + 1];
           g.beginPath();
           g.moveTo(x - dir * 8, y - 12);
@@ -106,8 +114,8 @@ export class Scene {
         line(g, x, y + 1, x - 24 + n * 12, y - 9 + Math.abs(n - 2) * 3, '#8fd08a', 1.2);
       }
       if (c.filled) {
-        const hop = Math.max(0, Math.sin(time * 4 + i)) * 3;
-        drawFrog(g, x, y - 1 - hop, { facing: 'up', stretch: 0, squash: 0, time: time + i, lookX: 0, lookY: 0, happy: true }, 0.92);
+        const hop = Math.max(0, Math.sin(idleTime(time) * 4 + i)) * 3;
+        drawFrog(g, x, y - 1 - hop, { facing: 'up', stretch: 0, squash: 0, time: frogClock(time) + i, lookX: 0, lookY: 0, happy: true }, 0.92);
         return;
       }
       if (c.guard >= 0) this.guard(g, x, y, c.guard, time);
@@ -116,17 +124,19 @@ export class Scene {
         g.strokeStyle = '#fff6a8';
         g.lineWidth = 3;
         g.setLineDash([8, 6]);
-        g.lineDashOffset = -time * 30;
+        g.lineDashOffset = -idleTime(time) * 30;
         g.beginPath();
         g.ellipse(x, y, 37, 23, 0, 0, Math.PI * 2);
         g.stroke();
         g.setLineDash([]);
       }
-      if (c.fly > 0 && (c.fly > 1.5 || Math.floor(time * 10) % 2 === 0)) {
-        const fx = x + Math.sin(time * 5 + i) * 13;
-        const fy = y - 8 + Math.cos(time * 7 + i) * 7;
+      if (c.fly > 0 && (c.fly > 1.5 || blink(Math.floor(time * 10) % 2, 0) === 0)) {
+        const fx = x + Math.sin(idleTime(time) * 5 + i) * 13;
+        const fy = y - 8 + Math.cos(idleTime(time) * 7 + i) * 7;
         ellipse(g, fx, fy, 15, 15, 'rgba(255,230,120,0.28)');
-        const wing = Math.sin(time * 50) * 0.35;
+        if (c.fly <= 1.5) leaving(g, fx, fy, 19, c.fly / 1.5);
+        mark(g, 'pickup', fx, fy, 17);
+        const wing = Math.sin(idleTime(time) * 50) * 0.35;
         ellipse(g, fx - 6, fy - 4, 7, 4, 'rgba(235,248,255,0.9)', -0.6 + wing);
         ellipse(g, fx + 6, fy - 4, 7, 4, 'rgba(235,248,255,0.9)', 0.6 - wing);
         ellipse(g, fx, fy, 4.5, 6, '#2b2630');
@@ -140,7 +150,7 @@ export class Scene {
     const out = t >= GUARD.rise && t < GUARD.leave;
     if (!out) {
       for (let n = 0; n < 4; n++) {
-        const p = (time * 1.4 + n * 0.25) % 1;
+        const p = (idleTime(time) * 1.4 + n * 0.25) % 1;
         ellipse(g, x - 18 + n * 12, y + 4 - p * 12, 3.5 - p * 2, 3.5 - p * 2, 'rgba(235,252,255,0.9)');
       }
       for (const s of [-10, 10]) ellipse(g, x + s, y - 2, 3.5, 3, '#ffe14a');
@@ -164,7 +174,7 @@ export class Scene {
     }
     const e = sim.express;
     if (e?.state === 'run') drawExpress(g, e.kind, e.x, ROW_Y[e.row], e.w, e.dir < 0, time);
-    if (sim.place.weather === 'rain') {
+    if (sim.place.weather === 'rain' && !getPlayerSettings().reducedMotion) {
       for (const v of sim.vehicles) {
         const tail = v.speed > 0 ? v.x - 6 : v.x + v.w + 6;
         for (let n = 0; n < 3; n++) {
@@ -207,12 +217,13 @@ export class Scene {
   }
 
   private power(g: Ctx, sim: Crossing, p: PowerUp, time: number): void {
-    if (p.life < 2.5 && Math.floor(time * 8) % 2 === 0) return;
+    if (p.life < 2.5 && blink(Math.floor(time * 8) % 2, 1) === 0) return;
     const x = p.platform === null ? p.x : sim.platforms[p.platform].x + p.offset;
-    const y = ROW_Y[p.row] - 3 + Math.sin(time * 4 + x * 0.02) * 2.5;
+    const y = ROW_Y[p.row] - 3 + Math.sin(idleTime(time) * 4 + x * 0.02) * 2.5;
+    if (p.life < 2.5) leaving(g, x, y, 19, p.life / 2.5);
     ellipse(g, x, y + 16, 11, 4, 'rgba(0,0,0,0.25)');
     if (p.kind === 'coin') {
-      const squeeze = 0.35 + Math.abs(Math.cos(time * 3)) * 0.65;
+      const squeeze = 0.35 + Math.abs(Math.cos(idleTime(time) * 3)) * 0.65;
       ellipse(g, x, y, 14 * squeeze, 14, '#8a5a0c');
       ellipse(g, x, y, 11.5 * squeeze, 11.5, '#f0b429');
       ellipse(g, x, y, 6 * squeeze, 6, '#ffe089');
@@ -237,9 +248,10 @@ export class Scene {
     if (!l) return;
     const host = sim.platforms[l.platform];
     const x = host.x + l.offset;
-    if (l.life < 3 && Math.floor(time * 8) % 2 === 0) return;
-    const hop = Math.max(0, Math.sin(time * 6)) * 4;
-    drawFrog(g, x, ROW_Y[host.row] - hop, { facing: 'down', stretch: hop / 8, squash: 0, time, lookX: 0, lookY: 0, bow: true }, 0.66);
+    if (l.life < 3 && blink(Math.floor(time * 8) % 2, 1) === 0) return;
+    const hop = Math.max(0, Math.sin(idleTime(time) * 6)) * 4;
+    if (l.life < 3) leaving(g, x, ROW_Y[host.row], 22, l.life / 3);
+    drawFrog(g, x, ROW_Y[host.row] - hop, { facing: 'down', stretch: hop / 8, squash: 0, time: frogClock(time), lookX: 0, lookY: 0, bow: true }, 0.66);
     // A heart bubble: this one wants picking up.
     const by = ROW_Y[host.row] - 30 - hop;
     ellipse(g, x + 14, by, 11, 10, '#ffffff');
@@ -252,14 +264,14 @@ export class Scene {
     const f = sim.frog;
     const at = sim.position();
     const fly = sim.coves.findIndex(c => c.fly > 0);
-    const lookX = fly >= 0 ? Math.max(-1, Math.min(1, (PAD_X[fly] - at.x) / 160)) : Math.sin(time * 0.8);
+    const lookX = fly >= 0 ? Math.max(-1, Math.min(1, (PAD_X[fly] - at.x) / 160)) : Math.sin(idleTime(time) * 0.8);
     const lift = f.hopping ? Math.sin(f.t * Math.PI) : 0;
-    const shake = f.bonk < 0.22 ? Math.sin(f.bonk * 70) * 3 : 0;
+    const shake = f.bonk < 0.22 && getPlayerSettings().screenShake ? Math.sin(f.bonk * 70) * 3 : 0;
     const pose = {
       facing: f.facing,
       stretch: lift,
       squash: f.landed < 0.12 ? 1 - f.landed / 0.12 : 0,
-      time,
+      time: frogClock(time),
       lookX: f.facing === 'left' ? -lookX : lookX,
       lookY: -0.4,
     };
@@ -281,7 +293,7 @@ export class Scene {
       }
       if (f.death !== 'splash' && f.death !== 'eaten') {
         for (let i = 0; i < 3; i++) {
-          const a = time * 5 + (i * Math.PI * 2) / 3;
+          const a = idleTime(time) * 5 + (i * Math.PI * 2) / 3;
           star(g, at.x + Math.cos(a) * 20, at.y - 18 + Math.sin(a) * 6, 6, '#ffe45c');
         }
       }
@@ -296,21 +308,34 @@ export class Scene {
       drawFrog(g, back.x, back.y, pose, 0.95);
       g.globalAlpha = 1;
     }
-    if (f.invuln > 0 && Math.floor(time * 12) % 2 === 0) g.globalAlpha = 0.55;
+    const flashes = getPlayerSettings().flashes;
+    if (f.invuln > 0 && blink(Math.floor(time * 12) % 2, 0) === 0) g.globalAlpha = flashes ? 0.55 : 0.7;
     drawFrog(g, at.x + shake, at.y - lift * 13, pose, 1.04 + lift * 0.2);
     g.globalAlpha = 1;
+    if (f.invuln > 0 && !flashes) {
+      // Without the flicker, a broken ring says the frog is still safe.
+      g.strokeStyle = 'rgba(255,255,255,0.9)';
+      g.lineWidth = 2;
+      g.setLineDash([5, 7]);
+      g.beginPath();
+      g.arc(at.x, at.y - lift * 13, 23, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+    }
     if (f.shield > 0) {
-      const thin = f.shield < 2 && Math.floor(time * 8) % 2 === 0;
+      const thin = f.shield < 2 && blink(Math.floor(time * 8) % 2, 1) === 0;
       g.strokeStyle = thin ? 'rgba(180,225,255,0.35)' : 'rgba(180,225,255,0.95)';
       g.lineWidth = 3;
+      // A shield running out closes in when it cannot flicker.
+      const left = f.shield < 2 && !flashes ? Math.max(0, f.shield / 2) : 1;
       g.beginPath();
-      g.arc(at.x, at.y - lift * 13, 27, 0, Math.PI * 2);
+      g.arc(at.x, at.y - lift * 13, 27, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
       g.stroke();
       ellipse(g, at.x - 11, at.y - lift * 13 - 14, 6, 3, 'rgba(255,255,255,0.8)', -0.6);
     }
     // Before the first hop, a bouncing arrow shows the way.
     if (f.row === START_ROW && sim.round === 1 && sim.stats.frogsRescued === 0 && !f.hopping) {
-      const y = at.y - 46 - Math.abs(Math.sin(time * 4)) * 8;
+      const y = at.y - 46 - Math.abs(Math.sin(idleTime(time) * 4)) * 8;
       poly(g, [[at.x, y - 14], [at.x + 14, y + 2], [at.x + 5, y + 2], [at.x + 5, y + 12], [at.x - 5, y + 12], [at.x - 5, y + 2], [at.x - 14, y + 2]], '#fff6a8');
     }
   }
@@ -320,7 +345,7 @@ export class Scene {
     if (!h || h.state === 'wait') return;
     const grow =
       h.state === 'stalk' ? 0.6 + 0.3 * (1 - h.t / HERON.stalk) : h.state === 'leave' ? h.t / HERON.leave : 1;
-    const flap = Math.sin(time * 7) * 0.22;
+    const flap = Math.sin(idleTime(time) * 7) * 0.22;
     const dark = 'rgba(6,8,22,0.42)';
     ellipse(g, h.x, h.y, 24 * grow, 13 * grow, dark);
     ellipse(g, h.x - 38 * grow, h.y - 6, 34 * grow, 8 * grow, dark, 0.28 + flap);
@@ -363,7 +388,7 @@ export class Scene {
     const e = sim.express;
     if (e?.state !== 'warn') return;
     const y = ROW_Y[e.row];
-    const on = Math.floor(time * 7) % 2 === 0;
+    const on = blink(Math.floor(time * 7) % 2, 0) === 0;
     g.fillStyle = on ? 'rgba(248,113,113,0.34)' : 'rgba(248,113,113,0.18)';
     g.fillRect(0, y - 21, WIDTH, 42);
     const edge = e.dir > 0 ? 26 : WIDTH - 26;
@@ -373,7 +398,7 @@ export class Scene {
     g.strokeStyle = '#ffffff';
     g.lineWidth = 4;
     for (let n = 0; n < 5; n++) {
-      const x = 120 + n * 140 + ((time * 160 * e.dir) % 40);
+      const x = 120 + n * 140 + ((idleTime(time) * 160 * e.dir) % 40);
       g.beginPath();
       g.moveTo(x - e.dir * 7, y - 9);
       g.lineTo(x + e.dir * 6, y);
@@ -381,4 +406,49 @@ export class Scene {
       g.stroke();
     }
   }
+
+  /** High contrast: rings the frog and boxes everything that can end its hop. */
+  private marks(g: Ctx, sim: Crossing): void {
+    if (!getPlayerSettings().highContrast) return;
+    for (const v of sim.vehicles) {
+      if (v.x > WIDTH || v.x + v.w < 0) continue;
+      markBox(g, 'danger', v.x, ROW_Y[v.row] - VEHICLE_H / 2, v.w, VEHICLE_H, 2);
+    }
+    const e = sim.express;
+    if (e?.state === 'run') markBox(g, 'danger', e.x, ROW_Y[e.row] - VEHICLE_H / 2, e.w, VEHICLE_H, 3);
+    for (const p of sim.platforms) {
+      if (p.kind !== 'croc') continue;
+      const head = p.speed > 0 ? p.x + p.w - CROC_HEAD : p.x;
+      if (p.state !== 'up') markBox(g, 'danger', head, ROW_Y[p.row] - 17, CROC_HEAD, 34, 2);
+    }
+    sim.coves.forEach((c, i) => {
+      if (!c.filled && c.guard >= 0) mark(g, 'danger', PAD_X[i], ROW_Y[GOAL_ROW] + 6, 22);
+    });
+    const h = sim.heron;
+    if (h && (h.state === 'lock' || h.state === 'strike')) mark(g, 'danger', h.x, h.y, 26);
+    for (const p of sim.powers) {
+      const x = p.platform === null ? p.x : sim.platforms[p.platform].x + p.offset;
+      mark(g, 'pickup', x, ROW_Y[p.row] - 3, 19);
+    }
+    const l = sim.froglet;
+    if (l) mark(g, 'pickup', sim.platforms[l.platform].x + l.offset, ROW_Y[sim.platforms[l.platform].row] - 4, 21);
+    if (!sim.frog.death) {
+      const at = sim.position();
+      const lift = sim.frog.hopping ? Math.sin(sim.frog.t * Math.PI) : 0;
+      mark(g, 'player', at.x, at.y - lift * 13, 23);
+    }
+  }
+}
+
+/** The clock for the frogs' blinking and breathing; held on open eyes. */
+const frogClock = (time: number): number => (getPlayerSettings().reducedMotion ? 1 : time);
+
+/** How much of a pickup's time is left, for when it cannot blink. */
+function leaving(g: Ctx, x: number, y: number, r: number, left: number): void {
+  if (getPlayerSettings().flashes) return;
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, Math.min(1, left)));
+  g.stroke();
 }
