@@ -222,6 +222,22 @@ describe('ArcadeHub for a guest', () => {
     expect(localStorage.getItem(gameSaveKey('snake', 'second'))).toBeNull();
   });
 
+  test('a new account that cannot be checked is not asked to choose over the guest’s game', async () => {
+    const { view } = await playAsGuest();
+    // Its rows are there already, so only the check itself fails.
+    await row('slow');
+    const failing = jest
+      .spyOn(SupabaseArcadeService.prototype, 'bootstrapTrusted')
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    signIn(view, 'slow');
+    await screen.findByTestId('account-unreachable', {}, { timeout: 5000 });
+    expect(screen.queryByTestId('first-game-chooser')).toBeNull();
+
+    failing.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('move-dialog', {}, { timeout: 5000 });
+  });
+
   test('an account without that game keeps the save, locked, until it has it', async () => {
     await row('old');
     Object.assign(server.player('old'), { unlocked_games: ['runner'], games_played: 5 });

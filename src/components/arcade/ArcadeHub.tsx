@@ -1224,6 +1224,9 @@ export function ArcadeHub() {
           />
         ) : accountUnknown ? (
           <AccountUnreachable onRetry={retryAccount} busy={retrying} />
+        ) : session && starterGame === null && carry.unreachable ? (
+          // Choosing a first game now could leave the guest's progress behind.
+          <AccountUnreachable onRetry={carry.checkAgain} busy={carry.checking} />
         ) : showHub && needsFirstGame ? (
           <FirstGameChooser guest={isGuest} onChoose={handleChooseFirst} />
         ) : showHub ? (

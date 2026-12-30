@@ -108,6 +108,8 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
 
   const [offer, setOffer] = useState<MoveOffer | null>(null);
   const [checking, setChecking] = useState(false);
+  /** The account would not say what it holds, so nothing can be offered yet. */
+  const [unreachable, setUnreachable] = useState(false);
   const [asked, setAsked] = useState(0);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -128,6 +130,7 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
   useEffect(() => {
     setOffer(null);
     setProblem(null);
+    setUnreachable(false);
     const accessToken = latest.current.accessToken;
     if (!userId || !accessToken || !loaded || !service) return;
     const guest = readGuest();
@@ -148,8 +151,11 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
         const fresh = isFreshAccount(playerState, wallet, guest.starter!);
         setOffer(offerFor(userId, fresh ? 'all' : 'saves', owned));
       })
-      // Asked again on the next visit; nothing has moved.
-      .catch(error => console.warn('Could not check the account for guest progress:', error))
+      .catch(error => {
+        // Nothing has moved.
+        console.warn('Could not check the account for guest progress:', error);
+        if (active) setUnreachable(true);
+      })
       .finally(() => active && setChecking(false));
     return () => {
       active = false;
@@ -325,6 +331,8 @@ export function useGuestCarryOver(options: GuestCarryOverOptions) {
   return {
     offer,
     checking,
+    unreachable,
+    checkAgain: useCallback(() => setAsked(n => n + 1), []),
     busy,
     problem,
     moving,

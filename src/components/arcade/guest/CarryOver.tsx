@@ -48,7 +48,9 @@ export function MoveDialog({
     <AccessibleDialog
       titleId="move-title"
       testId="move-dialog"
-      onClose={onLater}
+      // A new account must answer: closing this to pick another first game
+      // would leave the guest's coins unable to follow.
+      onClose={offer.mode === 'all' ? () => {} : onLater}
       className="max-h-full w-full max-w-md overflow-y-auto rounded-panel border border-line bg-surface p-6 shadow-pop"
     >
       <h2 id="move-title" className="text-xl font-bold text-ink">
