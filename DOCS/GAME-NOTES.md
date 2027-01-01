@@ -11,6 +11,7 @@
 - A key still held from the shell's Start button must not act on a game's first screen.
 - Achievement metrics must be numbers on the game-end payload. Only the server's unlock is permanent.
 - A new game needs `category` and `tagline` in `Games.ts`, and the approval test's ID list and counts updated.
+- Four games were renamed for players; their ids, folders, classes and saved keys keep the old names on purpose. `puzzle-quest` is The Gilded Psalter, `asteroids` is Rockfall, `speed-racer` is Coastline Turbo, `breakout` is Neon Bricks. Don't bring the old names back into anything a player reads. Rockfall's and Neon Bricks' title art is in `components/arcade/TitleMarquee.tsx`.
 
 ## Tap Dodge, Memory and Snake
 
@@ -22,7 +23,7 @@
 
 ## Standing still
 
-- Tap Dodge and Breakout pay for pickups only if the player has moved recently (`IDLE_PAYS_FOR`). Measure an active player before shortening it: at 5s Tap Dodge took 11% from players who were only waiting out rows.
+- Tap Dodge and Neon Bricks pay for pickups only if the player has moved recently (`IDLE_PAYS_FOR`). Measure an active player before shortening it: at 5s Tap Dodge took 11% from players who were only waiting out rows.
 
 ## Tower Builder
 
@@ -34,13 +35,13 @@
 - Boards are dealt so they can be finished by reasoning (`systems/Solver.ts`), on all three sizes. The squares the first press opens score only on a clear.
 - Upright, Easy fits the width. Medium and Hard show through a window of 80-unit squares (32 CSS px) that drags; a press that travels past `TALL_DRIFT` moves the field and opens nothing.
 
-## Mini Breakout
+## Neon Bricks (`breakout`)
 
 - Upright, the 800×600 court is only drawn lower (`systems/upright.ts`), with readouts above and thumb room below. Don't stretch it or move the paddle for the tall layout: flight time is the difficulty.
 
-## Puzzle Quest, Puzzle RPG and Rhythm Challenge
+## The Gilded Psalter (`puzzle-quest`), Puzzle RPG and Rhythm Challenge
 
-- Upright, Puzzle Quest and Puzzle RPG only rearrange: a full-width board with the fight above it, and the same rules and rolls. Turning the phone mid-stroke in Puzzle RPG drops the stroke without spending a turn.
+- Upright, The Gilded Psalter and Puzzle RPG only rearrange: a full-width board with the fight above it, and the same rules and rolls. Turning the phone mid-stroke in Puzzle RPG drops the stroke without spending a turn.
 - Rhythm Challenge's upright lanes are longer, so notes fall faster by the same factor (`travelStretch` in `render/highway.ts`): a note is on screen exactly as long on every layout. Keep it that way. The upright page leaves out lane key binding, the early/late bar and the section list.
 
 ## Dungeon Crawl

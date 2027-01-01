@@ -3,8 +3,8 @@
 Last updated: September 27, 2026
 
 Five tier-0 games got their polish round in one session, each as the work of
-its own imagined studio: Snake (Mosslight), Minesweeper (Fieldmark), Mini
-Breakout (Floodlight), Memory Match (Lamplit Parlour) and Tap Dodge (highway
+its own imagined studio: Snake (Mosslight), Minesweeper (Fieldmark), Neon
+Bricks (Floodlight), Memory Match (Lamplit Parlour) and Tap Dodge (highway
 signage). Endless Runner had its round on September 19 and is not covered
 here. This is the script for a human playtest before the tier is promoted.
 
@@ -49,7 +49,7 @@ Controls: tap/click opens, right-click or hold 0.45s flags, tap a number to chor
 7. Phone: flag mode switch reachable; long-press flags; the face button restarts.
 Red flags: a win not being detected (the old bug); numbers blurry; a mine going off from a long press; the board overlapping the footer.
 
-### Mini Breakout (Floodlight) — 4 minutes
+### Neon Bricks (Floodlight) — 4 minutes
 Controls: ← →/A D (accelerates), mouse follows over the canvas, finger drag; Space/click/tap serves or releases a caught ball.
 1. SERVE card: move the paddle left/right before serving — the chevron aim guide should lean with the ball's position on the paddle and with paddle motion; the ring counts down to a 3s auto-serve.
 2. Rally: rails flare where the ball hits; cracked tiles show cracks and a darker tint; every second brick sends a coin into the scorebug.
