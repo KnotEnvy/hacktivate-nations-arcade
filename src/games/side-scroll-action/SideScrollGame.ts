@@ -119,7 +119,10 @@ export class SideScrollGame extends BaseGame {
   protected onInit(): void {
     this.endGameSound = null;
     this.save = this.store.load();
-    this.director = new SoundDirector((recipe, options) => this.services.audio.playSfx?.(recipe, options));
+    this.director = new SoundDirector(
+      (recipe, options) => this.services.audio.playSfx?.(recipe, options),
+      (recipe, options) => this.services.audio.playLoop?.(recipe, options)
+    );
     // The same test the shell uses to show its touch buttons, so prompts name them.
     this.coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse), (max-width: 640px)').matches === true;
     this.extendedGameData = this.metrics;
@@ -437,6 +440,7 @@ export class SideScrollGame extends BaseGame {
       for (const event of world.events) this.react(world, event);
       world.events.length = 0;
     }
+    this.director.body(world.player, world.cam.x);
 
     const run = this.run!;
     this.score = run.score + Math.round(world.score);

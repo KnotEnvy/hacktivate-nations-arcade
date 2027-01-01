@@ -1,13 +1,15 @@
 // Maps simulation events to sounds: pitch wobble on repeats, stereo placement
 // and a floor on how often any one sound may restart.
 
+import type { LoopOptions, LoopRecipe } from '@/services/sfxLoop';
 import type { SfxOptions, SfxRecipe } from '@/services/sfxSynth';
 import { createRng } from '@/games/shared/fx/juice';
 import { VIEW_W } from '../core/constants';
-import type { SimEvent, WeaponId } from '../sim/types';
-import { SFX, type SfxName } from './sfx';
+import type { Player, SimEvent, WeaponId } from '../sim/types';
+import { GLIDE, SFX, type SfxName } from './sfx';
 
 export type PlaySfx = (recipe: SfxRecipe, options: SfxOptions) => void;
+export type PlayLoop = (recipe: LoopRecipe, options: LoopOptions) => void;
 
 const GAPS: Partial<Record<SfxName, number>> = {
   hit: 0.045,
@@ -15,7 +17,6 @@ const GAPS: Partial<Record<SfxName, number>> = {
   enemyShot: 0.05,
   explode: 0.07,
   telegraph: 0.14,
-  hover: 0.16,
   scrap: 0.06,
   slam: 0.08,
 };
@@ -26,8 +27,12 @@ export class SoundDirector {
   private readonly rng = createRng(7);
   private readonly last = new Map<SfxName, number>();
   private clock = 0;
+  private strides = 0;
 
-  constructor(private readonly play: PlaySfx) {}
+  constructor(
+    private readonly play: PlaySfx,
+    private readonly loop?: PlayLoop
+  ) {}
 
   tick(dt: number): void {
     this.clock += dt;
@@ -46,17 +51,32 @@ export class SoundDirector {
     this.play(SFX[name], { volume, pan, rate: 1 + (this.rng() - 0.5) * 2 * wobble });
   }
 
+  private pan(x: number, camX: number): number {
+    return Math.max(-0.8, Math.min(0.8, ((x - camX) / VIEW_W - 0.5) * 1.5));
+  }
+
+  /** What the runner's own body sounds like: boots, and steam while gliding. */
+  body(p: Player, camX: number): void {
+    if (p.dead) return;
+    const strides = Math.floor(p.runPhase);
+    if (strides !== this.strides && p.onGround) {
+      this.sound('step', 0.55, this.pan(p.x, camX), 0.09);
+    }
+    this.strides = strides;
+    if (p.hovering) this.loop?.(GLIDE, { volume: 0.5, pan: this.pan(p.x, camX) });
+  }
+
   handle(e: SimEvent, camX: number): void {
-    const pan = Math.max(-0.8, Math.min(0.8, ((e.x - camX) / VIEW_W - 0.5) * 1.5));
+    const pan = this.pan(e.x, camX);
     switch (e.type) {
       case 'shot':
-        this.sound(e.tag as WeaponId, WEAPON_VOLUME[e.tag as WeaponId], pan, 0.08);
+        this.sound(e.tag as WeaponId, WEAPON_VOLUME[e.tag as WeaponId], pan, 0.1);
         break;
       case 'enemyShot':
         this.sound('enemyShot', 0.55, pan, 0.1);
         break;
       case 'hit':
-        this.sound('hit', 0.55, pan, 0.14);
+        this.sound('hit', 0.62, pan, 0.14);
         break;
       case 'clank':
         this.sound(e.tag === 'break' ? 'break' : e.tag === 'disc' ? 'bounce' : 'clank', 0.7, pan, 0.1);
@@ -74,7 +94,7 @@ export class SoundDirector {
         this.sound('death', 1, pan, 0);
         break;
       case 'jump':
-        this.sound('jump', 0.45, pan);
+        this.sound('jump', 0.65, pan);
         break;
       case 'airjump':
         this.sound('airjump', 0.55, pan);
@@ -86,7 +106,7 @@ export class SoundDirector {
         this.sound('dash', 0.7, pan);
         break;
       case 'melee':
-        this.sound('melee', 0.65, pan, 0.1);
+        this.sound('melee', 0.75, pan, 0.1);
         break;
       case 'reflect':
         this.sound('reflect', 0.9, pan, 0.04);
@@ -133,9 +153,6 @@ export class SoundDirector {
         break;
       case 'crumble':
         this.sound('crumble', 0.6, pan, 0.1);
-        break;
-      case 'hover':
-        this.sound('hover', 0.5, pan);
         break;
       default:
         break;
