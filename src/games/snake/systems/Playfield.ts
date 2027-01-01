@@ -87,6 +87,9 @@ export function drawPlayfield(
   ctx: CanvasRenderingContext2D,
   v: PlayfieldView
 ): void {
+  // High contrast: the moss, clover and pebbles sink back under everything
+  // that matters.
+  if (getPlayerSettings().highContrast) tintBoard(ctx, '#020d0e', 0.34);
   tintBoard(ctx, PAL.tide, screenFlash(v.boardFlash) * 0.16);
   if (!v.ended) drawModeTells(ctx, v);
   if (!v.ended && !v.powers.includes('wrap')) drawDeadlyWalls(ctx);
