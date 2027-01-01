@@ -672,7 +672,7 @@ export class PlayScreen implements Screen {
     const reload = rifle.reload;
     if (reload && !reload.tried && host.save.life.reloads < 3) {
       return touch
-        ? 'Tap LOAD again while the needle is on the brass'
+        ? 'Tap RELOAD again while the needle is on the brass'
         : keys
           ? 'Press R again while the needle is on the brass'
           : 'Press R or right-click again on the brass';
@@ -692,10 +692,10 @@ export class PlayScreen implements Screen {
         : 'Aim at a target and click';
     }
     if (rifle.inMag <= 2 && !reload) {
-      return touch ? 'Tap LOAD to reload' : 'R or right-click reloads';
+      return touch ? 'Tap RELOAD to reload' : 'R or right-click reloads';
     }
     if (run.hits >= 9 && !this.steadied) {
-      return touch ? 'Hold HOLD to steady your aim' : 'Hold Shift to steady';
+      return touch ? 'Hold STEADY to steady your aim' : 'Hold Shift to steady';
     }
     return null;
   }

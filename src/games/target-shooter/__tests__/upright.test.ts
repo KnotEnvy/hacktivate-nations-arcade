@@ -117,7 +117,7 @@ describe('touch on the tall canvas', () => {
     }
   });
 
-  it('reloads from the LOAD button in the corner', () => {
+  it('reloads from the RELOAD button in the corner', () => {
     const { game, h } = setup(1540);
     game.play(drill('warm-up'));
     step(h, 30);
@@ -128,6 +128,37 @@ describe('touch on the tall canvas', () => {
     const { load } = thumbButtons(stageFor(1540));
     finger(h, { x: load.x, y: load.y });
     expect(rifle.reload).toBeTruthy();
+  });
+
+  it('names only touches to a player who touches, from the title to a dry gun', () => {
+    // A phone says so before it is touched, which is what the title reads.
+    const media = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('coarse'),
+    })) as typeof window.matchMedia;
+    const { game, h } = setup(1540);
+    window.matchMedia = media;
+    const words = () =>
+      jest.mocked(h.ctx.fillText).mock.calls.map(c => String(c[0]));
+    const seen = new Set<string>();
+    const look = () => {
+      jest.mocked(h.ctx.fillText).mockClear();
+      game.render(h.ctx);
+      words().forEach(w => seen.add(w));
+    };
+    look();
+    game.play(drill('warm-up'));
+    for (let shot = 0; shot < 30; shot++) {
+      const at = on(1540, 150 + ((shot * 137) % 500), 200 + (shot % 3) * 110);
+      finger(h, at);
+      look();
+      finger(h, null, 30);
+      look();
+    }
+    const said = [...seen].join(' | ');
+    expect(said).toContain('RELOAD');
+    expect(said).toContain('STEADY');
+    expect(said).not.toMatch(/click|\bpress\b|\bshift\b|\bspace\b|arrows|\bR\b/i);
   });
 
   it('rings the bell where it is drawn', () => {

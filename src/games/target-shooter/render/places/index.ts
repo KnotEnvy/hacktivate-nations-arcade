@@ -8,6 +8,7 @@ import {
   type Ctx,
   type Layer,
 } from '../kit';
+import { nightAir, paintLight } from './air';
 import { ALLEY } from './alley';
 import { CELLAR } from './cellar';
 import { HALL } from './hall';
@@ -34,6 +35,10 @@ export function drawPlace(
   exact = false
 ): void {
   const place = placeOf(booth);
+  const still = (c: Ctx) => {
+    place.paint(c);
+    paintLight(c);
+  };
   let layer = painted.get(booth);
   if (exact) {
     layer = exactLayer(
@@ -42,12 +47,13 @@ export function drawPlace(
       800,
       486,
       pixelsPerUnit(ctx),
-      c => place.paint(c)
+      still
     );
   } else if (!layer) {
-    layer = makeLayer(800, 486, c => place.paint(c));
+    layer = makeLayer(800, 486, still);
     painted.set(booth, layer);
   }
   blit(ctx, layer!);
   place.live(ctx, t);
+  nightAir(ctx, t);
 }

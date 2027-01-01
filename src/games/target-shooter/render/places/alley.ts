@@ -144,13 +144,18 @@ export const ALLEY: Place = {
       [586, 250],
     ]) {
       fill(ctx, '#2a1c28', x - 4, y - 4, 56, 46);
-      fill(ctx, '#8a6e50', x, y, 48, 38);
-      ctx.strokeStyle = 'rgba(70, 26, 34, 0.8)';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(x + 24, y + 19, 12, 0, Math.PI * 2);
-      ctx.stroke();
-      dot(ctx, x + 24, y + 19, 4, '#46202c');
+      fill(ctx, '#65525a', x, y, 48, 38);
+      // What is left of an old painted ring: pale, broken and with no centre.
+      ctx.strokeStyle = 'rgba(64, 40, 56, 0.4)';
+      ctx.lineWidth = 3;
+      for (const from of [0.3, 2.5, 4.4]) {
+        ctx.beginPath();
+        ctx.arc(x + 24, y + 19, 11, from, from + 1.1);
+        ctx.stroke();
+      }
+      // Peeled through to the wood, with a plank line across it.
+      fill(ctx, 'rgba(28, 16, 30, 0.45)', x, y + 18, 48, 2);
+      fill(ctx, '#65525a', x + 27, y + 8, 9, 7);
     }
     // Downpipe and stacked tins.
     line(ctx, '#2b3138', 9, [

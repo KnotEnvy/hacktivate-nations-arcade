@@ -39,12 +39,12 @@ export const definition: GameDefinition = {
     {
       action: 'Reload (press again on the brass)',
       keys: 'Right-click or R',
-      touch: 'Tap LOAD',
+      touch: 'Tap RELOAD',
     },
     {
       action: 'Steady your breath',
       keys: 'Hold Shift or K',
-      touch: 'Hold HOLD',
+      touch: 'Hold STEADY',
     },
     { action: 'Back', keys: 'X or Backspace', touch: 'Tap Back' },
   ],

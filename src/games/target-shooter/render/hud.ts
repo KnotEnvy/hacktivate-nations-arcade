@@ -105,10 +105,15 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
   ctx.stroke();
 
   // The arcade counts only what is banked, so say which number is which.
+  const banked = `BANKED ${formatScore(view.banked)}`;
+  const bankedAt = view.showStrikes ? 152 : 20;
+  ctx.fillStyle = 'rgba(30, 13, 26, 0.78)';
+  rrect(ctx, bankedAt - 8, 75, banked.length * 11 + 16, 23, 8);
+  ctx.fill();
   text(
     ctx,
-    `BANKED ${formatScore(view.banked)}`,
-    view.showStrikes ? 152 : 20,
+    banked,
+    bankedAt,
     86,
     {
       size: 20,
@@ -247,6 +252,35 @@ export function drawWind(ctx: Ctx, wind: number, touch: boolean): void {
   }
 }
 
+/** An arrow chasing its own tail. */
+function reloadMark(ctx: Ctx, x: number, y: number, r: number): void {
+  const end = Math.PI * 1.75;
+  ctx.beginPath();
+  ctx.arc(x, y, r, Math.PI * 0.2, end);
+  const tx = x + Math.cos(end) * r;
+  const ty = y + Math.sin(end) * r;
+  ctx.moveTo(tx - r * 0.65, ty - r * 0.05);
+  ctx.lineTo(tx, ty);
+  ctx.lineTo(tx + r * 0.05, ty - r * 0.65);
+  ctx.stroke();
+}
+
+/** Sights held dead still. */
+function steadyMark(ctx: Ctx, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
+  for (const [dx, dy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ]) {
+    ctx.moveTo(x + dx * r * 0.62, y + dy * r * 0.62);
+    ctx.lineTo(x + dx * r * 1.15, y + dy * r * 1.15);
+  }
+  ctx.stroke();
+}
+
 export function drawTouchButtons(
   ctx: Ctx,
   view: HudView,
@@ -261,22 +295,28 @@ export function drawTouchButtons(
   })
 ): void {
   const { rifle } = view.run;
-  const size = Math.round(buttons.load.r * 0.46);
-  for (const [button, held, label] of [
-    [buttons.load, reloadHeld, 'LOAD'],
-    [buttons.hold, breathHeld, 'HOLD'],
+  for (const [button, held, label, mark] of [
+    [buttons.load, reloadHeld, 'RELOAD', reloadMark],
+    [buttons.hold, breathHeld, 'STEADY', steadyMark],
   ] as const) {
+    const { x, y, r } = button;
     ctx.fillStyle = held ? BRASS : 'rgba(30, 13, 26, 0.92)';
     ctx.beginPath();
-    ctx.arc(button.x, button.y, button.r, 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = BRASS_HI;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = Math.max(3, r * 0.06);
     ctx.stroke();
-    text(ctx, label, button.x, button.y + 2, {
-      size,
+    ctx.strokeStyle = held ? INK : BRASS_HI;
+    ctx.lineWidth = Math.max(2.5, r * 0.065);
+    ctx.lineCap = 'round';
+    mark(ctx, x, y - r * 0.27, r * 0.27);
+    ctx.lineCap = 'butt';
+    text(ctx, label, x, y + r * 0.34, {
+      size: Math.round(r * 0.36),
       display: true,
       color: held ? INK : CREAM,
+      maxWidth: r * 1.7,
     });
   }
   // The window for a reload is shown on the button too.
