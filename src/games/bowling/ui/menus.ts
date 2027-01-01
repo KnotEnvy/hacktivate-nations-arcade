@@ -17,22 +17,23 @@ import { arrow, button, heading, INK, INK_DIM, plate, star, stripes, text, wrap 
 const BURST = ['#f4b63b', '#ee7b25', '#d2442c', '#8a2f22'];
 const byId = (buttons: readonly Button[], id: string): Button => buttons.find(b => b.id === id)!;
 
-function backdrop(ctx: Ctx, time: number, cx = 400, cy = 180, colors: readonly string[] = BURST): void {
+export function backdrop(ctx: Ctx, time: number, cx = 400, cy = 180, colors: readonly string[] = BURST, height = 600): void {
   ctx.fillStyle = '#2a140c';
-  ctx.fillRect(0, 0, 800, 600);
+  ctx.fillRect(0, 0, 800, height);
   const spin = time * 0.05;
   for (let i = 0; i < 28; i++) {
     const a = spin + (i / 28) * Math.PI * 2;
     ctx.fillStyle = i % 2 ? '#3a1d10' : '#44210f';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * 900, cy + Math.sin(a) * 900);
-    ctx.lineTo(cx + Math.cos(a + 0.224) * 900, cy + Math.sin(a + 0.224) * 900);
+    const far = Math.max(900, height * 1.2);
+    ctx.lineTo(cx + Math.cos(a) * far, cy + Math.sin(a) * far);
+    ctx.lineTo(cx + Math.cos(a + 0.224) * far, cy + Math.sin(a + 0.224) * far);
     ctx.closePath();
     ctx.fill();
   }
   stripes(ctx, 0, 0, 800, colors, 4);
-  stripes(ctx, 0, 584, 800, [...colors].reverse(), 4);
+  stripes(ctx, 0, height - 16, 800, [...colors].reverse(), 4);
 }
 
 export interface TitleView {
@@ -88,7 +89,7 @@ export function drawTitle(ctx: Ctx, view: TitleView): void {
 }
 
 /** A standing pin drawn face-on for menus, `s` = 1 is 110px tall. */
-function bigPin(ctx: Ctx, x: number, y: number, s: number, lean: number): void {
+export function bigPin(ctx: Ctx, x: number, y: number, s: number, lean: number): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(lean);
@@ -174,7 +175,7 @@ export function drawIntro(ctx: Ctx, time: number, focus: string, buttons: Button
   button(ctx, byId(buttons, 'play'), 'BOWL', focus === 'play', 28);
 }
 
-function diagram(ctx: Ctx, cx: number, cy: number, pins: readonly number[]): void {
+export function diagram(ctx: Ctx, cx: number, cy: number, pins: readonly number[]): void {
   for (let n = 1; n <= 10; n++) {
     const spot = pinSpot(n);
     ctx.fillStyle = pins.includes(n) ? '#fff7e6' : 'rgba(255,240,215,0.14)';

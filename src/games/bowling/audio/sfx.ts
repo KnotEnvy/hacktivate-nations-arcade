@@ -21,8 +21,11 @@ const brass = (notes: Array<[number, number, number]>, gain = 0.22): SfxRecipe =
 export const SFX = {
   release: {
     layers: [
+      // The ball landing on the boards, and the air it pushes on the way.
       { wave: 'sine', freq: 130, to: 60, decay: 0.16, gain: 0.7 },
       { wave: 'noise', decay: 0.06, gain: 0.35, filter: { type: 'lowpass', freq: 900 } },
+      { wave: 'noise', attack: 0.03, delay: 0.03, decay: 0.2, gain: 0.22, filter: { type: 'bandpass', freq: 500, to: 1500, q: 1.6 } },
+      ...clack(190, 0.005, 0.22),
     ],
   },
   roll: {
@@ -37,6 +40,16 @@ export const SFX = {
       { wave: 'sine', freq: 150, to: 55, decay: 0.2, gain: 0.55 },
       ...clack(520, 0.01, 0.45),
       ...clack(410, 0.045, 0.34),
+    ],
+  },
+  /** Under a strike: the whole deck going over at once. */
+  boom: {
+    layers: [
+      { wave: 'sine', freq: 95, to: 36, decay: 0.5, gain: 0.6 },
+      { wave: 'noise', decay: 0.34, gain: 0.35, filter: { type: 'lowpass', freq: 700, to: 160 } },
+      ...clack(470, 0.09, 0.3),
+      ...clack(560, 0.15, 0.24),
+      ...clack(390, 0.22, 0.2),
     ],
   },
   pin: { layers: clack(600, 0, 0.42) },

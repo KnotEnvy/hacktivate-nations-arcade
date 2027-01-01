@@ -6,27 +6,37 @@ import { POST_R } from '../content/tricks';
 import type { VenueId } from '../content/venues';
 import { LANE_HALF, type OilLane } from '../logic/oil';
 import { BALL_R, PIN_R } from '../logic/physics';
+import type { Pin } from '../logic/physics';
 import type { Deck } from '../state/deck';
 import { drawBall } from './ball';
 import { drawAlley, drawSign } from './alley';
 import { lanePath, makeLayer, project, strip, type Ctx } from './camera';
+import { deckRow, enterWall, type View } from './view';
 import { drawCrowd } from './crowd';
 import { drawPin, drawPinShadow } from './pins';
 
 let sheen: { canvas: HTMLCanvasElement; ctx: Ctx } | null = null;
 let sheenOf: OilLane | null = null;
 let sheenVersion = -1;
+let sheenFor: View | null = null;
+
+/** Where the six faces stay in view of an upright lane, in wall units. */
+const TALL_SEATS = [28, 70, 112, 688, 730, 772].map(x => 400 + (x - 400) / 1.2);
 
 /** The oil, as the shine it leaves on the wood. Repainted only when it changes. */
-function drawOil(ctx: Ctx, deck: Deck): void {
-  if (!sheen) sheen = makeLayer(800, 600, 1);
+function drawOil(ctx: Ctx, deck: Deck, view: View): void {
+  if (!sheen || sheen.canvas.height !== view.h) {
+    sheen = makeLayer(800, view.h, 1);
+    sheenOf = null;
+  }
   if (!sheen) return;
   const oil = deck.oil;
-  if (sheenOf !== oil || sheenVersion !== deck.oilVersion) {
+  if (sheenOf !== oil || sheenVersion !== deck.oilVersion || sheenFor !== view) {
     sheenOf = oil;
     sheenVersion = deck.oilVersion;
+    sheenFor = view;
     const g = sheen.ctx;
-    g.clearRect(0, 0, 800, 600);
+    g.clearRect(0, 0, 800, view.h);
     const width = (LANE_HALF * 2) / oil.cols;
     for (let j = 0; j < oil.rows; j++) {
       for (let i = 0; i < oil.cols; i++) {
@@ -44,7 +54,7 @@ function drawOil(ctx: Ctx, deck: Deck): void {
       g.fill();
     }
   }
-  ctx.drawImage(sheen.canvas, 0, 0, 800, 600);
+  ctx.drawImage(sheen.canvas, 0, 0, 800, view.h);
 }
 
 function drawPost(ctx: Ctx, x: number, z: number): void {
@@ -89,26 +99,35 @@ export interface SceneView {
   deck: Deck;
   /** 0 at the foul line view, 1 closed in on the pins. */
   zoom: number;
+  view: View;
+  /** How high a struck pin is thrown just now, in inches. */
+  hop?: (pin: Pin) => number;
 }
 
 /** Applies the pin camera: a push in on the deck. */
-export function pinCamera(ctx: Ctx, zoom: number): void {
+export function pinCamera(ctx: Ctx, zoom: number, view: View): void {
   // No push in at all with Reduce motion: the view stays at the foul line.
   if (zoom <= 0.001 || getPlayerSettings().reducedMotion) return;
   const k = 1 + zoom * 0.85;
-  ctx.translate(400, 262 + zoom * 130);
+  const pivot = view.tall ? deckRow() - 8 : 262;
+  // Upright, the deck comes down to the middle of the taller picture.
+  const push = view.tall ? view.board + (view.h - view.board) * 0.42 - pivot : 130;
+  ctx.translate(400, pivot + zoom * push);
   ctx.scale(k, k);
-  ctx.translate(-400, -262);
+  ctx.translate(-400, -pivot);
 }
 
-export function drawScene(ctx: Ctx, view: SceneView): void {
-  const { deck, time } = view;
-  drawAlley(ctx, view.venue);
-  drawCrowd(ctx, time, view.mood);
+export function drawScene(ctx: Ctx, scene: SceneView): void {
+  const { deck, time, view } = scene;
+  drawAlley(ctx, scene.venue, view);
+  ctx.save();
+  enterWall(ctx, view);
+  drawCrowd(ctx, time, scene.mood, view.tall ? TALL_SEATS : undefined);
+  ctx.restore();
   // The house drops back behind the pins and the ball.
-  dimScenery(ctx, 0, 0, 800, 600, 0.45);
-  drawSign(ctx, view.venue);
-  drawOil(ctx, deck);
+  dimScenery(ctx, 0, 0, 800, view.h, 0.45);
+  drawSign(ctx, scene.venue, view);
+  drawOil(ctx, deck, view);
 
   const ball = deck.delivery?.ball ?? null;
   const lift = deck.lift();
@@ -117,7 +136,8 @@ export function drawScene(ctx: Ctx, view: SceneView): void {
   for (const pin of deck.pins) {
     if (pin.status === 'gone') continue;
     if (lift < 1) drawPinShadow(ctx, pin);
-    items.push({ z: pin.status === 'standing' ? pin.z : pin.z + PIN_R, draw: () => drawPin(ctx, pin, time, lift) });
+    const air = scene.hop?.(pin) ?? 0;
+    items.push({ z: pin.status === 'standing' ? pin.z : pin.z + PIN_R, draw: () => drawPin(ctx, pin, time, lift + air) });
   }
   for (const post of deck.posts) items.push({ z: post.z, draw: () => drawPost(ctx, post.x, post.z) });
   if (ball) items.push({ z: ball.z - 2, draw: () => drawBall(ctx, ball, deck.oil.at(ball.x, ball.z)) });
