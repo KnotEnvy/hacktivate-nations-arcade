@@ -13,8 +13,11 @@ import { cn } from '@/lib/utils';
 import { GamePreview } from './GamePreview';
 import { usePreviewMotion } from './usePreviewMotion';
 
-/** Two turns of a four-second loop, so a change lands where a loop ends. */
-const TURN_MS = 8000;
+/**
+ * Three turns of a four-second loop, so a change lands where a loop ends. Each
+ * change fetches a clip of about 200 KB, so they are not hurried.
+ */
+const TURN_MS = 12000;
 
 /** The liveliest opens, and a quick game follows a quiet one. */
 const ORDER = ['breakout', 'runner', 'snake', 'tapdodge', 'memory', 'minesweeper'];
@@ -71,6 +74,7 @@ export function FrontStage({ className }: { className?: string }) {
           key={game.id}
           gameId={game.id}
           moving={motion}
+          large
           className="animate-[appear_0.3s_ease-out]"
         />
         <div className="flex items-center gap-3 border-t border-line px-4 py-3">

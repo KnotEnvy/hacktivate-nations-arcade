@@ -29,9 +29,12 @@ export function useMovingPreviews(): boolean {
 export function GamePreview({
   gameId,
   moving,
+  large = false,
   className,
 }: {
   gameId: string;
+  /** The front page's stage. Everywhere else they are small and get the half-size files. */
+  large?: boolean;
   /** Play the loop; otherwise the still is shown, or the loop holds. */
   moving: 'play' | 'hold' | 'still';
   className?: string;
@@ -66,18 +69,20 @@ export function GamePreview({
   }, [moving, onScreen]);
 
   const shared = cn('block aspect-[4/3] w-full bg-canvas-deep object-cover', className);
+  const file = `/previews/${gameId}${large ? '' : '-small'}`;
+  const [width, height] = large ? [640, 480] : [320, 240];
   if (still) {
     // The same file is the video's poster, so it is fetched once.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={`/previews/${gameId}.jpg`} alt="" width={480} height={360} className={shared} />;
+    return <img src={`${file}.jpg`} alt="" width={width} height={height} className={shared} />;
   }
   return (
     <video
       ref={videoRef}
-      src={`/previews/${gameId}.webm`}
-      poster={`/previews/${gameId}.jpg`}
-      width={480}
-      height={360}
+      src={`${file}.webm`}
+      poster={`${file}.jpg`}
+      width={width}
+      height={height}
       muted
       loop
       playsInline

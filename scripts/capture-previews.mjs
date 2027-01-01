@@ -1,5 +1,6 @@
 // Records the short gameplay loops and stills in public/previews from the real
-// games, for the signed-out page and the first-game chooser. Run it again when
+// games, for the signed-out page (one at a time, large) and the first-game
+// chooser (six at once, from the half-size `-small` copies). Run it again when
 // one of these games changes its look:
 //
 //   node scripts/sync-dev-routes.js generate && npx next dev -p 3217   (one shell)
@@ -11,7 +12,9 @@
 // debugging address, used in place of starting one. PREVIEW_OUT is another
 // folder to write to. PREVIEW_DEBUG is a folder that gets some frames of each
 // clip to look at; with PREVIEW_WHOLE=1 they are the whole picture and no clip
-// is written, to choose a game's FRAME from.
+// is written, to choose a game's FRAME from. PREVIEW_FRAMES is a folder that
+// gets every frame of each clip; PREVIEW_FROM encodes from such a folder again,
+// with no browser or server, to try another PREVIEW_BITRATE.
 //
 // A card is small, so each game is framed on its action (FRAME) and not shown
 // whole. After recording, look at every clip: a game that changes its look or
@@ -19,7 +22,7 @@
 
 import { chromium } from '@playwright/test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,11 +33,17 @@ const OUT = process.env.PREVIEW_OUT ?? path.resolve(HERE, '../public/previews');
 const DEBUG = process.env.PREVIEW_DEBUG;
 /** With PREVIEW_DEBUG: the whole picture, to choose a FRAME from. */
 const WHOLE = process.env.PREVIEW_WHOLE === '1';
-/** The front page shows one of these large, so they are a little over a card's size. */
-const WIDTH = 480;
-const HEIGHT = 360;
+/** Every frame of each clip goes here, and a clip can be encoded again from there. */
+const KEEP = process.env.PREVIEW_FRAMES;
+const FROM = process.env.PREVIEW_FROM;
+/** The front page shows one of these large: this is the stage's size on a desktop. */
+const WIDTH = 640;
+const HEIGHT = 480;
 const FPS = 15;
-const BITRATE = process.env.PREVIEW_BITRATE ?? '190k';
+/** About 200 KB for four seconds. The first one is most of the front page's first load. */
+const BITRATE = process.env.PREVIEW_BITRATE ?? '400k';
+/** Where six play at once, small (the first-game chooser), each has a half-size copy. */
+const SMALL = { width: WIDTH / 2, height: HEIGHT / 2, bitrate: '110k' };
 /** The game is drawn at twice its size, so a close frame is still sharp. */
 const SCALE = 2;
 /** Frames over which the end of a loop dissolves into its start. */
@@ -218,6 +227,8 @@ const record = async ({ id, steps, search, every, width, height, frame, scale, b
       play(step) {
         // Keep several balls in the air, and go to the lowest falling one.
         if (step % 40 === 20 && g.balls.length < 4) g.splitBalls();
+        // A score cut in half by the frame's edge reads as a smear.
+        g.particles.popups = g.particles.popups.filter(p => p.x > fx + 56 && p.x < fx + fw - 56);
         // A blast now and then: the next brick hit takes its neighbours with it.
         if (step % 170 === 60) g.powers.blast = true;
         if (armed && !g.powers.blast) burst = step;
@@ -333,9 +344,9 @@ const record = async ({ id, steps, search, every, width, height, frame, scale, b
     }
     if (step % every === 0) {
       ctx.drawImage(source, vx * scale, vy * scale, fw * scale, fh * scale, 0, 0, width, height);
-      frames.push(small.toDataURL('image/jpeg', 0.92));
+      frames.push(small.toDataURL('image/jpeg', 0.95));
       // The still is downloaded with the page, so it is squeezed harder.
-      stills.push(small.toDataURL('image/jpeg', 0.75));
+      stills.push(small.toDataURL('image/jpeg', 0.72));
       busy.push(pilot.busy?.(step) ?? 0);
     }
   }
@@ -355,14 +366,26 @@ const record = async ({ id, steps, search, every, width, height, frame, scale, b
     ctx.drawImage(await picture(frames[at]), 0, 0);
     ctx.globalAlpha = (i + 1) / (blend + 1);
     ctx.drawImage(await picture(frames[at - length]), 0, 0);
-    frames[at] = small.toDataURL('image/jpeg', 0.92);
+    frames[at] = small.toDataURL('image/jpeg', 0.95);
   }
   ctx.globalAlpha = 1;
   const kept = busy.slice(start, start + length);
   // The still is the fullest moment; where nothing counts, a little past halfway.
   const fullest = Math.max(...kept);
   const still = fullest > 0 ? kept.indexOf(fullest) : Math.floor(length * 0.6);
-  return { frames: frames.slice(start, start + length), still: stills[start + still], state: gc.state() };
+  // The same moment at half size, for where the clips play small.
+  const half = document.createElement('canvas');
+  half.width = width / 2;
+  half.height = height / 2;
+  const halfCtx = half.getContext('2d');
+  halfCtx.imageSmoothingQuality = 'high';
+  halfCtx.drawImage(await picture(frames[start + still]), 0, 0, half.width, half.height);
+  return {
+    frames: frames.slice(start, start + length),
+    still: stills[start + still],
+    smallStill: half.toDataURL('image/jpeg', 0.72),
+    state: gc.state(),
+  };
 };
 
 const bytes = dataUrl => Buffer.from(dataUrl.split(',')[1], 'base64');
@@ -371,7 +394,9 @@ const ffmpeg = findFfmpeg();
 mkdirSync(OUT, { recursive: true });
 if (WHOLE && !DEBUG) throw new Error('PREVIEW_WHOLE needs PREVIEW_DEBUG, a folder for the frames');
 const shared = process.env.PREVIEW_CDP;
-const browser = shared
+const browser = FROM
+  ? null
+  : shared
   ? await chromium.connectOverCDP(
       // The browser names its own address; it is reached at the one given.
       (await (await fetch(`${shared}/json/version`)).json()).webSocketDebuggerUrl.replace(
@@ -382,81 +407,117 @@ const browser = shared
   : await chromium.launch({
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?.replace(/^~/, homedir()),
     });
-const context = await browser.newContext({ viewport: { width: 860, height: 700 } });
-const page = await context.newPage();
+const context = await browser?.newContext({ viewport: { width: 860, height: 700 } });
+const page = await context?.newPage();
 if (DEBUG) mkdirSync(DEBUG, { recursive: true });
 const only = process.argv.slice(2);
 let total = 0;
 
 for (const id of only.length ? only : GAMES) {
-  // A game whose page will not load (a busy server, a file half saved) keeps
-  // the clip it has.
-  let loaded = false;
-  for (let attempt = 0; attempt < 3 && !loaded; attempt += 1) {
-    try {
-      await page.goto(`${URL_BASE}/dev/game?game=${id}&seed=7&scale=${SCALE}`, {
-        waitUntil: 'domcontentloaded',
-        timeout: 60_000,
-      });
-      await page.waitForFunction(() => window.__gc?.ready === true, undefined, { timeout: 60_000 });
-      loaded = true;
-    } catch {
-      // Try again.
+  let frames;
+  let poster;
+  let smallPoster;
+  let state = 'saved frames';
+  if (FROM) {
+    const dir = path.join(FROM, id);
+    if (!existsSync(dir)) {
+      console.log(`${id.padEnd(12)} has no frames in ${FROM}`);
+      continue;
     }
+    const names = readdirSync(dir).filter(name => /^\d+\.jpg$/.test(name)).sort();
+    frames = names.map(name => readFileSync(path.join(dir, name)));
+    poster = readFileSync(path.join(dir, 'still.jpg'));
+    smallPoster = readFileSync(path.join(dir, 'still-small.jpg'));
+  } else {
+    // A game whose page will not load (a busy server, a file half saved) keeps
+    // the clip it has.
+    let loaded = false;
+    for (let attempt = 0; attempt < 3 && !loaded; attempt += 1) {
+      try {
+        await page.goto(`${URL_BASE}/dev/game?game=${id}&seed=7&scale=${SCALE}`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 60_000,
+        });
+        await page.waitForFunction(() => window.__gc?.ready === true, undefined, { timeout: 60_000 });
+        loaded = true;
+      } catch {
+        // Try again.
+      }
+    }
+    if (!loaded) {
+      console.log(`${id.padEnd(12)} did not load: left as it was`);
+      continue;
+    }
+    const got = await page.evaluate(record, {
+      id,
+      steps: STEPS,
+      search: SEARCH[id] ?? 0,
+      every: EVERY,
+      width: WHOLE ? 800 : WIDTH,
+      height: WHOLE ? 600 : HEIGHT,
+      frame: WHOLE ? [0, 0, 800] : FRAME[id],
+      scale: SCALE,
+      blend: BLEND,
+    });
+    frames = got.frames.map(bytes);
+    poster = bytes(got.still);
+    smallPoster = bytes(got.smallStill);
+    state = got.state;
   }
-  if (!loaded) {
-    console.log(`${id.padEnd(12)} did not load: left as it was`);
-    continue;
+  if (KEEP && !WHOLE) {
+    mkdirSync(path.join(KEEP, id), { recursive: true });
+    frames.forEach((frame, at) =>
+      writeFileSync(path.join(KEEP, id, `${String(at).padStart(2, '0')}.jpg`), frame)
+    );
+    writeFileSync(path.join(KEEP, id, 'still.jpg'), poster);
+    writeFileSync(path.join(KEEP, id, 'still-small.jpg'), smallPoster);
   }
-  const { frames, still: poster, state } = await page.evaluate(record, {
-    id,
-    steps: STEPS,
-    search: SEARCH[id] ?? 0,
-    every: EVERY,
-    width: WHOLE ? 800 : WIDTH,
-    height: WHOLE ? 600 : HEIGHT,
-    frame: WHOLE ? [0, 0, 800] : FRAME[id],
-    scale: SCALE,
-    blend: BLEND,
-  });
   if (DEBUG) {
     for (const at of [0, 10, 20, 30, 40, 50, 56, 59]) {
-      writeFileSync(path.join(DEBUG, `${id}-${String(at).padStart(2, '0')}.jpg`), bytes(frames[at]));
+      writeFileSync(path.join(DEBUG, `${id}-${String(at).padStart(2, '0')}.jpg`), frames[at]);
     }
-    writeFileSync(path.join(DEBUG, `${id}-still.jpg`), bytes(poster));
+    writeFileSync(path.join(DEBUG, `${id}-still.jpg`), poster);
   }
   if (WHOLE) {
     console.log(`${id.padEnd(12)} whole frames written, ended in "${state}"`);
     continue;
   }
-  const video = path.join(OUT, `${id}.webm`);
-  const encoded = spawnSync(
-    ffmpeg,
-    [
-      ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS)],
-      ...['-c:v', 'mjpeg', '-i', 'pipe:0', '-an', '-c:v', 'libvpx'],
-      // About 100 KB each: one plays large on the front page, six small in the chooser.
-      // The slow, careful encoder: one of these plays large.
-      ...['-deadline', 'best', '-cpu-used', '0', '-auto-alt-ref', '1', '-lag-in-frames', '16'],
-      ...['-b:v', BITRATE, '-crf', '24', '-pix_fmt', 'yuv420p', video],
-    ],
-    { input: Buffer.concat(frames.map(bytes)), maxBuffer: 1 << 26 }
+  const encode = (file, bitrate, scale) => {
+    const encoded = spawnSync(
+      ffmpeg,
+      [
+        ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS)],
+        ...['-c:v', 'mjpeg', '-i', 'pipe:0', '-an', '-c:v', 'libvpx'],
+        // The slow, careful encoder: one of these plays large on the front page.
+        ...['-deadline', 'best', '-cpu-used', '0', '-auto-alt-ref', '1', '-lag-in-frames', '16'],
+        ...(scale ? ['-vf', `scale=${scale}`] : []),
+        ...['-b:v', bitrate, '-crf', '24', '-pix_fmt', 'yuv420p', file],
+      ],
+      { input: Buffer.concat(frames), maxBuffer: 1 << 26 }
+    );
+    if (encoded.status !== 0) throw new Error(`${id}: ${encoded.stderr}`);
+    return statSync(file).size;
+  };
+  const size = encode(path.join(OUT, `${id}.webm`), BITRATE);
+  const small = encode(
+    path.join(OUT, `${id}-small.webm`),
+    SMALL.bitrate,
+    `${SMALL.width}:${SMALL.height}`
   );
-  if (encoded.status !== 0) throw new Error(`${id}: ${encoded.stderr}`);
-  // The still: what reduced motion and data saver get, and the video's poster.
-  writeFileSync(path.join(OUT, `${id}.jpg`), bytes(poster));
-  const size = statSync(video).size;
-  const still = statSync(path.join(OUT, `${id}.jpg`)).size;
-  total += size + still;
+  // The stills: what reduced motion and data saver get, and the videos' posters.
+  writeFileSync(path.join(OUT, `${id}.jpg`), poster);
+  writeFileSync(path.join(OUT, `${id}-small.jpg`), smallPoster);
+  total += size + small + poster.length + smallPoster.length;
+  const kb = n => (n / 1024).toFixed(0).padStart(4);
   console.log(
-    `${id.padEnd(12)} loop ${(size / 1024).toFixed(0).padStart(4)} KB  still ${(still / 1024)
-      .toFixed(0)
-      .padStart(3)} KB  ${frames.length} frames, ended in "${state}"`
+    `${id.padEnd(12)} loop ${kb(size)} KB  still ${kb(poster.length)} KB  small ${kb(small)} and ${kb(
+      smallPoster.length
+    )} KB  ${frames.length} frames, ended in "${state}"`
   );
 }
 
 if (!DEBUG) console.log(`total ${(total / 1024).toFixed(0)} KB`);
-await context.close();
+await context?.close();
 // A shared browser is left running for whoever else is using it.
-if (!shared) await browser.close();
+if (!shared) await browser?.close();
 process.exit(0);

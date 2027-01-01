@@ -50,17 +50,19 @@ describe('front page pictures', () => {
     expect(loops()).toEqual(['/previews/breakout.webm']);
 
     // Nothing turns until it is looked at.
-    act(() => void jest.advanceTimersByTime(9000));
+    act(() => void jest.advanceTimersByTime(13000));
     expect(shown()).toHaveAccessibleName('Neon Bricks');
     see({ isIntersecting: true, intersectionRatio: 1 });
-    act(() => void jest.advanceTimersByTime(8000));
+    act(() => void jest.advanceTimersByTime(11000));
+    expect(shown()).toHaveAccessibleName('Neon Bricks');
+    act(() => void jest.advanceTimersByTime(1000));
     expect(shown()).toHaveAccessibleName('Endless Runner');
     expect(loops()).toEqual(['/previews/runner.webm']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Snake' }));
     expect(loops()).toEqual(['/previews/snake.webm']);
     // A pick stays put.
-    act(() => void jest.advanceTimersByTime(20000));
+    act(() => void jest.advanceTimersByTime(30000));
     expect(shown()).toHaveAccessibleName('Snake');
     jest.useRealTimers();
   });
