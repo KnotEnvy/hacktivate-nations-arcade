@@ -11,11 +11,13 @@
 - A key still held from the shell's Start button must not act on a game's first screen.
 - Achievement metrics must be numbers on the game-end payload. Only the server's unlock is permanent.
 - A new game needs `category` and `tagline` in `Games.ts`, and the approval test's ID list and counts updated.
+- `showsScore: true` in `definition.ts` hides the shell's Score readout. Set it only where the game draws the same score itself, at every size.
+- Every game fills an upright phone, and each one only redraws for it: no rule, speed, spawn or hitbox may read the tall layout. A view that shows more or less of what is coming changes the difficulty.
 - Four games were renamed for players; their ids, folders, classes and saved keys keep the old names on purpose. `puzzle-quest` is The Gilded Psalter, `asteroids` is Rockfall, `speed-racer` is Coastline Turbo, `breakout` is Neon Bricks. Don't bring the old names back into anything a player reads. Rockfall's and Neon Bricks' title art is in `components/arcade/TitleMarquee.tsx`.
 
 ## Tap Dodge, Memory and Snake
 
-- Tap Dodge dropped its background effects, obstacle glows, after-images and lane warnings for readability. High and low beams share a color on purpose; tell them apart by shape. It hops on release so a swipe doesn't also hop.
+- Tap Dodge has no effects behind the hazards on the road itself, obstacle glows, after-images or lane warnings, for readability. Scenery stays on the verges. High and low beams share a color on purpose; tell them apart by shape. It hops on release so a swipe doesn't also hop.
 - Tap Dodge upright keeps every rule on the 800×600 highway and only draws it onto a taller road (`systems/upright.ts`): the road ahead is stretched, so a row still arrives after the same time. Don't move a spawn line or a speed for the tall layout.
 - Memory has no shuffle power-up because it punishes memorizing. Upright it keeps each table's rows and columns, so a night plays and pays the same.
 - Snake upright is the same 31×19 grid drawn a quarter turn (`systems/Layout.ts`), so the field, speed and odds are untouched. Arrows and swipes follow the screen. Turning the phone mid-run holds the snake for `TURN_HOLD` so the new view can be read.
@@ -44,6 +46,18 @@
 - Upright, The Gilded Psalter and Puzzle RPG only rearrange: a full-width board with the fight above it, and the same rules and rolls. Turning the phone mid-stroke in Puzzle RPG drops the stroke without spending a turn.
 - Rhythm Challenge's upright lanes are longer, so notes fall faster by the same factor (`travelStretch` in `render/highway.ts`): a note is on screen exactly as long on every layout. Keep it that way. The upright page leaves out lane key binding, the early/late bar and the section list.
 
+## Space Shooter and Rockfall (`asteroids`)
+
+- Upright, Rockfall is the same field drawn a quarter turn, and Space Shooter keeps its field and only spreads the drawing.
+
+## Retro Strike (`bowling`) and Coastline Turbo (`speed-racer`)
+
+- Upright changes only the drawing. Never move a pin, a speed or a spawn for the tall layout.
+
+## Endless Runner
+
+- Upright keeps the wide screen's view ahead, with sky and ground filling the height. A closer camera was suggested and turned down: it cuts the warning before an obstacle. Crystal Caverns keeps its sideways view for the same reason.
+
 ## Dungeon Crawl
 
 - All text is original, terse and mythic, in second person. No TSR or Wizards of the Coast names. Never commit or quote the reference books in `DOCS/ADD2ndEdition/`.
@@ -55,6 +69,7 @@
 - The cast is drawn in code (`rendering/figures/`): flat cut facets rimmed by the torch, one outline per character. Figures stand on their origin and the hitbox ends at the feet (`figures.test.ts`).
 - `Lighting` samples its soft layers to the nearest texel on purpose; smoothing them looks the same and costs more than the whole cast.
 - Upright is a closer camera under a band of readouts (`rendering/view.ts`). The zoom is the closest that keeps the whole pool of torchlight on screen, never farther than the wide view sees sideways, and off-screen wind-ups and bolts are marked at the edge. No rule may read the camera.
+- Change a tile only through `TileMap.set`, or the cached floor drawing goes stale. New flourishes here and in Puzzle RPG must not call `Math.random`, because that shifts the rolls that follow.
 - Waiting on the owner (new content): few quests for levels 11–19; no level-17 boon; cleric and mage have one class great boon, fighter and thief two.
 
 ## Sim Farm
