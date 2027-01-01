@@ -22,6 +22,7 @@ import { chevronPair, platePath } from '../systems/icons';
 import { HAZARD } from '../systems/palette';
 import { HAZARD_SIZE, HazardKind, LaserBand } from '../systems/PatternSpawner';
 import { LANE_W, ROAD_W, ROAD_X, Rect, laneCenter } from '../systems/layout';
+import { drawStamp, makeStamp, realMatrix, stampScale } from '../systems/stamp';
 
 /** A pass this close (hitbox edge to hitbox edge) is a near miss. */
 export const NEAR_MISS_PX = 14;
@@ -168,18 +169,18 @@ export class Obstacle {
     const real = realMatrix(ctx);
     if (!real) return false;
     const box = this.artBox();
-    const scale = Math.round(real.s * 1000) / 1000;
+    const scale = stampScale(real);
     const key = `${this.kind}|${this.band ?? ''}|${compact ? 1 : 0}|${inside ? 1 : 0}|${scale}`;
     let art = STAMPS.get(key);
     if (art === undefined) {
       if (STAMPS.size >= 32) STAMPS.clear();
-      art = this.paintStamp(box, scale, compact, inside);
+      art = makeStamp(box.x, box.y, box.w, box.h, scale, g =>
+        this.paint(g, compact, inside)
+      );
       STAMPS.set(key, art);
     }
     if (!art) return false;
-    const dx = (Math.round(real.s * box.x + real.e) - real.e) / real.s;
-    const dy = (Math.round(real.s * box.y + real.f) - real.f) / real.s;
-    ctx.drawImage(art, dx, dy, art.width / real.s, art.height / real.s);
+    drawStamp(ctx, real, art, box.x, box.y);
     return true;
   }
 
@@ -190,24 +191,6 @@ export class Obstacle {
     }
     const cy = this.y + this.h / 2;
     return { x: ROAD_X - 98, y: cy - 58, w: ROAD_W + 196, h: 120 };
-  }
-
-  private paintStamp(
-    box: Rect,
-    scale: number,
-    compact: boolean,
-    inside: boolean
-  ): HTMLCanvasElement | null {
-    if (typeof document === 'undefined') return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(box.w * scale);
-    canvas.height = Math.ceil(box.h * scale);
-    const art = canvas.getContext('2d');
-    if (!art) return null;
-    art.scale(scale, scale);
-    art.translate(-box.x, -box.y);
-    this.paint(art, compact, inside);
-    return canvas;
   }
 
   // Every hazard is a solid thing standing on the road, seen from above and
@@ -608,28 +591,6 @@ export class Obstacle {
 
 /** Painted hazards, by kind and screen scale. Null: this browser cannot. */
 const STAMPS = new Map<string, HTMLCanvasElement | null>();
-
-/**
- * The transform really in force, in device pixels; the sharp surface reports
- * a logical one. Null when it is not a plain scale and shift.
- */
-function realMatrix(
-  ctx: CanvasRenderingContext2D
-): { s: number; e: number; f: number } | null {
-  try {
-    const proto =
-      typeof CanvasRenderingContext2D === 'undefined'
-        ? null
-        : CanvasRenderingContext2D.prototype;
-    const m = proto?.getTransform?.call(ctx);
-    if (!m || m.b !== 0 || m.c !== 0) return null;
-    if (!(m.a > 0) || Math.abs(m.a - m.d) > 1e-6) return null;
-    if (!Number.isFinite(m.e) || !Number.isFinite(m.f)) return null;
-    return { s: m.a, e: m.e, f: m.f };
-  } catch {
-    return null;
-  }
-}
 
 /** The patch of road a hazard darkens: a soft-cornered slab, never a glow. */
 function shadow(

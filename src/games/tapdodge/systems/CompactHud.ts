@@ -9,12 +9,19 @@ import {
 } from '@/games/shared/hud/canvasUi';
 import { POWERUP_CONFIG } from '../entities/PowerUp';
 import type { HudState, Popup } from './HudRenderer';
-import { chevron, chevronPair, icon, plate, wedgePath } from './icons';
+import {
+  beamPicture,
+  chevron,
+  chevronPair,
+  icon,
+  plate,
+  wedgePath,
+} from './icons';
 import { DECK_Y, GANTRY_H, VIEW_H, VIEW_W } from './layout';
 import { RUSH_HOT, SHIP } from './palette';
 import { TALL_DECK, TALL_GANTRY } from './upright';
 
-const BAND = 'rgba(5, 7, 15, 0.96)';
+const BAND = '#05070f';
 const PLATE_Y = 5;
 const PLATE_H = 48;
 
@@ -339,9 +346,11 @@ export function renderCompactReady(
     ctx.font = sansFont(28, 800);
     ctx.fillStyle = UI.ink;
     ctx.fillText(row.title, x + 102, ry);
-    ctx.font = sansFont(26, 600);
+    ctx.font = sansFont(24, 600);
     ctx.fillStyle = UI.inkMuted;
-    ctx.fillText(row.how, x + 208, ry);
+    ctx.fillText(row.how, x + 204, ry);
+    // What the word means, drawn: the beam itself at the end of its row.
+    if (i > 0) beamPicture(ctx, x + w - 100, ry - 29, 76, i === 1 ? 'low' : 'high');
   });
 
   rail(ctx, x + 28, y + h - 62, w - 56, 1 - t, accent);

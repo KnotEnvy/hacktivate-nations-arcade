@@ -5,6 +5,7 @@
 // the tighter line.
 
 import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
+import { glint, lightPool } from '../systems/gleam';
 import { gemPath } from '../systems/icons';
 import { GEM } from '../systems/palette';
 import type { Rect } from '../systems/layout';
@@ -49,6 +50,7 @@ export class Gem {
     const y = this.y;
     const s = GEM_SIZE / 2;
     ctx.save();
+    lightPool(ctx, x, y + 2, GEM_SIZE * 1.5, GEM.light);
     gemPath(ctx, x + 3, y + 7, GEM_SIZE);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
     ctx.fill();
@@ -74,8 +76,8 @@ export class Gem {
 
     // One facet catches the light and lets it go.
     const catching = Math.max(0, Math.sin(idleTime(this.shimmer)));
-    const glint = 0.25 + 0.35 * blink(catching, 0);
-    ctx.fillStyle = `rgba(255, 255, 255, ${glint.toFixed(3)})`;
+    const facet = 0.25 + 0.35 * blink(catching, 0);
+    ctx.fillStyle = `rgba(255, 255, 255, ${facet.toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(x - s * 0.45, y - s * 0.7);
     ctx.lineTo(x - s * 0.2, y - s * 0.2);
@@ -90,6 +92,10 @@ export class Gem {
     ctx.lineTo(x, y + s);
     ctx.closePath();
     ctx.fill();
+    ctx.globalAlpha = 1;
+    // The crown throws a glint as the light crosses it.
+    const k = blink(catching, 0.6);
+    glint(ctx, x - s * 0.5, y - s * 0.62, 3.5 + 6 * k, 0.4 + 0.6 * k);
     ctx.restore();
     mark(ctx, 'pickup', x, y, s + 6);
   }

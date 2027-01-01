@@ -57,7 +57,7 @@ export function renderCompactRecap(
   plate(ctx, X, y, W, settled ? H - 58 : H, {
     strip: accent,
     cut: 14,
-    fill: 'rgba(6, 9, 18, 0.96)',
+    fill: '#060912',
   });
   ctx.textBaseline = 'alphabetic';
 
@@ -165,7 +165,7 @@ export function renderTallRecap(
   plate(ctx, x, y, w, settled ? h - 110 : h, {
     strip: accent,
     cut: 18,
-    fill: 'rgba(6, 9, 18, 0.96)',
+    fill: '#060912',
   });
   ctx.textBaseline = 'alphabetic';
 

@@ -25,12 +25,12 @@ import { displayFont, mix, withAlpha } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { chevronPair } from './icons';
 import {
-  DECK_Y,
   GANTRY_H,
   LANES,
   LANE_W,
   ROAD_W,
   ROAD_X,
+  SHIP_Y,
   VIEW_H,
   VIEW_W,
   mulberry32,
@@ -112,6 +112,7 @@ export class Backdrop {
   private roadY = 0;
   private paints: Paint[] = [];
   private layers = new Map<string, Layer | null>();
+  private hazes = new Map<string, { ctx: Ctx; fill: CanvasGradient }>();
   private res = 1;
 
   reset(): void {
@@ -177,7 +178,7 @@ export class Backdrop {
       this.nearY = (this.nearY + seen * NEAR_RATE) % VIEW_H;
     }
     for (const p of this.paints) p.y += dy;
-    this.paints = this.paints.filter(p => p.y < DECK_Y + 90);
+    this.paints = this.paints.filter(p => p.y < SHIP_Y - 60);
   }
 
   render(ctx: Ctx, time: number, rushBlend: number): void {
@@ -271,7 +272,25 @@ export class Backdrop {
       ctx.fillStyle = style.road;
       ctx.fillRect(left, 0, roadW, height);
     }
+
+    // Distance: the far end of the deck stands in the zone's haze.
+    const far = Math.round(height * 0.4);
+    ctx.fillStyle = this.haze(ctx, zone, far);
+    ctx.fillRect(left, 0, roadW, far);
     ctx.restore();
+  }
+
+  /** The far haze for a zone, made once for each canvas and height. */
+  private haze(ctx: Ctx, zone: number, far: number): CanvasGradient {
+    const key = `${zone}:${far}`;
+    const kept = this.hazes.get(key);
+    if (kept && kept.ctx === ctx) return kept.fill;
+    const fill = ctx.createLinearGradient(0, 0, 0, far);
+    fill.addColorStop(0, withAlpha(ZONES[zone].accent, 0.2));
+    fill.addColorStop(1, withAlpha(ZONES[zone].accent, 0));
+    if (this.hazes.size >= 12) this.hazes.clear();
+    this.hazes.set(key, { ctx, fill });
+    return fill;
   }
 
   private drawRails(
@@ -303,7 +322,7 @@ export class Backdrop {
     const up = this.upright;
     for (const p of this.paints) {
       const y = up ? toScreen(up, cx, p.y).y : p.y;
-      const shown = up ? paintFade(p.y) : 1;
+      const shown = paintFade(p.y);
       // Bright on a dark edge, so the name reads against every zone's road.
       ctx.globalAlpha = 0.92 * shown;
       ctx.fillStyle = p.color;
@@ -362,9 +381,12 @@ export class Backdrop {
   }
 }
 
-/** Road paint leaves as it passes under the ship. */
+/**
+ * Road paint is gone before it reaches the ship, so it never runs under the
+ * ship, the lesson's words or a score popping off a near miss.
+ */
 const paintFade = (y: number): number =>
-  Math.max(0, Math.min(1, (DECK_Y + 90 - y) / 60));
+  Math.max(0, Math.min(1, (SHIP_Y - 62 - y) / 80));
 
 // ------------------------------------------------------------------ road
 //
@@ -376,6 +398,7 @@ function paintRoad(g: Ctx, style: ZoneStyle, roadW: number): void {
   const x0 = EDGE;
   const x1 = EDGE + roadW;
   const lane = roadW / LANES;
+  const wide = roadW > ROAD_W;
   const steel = mix(style.road, '#8ea2c8', 0.16);
   const steelLight = mix(style.road, '#b9c8e6', 0.34);
   const steelDark = mix(style.road, '#000000', 0.45);
@@ -423,7 +446,7 @@ function paintRoad(g: Ctx, style: ZoneStyle, roadW: number): void {
   }
 
   // The surface.
-  g.fillStyle = mix(style.road, '#93a8d0', 0.075);
+  g.fillStyle = mix(style.road, '#93a8d0', 0.1);
   g.fillRect(x0, 0, roadW, TILE_H);
 
   // The deck is laid in plates, one a lane between each pair of joints, and
@@ -435,8 +458,8 @@ function paintRoad(g: Ctx, style: ZoneStyle, roadW: number): void {
       const tone = rnd() - 0.5;
       g.fillStyle =
         tone > 0
-          ? `rgba(170, 195, 240, ${(tone * 0.07).toFixed(3)})`
-          : `rgba(0, 0, 0, ${(-tone * 0.22).toFixed(3)})`;
+          ? `rgba(170, 195, 240, ${(tone * 0.1).toFixed(3)})`
+          : `rgba(0, 0, 0, ${(-tone * 0.26).toFixed(3)})`;
       // A plate runs from one joint to the next, wrapping the tile's end.
       g.fillRect(x0 + i * lane, jy + 46, lane, span);
       g.fillRect(x0 + i * lane, jy + 46 - TILE_H, lane, span);
@@ -447,11 +470,19 @@ function paintRoad(g: Ctx, style: ZoneStyle, roadW: number): void {
   for (let i = 0; i < LANES; i++) {
     const lx = x0 + i * lane;
     const wear = g.createLinearGradient(lx, 0, lx + lane, 0);
-    wear.addColorStop(0, 'rgba(0, 0, 0, 0.1)');
-    wear.addColorStop(0.5, 'rgba(190, 215, 255, 0.03)');
-    wear.addColorStop(1, 'rgba(0, 0, 0, 0.1)');
+    wear.addColorStop(0, 'rgba(0, 0, 0, 0.14)');
+    wear.addColorStop(0.5, 'rgba(190, 215, 255, 0.055)');
+    wear.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
     g.fillStyle = wear;
     g.fillRect(lx, 0, lane, TILE_H);
+    // The running grooves either side of its middle: a cut and a lit lip.
+    for (const off of [0.27, 0.73]) {
+      const gx = Math.round(lx + lane * off);
+      g.fillStyle = 'rgba(0, 0, 0, 0.26)';
+      g.fillRect(gx, 0, 1.5, TILE_H);
+      g.fillStyle = 'rgba(190, 212, 255, 0.07)';
+      g.fillRect(gx + 1.5, 0, 1, TILE_H);
+    }
   }
 
   // Grain: the aggregate in the surface, light chips and dark pits.
@@ -509,11 +540,42 @@ function paintRoad(g: Ctx, style: ZoneStyle, roadW: number): void {
 
   // Plate joints: a dark gap and the lip that catches light.
   for (const y of joints) {
-    g.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    g.fillStyle = 'rgba(0, 0, 0, 0.48)';
     g.fillRect(x0, y + 44, roadW, 2);
-    g.fillStyle = 'rgba(190, 212, 255, 0.06)';
-    g.fillRect(x0, y + 46, roadW, 1);
+    g.fillStyle = 'rgba(190, 212, 255, 0.11)';
+    g.fillRect(x0, y + 46, roadW, 1.5);
+    // A row of rivets each side of the joint.
+    for (let x = x0 + 12; x < x1 - 8; x += 15) {
+      g.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      g.fillRect(x, y + 37, 2.5, 2.5);
+      g.fillRect(x, y + 51, 2.5, 2.5);
+      g.fillStyle = 'rgba(190, 212, 255, 0.17)';
+      g.fillRect(x, y + 39.5, 2.5, 1);
+      g.fillRect(x, y + 53.5, 2.5, 1);
+    }
   }
+
+  // The kerb lamps throw pools of the zone's light across the outer lanes.
+  const lampYs = [17, 17 + DASH * 2];
+  const reach = wide ? 112 : 84;
+  g.save();
+  g.beginPath();
+  g.rect(x0, 0, roadW, TILE_H);
+  g.clip();
+  for (const ex of [x0, x1]) {
+    for (const ly of lampYs) {
+      for (const wrap of [-TILE_H, 0, TILE_H]) {
+        const cy = ly + wrap;
+        const pool = g.createRadialGradient(ex, cy, 2, ex, cy, reach);
+        pool.addColorStop(0, withAlpha(style.accent, 0.34));
+        pool.addColorStop(0.45, withAlpha(style.accent, 0.11));
+        pool.addColorStop(1, withAlpha(style.accent, 0));
+        g.fillStyle = pool;
+        g.fillRect(ex - reach, cy - reach, reach * 2, reach * 2);
+      }
+    }
+  }
+  g.restore();
 
   // Lane paint: worn dashes, and a cat's-eye in each gap.
   const paint = mix(style.accent, '#ffffff', 0.6);
@@ -544,9 +606,50 @@ function paintRoad(g: Ctx, style: ZoneStyle, roadW: number): void {
     g.fillStyle = shade;
     g.fillRect(Math.min(from, to), 0, 26, TILE_H);
   }
-  g.fillStyle = withAlphaOf(paint, 0.3);
-  g.fillRect(x0 + 9, 0, 2, TILE_H);
-  g.fillRect(x1 - 11, 0, 2, TILE_H);
+  // A rumble strip inside each kerb, striped in the zone's colour, then the
+  // solid edge line. On the wide road it carries the lamps as well: there
+  // the shoulder is off the screen, so the roadside has to be on the deck.
+  const strip = wide ? 16 : 8;
+  const stripe = mix(style.road, style.accent, 0.5);
+  for (const sx of [x0, x1 - strip]) {
+    g.fillStyle = steelDark;
+    g.fillRect(sx, 0, strip, TILE_H);
+    g.save();
+    g.beginPath();
+    g.rect(sx, 0, strip, TILE_H);
+    g.clip();
+    g.fillStyle = stripe;
+    for (let y = -strip; y < TILE_H + strip; y += DASH / 2) {
+      g.beginPath();
+      g.moveTo(sx, y + strip);
+      g.lineTo(sx + strip, y);
+      g.lineTo(sx + strip, y + DASH / 4);
+      g.lineTo(sx, y + strip + DASH / 4);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+    g.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    g.fillRect(sx, 0, strip, TILE_H);
+  }
+  g.fillStyle = withAlphaOf(paint, 0.5);
+  g.fillRect(x0 + strip, 0, 2, TILE_H);
+  g.fillRect(x1 - strip - 2, 0, 2, TILE_H);
+  if (wide) {
+    const lamp = mix(style.accent, '#ffffff', 0.55);
+    for (const lx of [x0 + 3, x1 - strip + 3]) {
+      for (const ly of lampYs) {
+        g.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        g.fillRect(lx - 1, ly - 9, strip - 4, 20);
+        g.fillStyle = steelLight;
+        g.fillRect(lx, ly - 8, strip - 6, 16);
+        g.fillStyle = lamp;
+        g.fillRect(lx + 2, ly - 5, strip - 10, 10);
+        g.fillStyle = '#ffffff';
+        g.fillRect(lx + 3, ly - 3, strip - 12, 3);
+      }
+    }
+  }
 
   // Kerbs: a steel barrier each side, lit along its inner edge, with a post
   // and a reflector every dash.

@@ -1159,7 +1159,8 @@ export class TapDodgeGame extends BaseGame {
       );
       ctx.restore();
     } else if (this.gameState === 'recap' && this.stats) {
-      this.dimPlayfield(ctx, Math.min(0.5, this.phaseTime * 2));
+      // The stopped road sinks right back: the report stands on its own.
+      this.dimPlayfield(ctx, Math.min(0.72, this.phaseTime * 3));
       this.renderRecap(
         ctx,
         this.stats,
@@ -1211,7 +1212,7 @@ export class TapDodgeGame extends BaseGame {
     this.renderWorld(ctx);
     this.renderBands(ctx);
     if (this.stats) {
-      this.dimPlayfield(ctx, 0.5);
+      this.dimPlayfield(ctx, 0.72);
       this.renderRecap(ctx, this.stats, 0, 1, true);
     }
     // A light wash only: the run shell dims behind its summary too.
