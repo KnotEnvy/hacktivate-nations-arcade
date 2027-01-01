@@ -122,6 +122,18 @@ export class Obstacle {
   render(ctx: CanvasRenderingContext2D, compact = false, inside = false): void {
     if (this.destroyed) return;
     ctx.save();
+    if (!this.stamp(ctx, compact, inside)) this.paint(ctx, compact, inside);
+    ctx.restore();
+    if (this.flash > 0) this.renderFlash(ctx);
+    const box = this.hitbox();
+    markBox(ctx, 'danger', box.x, box.y, box.w, box.h);
+  }
+
+  private paint(
+    ctx: CanvasRenderingContext2D,
+    compact: boolean,
+    inside: boolean
+  ): void {
     switch (this.kind) {
       case 'crate':
         this.renderCrate(ctx);
@@ -139,10 +151,63 @@ export class Obstacle {
         this.renderLaser(ctx, compact, inside);
         break;
     }
-    ctx.restore();
-    if (this.flash > 0) this.renderFlash(ctx);
-    const box = this.hitbox();
-    markBox(ctx, 'danger', box.x, box.y, box.w, box.h);
+  }
+
+  /**
+   * Hazards that never change are painted once, at the screen's own
+   * resolution, and stamped whole device pixels at a time. Returns false
+   * where that cannot be done (the drifter moves; a test canvas has no real
+   * transform), and the caller paints the hazard directly.
+   */
+  private stamp(
+    ctx: CanvasRenderingContext2D,
+    compact: boolean,
+    inside: boolean
+  ): boolean {
+    if (this.kind === 'drifter') return false;
+    const real = realMatrix(ctx);
+    if (!real) return false;
+    const box = this.artBox();
+    const scale = Math.round(real.s * 1000) / 1000;
+    const key = `${this.kind}|${this.band ?? ''}|${compact ? 1 : 0}|${inside ? 1 : 0}|${scale}`;
+    let art = STAMPS.get(key);
+    if (art === undefined) {
+      if (STAMPS.size >= 32) STAMPS.clear();
+      art = this.paintStamp(box, scale, compact, inside);
+      STAMPS.set(key, art);
+    }
+    if (!art) return false;
+    const dx = (Math.round(real.s * box.x + real.e) - real.e) / real.s;
+    const dy = (Math.round(real.s * box.y + real.f) - real.f) / real.s;
+    ctx.drawImage(art, dx, dy, art.width / real.s, art.height / real.s);
+    return true;
+  }
+
+  /** Everything the hazard draws, shadow and tags included, in road units. */
+  private artBox(): Rect {
+    if (this.kind !== 'laser') {
+      return { x: this.x - 2, y: this.y - 2, w: this.w + 14, h: this.h + 14 };
+    }
+    const cy = this.y + this.h / 2;
+    return { x: ROAD_X - 98, y: cy - 58, w: ROAD_W + 196, h: 120 };
+  }
+
+  private paintStamp(
+    box: Rect,
+    scale: number,
+    compact: boolean,
+    inside: boolean
+  ): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(box.w * scale);
+    canvas.height = Math.ceil(box.h * scale);
+    const art = canvas.getContext('2d');
+    if (!art) return null;
+    art.scale(scale, scale);
+    art.translate(-box.x, -box.y);
+    this.paint(art, compact, inside);
+    return canvas;
   }
 
   // Every hazard is a solid thing standing on the road, seen from above and
@@ -538,6 +603,31 @@ export class Obstacle {
     }
     ctx.stroke();
     ctx.restore();
+  }
+}
+
+/** Painted hazards, by kind and screen scale. Null: this browser cannot. */
+const STAMPS = new Map<string, HTMLCanvasElement | null>();
+
+/**
+ * The transform really in force, in device pixels; the sharp surface reports
+ * a logical one. Null when it is not a plain scale and shift.
+ */
+function realMatrix(
+  ctx: CanvasRenderingContext2D
+): { s: number; e: number; f: number } | null {
+  try {
+    const proto =
+      typeof CanvasRenderingContext2D === 'undefined'
+        ? null
+        : CanvasRenderingContext2D.prototype;
+    const m = proto?.getTransform?.call(ctx);
+    if (!m || m.b !== 0 || m.c !== 0) return null;
+    if (!(m.a > 0) || Math.abs(m.a - m.d) > 1e-6) return null;
+    if (!Number.isFinite(m.e) || !Number.isFinite(m.f)) return null;
+    return { s: m.a, e: m.e, f: m.f };
+  } catch {
+    return null;
   }
 }
 
