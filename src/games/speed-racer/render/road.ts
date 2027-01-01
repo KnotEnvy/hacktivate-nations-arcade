@@ -3,7 +3,7 @@
 import { idleTime } from '@/games/shared/fx/comfort';
 import { STAGES } from '../content/stages';
 import { DRAW, type Camera } from './camera';
-import { mix, quad, WIDTH, HEIGHT, type Ctx } from './canvas';
+import { mix, quad, WIDTH, type Ctx } from './canvas';
 
 const HAZE = 12;
 
@@ -67,7 +67,7 @@ export function drawRoad(g: Ctx, camera: Camera, base: number, clock: number, su
   const time = idleTime(clock);
   // Everything below `floor` is already painted. Edges land on whole pixels so
   // neighbouring strips meet without hairline seams.
-  let floor = HEIGHT;
+  let floor = camera.view.h;
   for (let i = 0; i < DRAW; i++) {
     const near = camera.slices[i];
     const far = camera.slices[i + 1];

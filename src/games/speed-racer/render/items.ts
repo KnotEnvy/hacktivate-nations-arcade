@@ -7,6 +7,7 @@ import { CHOPPER } from '../sim/tuning';
 import type { Bomb, Chopper, Hazard, Shot } from '../sim/types';
 import type { Camera, Point, Slice } from './camera';
 import { box, disc, label, makeLayer, poly, quad, stroke, type Ctx } from './canvas';
+import type { View } from './view';
 
 const orbs = new Map<string, HTMLCanvasElement | null>();
 
@@ -69,7 +70,8 @@ export function drawShot(g: Ctx, camera: Camera, shot: Shot, at: Point, time: nu
   }
 }
 
-export function drawHazard(g: Ctx, hazard: Hazard, at: Point, time: number): void {
+/** `flat` is how far the road plane is stretched against what stands on it. */
+export function drawHazard(g: Ctx, hazard: Hazard, at: Point, time: number, flat = 1): void {
   const s = at.scale;
   const { x, y } = at;
   switch (hazard.kind) {
@@ -77,28 +79,28 @@ export function drawHazard(g: Ctx, hazard: Hazard, at: Point, time: number): voi
       const image = orb('mine');
       const size = 1.7 * s;
       const bob = Math.sin(idleTime(time) * 4 + hazard.z) * 0.08 * s;
-      disc(g, x, y, 0.95 * s, 'rgba(230,250,255,0.3)', 0.22 * s);
+      disc(g, x, y, 0.95 * s, 'rgba(230,250,255,0.3)', 0.22 * s * flat);
       if (image) g.drawImage(image, x - size / 2, y - size * 0.82 + bob, size, size);
       if (blink(Math.sin(time * 9) > 0 ? 1 : 0)) puff(g, 'fire', x, y - size * 0.26 + bob, size * 0.24);
       break;
     }
     case 'oil':
-      disc(g, x, y, 1.9 * s, 'rgba(16,8,30,0.85)', 0.5 * s);
-      disc(g, x + 0.9 * s, y + 0.1 * s, 0.7 * s, 'rgba(16,8,30,0.8)', 0.22 * s);
-      disc(g, x - 0.5 * s, y - 0.1 * s, 0.7 * s, 'rgba(150,110,255,0.55)', 0.1 * s);
+      disc(g, x, y, 1.9 * s, 'rgba(16,8,30,0.85)', 0.5 * s * flat);
+      disc(g, x + 0.9 * s, y + 0.1 * s * flat, 0.7 * s, 'rgba(16,8,30,0.8)', 0.22 * s * flat);
+      disc(g, x - 0.5 * s, y - 0.1 * s * flat, 0.7 * s, 'rgba(150,110,255,0.55)', 0.1 * s * flat);
       break;
     case 'ice':
-      disc(g, x, y, 1.9 * s, 'rgba(208,240,255,0.72)', 0.5 * s);
+      disc(g, x, y, 1.9 * s, 'rgba(208,240,255,0.72)', 0.5 * s * flat);
       stroke(g, [x - 1.1 * s, y + 0.1 * s, x - 0.2 * s, y - 0.16 * s], '#ffffff', Math.max(1, s * 0.06));
       stroke(g, [x + 0.1 * s, y + 0.18 * s, x + 0.9 * s, y - 0.06 * s], '#ffffff', Math.max(1, s * 0.05));
       break;
     case 'slick':
-      disc(g, x, y, 1.7 * s, 'rgba(46,220,196,0.62)', 0.45 * s);
+      disc(g, x, y, 1.7 * s, 'rgba(46,220,196,0.62)', 0.45 * s * flat);
       for (let i = 0; i < 2; i++) {
         g.strokeStyle = '#d8fff8';
         g.lineWidth = Math.max(1, s * 0.07);
         g.beginPath();
-        g.ellipse(x, y, (0.6 + i * 0.6) * s, (0.14 + i * 0.16) * s, 0, idleTime(time) * 3 + i * 2, idleTime(time) * 3 + i * 2 + 3.6);
+        g.ellipse(x, y, (0.6 + i * 0.6) * s, (0.14 + i * 0.16) * s * flat, 0, idleTime(time) * 3 + i * 2, idleTime(time) * 3 + i * 2 + 3.6);
         g.stroke();
       }
       break;
@@ -123,14 +125,15 @@ export function drawBomb(g: Ctx, camera: Camera, z: number, bomb: Bomb): void {
   const left = bomb.t / CHOPPER.fuse;
   const s = at.scale;
   const rx = 0.3 * 7 * s;
+  const deep = (0.3 * camera.view.stretch) / camera.view.zoom;
   const ring = (k: number, colour: string, width: number) => {
     g.strokeStyle = colour;
     g.lineWidth = width;
     g.beginPath();
-    g.ellipse(at.x, at.y, rx * k, rx * k * 0.3, 0, 0, Math.PI * 2);
+    g.ellipse(at.x, at.y, rx * k, rx * k * deep, 0, 0, Math.PI * 2);
     g.stroke();
   };
-  disc(g, at.x, at.y, rx, `rgba(255,50,70,${0.16 + 0.3 * (1 - left)})`, rx * 0.3);
+  disc(g, at.x, at.y, rx, `rgba(255,50,70,${0.16 + 0.3 * (1 - left)})`, rx * deep);
   ring(1, '#fff1c0', 3);
   ring(1 + left * 1.2, '#ff4a5a', 4);
   stroke(g, [at.x - rx * 1.15, at.y, at.x - rx * 0.55, at.y], '#fff1c0', 4);
@@ -143,17 +146,23 @@ export function drawBomb(g: Ctx, camera: Camera, z: number, bomb: Bomb): void {
   poly(g, [bx - r * 0.7, by - r * 1.5, bx + r * 0.7, by - r * 1.5, bx + r * 0.25, by - r * 0.8, bx - r * 0.25, by - r * 0.8], '#ffb32e');
 }
 
-export function chopperPosition(chopper: Chopper, time: number): { x: number; y: number } {
+/** How high the chopper hangs, and how large, on each shape. */
+export const chopperHang = (view: View) =>
+  view.tall ? { y: Math.max(285, view.horizon - 140), size: 1.25 } : { y: 138, size: 1 };
+
+export function chopperPosition(chopper: Chopper, time: number, view: View): { x: number; y: number } {
+  const hang = chopperHang(view);
   const rise = chopper.leaving > 0 ? chopper.leaving * 90 : 0;
   const entry = Math.max(0, 1 - chopper.t / 1.4);
-  return { x: 400 + chopper.x * 230, y: 138 + Math.sin(idleTime(time) * 2.3) * 6 - rise - entry * entry * 220 };
+  return { x: 400 + chopper.x * 230, y: hang.y + Math.sin(idleTime(time) * 2.3) * 6 - rise - entry * entry * (hang.y + 82) };
 }
 
-export function drawChopper(g: Ctx, chopper: Chopper, time: number, flash: boolean): void {
-  const { x, y } = chopperPosition(chopper, time);
+export function drawChopper(g: Ctx, chopper: Chopper, time: number, flash: boolean, view: View): void {
+  const { x, y } = chopperPosition(chopper, time, view);
   const tilt = Math.sin(idleTime(time) * 1.1) * 0.06;
   g.save();
   g.translate(x, y);
+  g.scale(chopperHang(view).size, chopperHang(view).size);
   g.rotate(tilt);
   const body = flash ? '#ffffff' : '#3b3566';
   stroke(g, [-52, 34, 52, 34], '#171130', 5);

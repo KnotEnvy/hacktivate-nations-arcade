@@ -80,8 +80,16 @@ export const SFX = {
   warn: { warning: true, layers: [note(988, 0, 'square', 0.14, 0.07), note(988, 0.12, 'square', 0.14, 0.07)] },
   shot: { layers: [{ wave: 'sawtooth', freq: 520, to: 190, decay: 0.16, gain: 0.18 }] },
   bombFall: { layers: [{ wave: 'sine', freq: 1500, to: 420, attack: 0.02, decay: 0.9, gain: 0.14 }] },
+  // Each blade pass is a slap of air over a low thud, loud enough to hear the
+  // threat arrive over the engine.
   chopper: {
-    layers: [0, 0.09, 0.18, 0.27, 0.36, 0.45, 0.54, 0.63].map(delay => hiss(0.06, 0.3, 'lowpass', 320, undefined, delay)),
+    layers: [0, 0.09, 0.18, 0.27, 0.36, 0.45, 0.54, 0.63].flatMap((delay): Layer[] => [
+      hiss(0.055, 0.7, 'bandpass', 520, 300, delay),
+      { wave: 'triangle', freq: 150, to: 62, delay, decay: 0.07, gain: 0.34 },
+    ]),
+  },
+  tier: {
+    layers: [note(1046, 0, 'triangle', 0.24, 0.12), note(1568, 0.05, 'triangle', 0.2, 0.16), hiss(0.09, 0.16, 'highpass', 3200)],
   },
   horn: {
     layers: [
