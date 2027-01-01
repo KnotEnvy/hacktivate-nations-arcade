@@ -341,7 +341,15 @@ export class TowerArt {
   }
 
   /** (x, y) is the centre of the block face the tower stands on. */
-  draw(ctx: Ctx, tower: Tower, x: number, y: number, time: number): void {
+  draw(
+    ctx: Ctx,
+    tower: Tower,
+    x: number,
+    y: number,
+    time: number,
+    /** A turned sheet turns every aim with it. */
+    turn = 0
+  ): void {
     this.figure(
       ctx,
       tower.kind,
@@ -349,7 +357,7 @@ export class TowerArt {
       tower.branch,
       x,
       y + 3,
-      tower.angle,
+      tower.angle + turn,
       tower.recoil,
       // Each toy idles out of step with its neighbours.
       time + tower.cell * 0.37

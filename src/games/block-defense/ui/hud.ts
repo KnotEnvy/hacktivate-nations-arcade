@@ -4,7 +4,7 @@
 import { CRESTS } from '../content/crests';
 import { ENEMIES } from '../content/enemies';
 import { BRANCH_B, BLUEPRINTS } from '../content/blueprints';
-import { PAINT_INFO, orient } from '../content/pieces';
+import { PAINT_INFO } from '../content/pieces';
 import { TOWERS, TOWER_KINDS, towerName } from '../content/towers';
 import type { BoardArt } from '../render/board';
 import { crestMark } from '../render/blocks';
@@ -36,7 +36,7 @@ import {
   type World,
 } from '../sim/world';
 import type { Battle } from './battle';
-import { miniPiece, panel } from './common';
+import { miniPiece, panel, seenCells } from './common';
 import { screenX, screenY, type Layout } from './layout';
 import { button, type Info, type Widget } from './widgets';
 
@@ -46,6 +46,8 @@ export interface HudEnv {
   time: number;
   touch: boolean;
   layout: Layout;
+  /** Seconds left of the toy box flinching. */
+  hurt?: number;
   toTable(): void;
   help(): void;
 }
@@ -184,14 +186,17 @@ export function slot(
         ctx.setLineDash([]);
       }
       const big = env.touch;
+      // An upright phone's drawer is deeper, and its blocks turn with the sheet.
+      const upright = !!env.layout.tall;
+      const most = upright ? 34 : big ? 26 : 17;
       if (piece) {
         ctx.globalAlpha = world.lays > 0 ? 1 : 0.35;
-        const cells = orient(piece.shape, piece.rot);
+        const cells = seenCells(piece.shape, piece.rot, env.layout.grid);
         const wide = Math.max(...cells.map(c => c[0])) + 1;
         const tall = Math.max(...cells.map(c => c[1])) + 1;
         // As large as the slot allows, so it can be told apart on a phone.
         const square = Math.floor(
-          Math.min(big ? 26 : 17, (w - 10) / wide, (h - (big ? 14 : 7)) / tall)
+          Math.min(most, (w - 10) / wide, (h - (big ? 14 : 7)) / tall)
         );
         miniPiece(
           ctx,
@@ -200,12 +205,13 @@ export function slot(
           piece.paint,
           x + w / 2,
           y + h / 2 + 2,
-          square
+          square,
+          env.layout.grid
         );
         ctx.globalAlpha = 1;
       } else {
         text(ctx, 'Aside', x + w / 2, y + h / 2, {
-          size: big ? 20 : 16,
+          size: upright ? 30 : big ? 20 : 16,
           color: C.creamDim,
           align: 'center',
         });
@@ -374,16 +380,18 @@ function placing(env: HudEnv): Widget[] {
           const gain = after - check.before[i];
           const at = 262 + i * 30;
           const label = `${doors > 1 ? `${i + 1}:  ` : ''}${after}`;
-          text(ctx, label, MID - 12, at, {
+          // No change is no news: the length stands alone, in the middle.
+          text(ctx, label, gain ? MID - 12 : MID, at, {
             size: 26,
             weight: 800,
             align: 'center',
           });
-          text(ctx, gain > 0 ? `+${gain}` : `${gain}`, MID + 40, at, {
+          const change = !gain ? '' : gain > 0 ? `+${gain}` : `${gain}`;
+          text(ctx, change, MID + 40, at, {
             size: 20,
             weight: 800,
             align: 'center',
-            color: gain > 0 ? C.good : gain < 0 ? C.bad : C.creamDim,
+            color: gain > 0 ? C.good : C.bad,
           });
         });
       } else {

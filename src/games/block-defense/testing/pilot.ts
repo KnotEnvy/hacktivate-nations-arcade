@@ -3,9 +3,7 @@
 // pace, through the ordinary game loop.
 
 import { orient, grip } from '../content/pieces';
-import { BOARD, CELL } from '../render/kit';
-import { colOf, rowOf } from '../sim/board';
-import { DESK, PHONE, screenX, screenY } from '../ui/layout';
+import { DESK, PHONE, cellCentre, tallLayout } from '../ui/layout';
 import type { TowerKind } from '../sim/types';
 import { towerAt, type World } from '../sim/world';
 import {
@@ -93,14 +91,15 @@ export function* pilot(
   }
 
   function* clickCell(cell: number): Script {
-    // The phone screen draws the sheet elsewhere; its drawer says which it is.
-    const layout = eyes().widgets.some(w => w.id === 'shelf' && w.h > 60)
-      ? PHONE
-      : DESK;
-    yield* clickAt(
-      screenX(layout, BOARD.x + (colOf(cell) + 0.5) * CELL),
-      screenY(layout, BOARD.y + (rowOf(cell) + 0.5) * CELL)
-    );
+    // Each screen draws the sheet elsewhere; where its drawer sits says which.
+    const shelf = eyes().widgets.find(w => w.id === 'shelf');
+    const layout =
+      shelf && shelf.y > 600
+        ? tallLayout(shelf.y + shelf.h + 8)
+        : shelf && shelf.h > 60
+          ? PHONE
+          : DESK;
+    yield* clickAt(...cellCentre(layout, cell));
   }
 
   /** Lay one block, if a good place for one exists. */

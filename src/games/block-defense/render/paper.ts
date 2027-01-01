@@ -3,11 +3,11 @@
 
 import { createRng } from '@/games/shared/fx/juice';
 import { MAPS, type MapDef } from '../content/maps';
+import { FLAT, type Grid } from './grid';
 import { cellAt, colOf, inside, rowOf, type Layout } from '../sim/board';
 import { LAMP_REACH } from '../sim/effective';
-import { COLS, ROWS, type Terrain } from '../sim/types';
+import { COLS, type Terrain } from '../sim/types';
 import {
-  BOARD,
   C,
   CELL,
   box,
@@ -79,17 +79,17 @@ function sheet(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   }
 }
 
-function grid(ctx: Ctx): void {
-  const { x, y, w, h } = BOARD;
+function ruling(ctx: Ctx, grid: Grid): void {
+  const { x, y, w, h } = grid.board;
   ctx.lineWidth = 1;
-  for (let c = 0; c <= COLS; c++) {
+  for (let c = 0; c <= grid.cols; c++) {
     ctx.strokeStyle = c % 2 ? C.line : C.lineStrong;
     ctx.beginPath();
     ctx.moveTo(x + c * CELL + 0.5, y - 4);
     ctx.lineTo(x + c * CELL + 0.5, y + h + 4);
     ctx.stroke();
   }
-  for (let r = 0; r <= ROWS; r++) {
+  for (let r = 0; r <= grid.rows; r++) {
     ctx.strokeStyle = r % 2 ? C.line : C.lineStrong;
     ctx.beginPath();
     ctx.moveTo(x - 4, y + r * CELL + 0.5);
@@ -109,9 +109,9 @@ function grid(ctx: Ctx): void {
   ctx.restore();
 }
 
-const cellRect = (cell: number): [number, number] => [
-  BOARD.x + colOf(cell) * CELL,
-  BOARD.y + rowOf(cell) * CELL,
+const cellRect = (grid: Grid, cell: number): [number, number] => [
+  grid.left(cell),
+  grid.top(cell),
 ];
 
 function shadow(ctx: Ctx, x: number, y: number, w: number, h: number): void {
@@ -177,11 +177,11 @@ function spool(ctx: Ctx, cx: number, cy: number): void {
   disc(ctx, cx, cy, 2.2, '#3a2416');
 }
 
-function clutter(ctx: Ctx, layout: Layout): void {
+function clutter(ctx: Ctx, layout: Layout, grid: Grid): void {
   const done = new Set<number>();
   layout.terrain.forEach((t, cell) => {
     if (t !== 'clutter' || done.has(cell)) return;
-    const [x, y] = cellRect(cell);
+    const [x, y] = cellRect(grid, cell);
     const right = cellAt(colOf(cell) + 1, rowOf(cell));
     if (
       colOf(cell) + 1 < COLS &&
@@ -196,7 +196,9 @@ function clutter(ctx: Ctx, layout: Layout): void {
         done.add(cell + len);
         len++;
       }
-      pencil(ctx, x, y + CELL / 2, len * CELL, false);
+      // A pencil lies along its run, whichever way the sheet is turned.
+      if (grid.turned) pencil(ctx, x + CELL / 2, y, len * CELL, true);
+      else pencil(ctx, x, y + CELL / 2, len * CELL, false);
       return;
     }
     done.add(cell);
@@ -207,11 +209,11 @@ function clutter(ctx: Ctx, layout: Layout): void {
   });
 }
 
-function mug(ctx: Ctx, layout: Layout): void {
+function mug(ctx: Ctx, layout: Layout, grid: Grid): void {
   const cells = layout.terrain.flatMap((t, i) => (t === 'mug' ? [i] : []));
   if (!cells.length) return;
-  const xs = cells.map(c => cellRect(c)[0]);
-  const ys = cells.map(c => cellRect(c)[1]);
+  const xs = cells.map(c => grid.left(c));
+  const ys = cells.map(c => grid.top(c));
   const x0 = Math.min(...xs);
   const y0 = Math.min(...ys);
   const w = Math.max(...xs) + CELL - x0;
@@ -263,14 +265,14 @@ function lamp(ctx: Ctx, cx: number, cy: number): void {
   disc(ctx, cx, cy, 4, '#fffbe8');
 }
 
-function ink(ctx: Ctx, layout: Layout): void {
+function ink(ctx: Ctx, layout: Layout, grid: Grid): void {
   const cells = layout.terrain.flatMap((t, i) => (t === 'ink' ? [i] : []));
   if (!cells.length) return;
   const rand = createRng(404);
   const paintBlobs = (fill: string, grow: number) => {
     ctx.fillStyle = fill;
     for (const cell of cells) {
-      const [x, y] = cellRect(cell);
+      const [x, y] = cellRect(grid, cell);
       round(
         ctx,
         x + 2 - grow,
@@ -281,18 +283,19 @@ function ink(ctx: Ctx, layout: Layout): void {
       );
       ctx.fill();
       // Bridge to neighbours so the spill reads as one pool.
-      for (const [dc, dr] of [
+      for (const [sx, sy] of [
         [1, 0],
         [0, 1],
       ]) {
+        const [dc, dr] = grid.fieldDir(sx, sy);
         const c = colOf(cell) + dc;
         const r = rowOf(cell) + dr;
         if (!inside(c, r) || layout.terrain[cellAt(c, r)] !== 'ink') continue;
         ctx.fillRect(
-          x + (dc ? CELL / 2 : 2 - grow),
-          y + (dr ? CELL / 2 : 2 - grow),
-          dc ? CELL : CELL - 4 + grow * 2,
-          dr ? CELL : CELL - 4 + grow * 2
+          x + (sx ? CELL / 2 : 2 - grow),
+          y + (sy ? CELL / 2 : 2 - grow),
+          sx ? CELL : CELL - 4 + grow * 2,
+          sy ? CELL : CELL - 4 + grow * 2
         );
       }
     }
@@ -300,7 +303,7 @@ function ink(ctx: Ctx, layout: Layout): void {
   paintBlobs('#16214a', 2);
   paintBlobs('#0e1538', -3);
   for (const cell of cells) {
-    const [x, y] = cellRect(cell);
+    const [x, y] = cellRect(grid, cell);
     disc(
       ctx,
       x + 8 + rand() * 28,
@@ -361,11 +364,11 @@ export function groundBonus(ctx: Ctx, t: Terrain, x: number, y: number): void {
   }
 }
 
-function belts(ctx: Ctx, layout: Layout): void {
+function belts(ctx: Ctx, layout: Layout, grid: Grid): void {
   layout.terrain.forEach((t, cell) => {
     if (!t.startsWith('belt')) return;
-    const [x, y] = cellRect(cell);
-    const across = t === 'beltR' || t === 'beltL';
+    const [x, y] = cellRect(grid, cell);
+    const across = (t === 'beltR' || t === 'beltL') !== grid.turned;
     ctx.fillStyle = '#24252b';
     ctx.fillRect(
       x + (across ? 0 : 4),
@@ -385,8 +388,8 @@ function belts(ctx: Ctx, layout: Layout): void {
 }
 
 /** A drawer pulled open at the sheet's edge: where the toys come out. */
-function door(ctx: Ctx, cell: number, number: number): void {
-  const [x, y] = cellRect(cell);
+function door(ctx: Ctx, cell: number, number: number, grid: Grid): void {
+  const [x, y] = cellRect(grid, cell);
   const c = colOf(cell);
   const r = rowOf(cell);
   box(ctx, x + 2, y + 2, CELL - 4, CELL - 4, 6, '#4b2c1a');
@@ -395,9 +398,10 @@ function door(ctx: Ctx, cell: number, number: number): void {
   // An arrow pointing into the sheet.
   const dx = c === 0 ? 1 : c === COLS - 1 ? -1 : 0;
   const dy = dx ? 0 : r === 0 ? 1 : -1;
+  const [sx, sy] = grid.dir(dx, dy);
   ctx.save();
   ctx.translate(x + CELL / 2, y + CELL / 2);
-  ctx.rotate(Math.atan2(dy, dx));
+  ctx.rotate(Math.atan2(sy, sx));
   ctx.fillStyle = '#ff8b63';
   ctx.beginPath();
   ctx.moveTo(14, 0);
@@ -411,9 +415,9 @@ function door(ctx: Ctx, cell: number, number: number): void {
   ctx.fill();
   ctx.restore();
   if (number > 0) {
-    disc(ctx, x + 9, y + 9, 8, C.cream);
-    text(ctx, String(number), x + 9, y + 10, {
-      size: 13,
+    disc(ctx, x + 10, y + 10, 9, C.cream);
+    text(ctx, String(number), x + 10, y + 11, {
+      size: 15,
       weight: 800,
       color: C.ink,
       align: 'center',
@@ -425,8 +429,13 @@ function door(ctx: Ctx, cell: number, number: number): void {
  * The draughtsman's working: dimension lines and a title block, faint enough
  * to sit under everything that matters.
  */
-function annotations(ctx: Ctx, map: MapDef, number: number): void {
-  const { x, y, w, h } = BOARD;
+function annotations(
+  ctx: Ctx,
+  map: MapDef,
+  number: number,
+  grid: Grid
+): void {
+  const { x, y, w, h } = grid.board;
   ctx.strokeStyle = 'rgba(219,233,255,0.3)';
   ctx.lineWidth = 1;
   const arrow = (ax: number, ay: number, bx: number, by: number) => {
@@ -462,29 +471,55 @@ function annotations(ctx: Ctx, map: MapDef, number: number): void {
   text(ctx, `Sheet ${number} of 10`, bx + 8, by + 25, note);
 }
 
+/** A painted sheet, and where its corner goes in sheet pixels. */
+export interface Paper {
+  layer: Layer;
+  x: number;
+  y: number;
+}
+
+/** Room round the sheet for its shadow and tape. */
+const EDGE = 12;
+
 /** Everything that never moves on one sheet. */
-export function paintSheet(map: MapDef, layout: Layout): Layer {
-  const layer = makeLayer(800, 600);
+export function paintSheet(
+  map: MapDef,
+  layout: Layout,
+  grid: Grid = FLAT,
+  desk = true,
+  detail = 2
+): Paper {
+  const board = grid.board;
+  const at = desk
+    ? { x: 0, y: 0, w: 800, h: 600 }
+    : {
+        x: board.x - EDGE,
+        y: board.y - EDGE,
+        w: board.w + EDGE * 2,
+        h: board.h + EDGE * 2,
+      };
+  const layer = makeLayer(at.w, at.h, desk ? 2 : detail);
   const ctx = layer.ctx;
-  woodGrain(ctx, 0, 0, 800, 600, C.desk, 7, 0.22);
-  sheet(ctx, BOARD.x - 7, BOARD.y - 7, BOARD.w + 14, BOARD.h + 14);
-  grid(ctx);
+  ctx.translate(-at.x, -at.y);
+  if (desk) woodGrain(ctx, 0, 0, 800, 600, C.desk, 7, 0.22);
+  sheet(ctx, board.x - 7, board.y - 7, board.w + 14, board.h + 14);
+  ruling(ctx, grid);
   frame(
     ctx,
-    BOARD.x - 1,
-    BOARD.y - 1,
-    BOARD.w + 2,
-    BOARD.h + 2,
+    board.x - 1,
+    board.y - 1,
+    board.w + 2,
+    board.h + 2,
     2,
     C.pencil,
     2
   );
   // Tape holding the corners down.
   for (const [tx, ty, a] of [
-    [BOARD.x - 4, BOARD.y - 2, -0.7],
-    [BOARD.x + BOARD.w + 2, BOARD.y - 2, 0.7],
-    [BOARD.x - 4, BOARD.y + BOARD.h + 2, 0.7],
-    [BOARD.x + BOARD.w + 2, BOARD.y + BOARD.h + 2, -0.7],
+    [board.x - 4, board.y - 2, -0.7],
+    [board.x + board.w + 2, board.y - 2, 0.7],
+    [board.x - 4, board.y + board.h + 2, 0.7],
+    [board.x + board.w + 2, board.y + board.h + 2, -0.7],
   ]) {
     ctx.save();
     ctx.translate(tx, ty);
@@ -494,18 +529,18 @@ export function paintSheet(map: MapDef, layout: Layout): Layer {
     ctx.restore();
   }
 
-  annotations(ctx, map, MAPS.indexOf(map) + 1);
+  annotations(ctx, map, MAPS.indexOf(map) + 1, grid);
 
   if (map.rule === 'lamps') {
     ctx.fillStyle = 'rgba(4,8,24,0.42)';
-    ctx.fillRect(BOARD.x, BOARD.y, BOARD.w, BOARD.h);
+    ctx.fillRect(board.x, board.y, board.w, board.h);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(BOARD.x, BOARD.y, BOARD.w, BOARD.h);
+    ctx.rect(board.x, board.y, board.w, board.h);
     ctx.clip();
     layout.terrain.forEach((t, cell) => {
       if (t !== 'lamp') return;
-      const [x, y] = cellRect(cell);
+      const [x, y] = cellRect(grid, cell);
       const cx = x + CELL / 2;
       const cy = y + CELL / 2;
       const r = (LAMP_REACH + 0.5) * CELL;
@@ -519,15 +554,15 @@ export function paintSheet(map: MapDef, layout: Layout): Layer {
   }
 
   layout.terrain.forEach((t, cell) => {
-    const [x, y] = cellRect(cell);
+    const [x, y] = cellRect(grid, cell);
     groundBonus(ctx, t, x, y);
   });
-  ink(ctx, layout);
-  belts(ctx, layout);
-  clutter(ctx, layout);
-  mug(ctx, layout);
+  ink(ctx, layout, grid);
+  belts(ctx, layout, grid);
+  clutter(ctx, layout, grid);
+  mug(ctx, layout, grid);
   layout.terrain.forEach((t, cell) => {
-    const [x, y] = cellRect(cell);
+    const [x, y] = cellRect(grid, cell);
     if (t === 'fan') fanBody(ctx, x + CELL / 2, y + CELL / 2);
     if (t === 'lamp') lamp(ctx, x + CELL / 2, y + CELL / 2);
     if (t === 'rulerA' || t === 'rulerB') {
@@ -538,7 +573,7 @@ export function paintSheet(map: MapDef, layout: Layout): Layer {
     }
   });
   layout.entries.forEach((cell, i) =>
-    door(ctx, cell, layout.entries.length > 1 ? i + 1 : 0)
+    door(ctx, cell, layout.entries.length > 1 ? i + 1 : 0, grid)
   );
-  return layer;
+  return { layer, x: at.x, y: at.y };
 }

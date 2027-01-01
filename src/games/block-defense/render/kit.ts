@@ -15,12 +15,6 @@ export const SIDE = { x: 634, y: 56, w: 160, h: 490 };
 export const TOP_H = 50;
 export const FOOT = { y: 548, h: 52 };
 
-export const cellX = (col: number): number => BOARD.x + col * CELL;
-export const cellY = (row: number): number => BOARD.y + row * CELL;
-/** Board position of a point given in cells. */
-export const px = (x: number): number => BOARD.x + x * CELL;
-export const py = (y: number): number => BOARD.y + y * CELL;
-
 export const C = {
   paper: '#1c4a7e',
   paperDeep: '#153a66',
@@ -77,12 +71,23 @@ export interface Layer {
 
 const SCALE = 2;
 
-export function makeLayer(w: number, h: number): Layer {
+/**
+ * `scale` is the layer's pixels per unit: paint at the size it will be shown.
+ * An `opaque` layer covers what is under it and is copied without blending.
+ */
+export function makeLayer(
+  w: number,
+  h: number,
+  scale = SCALE,
+  opaque = false
+): Layer {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * SCALE);
-  canvas.height = Math.ceil(h * SCALE);
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  canvas.width = Math.ceil(w * scale - 1e-6);
+  canvas.height = Math.ceil(h * scale - 1e-6);
+  const ctx = canvas.getContext('2d', {
+    alpha: !opaque,
+  }) as CanvasRenderingContext2D;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   return { canvas, ctx, w, h };
 }
 

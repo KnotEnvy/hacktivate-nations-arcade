@@ -242,16 +242,18 @@ function placing(env: HudEnv): Widget[] {
           const gain = after - check.before[i];
           const x = MID + (i - (doors - 1) / 2) * (W / doors);
           const size = doors > 2 ? 22 : 28;
-          text(ctx, `${after}`, x - (doors > 2 ? 8 : 16), 284, {
+          const aside = !gain ? 0 : doors > 2 ? 8 : 16;
+          text(ctx, `${after}`, x - aside, 284, {
             size,
             weight: 800,
             align: 'center',
           });
-          text(ctx, gain > 0 ? `+${gain}` : `${gain}`, x + 18, 284, {
+          const change = !gain ? '' : gain > 0 ? `+${gain}` : `${gain}`;
+          text(ctx, change, x + 18, 284, {
             size: 20,
             weight: 800,
             align: 'center',
-            color: gain > 0 ? C.good : gain < 0 ? C.bad : C.creamDim,
+            color: gain > 0 ? C.good : C.bad,
           });
         });
       } else {

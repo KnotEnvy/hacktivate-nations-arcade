@@ -1,7 +1,8 @@
 // The parts of a sheet that move: belts, fans, sliding rulers and the toy box.
 
-import { colOf, rowOf, solidTerrain, type Layout } from '../sim/board';
-import { C, CELL, box, cellX, cellY, disc, frame, ring } from './kit';
+import { solidTerrain, type Layout } from '../sim/board';
+import type { Grid } from './grid';
+import { C, CELL, box, disc, frame, ring } from './kit';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -12,15 +13,20 @@ const BELT_TURN: Record<string, number> = {
   beltU: -Math.PI / 2,
 };
 
-export function drawBelts(ctx: Ctx, layout: Layout, time: number): void {
+export function drawBelts(
+  ctx: Ctx,
+  layout: Layout,
+  time: number,
+  grid: Grid
+): void {
   ctx.strokeStyle = '#e8c46a';
   ctx.lineWidth = 3;
   layout.terrain.forEach((t, cell) => {
     const turn = BELT_TURN[t];
     if (turn === undefined) return;
     ctx.save();
-    ctx.translate(cellX(colOf(cell)) + CELL / 2, cellY(rowOf(cell)) + CELL / 2);
-    ctx.rotate(turn);
+    ctx.translate(grid.left(cell) + CELL / 2, grid.top(cell) + CELL / 2);
+    ctx.rotate(grid.turned ? turn + Math.PI / 2 : turn);
     const slide = (time * 34) % (CELL / 2);
     for (let i = 0; i < 2; i++) {
       const x = -CELL / 2 + slide + (i * CELL) / 2;
@@ -34,11 +40,16 @@ export function drawBelts(ctx: Ctx, layout: Layout, time: number): void {
   });
 }
 
-export function drawFans(ctx: Ctx, layout: Layout, time: number): void {
+export function drawFans(
+  ctx: Ctx,
+  layout: Layout,
+  time: number,
+  grid: Grid
+): void {
   layout.terrain.forEach((t, cell) => {
     if (t !== 'fan') return;
-    const x = cellX(colOf(cell)) + CELL / 2;
-    const y = cellY(rowOf(cell)) + CELL / 2;
+    const x = grid.left(cell) + CELL / 2;
+    const y = grid.top(cell) + CELL / 2;
     ctx.fillStyle = 'rgba(222,236,255,0.8)';
     for (let i = 0; i < 3; i++) {
       const a = time * 11 + (i * Math.PI * 2) / 3;
@@ -63,46 +74,68 @@ export function drawFans(ctx: Ctx, layout: Layout, time: number): void {
   });
 }
 
-export function drawRulers(ctx: Ctx, layout: Layout, phase: 0 | 1): void {
+export function drawRulers(
+  ctx: Ctx,
+  layout: Layout,
+  phase: 0 | 1,
+  grid: Grid
+): void {
   if (!layout.hasRulers) return;
   layout.terrain.forEach((t, cell) => {
     if (t !== 'rulerA' && t !== 'rulerB') return;
     if (!solidTerrain(t, phase)) return;
-    const x = cellX(colOf(cell));
-    const y = cellY(rowOf(cell));
+    const x = grid.left(cell);
+    const y = grid.top(cell);
+    // The ruler lies along its slot, so it turns with the sheet.
+    const up = grid.turned;
+    const bx = x + (up ? 4 : 1);
+    const by = y + (up ? 1 : 3);
+    const w = CELL - (up ? 8 : 2);
+    const h = CELL - (up ? 2 : 8);
     ctx.fillStyle = 'rgba(5,12,30,0.35)';
-    ctx.fillRect(x + 5, y + 7, CELL - 4, CELL - 8);
-    box(ctx, x + 1, y + 3, CELL - 2, CELL - 8, 3, '#e8cf7a');
-    frame(ctx, x + 1, y + 3, CELL - 2, CELL - 8, 3, '#7d6425', 1.5);
+    ctx.fillRect(bx + 4, by + 4, w - 2, h);
+    box(ctx, bx, by, w, h, 3, '#e8cf7a');
+    frame(ctx, bx, by, w, h, 3, '#7d6425', 1.5);
     ctx.strokeStyle = '#6a521c';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let i = 1; i < 8; i++) {
-      const tx = x + 1 + (i * (CELL - 2)) / 8;
-      ctx.moveTo(tx, y + 4);
-      ctx.lineTo(tx, y + (i % 2 ? 11 : 16));
+      const along = (i * (CELL - 2)) / 8;
+      const tick = i % 2 ? 7 : 12;
+      if (up) {
+        ctx.moveTo(bx + 1, by + along);
+        ctx.lineTo(bx + 1 + tick, by + along);
+      } else {
+        ctx.moveTo(bx + along, by + 1);
+        ctx.lineTo(bx + along, by + 1 + tick);
+      }
     }
     ctx.stroke();
-    disc(ctx, x + CELL / 2, y + CELL - 13, 4, '#7d6425');
+    disc(ctx, x + CELL / 2 + (up ? 8 : 0), y + CELL / 2 + (up ? 0 : 9), 4, '#7d6425');
   });
 }
 
 /** Steam off the hot mug: this ground scalds. */
-export function drawSteam(ctx: Ctx, layout: Layout, time: number): void {
-  let minC = 99;
-  let minR = 99;
-  let maxC = -1;
-  let maxR = -1;
+export function drawSteam(
+  ctx: Ctx,
+  layout: Layout,
+  time: number,
+  grid: Grid
+): void {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
   layout.terrain.forEach((t, cell) => {
     if (t !== 'mug') return;
-    minC = Math.min(minC, colOf(cell));
-    maxC = Math.max(maxC, colOf(cell));
-    minR = Math.min(minR, rowOf(cell));
-    maxR = Math.max(maxR, rowOf(cell));
+    minX = Math.min(minX, grid.left(cell));
+    maxX = Math.max(maxX, grid.left(cell) + CELL);
+    minY = Math.min(minY, grid.top(cell));
+    maxY = Math.max(maxY, grid.top(cell) + CELL);
   });
-  if (maxC < 0) return;
-  const cx = cellX((minC + maxC + 1) / 2);
-  const cy = cellY((minR + maxR + 1) / 2);
+  if (maxX < 0) return;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
@@ -127,10 +160,11 @@ export function drawKeep(
   layout: Layout,
   time: number,
   hurt: number,
-  share: number
+  share: number,
+  grid: Grid
 ): void {
-  const x = cellX(colOf(layout.keep)) + CELL / 2;
-  const y = cellY(rowOf(layout.keep)) + CELL / 2;
+  const x = grid.left(layout.keep) + CELL / 2;
+  const y = grid.top(layout.keep) + CELL / 2;
   const pulse = hurt > 0 ? Math.sin(hurt * 40) * 3 * hurt : 0;
   ctx.save();
   ctx.translate(x + pulse, y);

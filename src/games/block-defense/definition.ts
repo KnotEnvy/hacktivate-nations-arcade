@@ -27,6 +27,7 @@ const achievement = (
 export const definition: GameDefinition = {
   id: ID,
   ownTitle: true,
+  upright: true,
   controls: [
     {
       action: 'Lay a block',

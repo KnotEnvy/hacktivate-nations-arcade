@@ -4,6 +4,7 @@
 
 import { ENEMIES } from '../content/enemies';
 import type { Enemy } from '../sim/types';
+import { FLAT, type Grid } from './grid';
 
 export interface Seen {
   /** Offset from the middle of the way, in pixels. */
@@ -24,19 +25,21 @@ export class Crowd {
     this.seen.clear();
   }
 
-  of(e: Enemy, time: number): Seen {
+  of(e: Enemy, time: number, grid: Grid = FLAT): Seen {
     // Three lanes, handed out by turn; a boss keeps the middle.
     const lane = ENEMIES[e.kind].boss
       ? 0
       : ((e.id % 3) - 1) * (e.kind === 'marbles' ? 11 : 9);
-    const tx = -e.dy * lane;
-    const ty = e.dx * lane * 0.8;
+    // Which way it walks, and its lane, as the player sees them.
+    const [dx, dy] = grid.dir(e.dx, e.dy);
+    const tx = -dy * lane;
+    const ty = dx * lane * 0.8;
     let s = this.seen.get(e.id);
     if (!s) {
       s = {
         ox: tx,
         oy: ty,
-        facing: e.dx < 0 ? -1 : 1,
+        facing: dx < 0 ? -1 : 1,
         hp: e.hp,
         hurtAt: e.hp < e.maxHp ? time : -Infinity,
       };
@@ -46,8 +49,8 @@ export class Crowd {
     // Lanes swing round a corner rather than jumping.
     s.ox += (tx - s.ox) * 0.12;
     s.oy += (ty - s.oy) * 0.12;
-    if (e.dx > 0.3) s.facing = 1;
-    else if (e.dx < -0.3) s.facing = -1;
+    if (dx > 0.3) s.facing = 1;
+    else if (dx < -0.3) s.facing = -1;
     if (e.hp < s.hp - 0.01) s.hurtAt = time;
     s.hp = e.hp;
     return s;

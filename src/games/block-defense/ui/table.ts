@@ -6,8 +6,10 @@ import { ENEMIES } from '../content/enemies';
 import { MAPS } from '../content/maps';
 import type { BoardArt } from '../render/board';
 import { crestMark } from '../render/blocks';
+import { FLAT, type Grid } from '../render/grid';
 import {
   C,
+  CELL,
   box,
   cog,
   disc,
@@ -17,6 +19,7 @@ import {
   text,
   wrap,
 } from '../render/kit';
+import { cellAt } from '../sim/board';
 import type { Campaign } from '../sim/campaign';
 import { bestStars, freeStars, totalStars } from '../sim/save';
 import type { Difficulty } from '../sim/types';
@@ -87,50 +90,47 @@ export function miniMap(
   sheet: number,
   x: number,
   y: number,
-  square: number
+  square: number,
+  /** Turned as an upright phone will play it. */
+  grid: Grid = FLAT
 ): void {
   const map = MAPS[sheet];
+  const wide = square * grid.cols;
+  const high = square * grid.rows;
   ctx.fillStyle = C.paper;
-  ctx.fillRect(x, y, square * 14, square * 11);
+  ctx.fillRect(x, y, wide, high);
   ctx.strokeStyle = C.line;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let c = 1; c < 14; c++) {
+  for (let c = 1; c < grid.cols; c++) {
     ctx.moveTo(x + c * square, y);
-    ctx.lineTo(x + c * square, y + square * 11);
+    ctx.lineTo(x + c * square, y + high);
   }
-  for (let r = 1; r < 11; r++) {
+  for (let r = 1; r < grid.rows; r++) {
     ctx.moveTo(x, y + r * square);
-    ctx.lineTo(x + square * 14, y + r * square);
+    ctx.lineTo(x + wide, y + r * square);
   }
   ctx.stroke();
   map.layout.forEach((line, r) => {
     for (let c = 0; c < 14; c++) {
       const color = GROUND[line[c]];
       if (!color) continue;
+      const cell = cellAt(c, r);
+      // The grid answers in sheet pixels; this thumbnail has its own.
+      const left = x + ((grid.left(cell) - grid.board.x) / CELL) * square;
+      const top = y + ((grid.top(cell) - grid.board.y) / CELL) * square;
       ctx.fillStyle = color;
       if (line[c] === 'h') {
-        disc(
-          ctx,
-          x + (c + 0.5) * square,
-          y + (r + 0.5) * square,
-          square * 0.3,
-          color
-        );
+        disc(ctx, left + square / 2, top + square / 2, square * 0.3, color);
       } else {
-        ctx.fillRect(
-          x + c * square + 0.5,
-          y + r * square + 0.5,
-          square - 1,
-          square - 1
-        );
+        ctx.fillRect(left + 0.5, top + 0.5, square - 1, square - 1);
       }
     }
   });
-  frame(ctx, x, y, square * 14, square * 11, 2, C.pencil, 1.5);
+  frame(ctx, x, y, wide, high, 2, C.pencil, 1.5);
 }
 
-function stars(
+export function stars(
   ctx: Ctx,
   x: number,
   y: number,
@@ -371,7 +371,7 @@ export function tableWidgets(env: TableEnv): Widget[] {
   ];
 }
 
-function blueprintArt(
+export function blueprintArt(
   env: TableEnv,
   ctx: Ctx,
   index: number,
