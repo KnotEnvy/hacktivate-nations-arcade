@@ -53,6 +53,7 @@ export function gatherLights(view: LightGatherView): LightSource[] {
       y: view.player.y,
       radius: Lighting.playerTorchRadius(view.player.torchBonus()),
       flicker: 0.6,
+      warm: 1.5,
     },
   ];
   for (const torch of view.torches) lights.push(Lighting.wallTorchLight(torch.tx, torch.ty));
@@ -61,30 +62,30 @@ export function gatherLights(view: LightGatherView): LightSource[] {
   for (const enemy of view.enemies) {
     if (!enemy.alive) continue;
     if (enemy.config.id === 'fire-beetle') {
-      lights.push({ x: enemy.x, y: enemy.y, radius: 70, flicker: 0.6 });
+      lights.push({ x: enemy.x, y: enemy.y, radius: 70, flicker: 0.6, warm: 2.2 });
     } else if (enemy.config.id === 'lantern-wisp') {
-      lights.push({ x: enemy.x, y: enemy.y, radius: 90, flicker: 0.9 });
+      lights.push({ x: enemy.x, y: enemy.y, radius: 90, flicker: 0.9, warm: 2.2 });
     } else if (enemy.config.id === 'lantern-sentry') {
       // Wave Q2 — the Brass Marches' watchman IS the lamp. Steadier than the
       // wisp's lure and brighter: the Marches do not sneak up on anyone.
-      lights.push({ x: enemy.x, y: enemy.y, radius: 120, flicker: 0.2 });
+      lights.push({ x: enemy.x, y: enemy.y, radius: 120, flicker: 0.2, warm: 2 });
     }
   }
   if (!view.stairsLocked) {
-    lights.push({ x: view.stairsCenter.x, y: view.stairsCenter.y, radius: 80, flicker: 0.4 });
+    lights.push({ x: view.stairsCenter.x, y: view.stairsCenter.y, radius: 80, flicker: 0.4, warm: 2.6 });
   }
   if (view.merchant) {
-    lights.push({ x: view.merchant.x, y: view.merchant.y, radius: 110, flicker: 0.5 });
+    lights.push({ x: view.merchant.x, y: view.merchant.y, radius: 110, flicker: 0.5, warm: 2 });
   }
   if (view.townSpots) {
-    lights.push({ x: view.townSpots.smith.x, y: view.townSpots.smith.y, radius: 110, flicker: 0.5 });
-    lights.push({ x: view.townSpots.alchemist.x, y: view.townSpots.alchemist.y, radius: 110, flicker: 0.5 });
-    lights.push({ x: view.townSpots.inn.x, y: view.townSpots.inn.y, radius: 110, flicker: 0.5 });
-    lights.push({ x: view.townSpots.quests.x, y: view.townSpots.quests.y, radius: 95, flicker: 0.4 });
+    lights.push({ x: view.townSpots.smith.x, y: view.townSpots.smith.y, radius: 110, flicker: 0.5, warm: 1.8 });
+    lights.push({ x: view.townSpots.alchemist.x, y: view.townSpots.alchemist.y, radius: 110, flicker: 0.5, warm: 1.8 });
+    lights.push({ x: view.townSpots.inn.x, y: view.townSpots.inn.y, radius: 110, flicker: 0.5, warm: 1.8 });
+    lights.push({ x: view.townSpots.quests.x, y: view.townSpots.quests.y, radius: 95, flicker: 0.4, warm: 1.8 });
     lights.push(...TOWN_LIGHTS); // street lamps and lit windows
   }
   if (view.boss?.alive) {
-    lights.push({ x: view.boss.x, y: view.boss.y, radius: 130, flicker: 1 });
+    lights.push({ x: view.boss.x, y: view.boss.y, radius: 130, flicker: 1, warm: 1.6 });
   }
   return lights;
 }

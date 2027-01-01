@@ -245,6 +245,8 @@ export class DraftFlow {
       player.gainLevelBenefits(gain);
       this.host.flashLight(player.x, player.y); // Wave K — the moment glows
       this.host.particles().ring(player.x, player.y, '#ffd980', 46, 0.45);
+      this.host.particles().ring(player.x, player.y, '#fff6d8', 78, 0.7);
+      this.host.particles().lift(player.x, player.y + 8, '#ffd980', 26, 20); // gold rising round the hero
       this.host.playSound('powerup', 0.6);
       this.syncProgressionStats();
       // Boss XP can cross two thresholds — draft again if another level waits.

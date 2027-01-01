@@ -72,7 +72,7 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { Footsteps, playCue } from './audio/sfx';
 import { UiHits } from './ui/hits';
 import { InputBuffer } from './systems/InputBuffer';
-import { drawLastlight } from './rendering/townscape';
+import { drawLastlight, drawTownBoards, drawTownscape } from './rendering/townscape';
 import { renderChartAndBoss } from './rendering/chart';
 import { TALL_FOOTER } from './ui/tallChoice';
 import { cameraFor, enterWorld, enterWorldRect, SLOTS, View, viewFor } from './rendering/view';
@@ -186,6 +186,7 @@ export class DungeonCrawlGame extends BaseGame {
     showBanner: (text, sub) => this.showBanner(text, sub),
     shake: amount => this.shake.add(amount),
     floatText: (x, y, text, color) => this.floatingText.push(x, y, text, color),
+    sayFind: (x, y, text, color) => this.floatingText.say(x, y, text, color),
     collectScroll: pickup => this.combat.collectScroll(pickup),
     collectItem: pickup => {
       // Full satchel leaves the find lying (the scroll precedent).
@@ -281,6 +282,7 @@ export class DungeonCrawlGame extends BaseGame {
         new Pickup('item', x, y, rollItemDrop(this.rng, ITEM_TUNING.TREASURE_WEIGHTS)),
       ),
     onChestOpened: viaKey => {
+      this.juice.flashLight(this.player.x, this.player.y, JUICE.FLASH_CHEST_RADIUS, JUICE.FLASH_CHEST_LIFE);
       this.chestsOpened++;
       this.trackStat('chests_opened', this.chestsOpened);
       if (viaKey) this.keysUsed++;
@@ -494,9 +496,9 @@ export class DungeonCrawlGame extends BaseGame {
 
   // Input edges.
   private attackWas = false;
+  private readonly footsteps = new Footsteps();
   private daggerWas = false;
   private dashWas = false;
-  private readonly footsteps = new Footsteps();
   private abilityWas = false;
   private scrollWas = false;
   private interactWas = false;
@@ -1019,9 +1021,9 @@ export class DungeonCrawlGame extends BaseGame {
       if (input.isDownPressed()) moveY += 1;
     }
     this.player.update(dt, moveX, moveY, this.map);
+    this.footsteps.update(this.player.moving && this.player.dashTimer <= 0, dt, (name, volume) => this.cue(name, volume));
 
     const attackDown = input
-    this.footsteps.update(this.player.moving && this.player.dashTimer <= 0, dt, (name, volume) => this.cue(name, volume));
       ? input.isKeyPressed('Space') || input.isKeyPressed('KeyJ')
       : false;
     const owed = this.buffer;
@@ -1633,18 +1635,15 @@ export class DungeonCrawlGame extends BaseGame {
       this.gameTime,
       this.stairsLocked,
       this.biome,
+      this.inTownWorld() ? g => drawTownscape(g, this.biome, this.town.spots) : null, // houses and lamps, kept with the floor
     );
 
     for (const hazard of this.hazards) this.tiles.drawHazard(ctx, hazard, this.gameTime);
-    for (const urn of this.urns) {
-      if (urn.alive) this.tiles.drawUrn(ctx, urn, this.biome.cold);
-    }
+    for (const urn of this.urns) if (urn.alive) this.tiles.drawUrn(ctx, urn, this.biome.cold);
     for (const chest of this.chests) this.tiles.drawChest(ctx, chest, this.gameTime, this.biome.cold);
     this.merchantShop.render(ctx, this.tiles, this.gameTime, view.minType);
-    if (this.inTownWorld()) {
-      const live = this.dressedFor ? SAGAS[this.dressedFor].dressing : null;
-      drawLastlight(ctx, this.tiles, this.town, live, this.biome, this.gameTime);
-    }
+    const live = this.dressedFor ? SAGAS[this.dressedFor].dressing : null;
+    if (this.inTownWorld()) drawLastlight(ctx, this.tiles, this.town, live, this.gameTime);
     for (const pickup of this.pickupItems) this.tiles.drawPickup(ctx, pickup, this.gameTime);
     this.tiles.drawFallen(ctx, this.gameTime);
     for (const enemy of this.enemies) this.tiles.drawEnemy(ctx, enemy, this.gameTime);
@@ -1692,6 +1691,7 @@ export class DungeonCrawlGame extends BaseGame {
       pickups: this.pickupItems,
     });
     ctx.restore();
+    if (this.state === 'town') drawTownBoards(ctx, this.town, view, this.camX, this.camY, this.town.waysOpen(this.progression.character()), this.bannerTimer > 0, this.town.promptText() !== null);
   }
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
@@ -1789,10 +1789,8 @@ export class DungeonCrawlGame extends BaseGame {
         if (camp) this.hud.renderShopPrompt(ctx, this.hits, camp.text, camp.ok, 0);
       }
     }
-    if (this.state === 'town') {
-      const prompt = this.town.promptText();
-      if (prompt) this.hud.renderShopPrompt(ctx, this.hits, prompt, true, 0);
-    }
+    const townPrompt = this.state === 'town' ? this.town.promptText() : null;
+    if (townPrompt) this.hud.renderShopPrompt(ctx, this.hits, townPrompt, true, 0);
     this.paintBanner(ctx, !!this.boss?.alive);
   }
 

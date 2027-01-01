@@ -35,6 +35,12 @@ export class FloatingTextSystem {
     });
   }
 
+  /** A find named where it was taken: it rises straight, and rolls no dice. */
+  say(x: number, y: number, text: string, color: string): void {
+    if (this.texts.length >= MAX_TEXTS) this.texts.shift();
+    this.texts.push({ x, y, vy: -30, text, color, life: LIFE * 1.5, maxLife: LIFE * 1.5, scale: 0.9 });
+  }
+
   count(): number {
     return this.texts.length;
   }
@@ -56,8 +62,17 @@ export class FloatingTextSystem {
     ctx.textAlign = 'center';
     for (const t of this.texts) {
       ctx.globalAlpha = Math.max(0, Math.min(1, (t.life / t.maxLife) * 1.6));
+      const size = Math.max(minType, Math.round(18 * t.scale));
+      ctx.font = `bold ${size}px monospace`;
+      // A soot edge round the figure, so it reads on lit stone and in the dark.
+      if (typeof ctx.strokeText === 'function') {
+        ctx.strokeStyle = '#0c0610';
+        ctx.lineWidth = Math.max(2, size / 6);
+        ctx.lineJoin = 'round';
+        ctx.strokeText(t.text, Math.round(t.x), Math.round(t.y));
+        ctx.lineWidth = 1;
+      }
       ctx.fillStyle = t.color;
-      ctx.font = `bold ${Math.max(minType, Math.round(18 * t.scale))}px monospace`;
       ctx.fillText(t.text, Math.round(t.x), Math.round(t.y));
     }
     ctx.globalAlpha = 1;

@@ -62,18 +62,19 @@ export const TOWN_DRESSING = {
 /** Warm lamplit palette — the town is night-dark but never hostile. */
 export const TOWN_PALETTE: BiomePalette = {
   id: 'town',
-  floorA: '#33291f',
-  floorB: '#2e251b',
-  floorCrack: '#241c14',
-  wallTop: '#5a4632',
-  wallFace: '#443525',
-  wallEdge: '#1a130c',
+  floorA: '#6a5440',
+  floorB: '#5f4b39',
+  floorCrack: '#33271d',
+  wallTop: '#9a7c5c',
+  wallFace: '#735a40',
+  wallEdge: '#241a10',
   flameOuter: '#ffb84d',
   flameInner: '#ffe8b0',
   hazardStyle: 'vent',
-  shade: '12, 8, 14',
+  // Blue dusk between the lamps.
+  shade: '10, 14, 40',
   // Night, not the depths: home is lit enough to read at a glance.
-  darkness: 0.36,
+  darkness: 0.4,
 };
 
 export type TownOverlay =
@@ -153,6 +154,11 @@ export class TownController {
     this.boardPage = 'quests';
     this.innRumor = '';
     this.nearStation = null;
+  }
+
+  /** Whether this hero has performed the rite, so the Waydoor is there at all. */
+  waysOpen(hero: SavedHero | null): boolean {
+    return planesOpen(hero, LEVEL_CAP);
   }
 
   /** The proximity prompt, or null when nothing is in reach. */

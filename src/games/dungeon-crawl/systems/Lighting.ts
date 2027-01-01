@@ -11,6 +11,8 @@ export interface LightSource {
   y: number;
   radius: number;
   flicker: number; // 0..1 how much the radius wobbles
+  /** How strongly it colours what it lights: a flame more than a lantern's spill. Default 1. */
+  warm?: number;
 }
 
 /** The palette's part in the dark: its shade, and the colour its flames cast. */
@@ -21,6 +23,8 @@ export interface Tint {
 
 const DEFAULT_TINT: Tint = { shade: '4, 2, 8', glow: '#ff9a3d' };
 const SPRITE = 128;
+/** How much of the flame's colour a plain light adds to what it reaches. */
+const GLOW = 0.075;
 /** How far a light's soft edge runs past its radius. */
 const REACH = 1.12;
 /** The hole one light cuts in the dark: [distance / reach, how much it lifts]. */
@@ -119,7 +123,7 @@ export class Lighting {
 
     const hole = this.sprite('#000000');
     const glow = this.sprite(tint.glow);
-    const seen: Array<[number, number, number]> = [];
+    const seen: Array<[number, number, number, number]> = [];
     bctx.globalCompositeOperation = 'destination-out';
     for (const light of lights) {
       const sx = light.x - camX;
@@ -133,7 +137,7 @@ export class Lighting {
       const r = light.radius * wobble * REACH;
       if (sx < -r || sy < -r || sx > width + r || sy > height + r) continue;
       if (hole) bctx.drawImage(hole, sx - r, sy - r, r * 2, r * 2);
-      seen.push([sx, sy, r]);
+      seen.push([sx, sy, r, light.warm ?? 1]);
     }
     bctx.globalCompositeOperation = 'source-over';
 
@@ -143,9 +147,15 @@ export class Lighting {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.buffer, 0, 0, width, height);
     if (glow) {
+      // A pale flame is added more gently, or it only turns the stone to milk.
+      const n = parseInt(tint.glow.slice(1), 16);
+      const hi = Math.max((n >> 16) & 255, (n >> 8) & 255, n & 255) || 1;
+      const lo = Math.min((n >> 16) & 255, (n >> 8) & 255, n & 255);
+      const rich = 0.3 + (0.75 * (hi - lo)) / hi;
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.085;
-      for (const [sx, sy, r] of seen) {
+      // Warm pools on cool shadow: the flame's colour, strongest at its foot.
+      for (const [sx, sy, r, warm] of seen) {
+        ctx.globalAlpha = Math.min(0.4, GLOW * warm * rich);
         ctx.drawImage(glow, sx - r * 0.8, sy - r * 0.8, r * 1.6, r * 1.6);
       }
     }
@@ -171,6 +181,7 @@ export class Lighting {
       y: ty * TILE + TILE / 2,
       radius: LIGHTING.WALL_TORCH_RADIUS,
       flicker: 1,
+      warm: 2.6,
     };
   }
 }

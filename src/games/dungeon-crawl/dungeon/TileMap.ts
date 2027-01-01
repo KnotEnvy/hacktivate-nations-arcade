@@ -26,6 +26,8 @@ export class TileMap {
   readonly cols: number;
   readonly rows: number;
   private tiles: Uint8Array;
+  /** Counts every change, so a kept picture of the floor knows it is stale. */
+  version = 0;
 
   constructor(cols: number, rows: number) {
     this.cols = cols;
@@ -41,6 +43,7 @@ export class TileMap {
   set(tx: number, ty: number, tile: Tile): void {
     if (tx < 0 || ty < 0 || tx >= this.cols || ty >= this.rows) return;
     this.tiles[ty * this.cols + tx] = tile;
+    this.version++;
   }
 
   static isSolidTile(tile: Tile): boolean {

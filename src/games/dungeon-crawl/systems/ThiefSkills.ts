@@ -147,6 +147,9 @@ export class ThiefSkills {
     this.host.playSound('unlock', 0.6);
     this.host.particles.burst(chest.x, chest.y, PALETTE.gold, 14, 110, 0.6);
     this.host.particles.ring(chest.x, chest.y, PALETTE.gold, 30, 0.35);
+    this.host.particles.ring(chest.x, chest.y, '#fff6d8', 58, 0.5);
+    this.host.particles.fountain(chest.x, chest.y - 6, PALETTE.gold, 18); // coin leaps from the lid
+    this.host.particles.lift(chest.x, chest.y, '#ffe9a8', 10, 12);
 
     const scatter = (kind: 'gold' | 'potion' | 'scroll') => {
       const spot = this.host.findOpenSpotNear(

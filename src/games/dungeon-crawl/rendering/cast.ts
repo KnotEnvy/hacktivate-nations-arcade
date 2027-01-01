@@ -15,6 +15,7 @@ import { CLASS_WEAPON, heroFigure, swingGrip } from './figures/heroes';
 import { MOBS } from './figures';
 import { Act, Figure, FRAMES } from './figures/pen';
 import { stamp } from './figures/sprites';
+import { groundMark } from './glow';
 
 /** World px of travel per walk frame. */
 const STRIDE = 7;
@@ -152,6 +153,8 @@ export class Cast {
 
     const scale = enemy.elite ? 1.2 : 1;
     const feet = enemyFeet(enemy);
+    // A threat stands in its own dark, rimmed red once it has seen the hero.
+    groundMark(ctx, enemy.x, enemy.y + half - 1, half + 7, 'rgba(70, 4, 12, 0.38)', enemy.aggro ? 'rgba(255, 84, 60, 0.7)' : null);
     stamp(ctx, shadowFigure(half), enemy.x, enemy.y + half - 2, { act: 'idle', f: 0 });
     if (enemy.elite) {
       const pulse = settings.reducedMotion ? 0.6 : 0.55 + 0.35 * Math.sin(time * 6 + enemy.id);
@@ -279,6 +282,19 @@ export class Cast {
       rim: this.rim,
       contrast: settings.highContrast,
     };
+    // The hero's own footing: a pale ring nothing else in the dark wears.
+    if (!settings.highContrast) {
+      const breath = settings.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 3.2);
+      groundMark(
+        ctx,
+        player.x,
+        player.y + player.size / 2 - 1,
+        player.size / 2 + 8 + breath,
+        'rgba(214, 236, 255, 0.1)',
+        `rgba(226, 242, 255, ${(0.5 + 0.22 * breath).toFixed(2)})`,
+        1.6,
+      );
+    }
     stamp(ctx, shadowFigure(player.size / 2), player.x, player.y + player.size / 2 - 2, { act: 'idle', f: 0 });
 
     // Dash afterimages trail the sprint.
