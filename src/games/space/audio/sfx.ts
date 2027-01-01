@@ -6,6 +6,7 @@ import type { GameEvent, WeaponPath } from '../sim/types';
 import type { World } from '../sim/world';
 
 const cannon: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'square', freq: 720, to: 190, decay: 0.07, gain: 0.16 },
     {
@@ -18,6 +19,7 @@ const cannon: SfxRecipe = {
 };
 
 const lance: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'sawtooth', freq: 1100, to: 240, decay: 0.14, gain: 0.14 },
     { wave: 'sine', freq: 220, to: 90, decay: 0.12, gain: 0.3 },
@@ -25,6 +27,7 @@ const lance: SfxRecipe = {
 };
 
 const swarm: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'triangle', freq: 520, to: 940, decay: 0.08, gain: 0.22 },
     {
@@ -38,6 +41,7 @@ const swarm: SfxRecipe = {
 
 // A round going into a foe: a small dull knock, for it comes in streams.
 const tick: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'triangle', freq: 620, to: 260, decay: 0.045, gain: 0.34 },
     { wave: 'noise', decay: 0.025, gain: 0.3, filter: { type: 'bandpass', freq: 1700, q: 1 } },
@@ -47,13 +51,16 @@ const tick: SfxRecipe = {
 /** The ship's own engine, low under the guns. */
 export const ENGINE: LoopRecipe = {
   layers: [
-    { wave: 'sawtooth', freq: 86, gain: 0.2, filter: { type: 'lowpass', freq: 520 }, throb: { hz: 21, depth: 0.3 } },
-    { wave: 'sawtooth', freq: 87.1, gain: 0.16, filter: { type: 'lowpass', freq: 460 } },
-    { wave: 'noise', gain: 0.24, filter: { type: 'bandpass', freq: 560, q: 0.7 } },
+    { wave: 'sawtooth', freq: 86, gain: 0.2, filter: { type: 'lowpass', freq: 430 }, throb: { hz: 21, depth: 0.2 } },
+    { wave: 'sawtooth', freq: 87.1, gain: 0.16, filter: { type: 'lowpass', freq: 380 } },
+    { wave: 'noise', gain: 0.5, filter: { type: 'lowpass', freq: 720, q: 0.5 } },
+    // What a small speaker hears of it.
+    { wave: 'triangle', freq: 258, gain: 0.12, throb: { hz: 5.7, depth: 0.2 } },
   ],
 };
 
 const clank: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'triangle', freq: 2400, to: 2100, decay: 0.09, gain: 0.18 },
     { wave: 'square', freq: 320, decay: 0.03, gain: 0.1 },
@@ -243,7 +250,7 @@ export class Sound {
     if (!world || GROUNDED.has(world.phase)) return;
     const p = world.player;
     const push = Math.min(1, Math.max(Math.hypot(p.vx, p.vy) / 320, Math.abs(p.bank)));
-    this.audio?.playLoop?.(ENGINE, { volume: 0.2 + push * 0.24, rate: 0.9 + push * 0.4, pan: this.pan(p.x) * 0.5 });
+    this.audio?.playLoop?.(ENGINE, { volume: 0.18 + push * 0.13, rate: 0.9 + push * 0.4, pan: this.pan(p.x) * 0.5 });
   }
 
   private play(recipe: SfxRecipe, options: SfxOptions = {}): void {
