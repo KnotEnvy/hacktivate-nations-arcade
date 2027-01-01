@@ -49,7 +49,7 @@ import {
   HEIGHT,
   HINT_AREA,
   PLUM,
-  SIDE,
+  SIDE_POT,
   TRAY,
   cellAt,
   centre,
@@ -69,6 +69,14 @@ import { Stage, type Cue } from './view/stage';
  * level's ticket. ending: out of moves.
  */
 export type ColorState = 'playing' | 'won' | 'order' | 'ending' | 'over';
+
+/** The ticket's pot, as the pot paints it: before it is scaled down. */
+const sidePotArt = () => ({
+  x: 0,
+  y: 0,
+  w: SIDE_POT.w / SIDE_POT.scale,
+  h: SIDE_POT.h / SIDE_POT.scale,
+});
 
 const BANNER_TIME = 1.1;
 const ORDER_TIME = 2.6;
@@ -368,14 +376,22 @@ export class ColorDropGame extends BaseGame {
     }
   }
 
-  /** Where the order is kept: the pot, or the ticket that counts it. */
+  /** Where the order is kept: a pot, or the ticket that counts it. */
   private orderTarget(i: number): { x: number; y: number } {
     const tall = this.tall;
-    if (!tall) return { x: SIDE.x + SIDE.w / 2, y: 196 };
+    const share = this.shownHave / this.run.spec.goal.need;
+    const spread = 0.2 + ((i * 0.618) % 1) * 0.6;
+    if (!tall) {
+      const { x, y, w, scale } = SIDE_POT;
+      return {
+        x: x + w * spread,
+        y: y + surfaceY(sidePotArt(), share) * scale,
+      };
+    }
     if (tall.pot) {
       return {
         x: tall.pot.x + tall.pot.w * (0.12 + ((i * 0.618) % 1) * 0.76),
-        y: surfaceY(tall.pot, this.shownHave / this.run.spec.goal.need),
+        y: surfaceY(tall.pot, share),
       };
     }
     return { x: tall.goal.x + 62, y: tall.goal.y + tall.goal.h / 2 + 8 };
@@ -887,16 +903,25 @@ export class ColorDropGame extends BaseGame {
   }
 
   private drawPot(ctx: CanvasRenderingContext2D): void {
-    const pot = this.tall?.pot;
-    if (!pot) return;
+    const tall = this.tall;
+    if (tall && !tall.pot) return;
     const { goal } = this.run.spec;
-    this.pot.draw(ctx, pot, {
+    const model = {
       fill: this.shownHave / goal.need,
       color: lacquerFor(goal),
       heat: this.heat,
       splash: this.fx.splash,
       time: this.time,
-    });
+    };
+    if (tall?.pot) {
+      this.pot.draw(ctx, tall.pot, model);
+      return;
+    }
+    ctx.save();
+    ctx.translate(SIDE_POT.x, SIDE_POT.y);
+    ctx.scale(SIDE_POT.scale, SIDE_POT.scale);
+    this.pot.draw(ctx, sidePotArt(), model);
+    ctx.restore();
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {

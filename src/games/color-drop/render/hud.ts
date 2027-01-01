@@ -284,20 +284,20 @@ export function drawHud(ctx: Ctx, m: HudModel): void {
 
   ticket(ctx, x, 128, w, 176);
   caption(ctx, goalTitle(m.goal).toUpperCase(), x + 16, 156, INK);
-  goalIcon(ctx, m.goal, x + w / 2, 196, 1 + m.bump * 0.28);
+  // The icon says what is wanted; the pot beside it shows how much is in.
+  goalIcon(ctx, m.goal, x + 38, 198, 1.05 + m.bump * 0.28);
   const done = m.have >= m.goal.need;
   ctx.textAlign = 'center';
   ctx.font = displayFont(30, 800);
   ctx.fillStyle = done ? met() : INK;
-  ctx.fillText(goalCount(m), x + w / 2, 262, w - 24);
+  ctx.fillText(goalCount(m), x + w / 2, 269, w - 24);
   if (m.gains.length) {
-    ctx.textAlign = 'right';
     ctx.font = displayFont(19, 800);
     ctx.fillStyle = red();
-    ctx.fillText(gainText(m.gains), x + w - 14, 238, w - 28);
+    ctx.fillText(gainText(m.gains), x + w / 2, 244, w - 24);
   }
   ctx.textAlign = 'left';
-  goalBar(ctx, m, x + 18, 275, w - 36, 14);
+  goalBar(ctx, m, x + 18, 278, w - 36, 14);
 
   const low = m.moves <= 5 && !done;
   ticket(ctx, x, 316, w, 108);
@@ -474,7 +474,7 @@ function pips(
     ctx.beginPath();
     ctx.arc(x + gap * (i + 0.5), cy, i === 9 ? r * 1.25 : r, 0, Math.PI * 2);
     ctx.fillStyle =
-      i < m.chain ? (i >= 6 ? '#c2186b' : '#8a2f55') : 'rgba(59, 20, 49, 0.14)';
+      i < m.chain ? (i >= 6 ? '#c2186b' : '#8a2f55') : 'rgba(59, 20, 49, 0.34)';
     ctx.fill();
     // The run's longest stays ringed.
     if (i === Math.min(10, m.bestChain) - 1 && m.bestChain > 1) {
