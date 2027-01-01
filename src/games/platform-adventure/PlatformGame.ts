@@ -109,6 +109,7 @@ export class PlatformGame extends BaseGame {
     private track: Track | null = null;
     private queued = nothingQueued();
     private stepTimer = 0;
+    private leftFoot = false;
     /** The crystal Kael is standing by, so it sounds once per visit. */
     private hummed = -1;
     private voiceAt = 0;
@@ -550,7 +551,9 @@ export class PlatformGame extends BaseGame {
             this.stepTimer = player.inCombatMode ? 0.36 : 0.26;
             const row = Math.floor((player.feetY + 1) / 48);
             const onStone = session.world.solidityAt(Math.floor(player.centerX / 48), row) === 'solid';
-            this.sound.play(onStone ? 'stepStone' : 'stepLedge', { volume: 0.7 });
+            // Left and right foot, quieter when he creeps with a drawn sword.
+            this.leftFoot = !this.leftFoot;
+            this.sound.play(onStone ? 'stepStone' : 'stepLedge', { volume: player.inCombatMode ? 0.4 : 0.52, rate: this.leftFoot ? 0.95 : 1.06 });
         }
         this.hud.hint = this.hintFor(session);
 
