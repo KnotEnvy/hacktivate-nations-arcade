@@ -142,7 +142,7 @@ export class SpaceShooterGame extends BaseGame {
     const dt = Math.min(rawDt, 1 / 30);
     const world = this.world;
     this.time += dt;
-    this.sound.update(dt);
+    this.sound.update(dt, world);
     const { k } = this.fitScreen();
     const intent = this.input.read(this.services.input, dt, k);
 

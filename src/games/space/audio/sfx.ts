@@ -1,7 +1,9 @@
 // The war film's soundtrack of thumps, cannon and klaxons.
 import { createRng } from '@/games/shared/fx/juice';
+import type { LoopOptions, LoopRecipe } from '@/services/sfxLoop';
 import type { SfxOptions, SfxRecipe } from '@/services/sfxSynth';
 import type { GameEvent, WeaponPath } from '../sim/types';
+import type { World } from '../sim/world';
 
 const cannon: SfxRecipe = {
   layers: [
@@ -34,8 +36,21 @@ const swarm: SfxRecipe = {
   ],
 };
 
+// A round going into a foe: a small dull knock, for it comes in streams.
 const tick: SfxRecipe = {
-  layers: [{ wave: 'square', freq: 1900, to: 1200, decay: 0.025, gain: 0.12 }],
+  layers: [
+    { wave: 'triangle', freq: 620, to: 260, decay: 0.045, gain: 0.34 },
+    { wave: 'noise', decay: 0.025, gain: 0.3, filter: { type: 'bandpass', freq: 1700, q: 1 } },
+  ],
+};
+
+/** The ship's own engine, low under the guns. */
+export const ENGINE: LoopRecipe = {
+  layers: [
+    { wave: 'sawtooth', freq: 86, gain: 0.2, filter: { type: 'lowpass', freq: 520 }, throb: { hz: 21, depth: 0.3 } },
+    { wave: 'sawtooth', freq: 87.1, gain: 0.16, filter: { type: 'lowpass', freq: 460 } },
+    { wave: 'noise', gain: 0.24, filter: { type: 'bandpass', freq: 560, q: 0.7 } },
+  ],
 };
 
 const clank: SfxRecipe = {
@@ -207,9 +222,13 @@ const uiNo: SfxRecipe = {
 
 export interface AudioOut {
   playSfx(recipe: SfxRecipe, options?: SfxOptions): void;
+  playLoop?(recipe: LoopRecipe, options?: LoopOptions): void;
 }
 
 const GUN: Record<WeaponPath, SfxRecipe> = { spread: cannon, lance, swarm };
+
+/** Screens on which the ship is not flying. */
+const GROUNDED = new Set<World['phase']>(['hangar', 'debrief', 'dying', 'over']);
 
 export class Sound {
   private readonly rng = createRng(17);
@@ -218,8 +237,13 @@ export class Sound {
 
   constructor(private readonly audio: AudioOut | undefined) {}
 
-  update(dt: number): void {
+  /** In flight the engine idles, and works harder as the ship is thrown about. */
+  update(dt: number, world?: World): void {
     this.time += dt;
+    if (!world || GROUNDED.has(world.phase)) return;
+    const p = world.player;
+    const push = Math.min(1, Math.max(Math.hypot(p.vx, p.vy) / 320, Math.abs(p.bank)));
+    this.audio?.playLoop?.(ENGINE, { volume: 0.2 + push * 0.24, rate: 0.9 + push * 0.4, pan: this.pan(p.x) * 0.5 });
   }
 
   private play(recipe: SfxRecipe, options: SfxOptions = {}): void {
