@@ -9,17 +9,21 @@ export const holdTheLine: Score = {
   key: 'C',
   scale: SCALES.minor,
   parts: {
-    bass: { play: 'bass', voice: 'synthBass', gain: 1.5 },
+    bass: { play: 'bass', voice: 'spiccato', gain: -1.5, room: 0.12 },
     brass: { play: 'line', voice: 'brass', alt: 'synthLead', octave: 0, gain: -4, room: 0.3 },
     strings: { play: 'comp', voice: 'strings', gain: -12, notes: 3, room: 0.3, octave: 1 },
-    pulse: { play: 'arp', voice: 'thinPulse', octave: 0, gain: -11, pan: 0.35, room: 0.12, echo: 0.2 },
+    pulse: { play: 'arp', voice: 'spiccato', octave: 1, gain: -8, pan: 0.35, room: 0.2 },
   },
   kit: { gain: 1, room: 0.14 },
   sections: {
     intro: {
       chords: 'Cm | Cm | Ab | G7',
-      drums: { kick: 'x---x---x---x---', snareTight: '--------x-xxx-xx' },
-      parts: { bass: 'R R R R R R R R R R R R R R 8 R', pulse: '1 - 2 - 3 - 2 -' },
+      drums: { timpani: 'x-------x-x-x-x-', snareField: '--------x-xxx-xx', crash: 'x---------------|----------------|----------------|----------------' },
+      parts: {
+        bass: 'R - R R R - R R R - R R R - 8 R',
+        strings: 'x . . .',
+        brass: '5, . 5, 5, 1 . . . | . . 1 2 3 . 5 . | 6 . . . 5 . 3 . | 5 . . . . . - -',
+      },
     },
     a: {
       chords: 'Cm | Cm | Ab | Bb | Cm | Eb | Fm | G7',
@@ -67,12 +71,12 @@ export const noBrakes: Score = {
   sections: {
     intro: {
       chords: 'Bm | Bm | C | Bm',
-      drums: { kickDeep: 'x-----x-----x---' },
-      parts: { bass: 'R - - R - - R - - R - - R - R -', dark: 'x . . .' },
+      drums: { kickDeep: 'x---------------|x-----------x-x-' },
+      parts: { dark: 'x . . .', lead: '5 . . . 8 . . . | 7 . . . 5 . . . | 4 . . . 2 . . . | 1 . . . - - - -', bass: 'R . . . . . - - | R . . . - - R R' },
     },
     a: {
       chords: 'Bm | Bm | C | Bm | Bm | G | C | Bm',
-      drums: { kickDeep: 'x-----x-----x---', noiseSnare: '--------x-------', hat: 'x--x--x--x--x-x-' },
+      drums: { kickDeep: 'x-----x---x-x---', noiseSnare: '----x-------x--o', tomLow: '--------------x-', hat: 'x-xxx-xxx-xxx-xx' },
       parts: {
         bass: 'R - - R - - R - - R - - R - R -',
         dark: 'x . . .',
@@ -257,28 +261,28 @@ export const marginalia: Score = {
   space: { seconds: 2.2, dark: 0.45 },
 };
 
-/** Block Defense: a wooden march, with clockwork ticking in the wings. */
+/** Block Defense: a garrison march. A horn calls, the drums are skin and not scrap. */
 export const timberAndGear: Score = {
   bpm: 108,
   key: 'G',
   scale: SCALES.harmonicMinor,
   parts: {
-    bass: { play: 'bass', voice: 'pizzicato', gain: -2, octave: 0, room: 0.12 },
-    low: { play: 'line', voice: 'bassClarinet', alt: 'cello', octave: 0, gain: -5, pan: -0.15, room: 0.18 },
-    pluck: { play: 'comp', voice: 'pizzicato', gain: -11.5, pan: 0.25, room: 0.15, gate: 0.5 },
-    gears: { play: 'arp', voice: 'xylophone', octave: 1, gain: -11, pan: 0.38, room: 0.15 },
-    high: { play: 'line', voice: 'recorder', alt: 'clarinet', octave: 1, gain: -6, pan: 0.1, room: 0.22 },
+    bass: { play: 'bass', voice: 'upright', gain: -4, octave: 0, room: 0.12 },
+    low: { play: 'line', voice: 'hornSection', alt: 'cello', octave: 0, gain: -5, pan: -0.1, room: 0.3 },
+    pluck: { play: 'comp', voice: 'spiccato', gain: -10.5, notes: 3, pan: 0.25, room: 0.22, gate: 0.6 },
+    gears: { play: 'arp', voice: 'marimba', octave: 0, gain: -9, pan: 0.35, room: 0.18 },
+    high: { play: 'line', voice: 'clarinet', alt: 'flute', octave: 0, gain: -6, pan: 0.1, room: 0.25 },
   },
-  kit: { gain: 4.5, room: 0.12 },
+  kit: { gain: -2, room: 0.2 },
   sections: {
     intro: {
-      chords: 'Gm | Gm | D7 | Gm',
-      drums: { woodblock: 'x-x-x-x-x-x-x-x-', woodLow: '----x-------x---', snareTight: '--------------oo' },
-      parts: { bass: 'R - 5, - R - 5, -' },
+      chords: 'Gm | D7',
+      drums: { timpani: 'x-------x-------|x-------x-x-x-x-', snareField: '----------------|--------o-ooooxx' },
+      parts: { low: '1 . . 5, 1 . 3 . | 2 . . . . . - -', bass: 'R . . . . . . .' },
     },
     a: {
       chords: 'Gm | Gm | D7 | Gm | Eb | Cm | D7 | D7',
-      drums: { kickSoft: 'x-------x-------', snareTight: 'o-ooo-oox-ooo-oo', woodblock: 'x-x-x-x-x-x-x-x-' },
+      drums: { kickDeep: 'x-------x-------', snareField: '----x-oo----x-oo|----x-oo--o-x-oo' },
       parts: {
         bass: 'R - 5, - R - 5, -',
         pluck: '- x - x',
@@ -287,24 +291,24 @@ export const timberAndGear: Score = {
     },
     b: {
       chords: 'Eb | Bb | Cm | Gm | Eb | Cm | A7 | D7',
-      drums: { kickSoft: 'x---x---x---x---', snareTight: 'x-ooo-oox-ooo-xo', tambourine: '--x---x---x---x-' },
+      drums: { kickDeep: 'x---x---x---x---', snareField: 'x-oo--ooo-oox-oo', tambourine: '--o---o---o---o-' },
       parts: {
         bass: 'R - 5 - R - 5 -',
-        gears: '1 2 3 2 4 2 3 2',
-        pluck: '- x - x',
+        gears: '1 - 3 - 4 - 3 -',
+        pluck: 'x - - x - - x -',
         high: '8 . . 5 3 . 5 . | b7 . . 5 3 . . . | 6 . . 4 1 . 4 . | 5 . . . . . - - | 8 . . 9 3\' . 8 . | 6 . . . 8 . 6 . | 9 . . . #6 . . . | 7 . . . 5 . . .',
       },
     },
     c: {
       chords: 'Cm | Gm | Cm | D7',
-      drums: { woodblock: 'x-x-x-x-x-x-x-x-', woodLow: '--x---x---x---x-', tick: '-x-x-x-x-x-x-x-x' },
-      parts: { gears: '1 - 2 - 3 - 2 - 4 - 3 - 2 - 3 -', bass: 'R - - - - - 5 -' },
+      drums: { timpani: 'x-------x-------', shaker: 'x-o-x-o-x-o-x-o-' },
+      parts: { gears: '1 - 2 - 3 - 2 - 4 - 3 - 2 - 3 -', bass: 'R - - - - - 5 -', pluck: 'x - - - x - - -' },
     },
   },
-  form: 'intro, a +fill, a low=cello +fill, b +fill, c, a -low +fill, b high=clarinet +fill, c',
-  again: 'a +fill, c, b +fill, a low=bassClarinet high^ +fill, c -drums, b -high, b +fill',
-  fill: { kickSoft: 'x---x---x---x---', snareTight: 'x-ooxooox-ooxxxx', woodblock: 'x-x-x-x---------' },
-  space: { seconds: 0.9, dark: 0.55 },
+  form: 'intro, a +fill, b +fill, c, a low=cello +fill, b high=flute +fill, intro, a -pluck +fill',
+  again: 'c, a +fill, b +fill, c -drums, a low=clarinet low^ +fill, b -high, intro, b +fill',
+  fill: { kickDeep: 'x-------x---x---', snareField: 'x-ooxooox-ooxxxx', timpani: '--------x---x-x-' },
+  space: { seconds: 1.4, dark: 0.6 },
 };
 
 /** Side-Scroll Action, Rustline: a riff on an iron road, hammers for a backbeat. */

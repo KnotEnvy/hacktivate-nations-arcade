@@ -47,6 +47,8 @@ export interface PluckShape {
   pick?: number;
   /** Loudness of the fundamental the box adds under the string. */
   body?: number;
+  /** A clean string shape instead of a burst of noise: no grit on low notes. */
+  clean?: boolean;
 }
 
 /** A plucked string (Karplus-Strong), tuned to a fraction of a sample. */
@@ -73,7 +75,18 @@ export function pluck(freq: number, rate: number, shape: PluckShape): Float32Arr
     burst[i] = smooth;
     mean += smooth / whole;
   }
-  const comb = Math.max(1, Math.floor(whole * (shape.pick ?? 0.2)));
+  const pick = shape.pick ?? 0.2;
+  let comb = Math.max(1, Math.floor(whole * pick));
+  if (shape.clean) {
+    // The string as the finger leaves it: a bent line, its corner rounded off.
+    comb = out.length;
+    mean = 0;
+    burst.fill(0);
+    for (let h = 1; h < Math.min(24, whole / 3); h++) {
+      const amp = (Math.sin(Math.PI * h * pick) / Math.pow(h, 1.9 - shape.bright)) * Math.exp((-h * freq) / 4200);
+      for (let i = 0; i < whole; i++) burst[i] += amp * Math.sin((TAU * h * i) / whole);
+    }
+  }
   for (let i = 0; i < out.length; i++) {
     let x = 0;
     if (i < whole) x = burst[i] - mean;

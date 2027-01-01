@@ -54,7 +54,7 @@ function makeContext() {
   return { context: context as unknown as BaseAudioContext, starts, linked };
 }
 
-const score = THEMES.theme_bowling.score!;
+const score = THEMES.theme_snake.score!;
 const BPM = 100;
 
 function band(plays = () => true) {

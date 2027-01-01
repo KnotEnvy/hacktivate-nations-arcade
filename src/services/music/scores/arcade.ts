@@ -12,7 +12,7 @@ export const openCountry: Score = {
     bass: { play: 'bass', voice: 'fingerBass', gain: -2 },
     picking: { play: 'arp', voice: 'banjo', octave: 0, gain: -8, pan: -0.3, room: 0.1 },
     strum: { play: 'comp', voice: 'steel', gain: -11, pan: 0.3, room: 0.12 },
-    lead: { play: 'line', voice: 'whistle', alt: 'harmonica', octave: 1, gain: -5, room: 0.22, echo: 0.14 },
+    lead: { play: 'line', voice: 'ocarina', alt: 'harmonica', octave: 0, gain: -5, room: 0.22, echo: 0.14 },
     answer: { play: 'line', voice: 'fiddle', octave: 0, gain: -7, pan: 0.18, room: 0.25, from: 0.3 },
   },
   kit: { gain: 3.5, room: 0.08, mix: { shaker: 2 } },
@@ -50,7 +50,7 @@ export const openCountry: Score = {
       },
     },
   },
-  form: 'intro, a +fill, a -picking +fill, b +fill, c +fill, a +fill, b -lead +fill, b +fill',
+  form: 'b +fill, a +fill, intro, a -picking +fill, c +fill, b lead^ +fill, a -lead, b +fill',
   again: 'c +fill, a lead=harmonica +fill, b +fill, a -lead, c -drums, b +fill, a +fill',
   fill: { kickSoft: 'x---x---x-------', snareTight: 'o-oox-oxxoxoxxxx', tomLow: '--------x---x---' },
   space: { seconds: 0.9, dark: 0.45, echoBeats: 0.75, echoLevel: 0.5 },
@@ -160,99 +160,115 @@ export const neonCourt: Score = {
   space: { seconds: 1.5, dark: 0.4, echoBeats: 0.75, echoLevel: 0.6 },
 };
 
-/** Tap Dodge: quick drums under a tune at half their speed, high above the cloud. */
+/** Tap Dodge: quick feet. A short riff that ducks, and gaps to duck into. */
 export const cloudDeck: Score = {
-  bpm: 168,
+  bpm: 164,
   key: 'F#',
   scale: SCALES.minor,
   parts: {
-    bass: { play: 'bass', voice: 'reese', gain: 0 },
-    pad: { play: 'comp', voice: 'glassPad', gain: -14, octave: 0, notes: 4, room: 0.35 },
-    lead: { play: 'line', voice: 'softLead', alt: 'glass', octave: 0, gain: -6, room: 0.3, echo: 0.3 },
-    drops: { play: 'arp', voice: 'glassKeys', octave: 1, gain: -11, pan: 0.35, room: 0.3, echo: 0.3 },
+    bass: { play: 'bass', voice: 'reese', gain: -4.5, gate: 0.7 },
+    lead: { play: 'line', voice: 'pluckSynth', alt: 'clav', octave: 0, gain: -4, pan: 0.05, room: 0.14, echo: 0.16, gate: 0.7 },
+    stabs: { play: 'comp', voice: 'clav', gain: -18, notes: 3, pan: -0.3, room: 0.12, gate: 0.5 },
+    drops: { play: 'arp', voice: 'pluckSynth', octave: 0, gain: -10, pan: 0.35, room: 0.2, echo: 0.25, gate: 0.6 },
   },
-  kit: { gain: 1, room: 0.07, mix: { hat: 1 } },
+  kit: { gain: -6.5, room: 0.07, mix: { hat: 1 } },
   sections: {
-    intro: {
-      chords: 'F#m9 | F#m9 | Dmaj7 | Dmaj7',
-      drums: { hat: 'x-o-x-o-x-o-x-o-' },
-      parts: { pad: 'x . . .', drops: '1 - - 3 - - 5 - - 4 - - 3 - - -' },
-    },
     a: {
-      chords: 'F#m9 | F#m9 | Dmaj7 | Dmaj7 | Bm7 | Bm7 | C#7sus4 | C#7',
-      drums: { kick: 'x---------x-----|x-x-------x-----', snareTight: '----x--o-o--x--o', hat: 'x-x-x-x-x-x-x-x-' },
+      chords: 'F#m | F#m | D | E | F#m | F#m | D | C#7',
+      drums: { kick: 'x--x--x---x-----|x--x------x--x--', snareTight: '----x--o-o--x--o', hat: 'x-xxx-xxx-xxx-xx' },
       parts: {
-        bass: 'R . . . . . - - - - R . . . - - | R . . . - - R - - - 5 . . . - -',
-        pad: 'x . . .',
-        lead: '5 . . . . . . . | 7 . . . 8 . . . | 6 . . . . . 5 . | 3 . . . . . - - | 4 . . . . . . . | 6 . . . 8 . . . | 5 . . . . . . . | . . . . - - - -',
+        bass: 'R - - R - - R - - - 8 - R - 7 -',
+        stabs: '- - - - - - x - - - - - - - x -',
+        lead: '1 - - 3 - - 5 - 8 - 5 - 3 - 4 - | 5 - - 4 - - 3 - 1 - - - - - - - | 6 - - 5 - - 3 - 6 - 5 - 3 - 4 - | 2 - - 4 - - 7 - 9 - - - - - - - | 1 - - 3 - - 5 - 8 - 5 - 3 - 4 - | 5 - - 8 - - 5 - 3\' - - - 2\' - 8 - | 6 - - 8 - - 6 - 4 - 3 - 1 - 3 - | 5 - - 2 - - 5 - #7 - - - - - - -',
       },
     },
     b: {
-      chords: 'Dmaj7 | E | C#m7 | F#m7 | Dmaj7 | E | F#m9 | F#m9',
-      drums: { kick: 'x-----x---x-----|x---------x--x--', snareTight: '----x--o-o--x-oo', hat: 'x-x-x-x-x-x-x-x-', ride: 'x---x---x---x---' },
+      chords: 'D | E | C#m | F#m | D | E | F#m | F#m',
+      drums: { kick: 'x-----x---x-----', snareTight: '----x--o-o--x-oo', hatOpen: '--x---x---x---x-', shaker: 'x-xxx-xxx-xxx-xx' },
       parts: {
-        bass: 'R . . - R - - - - - R . . - 8 -',
-        drops: '1 3 5 - 4 3 - 5 - 3 4 - 5 - 3 -',
-        lead: '8 . . . . . 7 . | 9 . . . 7 . . . | 7 . . . . . 5 . | 3 . . . 5 . . . | 8 . . . . . 9 . | 3\' . . . 2\' . . . | 8 . . . . . . . | . . . . - - - -',
+        bass: 'R - - R - - R - R - - 8 - - 5 -',
+        drops: '1 - 2 - 3 - 2 - 4 - 3 - 2 - 3 -',
+        lead: '8 . 8 - 6 - 8 - | 9 . 9 - 7 - 9 - | 9 - 7 - 5 - 7 - | 8 . . - - - 3 5 | 8 . 8 - 6 - 8 - | 9 . 4\' - 9 - 7 - | 3\' . . . 8 . - - | - - - - - - - -',
       },
     },
     c: {
-      chords: 'Bm7 | Bm7 | Dmaj7 | Dmaj7',
-      drums: { kick: 'x---------------', rim: '--------x-------', shaker: 'x-o-x-o-x-o-x-o-' },
-      parts: { bass: 'R . . . . . . . . . - - - - - -', pad: 'x . . .', drops: '5 - - 4 - - 3 - - 2 - - 3 - - -' },
+      chords: 'F#m | F#m | Bm | C#7',
+      drums: { kick: 'x-------x-------', rim: '--x--x----x--x--', hat: 'x-x-x-x-x-x-x-x-' },
+      parts: { bass: 'R - - R - - R - - - - - 5 - 7 -', drops: '1 2 - 3 - 2 - 4 - 3 - 2 - 1 - 2' },
+    },
+    d: {
+      chords: 'Bm | Bm | F#m | F#m | Bm | Bm | C#7 | C#7',
+      drums: { kick: 'x---x---x---x---', clap: '----x-------x---', hat: 'x-xxx-xxx-xxx-xx' },
+      parts: {
+        bass: 'R - R - R - R - R - R - 8 - 5 -',
+        stabs: '- - x - - - x - - - x - - - x -',
+        lead: '4 - - 6 - - 8 - - - - - 6 - 4 - | 8 - - 6 - - 4 - - - - - - - - - | 3 - - 5 - - 8 - - - - - 5 - 3 - | 8 - - 5 - - 3 - - - - - - - - - | 4 - 6 - 8 - 6 - 8 - 9 - 3\' - 9 - | 8 - - - 6 - - - 4 - - - - - - - | 5 - #7 - 9 - #7 - 5 - - - 2 - 4 - | 5 - - - - - - - - - - - - - - -',
+      },
     },
   },
-  form: 'intro, a, a +fill, b, b -lead +fill, c, a lead=glass +fill, b +fill',
-  again: 'c, a -lead +fill, b +fill, c -drums, a, b lead=wideLead +fill, a +fill',
+  form: 'a +fill, b +fill, c, a lead=clav +fill, d +fill, b +fill, c -drops, a +fill',
+  again: 'd +fill, a -lead, a +fill, b lead=softLead +fill, c, d -stabs +fill, b +fill',
   fill: { kick: 'x-x-------x-----', snareTight: '----x--x-xx-xxxx', hat: 'x-x-x-x-x-x-x-x-' },
-  space: { seconds: 2, dark: 0.35, echoBeats: 1.5, echoLevel: 0.5 },
+  space: { seconds: 1, dark: 0.45, echoBeats: 0.75, echoLevel: 0.4 },
 };
 
-/** Retro Strike: a twelve-bar shuffle for a lane with a jukebox. */
+/** Retro Strike: a twelve-bar shuffle for a lane with a jukebox, and room between the licks. */
 export const tenFrames: Score = {
-  bpm: 144,
+  bpm: 138,
   key: 'A',
   scale: SCALES.mixolydian,
   swing: 1,
   parts: {
     bass: { play: 'bass', voice: 'upright', gain: -6 },
-    organ: { play: 'comp', voice: 'organ', gain: -16.5, pan: 0.3, room: 0.12 },
-    lead: { play: 'line', voice: 'twang', alt: 'organ', octave: 0, gain: -3, pan: -0.12, room: 0.28, echo: 0.2 },
-    riff: { play: 'line', voice: 'honkyTonk', octave: 0, gain: -3.5, pan: -0.25, room: 0.12 },
+    organ: { play: 'comp', voice: 'hammond', gain: -16.5, pan: 0.3, room: 0.14 },
+    lead: { play: 'line', voice: 'hollowBody', alt: 'hammond', octave: 0, gain: -3, pan: -0.12, room: 0.24, echo: 0.16 },
+    riff: { play: 'line', voice: 'parlourPiano', octave: 0, gain: -3.5, pan: -0.25, room: 0.16 },
+    left: { play: 'line', voice: 'parlourPiano', octave: -1, gain: -6, pan: -0.25, room: 0.12 },
   },
-  kit: { gain: -4, room: 0.12 },
+  kit: { gain: -1, room: 0.12 },
   sections: {
+    // Stop time: the piano asks, the whole band answers with one hit.
     intro: {
       chords: 'A7 | A7 | D7 | E7',
-      drums: { kick: 'x-----x-x-------', snareTight: '----x-------x---', ride: 'x---x-x-x---x-x-' },
-      parts: { bass: 'R 3 5 6 7 6 5 3', organ: '- x - - - x - -' },
+      drums: { kick: '------------x---|x---------------', snareTight: '------------o---|x---------------' },
+      parts: {
+        riff: '1 . 3 5 6 . 5 . | 3 . - - - - - - | 4 . 6 8 9 . 8 . | 9 . - - - - 5 #7',
+        left: '1 . 3 5 6 . 5 . | 3 . - - - - - - | 4 . 6 8 9 . 8 . | 5 . - - - - - -',
+        bass: '- - - - - - 5 - | R . - - - - - -',
+        organ: '- - - - - - - - | X . - - - - - -',
+      },
     },
     a: {
       chords: 'A7 | A7 | A7 | A7 | D7 | D7 | A7 | A7 | E7 | D7 | A7 | E7',
-      drums: { kick: 'x---x---x---x---', snareTight: '----x--o----x---', ride: 'x---x-x-x---x-x-' },
+      drums: { kick: 'x-------x-------', snareTight: '----x--o----x---', ride: 'x---x-x-x---x-x-' },
       parts: {
         bass: 'R . 3 . 5 . 6 . | 7 . 6 . 5 . 3 .',
-        organ: '- - - x - - x - ',
-        lead: '- 5 6 8 . 6 8 . | b3\' 2\' 8 6 5 . - - | - 5 6 8 . 6 5 . | 3 . b3 . 1 . - - | - 4 6 8 . 9 8 . | b3\' . 8 . 6 . - - | - 5 6 8 . 6 8 . | 5 . . . - - - - | 2\' . #7 . 5 . 2 . | 8 . 6 . 4 . 2 . | 3 . 5 6 8 . . . | #7 . 5 . 2 . - -',
+        organ: '- - - - - - - - | - - - x - - x . ',
+        lead: '- - 5 6 8 . 6 . | 5 . . - - - - - | - - 5 6 8 . 9 . | 8 . 6 . - - - - | - - 4 6 8 . 6 . | 4 . . - - - - - | - - 5 6 8 . 6 . | 5 . 3 . - - - - | #7 . 5 . 2 . - - | 8 . 6 . 4 . - - | 3 . 5 . 6 . 5 . | 5 . . . - - - -',
       },
     },
     b: {
       chords: 'D7 | D7 | A7 | A7 | B7 | B7 | E7 | E7',
-      drums: { kick: 'x-----x-x-------', snareTight: '----x-------x---', hat: 'x-x-x-x-x-x-x-x-', clap: '----x-------x---' },
+      drums: { kick: 'x-----x-x-------', snareTight: '----x-------x---', hat: 'x---x-x-x---x-x-' },
       parts: {
-        bass: 'R . R . 5 . 6 .',
-        organ: 'x . . - x . . -',
-        riff: '4 . 6 8 - 6 4 . | 4 . 6 8 - 9 8 . | 1 . 3 5 - 3 1 . | 1 . 3 5 - 6 5 . | 2 . #4 6 - 6 #4 . | 2 . #4 6 - 8 9 . | 5 . #7 9 - #7 5 . | #7 . 9 . 4\' . - -',
+        bass: 'R . - . 5 . 6 .',
+        organ: 'x . . . . . - -',
+        riff: '4 . 6 8 - - - - | - - 9 . 8 . 6 . | 3 . 5 6 - - - - | - - 8 . 6 . 5 . | #4 . 6 8 - - - - | - - 9 . 8 . 6 . | 5 . #7 9 - - - - | 9 . #7 . 5 . - -',
       },
     },
+    c: {
+      chords: 'A7 | D7 | A7 | E7',
+      drums: { kick: 'x-------x-------', clap: '----x-------x---', brush: 'x-x-x-x-x-x-x-x-' },
+      parts: { bass: 'R 3 5 6 7 6 5 3', organ: '- - - x - - - -' },
+    },
   },
-  form: 'intro, a +fill, b +fill, a lead=organ +fill, a -lead +fill, b riff^ +fill',
-  again: 'a +fill, a organ=honkyTonk -lead, b +fill, a lead=harmonica +fill, b -riff +fill',
-  fill: { kick: 'x---x---x---x---', snareTight: 'x--xx--xx-xxx-xx', tomLow: '--------x---x-xx' },
-  space: { seconds: 0.8, dark: 0.4, echoBeats: 0.67, echoLevel: 0.35 },
+  form: 'intro, a +fill, b +fill, c, a lead=hammond +fill, b riff^, intro, a -organ +fill',
+  again: 'c, a +fill, b +fill, a -lead, intro, b riff=hollowBody +fill, c -drums, a lead=parlourPiano +fill',
+  fill: { kick: 'x-------x-------', snareTight: '----x-----x-x-xx', tomLow: '--------x---x-x-' },
+  space: { seconds: 1, dark: 0.5, echoBeats: 0.67, echoLevel: 0.3 },
 };
 
-/** Frog Hop: a washboard stomp from the reeds. */
+/** Frog Hop: a washboard stomp from the reeds. One hops, the other answers. */
 export const lilyPadStomp: Score = {
   bpm: 116,
   key: 'F',
@@ -262,15 +278,15 @@ export const lilyPadStomp: Score = {
   parts: {
     bass: { play: 'bass', voice: 'tuba', gain: -0.5, room: 0.06 },
     pluck: { play: 'comp', voice: 'banjo', gain: -10.5, pan: 0.28, room: 0.1 },
-    lead: { play: 'line', voice: 'ocarina', alt: 'clarinet', octave: 1, gain: -6, pan: -0.1, room: 0.2 },
-    hops: { play: 'line', voice: 'xylophone', octave: 1, gain: -4, pan: 0.2, room: 0.15 },
+    lead: { play: 'line', voice: 'clarinet', alt: 'ocarina', octave: 0, gain: -6, pan: -0.1, room: 0.2 },
+    hops: { play: 'line', voice: 'marimba', octave: 0, gain: -4, pan: 0.2, room: 0.15 },
   },
   kit: { gain: 4.5, room: 0.08, mix: { croak: 1 } },
   sections: {
     intro: {
-      chords: 'F | F | C7 | F',
-      drums: { kickSoft: 'x-------x-------', croak: '----x-------x---', scrape: '--x---x---x---x-' },
-      parts: { bass: 'R - 5, - R - 5, -', pluck: '- x - x - x x x' },
+      chords: 'F | C7',
+      drums: { croak: '--------x---x---', scrape: '----------------|------------x-x-' },
+      parts: { hops: '1 3 5 8 . - - - | 9 7 5 4 . - - -', bass: '- - - - - - R - | - - - - R - 5, -' },
     },
     a: {
       chords: 'F | F | Bb | F | F | Dm | G7 | C7',
@@ -283,7 +299,7 @@ export const lilyPadStomp: Score = {
     },
     b: {
       chords: 'Bb | Bdim | F | D7 | Gm | C7 | F | C7',
-      drums: { kickSoft: 'x-----x-x-------', croak: '------------x---', snareTight: '----x-------x-oo', hat: 'x-x-x-x-x-x-x-x-' },
+      drums: { kickSoft: 'x-----x-x-------', croak: '------------x---', snareTight: '----x-------x-oo', shaker: 'x-x-x-x-x-x-x-x-' },
       parts: {
         bass: 'R - 3 - 5 - 3 -',
         pluck: '- x - x - x - x',
@@ -295,9 +311,19 @@ export const lilyPadStomp: Score = {
       drums: { croak: 'x-----x-----x---', scrape: '--x-x---x-x-----', woodLow: '------x-------x-', woodblock: '----x-------x---' },
       parts: { bass: 'R - - R - - 5, -' },
     },
+    // Deep water: slower thoughts, then back to hopping.
+    d: {
+      chords: 'Dm | Am | Bb | F | Gm | Dm | G7 | C7',
+      drums: { kickSoft: 'x-------x-------', scrape: '----x-------x---', woodLow: '------x-------x-' },
+      parts: {
+        bass: 'R . - - 5 . - -',
+        pluck: '- x - x',
+        lead: '8 . . 6 . . 8 . | 7 . . 5 . . - - | 6 . . 4 . . 6 . | 5 . . . - - - - | 4 . . 2 . . 4 . | 6 . . 8 . . - - | 7 . . 6 . . 4 . | 5 . . . - - - -',
+      },
+    },
   },
-  form: 'intro, a, a +fill, b +fill, c, a lead=clarinet +fill, b hops_, a +fill',
-  again: 'c, b +fill, a -lead, a +fill, c, b -hops, b +fill, a lead=clarinet +fill',
+  form: 'intro, a +fill, b +fill, intro, d +fill, a lead=ocarina +fill, c, b hops^ +fill',
+  again: 'd, a +fill, intro, b +fill, a -lead, c, d lead=ocarina +fill, a +fill',
   fill: { kickSoft: 'x---x---x---x---', woodblock: 'x-xxx-x---------', woodLow: '---------xx-x-xx' },
   space: { seconds: 0.7, dark: 0.5 },
 };
@@ -353,31 +379,33 @@ export const paperStoreys: Score = {
   space: { seconds: 0.8, dark: 0.5 },
 };
 
-/** Ice Hockey: a rink organ and a crowd that claps back. */
+/** Ice Hockey: a rink organ calls, and the stands and the brass call back. */
 export const harbourCup: Score = {
   bpm: 132,
   key: 'Bb',
   scale: SCALES.major,
   parts: {
     bass: { play: 'bass', voice: 'fingerBass', gain: -4.5 },
-    guitar: { play: 'comp', voice: 'driven', octave: -1, notes: 2, gain: -16, pan: 0.25, room: 0.1, drive: 0.5, tone: 3000, gate: 0.8 },
-    organ: { play: 'line', voice: 'organ', alt: 'brass', octave: 0, gain: -7, room: 0.4 },
-    stabs: { play: 'comp', voice: 'organ', octave: 0, gain: -10, pan: -0.2, room: 0.35 },
+    guitar: { play: 'comp', voice: 'driven', octave: -1, notes: 2, gain: -18, pan: 0.25, room: 0.1, drive: 0.35, tone: 2200, gate: 0.8 },
+    organ: { play: 'line', voice: 'hammond', alt: 'hornSection', octave: 0, gain: -7, pan: -0.08, room: 0.35 },
+    reply: { play: 'line', voice: 'hornSection', alt: 'brassBand', octave: 0, gain: -4, pan: 0.2, room: 0.35 },
+    stabs: { play: 'comp', voice: 'hammond', octave: 0, gain: -10, pan: -0.2, room: 0.35 },
   },
-  kit: { gain: 0.5, room: 0.2, mix: { clap: 1 } },
+  kit: { gain: -1, room: 0.2, mix: { clap: 1 } },
   sections: {
     intro: {
-      chords: 'Bb | Bb | Eb | F',
-      drums: { kickDeep: 'x-x-----x-x-----', clap: '----x-------x---' },
-      parts: { organ: '1 . 1 . 5 . . . | - - - - - - - - | 4 . 4 . 6 . . . | 5 . . . - - - -' },
+      chords: 'Bb | F',
+      drums: { clap: '--------x-x-x---', kickDeep: '--------x-x-x---' },
+      parts: { organ: '1 3 5 8 - - - - | 2 5 7 9 - - - -' },
     },
     a: {
-      chords: 'Bb5 | Bb5 | Eb5 | Bb5 | Bb5 | G5 | C5 | F5',
+      chords: 'Bb | Bb | Eb | Bb | Bb | Gm | Cm | F',
       drums: { kick: 'x-----x-x-------', snareBig: '----x-------x---', hat: 'x-x-x-x-x-x-x-x-' },
       parts: {
-        bass: 'R R R R R R R R',
-        guitar: 'x . . - x . - x',
-        organ: '5 . 5 6 8 . . . | - - 6 . 5 . 3 . | 4 . 4 5 6 . . . | - - 5 . 3 . 1 . | 5 . 5 6 8 . . . | - - 9 . 8 . 6 . | 5 . 6 . 9 . 8 . | 9 . . . - - - -',
+        bass: 'R - R R - R 5 -',
+        guitar: 'x . . - x - - -',
+        organ: '5 . 5 6 8 . . - | - - - - - - - - | 4 . 4 5 6 . . - | - - - - - - - - | 5 . 5 6 8 . . - | - - - - - - - - | 9 . 8 . 6 . 4 . | 5 . . . - - - -',
+        reply: '- - - - - - - - | - - 5 . 3 . 1 - | - - - - - - - - | - - 3 . 5 . 3 - | - - - - - - - - | - - 6 . 8 . 6 - | - - - - - - - - | - - - - 5 . 7 -',
       },
     },
     b: {
@@ -386,7 +414,8 @@ export const harbourCup: Score = {
       parts: {
         bass: 'R - R R - R R -',
         guitar: 'X . . . . . - -',
-        organ: '8 . . . 9 . 8 . | 6 . . . . . - - | 5 . . . 6 . 5 . | 9 . . . . . - - | 3\' . . . 2\' . 8 . | 6 . . . 8 . . . | 9 . . . . . . . | - - 5 . 6 . 7 .',
+        organ: '8 . . . 6 . 8 . | 6 . . . - - - - | 5 . . . 3 . 5 . | 2 . . . - - - - | 8 . . . 9 . 3\' . | 8 . . . 6 . - - | 7 . . . 9 . . . | 5 . . - - - - -',
+        reply: '- - - - - - - - | - - - - 4 . 6 - | - - - - - - - - | - - - - 5 . 7 - | - - - - - - - - | - - - - - - - - | - - - - - - - - | - - - 5 7 . 9 -',
       },
     },
     c: {
@@ -395,10 +424,10 @@ export const harbourCup: Score = {
       parts: { stabs: 'x - x - - - - -', bass: 'R - R - - - - -' },
     },
   },
-  form: 'intro +fill, a +fill, b +fill, c, a organ=brass +fill, a -organ, b +fill, c +fill',
-  again: 'a +fill, c, b organ=brass +fill, a -guitar +fill, c +fill, b -organ, a +fill',
-  fill: { kick: 'x-------x-------', snareBig: 'x-x-xxx-x-xxxxxx', tomLow: '------------x-x-' },
-  space: { seconds: 1.8, dark: 0.45 },
+  form: 'intro, a +fill, b +fill, c, a organ=hornSection reply=hammond +fill, intro, b -guitar +fill, c +fill',
+  again: 'a +fill, c, b organ=hornSection +fill, intro, a -guitar +fill, c +fill, b -organ, a +fill',
+  fill: { kick: 'x-------x-------', snareBig: 'x---x-x-x-xxx-xx', tomLow: '------------x-x-' },
+  space: { seconds: 1.6, dark: 0.55 },
 };
 
 /** Coastline Turbo: top down, sun low. Major sevenths and a slapped bass. */

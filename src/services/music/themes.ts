@@ -53,7 +53,7 @@ export const THEMES = {
   theme_side_scroll_action: theme('Last Iron Road', 'intense', 0.9, 'minor', adventure.lastIronRoad),
   theme_sim_farm: theme('Sleepy Valley', 'chill', 0.3, 'major', quiet.sleepyValley),
   theme_battle_arena: theme('Closing Ring', 'intense', 0.85, 'desert', adventure.closingRing),
-  theme_puzzle_rpg: theme('The Unlit Road', 'mysterious', 0.35, 'minor', quiet.unlitRoad),
+  theme_puzzle_rpg: theme('The Unlit Road', 'epic', 0.5, 'mixolydian', quiet.unlitRoad),
 
   theme_runner_coast: theme('Ember Coast', 'energetic', 0.8, 'mixolydian', scenes.emberCoast),
   theme_runner_skyline: theme('Neon Skyline', 'energetic', 0.8, 'mixolydian', scenes.neonSkyline),

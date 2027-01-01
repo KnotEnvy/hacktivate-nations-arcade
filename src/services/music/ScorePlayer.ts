@@ -400,6 +400,10 @@ export class ScorePlayer {
     if (voice.glide && channel.lastHz && Math.abs(Math.log2(pitch / channel.lastHz)) < 0.8) {
       osc.frequency.setValueAtTime(channel.lastHz, at);
       osc.frequency.exponentialRampToValueAtTime(pitch, at + voice.glide);
+    } else if (voice.scoop) {
+      const [semitones, arrives] = voice.scoop;
+      osc.frequency.setValueAtTime(pitch * Math.pow(2, semitones / 12), at);
+      osc.frequency.exponentialRampToValueAtTime(pitch, at + arrives);
     } else {
       osc.frequency.setValueAtTime(pitch, at);
     }

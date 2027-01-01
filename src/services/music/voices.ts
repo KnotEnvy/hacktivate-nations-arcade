@@ -22,6 +22,8 @@ export interface OscillatorVoice extends Common {
   vibrato?: readonly [number, number];
   /** Seconds to slide from the note before. */
   glide?: number;
+  /** Starts this many semitones away and arrives in so many seconds. */
+  scoop?: readonly [semitones: number, seconds: number];
 }
 
 export type Voice =
@@ -74,7 +76,7 @@ export const VOICES = {
   // ---- plucked
   nylon: { kind: 'pluck', release: 0.16, shape: { ring: 1.5, bright: 0.42, pick: 0.28 } },
   steel: { kind: 'pluck', release: 0.12, shape: { ring: 2.2, bright: 0.72, pick: 0.16 } },
-  ukulele: { kind: 'pluck', release: 0.1, shape: { ring: 0.8, bright: 0.5, pick: 0.32 } },
+  ukulele: { kind: 'pluck', release: 0.1, shape: { clean: true, ring: 0.9, bright: 0.5, pick: 0.32 } },
   banjo: { kind: 'pluck', release: 0.07, shape: { ring: 0.55, bright: 0.86, pick: 0.1 } },
   harp: { kind: 'pluck', release: 0.5, shape: { ring: 2.4, bright: 0.38, pick: 0.45 } },
   psaltery: { kind: 'pluck', release: 0.4, shape: { ring: 2.6, bright: 0.8, pick: 0.22 } },
@@ -84,7 +86,14 @@ export const VOICES = {
   muted: { kind: 'pluck', release: 0.04, shape: { ring: 0.28, bright: 0.5, pick: 0.15 } },
   driven: { kind: 'pluck', release: 0.07, shape: { ring: 3, bright: 0.62, pick: 0.18 } },
 
+  warmGuitar: { kind: 'pluck', release: 0.25, shape: { clean: true, ring: 2.4, bright: 0.5, pick: 0.24, body: 0.35 } },
+  hollowBody: { kind: 'pluck', release: 0.14, shape: { clean: true, ring: 2, bright: 0.72, pick: 0.17, body: 0.3 } },
+
   // ---- struck
+  parlourPiano: {
+    kind: 'struck', release: 0.14,
+    shape: { modes: [[1, 1, 2], [2.002, 0.5, 1.5], [3.006, 0.26, 1.1], [4.014, 0.15, 0.8], [5.03, 0.09, 0.55], [6.05, 0.05, 0.4]], knock: [0.12, 0.004] },
+  },
   marimba: {
     kind: 'struck', release: 0.14,
     shape: { modes: [[1, 1, 0.75], [3.93, 0.3, 0.2], [9.2, 0.08, 0.07]], knock: [0.25, 0.004] },
@@ -169,6 +178,18 @@ export const VOICES = {
     kind: 'osc', release: 0.03, attack: 0.006, decay: 0.05, sustain: 0.9,
     harmonics: [1, 0.7, 0.45, 0.4, 0, 0.16, 0, 0.3], vibrato: [6.2, 5],
   },
+  hammond: {
+    kind: 'osc', release: 0.05, attack: 0.01, decay: 0.08, sustain: 0.88,
+    harmonics: [0.8, 1, 0.55, 0.2, 0, 0.06], vibrato: [6.4, 7],
+  },
+  hornSection: {
+    kind: 'ensemble', release: 0.14, attack: 0.045, vibrato: [4.6, 5],
+    shape: { spread: 6, harmonic: (h, hz) => Math.pow(h, -0.9) * (0.35 + near(hz, 480, 380)) * Math.exp(-hz / 1100) },
+  },
+  spiccato: {
+    kind: 'ensemble', release: 0.09, attack: 0.012,
+    shape: { spread: 10, harmonic: (h, hz) => (1 / h) * (0.4 + near(hz, 500, 500)) * Math.exp(-hz / 2200) },
+  },
   reedOrgan: {
     kind: 'ensemble', release: 0.09, attack: 0.05,
     shape: { spread: 5, harmonic: (h, hz) => (h % 2 ? 1 : 0.55) * Math.pow(h, -0.9) * Math.exp(-hz / 2600) },
@@ -225,7 +246,7 @@ export const VOICES = {
   },
   theremin: {
     kind: 'osc', release: 0.18, attack: 0.09, decay: 0.1, sustain: 0.95,
-    harmonics: [1, 0.22, 0.09, 0.03], vibrato: [5.7, 24], glide: 0.16,
+    harmonics: [1, 0.22, 0.09, 0.03], vibrato: [5.2, 12], glide: 0.09,
   },
   chipLead: {
     kind: 'osc', release: 0.04, attack: 0.004, decay: 0.09, sustain: 0.72,
@@ -242,6 +263,14 @@ export const VOICES = {
   wideLead: {
     kind: 'ensemble', release: 0.14, attack: 0.02,
     shape: { spread: 15, harmonic: (h, hz) => (1 / h) * Math.exp(-hz / 3000) },
+  },
+  pluckSynth: {
+    kind: 'osc', release: 0.06, attack: 0.003, decay: 0.16, sustain: 0.25,
+    harmonics: saw(16, 1.2), filter: { open: 3, from: 9, settle: 0.07, q: 1 },
+  },
+  bloop: {
+    kind: 'osc', release: 0.07, attack: 0.008, decay: 0.14, sustain: 0.45,
+    harmonics: [1, 0.22, 0.06, 0.02], scoop: [-7, 0.045],
   },
   softLead: {
     kind: 'osc', release: 0.14, attack: 0.03, decay: 0.2, sustain: 0.75,
@@ -281,6 +310,11 @@ export const DRUMS = {
     seconds: 0.2, peak: 0.66,
     tones: [[330, 220, 0.015, 0.6, 0.035]],
     noise: [{ pass: 'band', hz: 4600, q: 0.7, amp: 0.8, fade: 0.032 }],
+  },
+  snareField: {
+    seconds: 0.34, peak: 0.55,
+    tones: [[215, 175, 0.02, 0.9, 0.06]],
+    noise: [{ pass: 'band', hz: 1900, q: 0.5, amp: 0.55, fade: 0.06 }],
   },
   snareBig: {
     seconds: 0.5, peak: 0.75, drive: 0.6,
