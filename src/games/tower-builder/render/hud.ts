@@ -36,9 +36,9 @@ export interface Rect {
 
 // Side text is at least 20px here; the upright cabinet has its own, larger set.
 
-/** The hold card doubles as the touch and mouse button. */
-export const HOLD_RECT: Rect = { x: 632, y: 338, w: 160, h: 126 };
-const NEXT_RECT: Rect = { x: 632, y: 202, w: 160, h: 126 };
+/** One slip for the queue; its lower half is the hold button. */
+const QUEUE_RECT: Rect = { x: 632, y: 196, w: 160, h: 212 };
+export const HOLD_RECT: Rect = { x: 632, y: 302, w: 160, h: 106 };
 
 export const inRect = (r: Rect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -75,75 +75,104 @@ function faces(run: TowerRun): { next: Face; hold: Face } {
   };
 }
 
-/** Text sizes and places on a queue card, from its top. */
-const SMALL_CARD = {
-  size: 20,
-  title: 26,
-  floor: 40,
-  scale: 0.7,
-  name: 91,
-  rule: 113,
-};
-const TALL_CARD = {
-  size: 30,
-  title: 42,
-  floor: 70,
-  scale: 1,
-  name: 154,
-  rule: 198,
-};
+/** A floor on a queue card, its top edge at (x, y). */
+function queued(
+  ctx: Ctx,
+  face: Face,
+  x: number,
+  y: number,
+  scale: number
+): void {
+  if (face.type) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    drawFloor(ctx, face.type, 0, 0, face.w, C.FLOOR_H, {
+      index: face.index,
+      lit: face.lit,
+    });
+    ctx.restore();
+    return;
+  }
+  const w = C.BASE_WIDTH * scale;
+  ctx.strokeStyle = '#a98f86';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 5]);
+  roundRectPath(ctx, x - w / 2, y, w, C.FLOOR_H * scale, 4);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
 
+function words(
+  ctx: Ctx,
+  text: string,
+  mid: number,
+  y: number,
+  max: number,
+  size: number,
+  color = INK,
+  weight = 900
+): void {
+  ctx.font = sansFont(size, weight);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = deepInk(color);
+  ctx.fillText(text, mid, y, max);
+}
+
+/** Upright cards: the floor, then its name and what it does. */
 function queueCard(
   ctx: Ctx,
   r: Rect,
   title: string,
   face: Face,
   hint: string,
-  dim: boolean,
-  look: typeof SMALL_CARD
+  dim: boolean
 ): void {
-  const { size } = look;
   const mid = r.x + r.w / 2;
-  const words = (
-    text: string,
-    y: number,
-    color: string,
-    weight: number
-  ): void => {
-    ctx.font = sansFont(size, weight);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = color;
-    ctx.fillText(text, mid, y, r.w - 16);
-  };
   card(ctx, r, dim ? PAPER_SHADE : CREAM);
-  label(ctx, title, r.x + 10, r.y + look.title, size, '#6d4d5c', 'left', 900);
+  label(ctx, title, r.x + 10, r.y + 42, 30, '#6d4d5c', 'left', 900);
   if (hint) {
-    const right = r.x + r.w - 10;
-    label(ctx, hint, right, r.y + look.title, size, '#6d4d5c', 'right');
+    label(ctx, hint, r.x + r.w - 10, r.y + 42, 30, '#6d4d5c', 'right');
   }
+  queued(ctx, face, mid, r.y + 70, 1);
   if (face.type) {
-    ctx.save();
-    ctx.translate(mid, r.y + look.floor);
-    ctx.scale(look.scale, look.scale);
-    drawFloor(ctx, face.type, 0, 0, face.w, C.FLOOR_H, {
-      index: face.index,
-      lit: face.lit,
-    });
-    ctx.restore();
     const info = BLOCKS[face.type];
-    words(info.name, r.y + look.name, INK, 900);
-    words(info.rule, r.y + look.rule, '#5c4356', 800);
+    words(ctx, info.name, mid, r.y + 154, r.w - 16, 30);
+    words(ctx, info.rule, mid, r.y + 198, r.w - 16, 30, '#5c4356', 800);
   } else {
-    const w = C.BASE_WIDTH * look.scale;
-    ctx.strokeStyle = '#a98f86';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 5]);
-    roundRectPath(ctx, mid - w / 2, r.y + look.floor, w, 34 * look.scale, 4);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    words('empty', r.y + look.name, '#6d4d5c', 800);
+    words(ctx, 'empty', mid, r.y + 154, r.w - 16, 30, '#6d4d5c', 800);
   }
+}
+
+/** On a desktop the queue is one slip: next above, the held floor below. */
+function queueSlip(
+  ctx: Ctx,
+  next: Face,
+  hold: Face,
+  key: string,
+  held: boolean
+): void {
+  const r = QUEUE_RECT;
+  const mid = r.x + r.w / 2;
+  card(ctx, r);
+  if (held) {
+    ctx.fillStyle = 'rgba(217, 193, 154, 0.6)';
+    ctx.fillRect(r.x, HOLD_RECT.y, r.w, HOLD_RECT.h);
+  }
+  ctx.fillStyle = PAPER_SHADE;
+  ctx.fillRect(r.x + 8, HOLD_RECT.y - 1, r.w - 16, 3);
+  label(ctx, 'NEXT', r.x + 10, r.y + 26, 20, '#6d4d5c', 'left', 900);
+  queued(ctx, next, mid, r.y + 38, 0.7);
+  if (next.type) {
+    words(ctx, BLOCKS[next.type].name, mid, r.y + 92, r.w - 16, 20);
+  }
+  const top = HOLD_RECT.y;
+  label(ctx, 'HOLD', r.x + 10, top + 28, 20, '#6d4d5c', 'left', 900);
+  label(ctx, key, r.x + r.w - 10, top + 28, 20, '#6d4d5c', 'right');
+  queued(ctx, hold, mid, top + 40, 0.7);
+  const name = hold.type ? BLOCKS[hold.type].name : 'empty';
+  words(ctx, name, mid, top + 92, r.w - 16, 20);
 }
 
 /** Bubble in a tube: centred when the tower is plumb. Drawn around 400,36. */
@@ -241,52 +270,65 @@ export interface HudState {
   shownScore: number;
 }
 
-export function drawHud(ctx: Ctx, hud: HudState): void {
-  const { run, time } = hud;
+/** What the next district is, and how many floors off. */
+function ahead(floors: number): string {
+  const next = BIOMES[biomeIndex(floors) + 1];
+  return next ? `${next.name} in ${next.from - floors}` : 'TOP OF THE SKY';
+}
 
-  torn(ctx, 8, 10, 204, 86, CREAM, 3);
-  label(ctx, 'FLOOR', 20, 40, 20, '#6d4d5c', 'left', 900);
-  const shown =
-    run.phase === 'toppling' || run.phase === 'done' ? run.placed : run.height;
-  label(ctx, String(shown), 200, 48, 40, INK, 'right', 900);
+/** The perfect run's ribbon: redder to gold as it grows. */
+function ribbon(ctx: Ctx, streak: number, r: Rect, size: number): void {
+  if (streak < 2) return;
+  const fill = streak >= 8 ? '#a8326f' : streak >= 5 ? '#b3551f' : '#c43c34';
+  const grow = Math.min(streak - 2, 4) * 2;
+  box(ctx, r.x - grow, r.y, r.w + grow, r.h + grow, fill, 8, 3);
   label(
     ctx,
-    BIOMES[biomeIndex(shown)].name,
-    20,
-    80,
-    20,
-    '#2f6f86',
-    'left',
+    `PERFECT ×${streak}`,
+    r.x + r.w / 2 - grow / 2,
+    r.y + r.h / 2 + size * 0.36 + grow / 2,
+    size,
+    streak >= 5 ? '#ffe9a8' : CREAM,
+    'center',
     900
   );
+}
+
+const floorShown = (run: TowerRun): number =>
+  run.phase === 'toppling' || run.phase === 'done' ? run.placed : run.height;
+
+export function drawHud(ctx: Ctx, hud: HudState): void {
+  const { run, time } = hud;
+  const shown = floorShown(run);
+
+  // The floor slip stays above the crane cab; the job sits at street level.
+  torn(ctx, 8, 8, 204, 80, CREAM, 3);
+  label(ctx, 'FLOOR', 20, 32, 20, '#6d4d5c', 'left', 900);
+  label(ctx, String(shown), 200, 52, 40, INK, 'right', 900);
+  const district = BIOMES[biomeIndex(shown)].name;
+  ctx.textAlign = 'left';
+  ctx.font = sansFont(19, 900);
+  ctx.fillStyle = deepInk('#2f6f86');
+  ctx.fillText(district, 20, 56, 118);
+  ctx.font = sansFont(18, 800);
+  ctx.fillStyle = deepInk('#5c4356');
+  ctx.fillText(ahead(shown), 20, 78, 184);
+  jobSlip(ctx, run);
 
   torn(ctx, 614, 10, 176, 74, CREAM, 5);
   label(ctx, 'SCORE', 626, 36, 20, '#6d4d5c', 'left', 900);
   label(ctx, String(hud.shownScore), 778, 70, 32, INK, 'right', 900);
-  if (run.streak >= 2) {
-    box(ctx, 614, 92, 176, 32, '#c43c34', 6, 3);
-    label(ctx, `PERFECT ×${run.streak}`, 702, 115, 20, CREAM, 'center', 900);
-  }
+  ribbon(ctx, run.streak, { x: 614, y: 92, w: 176, h: 32 }, 20);
 
   spiritLevel(ctx, run, time);
   warnings(ctx, run, time);
 
   const face = faces(run);
-  queueCard(ctx, NEXT_RECT, 'NEXT', face.next, '', false, SMALL_CARD);
-  queueCard(
-    ctx,
-    HOLD_RECT,
-    'HOLD',
-    face.hold,
-    hud.coarse ? 'tap' : 'key X',
-    run.holdUsed,
-    SMALL_CARD
-  );
-
-  jobCard(ctx, run);
+  const key = hud.coarse ? 'tap' : 'key X';
+  queueSlip(ctx, face.next, face.hold, key, run.holdUsed);
 
   buffs(run).forEach(([text, color], i) => {
-    const y = 370 + i * 40;
+    const y = 198 + i * 40;
     box(ctx, 8, y, 168, 32, color, 6, 3);
     label(ctx, text, 92, y + 23, 20, CREAM, 'center', 900);
   });
@@ -307,24 +349,23 @@ function buffs(run: TowerRun): Array<[string, string]> {
 /** Upright: floor and score on top, the three cards across the foot. */
 export function drawTallHud(ctx: Ctx, hud: HudState, tall: Tall): void {
   const { run, time } = hud;
-  const shown =
-    run.phase === 'toppling' || run.phase === 'done' ? run.placed : run.height;
+  const shown = floorShown(run);
 
-  torn(ctx, 12, 12, 250, 134, CREAM, 3);
+  torn(ctx, 12, 12, 250, 170, CREAM, 3);
   label(ctx, 'FLOOR', 26, 52, 30, '#6d4d5c', 'left', 900);
   label(ctx, String(shown), 248, 72, 60, INK, 'right', 900);
   ctx.font = sansFont(30, 900);
   ctx.textAlign = 'left';
   ctx.fillStyle = deepInk('#2f6f86');
-  ctx.fillText(BIOMES[biomeIndex(shown)].name, 26, 124, 228);
+  ctx.fillText(BIOMES[biomeIndex(shown)].name, 26, 122, 228);
+  ctx.font = sansFont(28, 800);
+  ctx.fillStyle = deepInk('#5c4356');
+  ctx.fillText(ahead(shown), 26, 162, 228);
 
   torn(ctx, 552, 12, 236, 112, CREAM, 5);
   label(ctx, 'SCORE', 566, 50, 30, '#6d4d5c', 'left', 900);
   label(ctx, String(hud.shownScore), 774, 104, 48, INK, 'right', 900);
-  if (run.streak >= 2) {
-    box(ctx, 552, 136, 236, 46, '#c43c34', 8, 3);
-    label(ctx, `PERFECT ×${run.streak}`, 670, 169, 30, CREAM, 'center', 900);
-  }
+  ribbon(ctx, run.streak, { x: 552, y: 136, w: 236, h: 46 }, 30);
 
   ctx.save();
   ctx.translate(C.CENTER, 50);
@@ -346,15 +387,14 @@ export function drawTallHud(ctx: Ctx, hud: HudState, tall: Tall): void {
   ctx.restore();
 
   const face = faces(run);
-  queueCard(ctx, tall.next, 'NEXT', face.next, '', false, TALL_CARD);
+  queueCard(ctx, tall.next, 'NEXT', face.next, '', false);
   queueCard(
     ctx,
     tall.hold,
     'HOLD',
     face.hold,
     hud.coarse ? 'tap' : 'key X',
-    run.holdUsed,
-    TALL_CARD
+    run.holdUsed
   );
   tallJobCard(ctx, run, tall.job);
 }
@@ -400,28 +440,26 @@ function wrap(ctx: Ctx, text: string, max: number): string[] {
   return lines;
 }
 
-function jobCard(ctx: Ctx, run: TowerRun): void {
-  const r = { x: 8, y: 206, w: 168, h: 152 };
+/** The job on a desktop: pinned low, out of the open sky. */
+function jobSlip(ctx: Ctx, run: TowerRun): void {
+  const job = run.job;
+  const r = { x: 8, y: 478, w: 184, h: 114 };
   card(ctx, r);
   disc(ctx, r.x + r.w / 2, r.y + 2, 7, '#e2534a');
-  label(ctx, 'THE JOB', r.x + 10, r.y + 30, 20, '#6d4d5c', 'left', 900);
-  const job = run.job;
   ctx.font = sansFont(20, 800);
-  wrap(ctx, job.text, r.w - 18)
-    .slice(0, 3)
+  wrap(ctx, job.text, r.w - 20)
+    .slice(0, 2)
     .forEach((line, i) =>
-      label(ctx, line, r.x + 10, r.y + 60 + i * 24, 20, INK, 'left', 800)
+      label(ctx, line, r.x + 10, r.y + 32 + i * 23, 20, INK, 'left', 800)
     );
   const k = Math.min(1, run.jobProgress / job.target);
-  box(ctx, r.x + 10, r.y + 128, r.w - 20, 14, PAPER_SHADE, 7, 0);
-  if (k > 0) {
-    box(ctx, r.x + 10, r.y + 128, (r.w - 20) * k, 14, LEAF, 7, 0);
-  }
+  box(ctx, r.x + 10, r.y + 86, 108, 13, PAPER_SHADE, 6, 0);
+  if (k > 0) box(ctx, r.x + 10, r.y + 86, 108 * k, 13, LEAF, 6, 0);
   label(
     ctx,
     `${Math.min(run.jobProgress, job.target)}/${job.target}`,
-    r.x + r.w - 8,
-    r.y + 30,
+    r.x + r.w - 10,
+    r.y + 99,
     20,
     INK,
     'right',

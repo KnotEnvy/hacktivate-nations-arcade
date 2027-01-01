@@ -29,6 +29,7 @@ const bell = (freq: number, decay: number, gain: number, delay = 0) => ({
 
 export const SFX = {
   release: {
+    repeats: true,
     layers: [
       wood(480, 0.07, 0.6),
       wood(210, 0.08, 0.4),
