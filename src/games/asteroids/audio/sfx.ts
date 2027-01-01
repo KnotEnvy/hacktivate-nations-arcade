@@ -7,15 +7,16 @@ import type { GameEvent } from '../sim/types';
 import type { World } from '../sim/world';
 
 const shot: SfxRecipe = {
+  repeats: true,
   layers: [{ wave: 'square', freq: 940, to: 230, decay: 0.07, gain: 0.13 }],
 };
 
 /** The drive, for as long as it burns. */
 export const THRUST: LoopRecipe = {
   layers: [
-    { wave: 'noise', gain: 0.6, filter: { type: 'bandpass', freq: 520, q: 0.7 }, throb: { hz: 23, depth: 0.25 } },
-    { wave: 'noise', gain: 0.7, filter: { type: 'lowpass', freq: 260 } },
-    { wave: 'triangle', freq: 88, gain: 0.16, throb: { hz: 23, depth: 0.4 } },
+    { wave: 'noise', gain: 0.42, filter: { type: 'lowpass', freq: 640, q: 0.6 } },
+    { wave: 'noise', gain: 0.7, filter: { type: 'lowpass', freq: 230 }, throb: { hz: 5.3, depth: 0.22 } },
+    { wave: 'triangle', freq: 88, gain: 0.16, throb: { hz: 7.9, depth: 0.25 } },
   ],
 };
 
@@ -55,6 +56,7 @@ const glass: SfxRecipe = {
 };
 
 const knock: SfxRecipe = {
+  repeats: true,
   layers: [{ wave: 'square', freq: 260, to: 150, decay: 0.04, gain: 0.16 }],
 };
 
@@ -172,7 +174,7 @@ export class Sound {
     const burning = w.ship.alive && w.ship.thrusting;
     this.burn = burning ? Math.min(1, this.burn + dt * 1.6) : 0;
     if (burning) {
-      this.audio?.playLoop?.(THRUST, { volume: 0.5, rate: 0.85 + this.burn * 0.35, pan: pan(w.ship.x) * 0.6 });
+      this.audio?.playLoop?.(THRUST, { volume: 0.34, rate: 0.85 + this.burn * 0.35, pan: pan(w.ship.x) * 0.6 });
     }
     this.callClock -= dt;
     const caller = w.saucers[0];
