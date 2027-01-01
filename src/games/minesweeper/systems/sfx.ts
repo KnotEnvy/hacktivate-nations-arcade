@@ -6,6 +6,7 @@ import type { SfxRecipe } from '@/services/sfxSynth';
 export const SFX = {
   /** A tile opening: a small enamel tick. */
   open: {
+    repeats: true,
     layers: [
       { wave: 'triangle', freq: 1850, to: 1400, decay: 0.03, gain: 0.3 },
       // The key's body under the tick, so a lone tile has some weight.
@@ -100,6 +101,7 @@ export const SFX = {
   },
   /** The flag-mode relay: two clacks. */
   switch: {
+    repeats: true,
     layers: [
       { wave: 'noise', decay: 0.025, gain: 0.6, filter: { type: 'bandpass', freq: 1500, q: 2 } },
       { wave: 'triangle', freq: 392, to: 340, decay: 0.045, gain: 0.3 },

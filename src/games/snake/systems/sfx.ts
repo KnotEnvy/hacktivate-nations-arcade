@@ -20,6 +20,7 @@ export const SFX = {
   },
   /** A turn taken in: one dry tick, like a scale on a leaf. */
   turn: {
+    repeats: true,
     layers: [
       { wave: 'noise', decay: 0.022, gain: 0.5, filter: { type: 'bandpass', freq: 1700, q: 2 } },
       { wave: 'triangle', freq: 330, to: 236, decay: 0.045, gain: 0.44 },
