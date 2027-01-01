@@ -14,7 +14,7 @@ import { carSprite, stamp, type Model } from './cars';
 import type { Effects } from './effects';
 import { driftTierOf, weaponIcon } from './hud';
 import { chopperHang, chopperPosition, drawBomb, drawBridge, drawChopper, drawGate, drawHazard, drawShot, puff } from './items';
-import { propSprite } from './props';
+import { propSprite, vergeSprite, type VergeKind } from './props';
 import { driftSparks, KICK_TIME, kickScale, POP_TIME, wreckParts } from './juice';
 import { drawRoad } from './road';
 import { lineOf, type View } from './view';
@@ -35,6 +35,12 @@ export class Scene {
   private smokeIn = 0;
   private pop = 0;
   private sinceBoost = KICK_TIME;
+  private sinceHit = 10;
+
+  /** The car has just been hit. */
+  hit(): void {
+    this.sinceHit = 0;
+  }
 
   /** A drift has just stored another turbo charge. */
   tierUp(): void {
@@ -60,6 +66,7 @@ export class Scene {
     this.smokeIn = 0;
     this.pop = 0;
     this.sinceBoost = KICK_TIME;
+    this.sinceHit = 10;
   }
 
   /** Screen position of a spot on the road, for effects raised by the race. */
@@ -73,6 +80,7 @@ export class Scene {
     const p = race.player;
     this.pop = Math.max(0, this.pop - dt);
     this.sinceBoost += dt;
+    this.sinceHit += dt;
     const curve = segmentAt(race.track, p.z).curve;
     this.backdrop.update(dt, race.stageIndex, curve * p.speed * 14);
     if ((this.smokeIn -= dt) > 0) return;
@@ -176,6 +184,7 @@ export class Scene {
       g.globalAlpha = fade;
     }
     if (getPlayerSettings().highContrast) g.globalAlpha = fade * 0.55;
+    if (!this.view.tall) this.verge(g, near, segment.stage, world);
     for (const prop of segment.props) {
       const sprite = propSprite(prop.kind, prop.variant);
       if (!sprite) continue;
@@ -205,6 +214,35 @@ export class Scene {
       if (wrap) g.restore();
     }
     g.globalAlpha = 1;
+  }
+
+  /**
+   * The wide picture has room for more by the road: marker posts on both
+   * shoulders and clumps beyond them. The sea side is left to the sea.
+   */
+  private verge(g: Ctx, near: Slice, stage: number, world: number): void {
+    const { surface, look } = STAGES[stage];
+    if ((surface !== 'road' && surface !== 'ice') || near.y > near.clip + 1) return;
+    const put = (kind: VergeKind, variant: number, offset: number) => {
+      const sprite = vergeSprite(kind, variant);
+      if (!sprite) return;
+      const x = near.x + offset * near.w;
+      const width = sprite.w * near.scale;
+      const height = sprite.h * near.scale;
+      if (x + width < 0 || x - width > WIDTH || near.y - height >= near.clip) return;
+      g.drawImage(sprite.image, x - width / 2, near.y - height, width, height);
+    };
+    if (world % 6 === 0) {
+      put('post', 0, -1.27);
+      put('post', 0, 1.27);
+    }
+    // Downtown has no grass to speak of.
+    if (world % 4 !== 2 || look.skyline === 'city') return;
+    const kind = surface === 'ice' ? 'snow' : look.rightGround ? 'dune' : 'grass';
+    const side = look.rightGround || world % 8 === 2 ? -1 : 1;
+    put(kind, (world >> 2) % 4, side * (1.42 + ((world * 7) % 11) / 10));
+    // A second, sparser row well back from the road.
+    if (world % 8 === 2) put(kind, (world >> 3) % 4, side * (3.1 + ((world * 3) % 13) / 8));
   }
 
   /** High contrast: what is on the road ahead, outlined by what it does. */
@@ -272,14 +310,17 @@ export class Scene {
       if (car.z - race.player.z < 80) label(g, 'DOCK', x, lift - (tall ? 44 : 29), tall ? 30 : 15, '#8fffc0', 'center');
       return;
     }
+    // Only what will hit or shoot is marked, and from the moment it appears: the
+    // mark keeps a size that reads at the horizon. Civilians never carry one.
     if (car.kind === 'civilian') return;
-    const top = y - (car.kind === 'armored' ? 2.7 : car.kind === 'rival' ? 2.7 : 2.3) * s - size;
+    const mark = Math.max(tall ? 13 : 8, size);
+    const top = y - (car.kind === 'armored' || car.kind === 'rival' ? 2.7 : 2.3) * s - mark;
+    disc(g, x, top - mark * 0.3, mark * 1.5, 'rgba(255,50,80,0.3)');
+    poly(g, [x - mark, top - mark, x + mark, top - mark, x, top + mark * 0.6], '#140a2c');
+    poly(g, [x - mark * 0.68, top - mark * 0.8, x + mark * 0.68, top - mark * 0.8, x, top + mark * 0.25], '#ff4a5a');
     if (car.kind === 'rival') {
       const words = tall ? Math.max(28, Math.min(34, s * 0.5)) : Math.max(13, Math.min(22, s * 0.5));
-      label(g, RIVALS[car.rival!].name, x, top - (tall ? 10 : 4), words, RIVALS[car.rival!].colour, 'center');
-    } else {
-      poly(g, [x - size, top - size, x + size, top - size, x, top + size * 0.6], '#140a2c');
-      poly(g, [x - size * 0.68, top - size * 0.8, x + size * 0.68, top - size * 0.8, x, top + size * 0.25], '#ff4a5a');
+      label(g, RIVALS[car.rival!].name, x, top - mark - words * 0.55 - 2, words, RIVALS[car.rival!].colour, 'center');
     }
     if (car.windup <= 0) return;
     const lit = blink(Math.sin(time * 30) > -0.3 ? 1 : 0) === 1;
@@ -342,8 +383,14 @@ export class Scene {
     else if (p.spin > 0) g.rotate(calm ? 0.2 : Math.sin(p.spin * 16) * 0.2);
     else g.rotate(p.drifting * 0.05);
     const { flashes } = getPlayerSettings();
-    const flicker = flashes && p.invuln > 0 && !wreck && Math.floor(time * 14) % 2 === 0;
-    stamp(g, flicker ? sprite.white : sprite.image, 0, 0, s);
+    // A hit is a warm rim round the car: wide for a moment, then winking thinly
+    // for as long as the car is safe. The car itself keeps its colours.
+    const hot = this.sinceHit < 0.3;
+    if (flashes && p.invuln > 0 && !wreck && sprite.warm && (hot || Math.floor(time * 7) % 2 === 0)) {
+      const k = hot ? 1.17 : 1.08;
+      stamp(g, sprite.warm, 0, 0.7 * s * (k - 1), s * k);
+    }
+    stamp(g, sprite.image, 0, 0, s);
     if (!flashes && p.invuln > 0 && !wreck) {
       // Without the flicker, a broken ring says the car is still safe.
       g.strokeStyle = 'rgba(255,255,255,0.9)';

@@ -264,6 +264,9 @@ export class SpeedRacerGame extends BaseGame {
       case 'damage': {
         const at = player();
         fx.sparks(at.x, at.y - 40, 22, '#ffb3a0');
+        // Warm sparks off both flanks, where the rim lights.
+        for (const side of [-1, 1]) fx.sparks(at.x + side * 60 * view.zoom, at.y - 30 * view.zoom, 9, '#ffb13c');
+        this.scene.hit();
         fx.shards(at.x, at.y - 40 * view.zoom, view.zoom);
         this.hurtAt = this.clock;
         fx.shake.add(0.8);
