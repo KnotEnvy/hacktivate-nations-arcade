@@ -42,6 +42,8 @@ export class ScorePopups {
   private height = 600;
   /** Type scale, raised on a phone-sized screen. */
   textScale = 1;
+  /** No popup is lettered smaller than this, whatever its kind. */
+  minSize = 0;
 
   setViewport(width: number, height: number): void {
     this.width = width;
@@ -101,17 +103,22 @@ export class ScorePopups {
       // Hold full opacity for the first half, then fade — a popup that starts
       // fading immediately reads as faint rather than as rising.
       const alpha = Math.min(1, t * 2);
-      const scale = (1 + p.punch * 0.5) * this.textScale;
+      const size = Math.max(this.minSize, style.size * this.textScale);
+      const scale = 1 + p.punch * 0.5;
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.translate(p.x, p.y);
+      ctx.font = `${style.weight} ${size}px ${fontFamily}`;
+      // Larger lettering is wider and taller: keep all of it on the screen,
+      // and float it that much higher so it is not printed over its source.
+      const half = (ctx.measureText(p.text).width * scale) / 2 + 8;
+      const x = Math.max(half, Math.min(this.width - half, p.x));
+      ctx.translate(half * 2 > this.width ? this.width / 2 : x, p.y - (size - style.size));
       ctx.scale(scale, scale);
-      ctx.font = `${style.weight} ${style.size}px ${fontFamily}`;
 
       // Outline first: these are drawn over a moving world of every colour.
       ctx.strokeStyle = 'rgba(6, 7, 10, 0.85)';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = Math.max(4, size * 0.26);
       ctx.strokeText(p.text, 0, 0);
       ctx.fillStyle = style.color;
       ctx.fillText(p.text, 0, 0);

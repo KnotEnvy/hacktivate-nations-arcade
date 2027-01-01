@@ -16,6 +16,7 @@
 // it always settles.
 
 import { getPlayerSettings } from '@/lib/playerSettings';
+import { View, WIDE } from './view';
 
 export interface CameraTargetState {
   /** Current run speed multiplier. */
@@ -28,7 +29,8 @@ export interface CameraTargetState {
 
 export class GameCamera {
   private width: number;
-  private height: number;
+  /** Where the world sits on the canvas. Set by the game when it changes. */
+  view: View = WIDE;
 
   private zoom = 1;
   private zoomTarget = 1;
@@ -42,9 +44,8 @@ export class GameCamera {
   private shakeX = 0;
   private shakeY = 0;
 
-  constructor(width: number, height: number) {
+  constructor(width: number) {
     this.width = width;
-    this.height = height;
   }
 
   /** Kick the camera out briefly — a boss arriving, a stage clearing. */
@@ -78,10 +79,11 @@ export class GameCamera {
    * Apply the camera. Zoom is anchored on the bottom centre of the frame, so
    * the ground line stays put and the extra view opens upward and outward —
    * anchoring on the middle would slide the floor around under the player.
+   * The zoom is the same on every canvas, so every screen sees as far ahead.
    */
   apply(ctx: CanvasRenderingContext2D): void {
     const anchorX = this.width / 2;
-    const anchorY = this.height;
+    const anchorY = this.view.height;
 
     const settings = getPlayerSettings();
     const shake = settings.screenShake > 0 ? 1 : 0;
@@ -91,13 +93,14 @@ export class GameCamera {
       anchorY + this.shakeY * shake + this.offsetY
     );
     ctx.scale(zoom, zoom);
-    ctx.translate(-anchorX, -anchorY);
+    ctx.translate(-anchorX, -(anchorY - this.view.lift));
   }
 
-  /** How much world is visible beyond the canvas edges at the current zoom. */
-  getOverscan(): { x: number; y: number } {
-    const extra = (1 / this.zoom - 1) / 2;
-    return { x: this.width * extra, y: this.height * extra };
+  /** The stretch of road on screen at this zoom: [left, right] in world x. */
+  visibleRoad(): [number, number] {
+    const zoom = getPlayerSettings().reducedMotion ? 1 : this.zoom;
+    const half = this.width / 2 / zoom;
+    return [this.width / 2 - half, this.width / 2 + half];
   }
 
   getZoom(): number {

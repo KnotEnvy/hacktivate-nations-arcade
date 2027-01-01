@@ -184,6 +184,8 @@ export class Boss {
   private chargeFromX = 0;
   /** Larger attack labels on a phone-sized screen. Set by the game. */
   compact = false;
+  /** An upright phone: every label at 11 CSS px or more. Set by the game. */
+  tall = false;
 
   /**
    * Seconds of vulnerability left.
@@ -1477,7 +1479,8 @@ export class Boss {
     const cx = (ctx.canvas?.width ?? 800) / 2;
     const textY = BANNER_Y;
     const zoom = getPlayerSettings().reducedMotion ? 1 : this.introTextScale;
-    const size = 30 * zoom;
+    const tall = this.tall;
+    const size = (tall ? 42 : 30) * zoom;
 
     ctx.font = `bold ${size}px Arial`;
     const width = ctx.measureText(text).width;
@@ -1486,7 +1489,7 @@ export class Boss {
     // skyline alike, so it brings its own background rather than relying on a
     // stroke against whatever happens to be behind it.
     const plateW = width + 64;
-    const plateH = size * 2.05;
+    const plateH = size * (tall ? 2.5 : 2.05);
     const plateY = textY - size * 0.78;
 
     ctx.fillStyle = 'rgba(8, 10, 18, 0.82)';
@@ -1509,10 +1512,10 @@ export class Boss {
     ctx.fillStyle = this.config.glowColor;
     ctx.fillText(text, cx, textY - size * 0.08);
 
-    ctx.font = `bold ${size * 0.38}px Arial`;
+    ctx.font = `bold ${size * (tall ? 0.76 : 0.38)}px Arial`;
     ctx.fillStyle = '#FFFFFF';
     ctx.globalAlpha = this.introTextAlpha * 0.75;
-    ctx.fillText('AWAKENS', cx, textY + size * 0.66);
+    ctx.fillText('AWAKENS', cx, textY + size * (tall ? 0.98 : 0.66));
     ctx.restore();
   }
 
@@ -1552,9 +1555,10 @@ export class Boss {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const big = this.compact;
-    const half = big ? 16 : 11;
-    ctx.font = `bold ${big ? 24 : 15}px Arial`;
-    const ly = this.position.y - (big ? 22 : 16);
+    const tall = this.tall;
+    const half = tall ? 22 : big ? 16 : 11;
+    ctx.font = `bold ${tall ? 32 : big ? 24 : 15}px Arial`;
+    const ly = this.position.y - (tall ? 28 : big ? 22 : 16);
     const lw = ctx.measureText(label).width + 16;
 
     // Flash the plate faster as the windup completes.

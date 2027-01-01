@@ -1,25 +1,23 @@
 // ===== src/games/runner/systems/ParallaxSystem.ts =====
 //
-// Six depth bands, drawn back to front:
+// The backdrop, drawn back to front:
 //
-//   sky features (celestial body, stars)  static
-//   clouds                                0.08
-//   far silhouettes                       0.14
-//   mid hills / structures                0.30
-//   near props                            0.55
-//   ground detail                         1.00
+//   sky, its sun or moon, stars          static
+//   clouds and what flies                0.08
+//   far country                          0.14
+//   middle ground                        0.30
+//   roadside                             0.55
+//   the earth under the road             1.00 (on the game's own odometer)
+//   what passes in front                 1.75
 //
-// Every band except the sky is a SEAMLESS STRIP: its content is generated once
-// into an offscreen canvas whose left and right edges line up, then blitted
-// twice per frame. That buys three things at once —
+// Every band except the sky is a SEAMLESS STRIP: painted once into an offscreen
+// canvas whose ends meet, then blitted twice a frame. A strip is painted on a
+// stage change, not 60 times a second, so the bands can carry far more detail
+// than a per-frame renderer could, and nothing shimmers as it scrolls.
 //
-//   * no shimmer. The old system seeded element size and type from the element's
-//     SCREEN position, so a tree changed shape as it scrolled. Strip-local
-//     seeding is fixed for the life of the strip.
-//   * detail is free. A strip is drawn on theme change, not 60 times a second,
-//     so the bands can carry far more geometry than a per-frame renderer could.
-//   * ridges tile because their height functions are built from integer
-//     harmonics of the strip width, so h(0) === h(width).
+// What each stage paints is in scenery/. On a tall canvas the whole backdrop
+// is painted larger (View.scene) standing on the same ground line; the road in
+// front of it keeps its scale.
 //
 // If an offscreen canvas is unavailable (jsdom, exotic embeds) every band falls
 // back to drawing straight to the passed context.
@@ -31,14 +29,28 @@ import {
   EnvironmentTheme,
   ThemePalette,
 } from './EnvironmentSystem';
+import { sceneryFor } from './scenery';
+import { alpha, hash } from './scenery/kit';
+import { GROUND_Y, View, WIDE } from './view';
+
+type Paint = (
+  ctx: CanvasRenderingContext2D,
+  p: ThemePalette,
+  width: number,
+  height: number
+) => void;
 
 interface Band {
   name: string;
   speed: number;
-  /** Where the strip sits vertically, relative to the canvas top. */
-  top: number;
+  /** Painted height, in the band's own units. */
   height: number;
-  draw: (ctx: CanvasRenderingContext2D, p: ThemePalette, width: number) => void;
+  /** How far its foot stands above the ground line: in road units, and in its own. */
+  rise: number;
+  lift: number;
+  /** True for the backdrop, which a tall canvas shows larger. */
+  scaled: boolean;
+  paint: (theme: EnvironmentTheme) => Paint;
 }
 
 interface Mote {
@@ -52,93 +64,138 @@ interface Mote {
   phase: number;
 }
 
-/** Stable hash → [0, 1). Used for per-element variation inside a strip. */
-const hash = (n: number): number => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
+/** Strip heights, in the backdrop's own units. */
+export const FAR_HEIGHT = 420;
+export const MID_HEIGHT = 420;
+export const NEAR_HEIGHT = 110;
+const CLOUD_HEIGHT = 330;
+export const FRONT_HEIGHT = 70;
+/** The earth strip starts this far above the ground line, for its tufts. */
+export const EARTH_RISE = 24;
+export const EARTH_HEIGHT = 284;
+
+/** How much road a strip holds before it repeats. */
+const STRIP_WIDTH = 1200;
+/** The most pixels a strip is wide, however large the backdrop is drawn. */
+const STRIP_PIXELS = 1600;
 
 export class ParallaxSystem {
   private canvasWidth: number;
-  private canvasHeight: number;
   private groundY: number;
   private distance = 0;
   private time = 0;
   /** Margin drawn past every edge, for the camera's pull-back. */
   private overscan = 110;
+  private view: View = WIDE;
 
   private bands: Band[] = [];
-  private foreground!: Band;
-  /** One cached strip per band, rebuilt whenever the theme changes. */
+  private front!: Band;
+  private earth!: Band;
+  /**
+   * Cached strips, one per stage and band: the stage on show, and the next one
+   * while it is being painted ahead of time.
+   */
   private strips = new Map<string, HTMLCanvasElement>();
   private stripTheme: EnvironmentTheme | null = null;
+  private warmTick = 0;
 
   private motes: Mote[] = [];
   private moteBudget = 0;
-
-  /** Strips are twice the canvas so repeats stay off-screen for a long while. */
-  private get stripWidth(): number {
-    return this.canvasWidth * 2;
-  }
 
   setOverscan(margin: number): void {
     this.overscan = margin;
   }
 
-  constructor(canvasWidth: number, canvasHeight: number, groundY: number) {
+  constructor(canvasWidth: number, groundY: number = GROUND_Y) {
     this.canvasWidth = canvasWidth;
-    this.canvasHeight = canvasHeight;
     this.groundY = groundY;
     this.buildBands();
   }
 
+  /** The canvas changed shape: repaint the strips at the new size. */
+  setView(view: View): void {
+    if (view === this.view) return;
+    if (view.scene !== this.view.scene) {
+      this.strips.clear();
+      this.motes = [];
+    }
+    this.view = view;
+  }
+
+  /** How much larger than life the backdrop is drawn. */
+  private get scene(): number {
+    return this.view.scene;
+  }
+
+  /** The width of the picture in the backdrop's own units. */
+  private get vw(): number {
+    return this.canvasWidth / this.scene;
+  }
+
   private buildBands(): void {
-    const sky = this.groundY;
     this.bands = [
       {
         name: 'clouds',
         speed: 0.08,
-        top: 0,
-        height: Math.max(80, sky * 0.55),
-        draw: (ctx, p, w) => this.drawClouds(ctx, p, w, Math.max(80, sky * 0.55)),
+        height: CLOUD_HEIGHT,
+        rise: 0,
+        lift: 560 - CLOUD_HEIGHT,
+        scaled: true,
+        paint: theme => (ctx, p, w, h) => {
+          this.drawClouds(ctx, p, w, h);
+          sceneryFor(theme).air?.(ctx, p, w, h);
+        },
       },
       {
         name: 'far',
         speed: 0.14,
-        top: sky - 330,
-        height: 330,
-        draw: (ctx, p, w) => this.drawFar(ctx, p, w, 330),
+        height: FAR_HEIGHT,
+        rise: 0,
+        lift: 0,
+        scaled: true,
+        paint: theme => sceneryFor(theme).far,
       },
       {
         name: 'mid',
         speed: 0.3,
-        top: sky - 190,
-        height: 190,
-        draw: (ctx, p, w) => this.drawMid(ctx, p, w, 190),
+        height: MID_HEIGHT,
+        rise: 0,
+        lift: 0,
+        scaled: true,
+        paint: theme => sceneryFor(theme).mid,
       },
       {
         name: 'near',
         speed: 0.55,
-        top: sky - 90,
-        height: 92,
-        draw: (ctx, p, w) => this.drawNear(ctx, p, w, 90),
+        height: NEAR_HEIGHT,
+        // A hair under the road's back edge, so no sky shows between them.
+        rise: 9,
+        lift: 0,
+        scaled: true,
+        paint: theme => sceneryFor(theme).near,
       },
     ];
 
-    // Drawn separately, AFTER the entities, so it occludes them. One band of
-    // near-black silhouettes streaking past the camera is the cheapest depth
-    // cue there is: it puts the playfield inside the world rather than in
-    // front of a backdrop.
-    // Kept LOW on purpose. The first pass ran 96px tall and its grass swallowed
-    // the runner, who has to be readable at all times. At this height the
-    // silhouettes streak past the player's feet instead of across their body.
-    const fgHeight = 62;
-    this.foreground = {
-      name: 'foreground',
+    // Drawn AFTER the entities, so it passes in front of them: the cheapest
+    // depth cue there is. Kept low, so it streaks past the runner's feet and
+    // never across the body.
+    this.front = {
+      name: 'front',
       speed: 1.75,
-      top: this.canvasHeight - fgHeight,
-      height: fgHeight,
-      draw: (ctx, p, w) => this.drawForeground(ctx, p, w, fgHeight),
+      height: FRONT_HEIGHT,
+      rise: 0,
+      lift: 0,
+      scaled: false,
+      paint: theme => sceneryFor(theme).front,
+    };
+    this.earth = {
+      name: 'earth',
+      speed: 1,
+      height: EARTH_HEIGHT,
+      rise: EARTH_RISE - EARTH_HEIGHT,
+      lift: 0,
+      scaled: false,
+      paint: theme => sceneryFor(theme).earth,
     };
   }
 
@@ -160,27 +217,76 @@ export class ParallaxSystem {
     this.stripTheme = null;
   }
 
+  private useTheme(theme: EnvironmentTheme): void {
+    if (this.stripTheme === theme) return;
+    for (const key of [...this.strips.keys()]) {
+      if (!key.startsWith(`${theme}/`)) this.strips.delete(key);
+    }
+    this.stripTheme = theme;
+    this.motes = [];
+  }
+
+  /**
+   * Paints the next stage's strips ahead of time, one every few frames, so the
+   * stage does not change on a dropped frame. Called while the stage-clear
+   * card is up; whatever is still missing is painted on first use as before.
+   */
+  warm(theme: EnvironmentTheme): void {
+    if (theme === this.stripTheme || this.warmTick++ % 6 !== 0) return;
+    const p = EnvironmentSystem.paletteFor(theme);
+    for (const band of [...this.bands, this.earth, this.front]) {
+      if (this.strips.has(`${theme}/${band.name}`)) continue;
+      const scale = this.scaleOf(band);
+      const units = this.stripUnits(scale);
+      this.getStrip(band, theme, p, scale, units, Math.round(units * scale));
+      return;
+    }
+  }
+
   render(ctx: CanvasRenderingContext2D, theme: EnvironmentTheme): void {
     const palette = EnvironmentSystem.paletteFor(theme);
+    this.useTheme(theme);
 
-    if (this.stripTheme !== theme) {
-      this.strips.clear();
-      this.stripTheme = theme;
-      this.motes = [];
-    }
-
-    this.renderSky(ctx, palette);
-
+    this.inScene(ctx, () => this.renderSky(ctx, palette));
     for (const band of this.bands) {
-      this.renderBand(ctx, band, palette);
+      this.renderBand(ctx, band, theme, palette, this.distance);
     }
+    if (!this.still) this.inScene(ctx, () => this.renderMotes(ctx, palette));
+  }
 
-    if (!this.still) this.renderMotes(ctx, palette);
+  /** Runs a painter in the backdrop's own units, standing on the ground line. */
+  private inScene(ctx: CanvasRenderingContext2D, paint: () => void): void {
+    if (this.scene === 1) {
+      paint();
+      return;
+    }
+    ctx.save();
+    ctx.translate(0, this.groundY);
+    ctx.scale(this.scene, this.scene);
+    ctx.translate(0, -this.groundY);
+    paint();
+    ctx.restore();
   }
 
   /** Reduce motion: a backdrop that holds still, with nothing drifting. */
   private get still(): boolean {
     return getPlayerSettings().reducedMotion;
+  }
+
+  /** The road's own earth, scrolled by the game's odometer. */
+  renderEarth(
+    ctx: CanvasRenderingContext2D,
+    theme: EnvironmentTheme,
+    groundScroll: number
+  ): void {
+    const palette = EnvironmentSystem.paletteFor(theme);
+    this.useTheme(theme);
+    // Whatever the strip does not reach, down past the foot of the canvas.
+    const over = this.overscan;
+    const floor = this.view.height - this.view.lift + over;
+    ctx.fillStyle = sceneryFor(theme).bedrock?.(palette) ?? palette.groundDeep;
+    ctx.fillRect(-over, this.groundY + 12, this.canvasWidth + over * 2, floor - this.groundY - 12);
+    this.renderBand(ctx, this.earth, theme, palette, groundScroll, true);
   }
 
   /**
@@ -191,11 +297,8 @@ export class ParallaxSystem {
     // Held still it would sit on the runner's feet for the whole run.
     if (this.still) return;
     const palette = EnvironmentSystem.paletteFor(theme);
-    if (this.stripTheme !== theme) {
-      this.strips.clear();
-      this.stripTheme = theme;
-    }
-    this.renderBand(ctx, this.foreground, palette);
+    this.useTheme(theme);
+    this.renderBand(ctx, this.front, theme, palette, this.distance);
   }
 
   // ---------------------------------------------------------------- sky ----
@@ -205,31 +308,41 @@ export class ParallaxSystem {
     // Reach past the frame: the camera pulls back at speed and would
     // otherwise expose bare canvas above and to the sides of the sky.
     const over = this.overscan;
-    const gradient = ctx.createLinearGradient(0, 0, 0, this.groundY);
+    const top = this.groundY - (this.view.ground + over + 120) / this.scene;
+    const gradient = ctx.createLinearGradient(0, this.groundY - 560, 0, this.groundY);
     for (const stop of p.sky) gradient.addColorStop(stop.at, stop.color);
     ctx.fillStyle = gradient;
-    ctx.fillRect(-over, -over, this.canvasWidth + over * 2, this.groundY + over);
+    ctx.fillRect(-over, top, this.vw + over * 2, this.groundY - top + 14);
 
     if (p.celestial === 'moon') this.drawStars(ctx, p);
     this.drawCelestial(ctx, p);
+    if (this.stripTheme) {
+      sceneryFor(this.stripTheme).horizon?.(
+        ctx,
+        p,
+        this.vw,
+        this.groundY,
+        idleTime(this.time)
+      );
+    }
 
     // Horizon haze: the single strongest depth cue. Everything drawn after this
     // sits in front of it, everything painted into it recedes.
     const haze = ctx.createLinearGradient(0, this.groundY - 220, 0, this.groundY);
-    haze.addColorStop(0, this.withAlpha(p.haze, 0));
-    haze.addColorStop(1, this.withAlpha(p.haze, 0.55));
+    haze.addColorStop(0, alpha(p.haze, 0));
+    haze.addColorStop(1, alpha(p.haze, 0.55));
     ctx.fillStyle = haze;
-    ctx.fillRect(-over, this.groundY - 220, this.canvasWidth + over * 2, 220);
+    ctx.fillRect(-over, this.groundY - 220, this.vw + over * 2, 220);
   }
 
   private drawStars(ctx: CanvasRenderingContext2D, p: ThemePalette): void {
     // Stars drift a hair slower than the clouds, so the sky has depth too.
-    const drift = this.still ? 0 : (this.distance * 0.02) % this.canvasWidth;
+    const drift = this.still ? 0 : (this.distance * 0.02) % this.vw;
     const horizon = this.groundY - 120;
     for (let i = 0; i < 90; i++) {
-      const x = (hash(i) * this.canvasWidth * 2 - drift) % (this.canvasWidth * 2);
-      const sx = x < 0 ? x + this.canvasWidth * 2 : x;
-      if (sx > this.canvasWidth) continue;
+      const x = (hash(i) * this.vw * 2 - drift) % (this.vw * 2);
+      const sx = x < 0 ? x + this.vw * 2 : x;
+      if (sx > this.vw) continue;
       const y = hash(i + 500) * horizon;
       // Twinkle: a slow per-star phase, never all at once.
       const twinkle =
@@ -248,10 +361,10 @@ export class ParallaxSystem {
 
   private drawCelestial(ctx: CanvasRenderingContext2D, p: ThemePalette): void {
     // Parked high and right, drifting only a little — it reads as very distant.
-    const drift = this.still ? 0 : (this.distance * 0.01) % (this.canvasWidth * 4);
-    const x = this.canvasWidth * 0.76 - drift * 0.06;
-    const wrapped = ((x % (this.canvasWidth * 1.6)) + this.canvasWidth * 1.6) %
-      (this.canvasWidth * 1.6);
+    const drift = this.still ? 0 : (this.distance * 0.01) % (this.vw * 4);
+    const x = this.vw * 0.76 - drift * 0.06;
+    const wrapped = ((x % (this.vw * 1.6)) + this.vw * 1.6) %
+      (this.vw * 1.6);
 
     switch (p.celestial) {
       case 'sun':
@@ -259,7 +372,7 @@ export class ParallaxSystem {
         break;
       case 'setting-sun': {
         // Low, huge, and sitting right on the haze line.
-        const sx = this.canvasWidth * 0.68;
+        const sx = this.vw * 0.68;
         const sy = this.groundY - 252;
         this.drawGlowOrb(ctx, sx, sy, 66, '#FFF1C0', '#FF8A3D', 260);
         // A light path spilling down toward the horizon. Drawn as a radial
@@ -281,7 +394,7 @@ export class ParallaxSystem {
         break;
       }
       case 'moon': {
-        const mx = this.canvasWidth * 0.78;
+        const mx = this.vw * 0.78;
         const my = 96;
         this.drawGlowOrb(ctx, mx, my, 30, '#FFFFFF', '#CFE0FF', 120);
         // Craters, bitten out of the disc rather than painted on top.
@@ -305,7 +418,7 @@ export class ParallaxSystem {
         break;
       }
       case 'white-sun': {
-        const sx = this.canvasWidth * 0.72;
+        const sx = this.vw * 0.72;
         this.drawGlowOrb(ctx, sx, 74, 26, '#FFFFFF', '#FFF0B8', 190);
         // Heat shimmer: faint horizontal bands wobbling above the dunes.
         ctx.globalAlpha = 0.12;
@@ -313,7 +426,7 @@ export class ParallaxSystem {
         for (let i = 0; i < 6; i++) {
           const y = this.groundY - 40 - i * 9;
           const wob = Math.sin(idleTime(this.time) * 1.6 + i * 1.3) * 12;
-          ctx.fillRect(wob, y, this.canvasWidth, 2);
+          ctx.fillRect(wob, y, this.vw, 2);
         }
         ctx.globalAlpha = 1;
         break;
@@ -323,7 +436,7 @@ export class ParallaxSystem {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < 5; i++) {
-          const baseX = (i / 5) * this.canvasWidth + 60;
+          const baseX = (i / 5) * this.vw + 60;
           const sway = Math.sin(idleTime(this.time) * 0.35 + i) * 18;
           const grad = ctx.createLinearGradient(0, 0, 0, this.groundY);
           grad.addColorStop(0, 'rgba(198, 236, 150, 0.16)');
@@ -354,9 +467,9 @@ export class ParallaxSystem {
     glowRadius: number
   ): void {
     const glow = ctx.createRadialGradient(x, y, radius * 0.4, x, y, glowRadius);
-    glow.addColorStop(0, this.withAlpha(edge, 0.45));
-    glow.addColorStop(0.5, this.withAlpha(edge, 0.14));
-    glow.addColorStop(1, this.withAlpha(edge, 0));
+    glow.addColorStop(0, alpha(edge, 0.45));
+    glow.addColorStop(0.5, alpha(edge, 0.14));
+    glow.addColorStop(1, alpha(edge, 0));
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(x, y, glowRadius, 0, Math.PI * 2);
@@ -380,42 +493,78 @@ export class ParallaxSystem {
 
   // -------------------------------------------------------------- bands ----
 
+  /** Pixels per unit a band is painted at. */
+  private scaleOf(band: Band): number {
+    return band.scaled ? this.scene : 1;
+  }
+
   private renderBand(
     ctx: CanvasRenderingContext2D,
     band: Band,
-    p: ThemePalette
+    theme: EnvironmentTheme,
+    p: ThemePalette,
+    distance: number,
+    moving = !this.still
   ): void {
-    const width = this.stripWidth;
-    const scrolled = this.still ? 0 : this.distance * band.speed;
+    const scale = this.scaleOf(band);
+    const units = this.stripUnits(scale);
+    const width = Math.round(units * scale);
+    const scrolled = moving ? distance * band.speed : 0;
     const offset = ((scrolled % width) + width) % width;
-    const strip = this.getStrip(band, p);
+    // The front band stands on the foot of the canvas, wherever that is.
+    const foot =
+      band === this.front
+        ? this.view.height - this.view.lift
+        : this.groundY - band.rise - band.lift * scale;
+    const top = foot - band.height * scale;
+    const strip = this.getStrip(band, theme, p, scale, units, width);
 
     if (strip) {
-      ctx.drawImage(strip, -offset, band.top);
-      ctx.drawImage(strip, -offset + width, band.top);
+      ctx.drawImage(strip, -offset, top);
+      if (width - offset < this.canvasWidth + this.overscan) {
+        ctx.drawImage(strip, -offset + width, top);
+      }
+      // The camera's pull-back shows a little to the left of the frame too.
+      if (offset < this.overscan) ctx.drawImage(strip, -offset - width, top);
       return;
     }
 
-    // No offscreen canvas: draw the band straight into the frame instead.
+    // No offscreen canvas: paint the band straight into the frame instead.
+    const paint = band.paint(theme);
     for (let tile = 0; tile < 2; tile++) {
       ctx.save();
-      ctx.translate(-offset + tile * width, band.top);
-      band.draw(ctx, p, width);
+      ctx.translate(-offset + tile * width, top);
+      ctx.scale(scale, scale);
+      paint(ctx, p, units, band.height);
       ctx.restore();
     }
   }
 
-  private getStrip(band: Band, p: ThemePalette): HTMLCanvasElement | null {
-    const cached = this.strips.get(band.name);
+  /** How many of its own units a strip holds at this scale. */
+  private stripUnits(scale: number): number {
+    return Math.min(STRIP_WIDTH, Math.floor(STRIP_PIXELS / scale));
+  }
+
+  private getStrip(
+    band: Band,
+    theme: EnvironmentTheme,
+    p: ThemePalette,
+    scale: number,
+    units: number,
+    width: number
+  ): HTMLCanvasElement | null {
+    const key = `${theme}/${band.name}`;
+    const cached = this.strips.get(key);
     if (cached) return cached;
 
-    const canvas = this.makeCanvas(this.stripWidth, band.height);
+    const canvas = this.makeCanvas(width, band.height * scale);
     if (!canvas) return null;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    band.draw(ctx, p, this.stripWidth);
-    this.strips.set(band.name, canvas);
+    ctx.scale(scale, scale);
+    band.paint(theme)(ctx, p, units, band.height);
+    this.strips.set(key, canvas);
     return canvas;
   }
 
@@ -435,622 +584,6 @@ export class ParallaxSystem {
     }
   }
 
-  /**
-   * A seamless ridge height at strip fraction `t`, built from integer
-   * harmonics so height(0) === height(1).
-   */
-  private ridge(t: number, harmonics: [number, number, number][]): number {
-    let total = 0;
-    for (const [freq, amp, phase] of harmonics) {
-      total += Math.sin(t * Math.PI * 2 * freq + phase) * amp;
-    }
-    return total;
-  }
-
-  private fillRidge(
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    bandHeight: number,
-    baseHeight: number,
-    harmonics: [number, number, number][],
-    color: string,
-    step = 8
-  ): void {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(0, bandHeight);
-    for (let x = 0; x <= width; x += step) {
-      const h = baseHeight + this.ridge(x / width, harmonics);
-      ctx.lineTo(x, bandHeight - h);
-    }
-    ctx.lineTo(width, bandHeight);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  /** Jagged variant: straight segments between sampled peaks, for rock. */
-  private fillCrags(
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    bandHeight: number,
-    baseHeight: number,
-    harmonics: [number, number, number][],
-    color: string,
-    seed: number,
-    step = 26
-  ): void {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(0, bandHeight);
-    const count = Math.round(width / step);
-    for (let i = 0; i <= count; i++) {
-      const t = i / count;
-      // hash on i, wrapped, so the last sample matches the first.
-      const jitter = (hash((i % count) + seed) - 0.5) * baseHeight * 0.38;
-      const h = baseHeight + this.ridge(t, harmonics) + jitter;
-      ctx.lineTo(t * width, bandHeight - h);
-    }
-    ctx.lineTo(width, bandHeight);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // ------------------------------------------------------------ far band ---
-
-  private drawFar(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    switch (p.skyline) {
-      case 'peaks':
-        this.drawPeaks(ctx, p, width, h);
-        break;
-      case 'crags':
-        this.drawCrags(ctx, p, width, h);
-        break;
-      case 'city':
-        this.drawCity(ctx, p, width, h);
-        break;
-      case 'dunes':
-        this.drawDunes(ctx, p, width, h);
-        break;
-      case 'canopy':
-        this.drawCanopy(ctx, p, width, h);
-        break;
-    }
-  }
-
-  private drawPeaks(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    // Three ranges, each nearer one darker and lower — aerial perspective.
-    const ranges: [string, number, [number, number, number][]][] = [
-      [p.ridgeFar, 250, [[2, 46, 0.4], [5, 20, 1.9], [9, 9, 3.1]]],
-      [p.ridgeMid, 190, [[3, 40, 2.2], [6, 16, 0.6], [11, 7, 4.4]]],
-      [p.ridgeNear, 130, [[2, 34, 4.1], [7, 14, 2.8], [13, 6, 1.2]]],
-    ];
-
-    ranges.forEach(([color, base, harmonics], i) => {
-      this.fillRidge(ctx, width, h, base, harmonics, color, 6);
-
-      // Snowcaps on the two farthest ranges only.
-      if (i > 1) return;
-      ctx.save();
-      ctx.globalAlpha = 0.55 - i * 0.2;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      let drawing = false;
-      for (let x = 0; x <= width; x += 6) {
-        const peak = base + this.ridge(x / width, harmonics);
-        const snowLine = base + 28;
-        if (peak > snowLine) {
-          if (!drawing) {
-            ctx.moveTo(x, h - peak);
-            drawing = true;
-          }
-          ctx.lineTo(x, h - peak);
-        } else if (drawing) {
-          ctx.lineTo(x, h - snowLine);
-          drawing = false;
-        }
-      }
-      ctx.lineTo(width, h - base);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    });
-  }
-
-  private drawCrags(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    const ranges: [string, number, number][] = [
-      [p.ridgeFar, 220, 11],
-      [p.ridgeMid, 165, 57],
-      [p.ridgeNear, 105, 131],
-    ];
-    ranges.forEach(([color, base, seed], i) => {
-      this.fillCrags(
-        ctx,
-        width,
-        h,
-        base,
-        [[2, 34, 1.1 + i], [5, 15, 3.3]],
-        color,
-        seed,
-        30 - i * 6
-      );
-    });
-  }
-
-  private drawCity(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    // Two building ranks. The back rank is hazier and taller, the front is
-    // darker and carries the lit windows.
-    const ranks: [string, number, number, number, string][] = [
-      [p.ridgeFar, 190, 34, 0, '#6C86D8'],
-      [p.ridgeNear, 140, 46, 700, '#FFD98A'],
-    ];
-
-    ranks.forEach(([color, maxHeight, slot, seed, windowColor], rank) => {
-      const count = Math.round(width / slot);
-      for (let i = 0; i < count; i++) {
-        const r = hash(i + seed);
-        const bw = slot * (0.62 + hash(i + seed + 77) * 0.3);
-        const bh = 55 + r * maxHeight;
-        const x = (i / count) * width;
-        const y = h - bh;
-
-        ctx.fillStyle = color;
-        ctx.fillRect(x, y, bw, bh);
-
-        // Roof furniture: an aerial, a water tank, or a stepped crown.
-        const crown = hash(i + seed + 200);
-        if (crown > 0.78) {
-          ctx.fillRect(x + bw * 0.45, y - 16, 2, 16);
-          ctx.fillStyle = '#EF4444';
-          ctx.fillRect(x + bw * 0.45 - 1, y - 18, 4, 3);
-          ctx.fillStyle = color;
-        } else if (crown > 0.6) {
-          ctx.fillRect(x + bw * 0.2, y - 8, bw * 0.6, 8);
-        }
-
-        // Windows, only on the front rank — the back rank stays a silhouette.
-        if (rank === 0) continue;
-        ctx.fillStyle = windowColor;
-        for (let fy = y + 8; fy < h - 8; fy += 11) {
-          for (let fx = x + 4; fx < x + bw - 5; fx += 9) {
-            const lit = hash(Math.round(fx) * 31 + Math.round(fy) * 7 + seed);
-            if (lit < 0.42) continue;
-            ctx.globalAlpha = 0.35 + lit * 0.5;
-            // A few windows run cold blue instead of warm.
-            ctx.fillStyle = lit > 0.93 ? '#7DD3FC' : windowColor;
-            ctx.fillRect(fx, fy, 4, 5);
-          }
-        }
-        ctx.globalAlpha = 1;
-      }
-    });
-  }
-
-  private drawDunes(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    const ranges: [string, number, [number, number, number][]][] = [
-      [p.ridgeFar, 150, [[1, 44, 0.2], [3, 22, 2.4]]],
-      [p.ridgeMid, 108, [[2, 38, 3.1], [5, 14, 0.9]]],
-      [p.ridgeNear, 66, [[3, 26, 1.7], [6, 11, 4.2]]],
-    ];
-
-    ranges.forEach(([color, base, harmonics], i) => {
-      this.fillRidge(ctx, width, h, base, harmonics, color, 4);
-
-      // A lit crest along each dune's spine, sun side only.
-      ctx.save();
-      ctx.globalAlpha = 0.3 - i * 0.07;
-      ctx.strokeStyle = '#FFF6DC';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let x = 0; x <= width; x += 4) {
-        const y = h - base - this.ridge(x / width, harmonics);
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.restore();
-    });
-  }
-
-  private drawCanopy(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    // Receding walls of forest: a soft ridge, then a lumpy treeline on top of
-    // it so the horizon reads as foliage rather than a painted band.
-    const ranges: [string, number, number, number][] = [
-      [p.ridgeFar, 195, 16, 3],
-      [p.ridgeMid, 140, 22, 511],
-      [p.ridgeNear, 88, 30, 907],
-    ];
-
-    ranges.forEach(([color, base, lump, seed]) => {
-      const harmonics: [number, number, number][] = [
-        [2, 26, seed * 0.01],
-        [5, 12, 1.4],
-      ];
-      this.fillRidge(ctx, width, h, base, harmonics, color, 6);
-
-      // Crown lumps riding the ridge line.
-      ctx.fillStyle = color;
-      const count = Math.round(width / lump);
-      for (let i = 0; i < count; i++) {
-        const t = i / count;
-        const x = t * width;
-        const r = lump * (0.45 + hash(i + seed) * 0.5);
-        const y = h - base - this.ridge(t, harmonics);
-        ctx.beginPath();
-        ctx.arc(x, y, r, Math.PI, Math.PI * 2);
-        ctx.fill();
-      }
-    });
-  }
-
-  // ------------------------------------------------------------ mid band ---
-
-  private drawMid(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    // A rolling hill the props stand on, so the band has a ground of its own.
-    const harmonics: [number, number, number][] = [
-      [2, 16, 1.3],
-      [5, 7, 3.8],
-    ];
-    this.fillRidge(ctx, width, h, 52, harmonics, this.shade(p.ridgeNear, -0.1), 6);
-
-    const slot = 74;
-    const count = Math.round(width / slot);
-    for (let i = 0; i < count; i++) {
-      const t = i / count;
-      const x = t * width + hash(i + 41) * 26;
-      const groundLine = h - 46 - this.ridge(t, harmonics);
-      const kind = hash(i + 13);
-
-      if (p.skyline === 'city') {
-        this.drawMidCityProp(ctx, p, x, groundLine, kind, i);
-      } else if (p.skyline === 'dunes') {
-        this.drawMidDesertProp(ctx, p, x, groundLine, kind, i);
-      } else {
-        this.drawMidTree(ctx, p, x, groundLine, kind, i);
-      }
-    }
-  }
-
-  private drawMidTree(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    x: number,
-    groundLine: number,
-    kind: number,
-    i: number
-  ): void {
-    const size = 34 + hash(i + 301) * 30;
-
-    if (kind < 0.18) {
-      // A boulder cluster instead of a tree, to break the rhythm.
-      for (let r = 0; r < 3; r++) {
-        const rs = 9 + hash(i * 7 + r) * 13;
-        ctx.fillStyle = r === 1 ? this.shade(p.trunk, 0.14) : p.trunk;
-        ctx.beginPath();
-        ctx.ellipse(x + r * 13, groundLine - rs * 0.45, rs, rs * 0.7, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      return;
-    }
-
-    // Trunk, tapering and leaning a touch.
-    const lean = (hash(i + 55) - 0.5) * 8;
-    ctx.fillStyle = p.trunk;
-    ctx.beginPath();
-    ctx.moveTo(x - size * 0.07, groundLine);
-    ctx.lineTo(x + size * 0.07, groundLine);
-    ctx.lineTo(x + lean + size * 0.04, groundLine - size * 0.72);
-    ctx.lineTo(x + lean - size * 0.04, groundLine - size * 0.72);
-    ctx.closePath();
-    ctx.fill();
-
-    const cx = x + lean;
-    const cy = groundLine - size * 0.85;
-
-    if (p.skyline === 'canopy' && kind > 0.62) {
-      // Conifer: stacked triangles.
-      for (let s = 0; s < 3; s++) {
-        const w = size * (0.56 - s * 0.13);
-        const yTop = cy - size * (0.28 + s * 0.26);
-        ctx.fillStyle = s === 2 ? p.foliageLight : s === 1 ? p.foliageMid : p.foliageDark;
-        ctx.beginPath();
-        ctx.moveTo(cx, yTop);
-        ctx.lineTo(cx + w, yTop + size * 0.42);
-        ctx.lineTo(cx - w, yTop + size * 0.42);
-        ctx.closePath();
-        ctx.fill();
-      }
-      return;
-    }
-
-    // Broadleaf: three overlapping blobs, lit from the upper left.
-    const blobs: [number, number, number, string][] = [
-      [-size * 0.22, size * 0.1, size * 0.4, p.foliageDark],
-      [size * 0.2, size * 0.04, size * 0.36, p.foliageMid],
-      [-size * 0.04, -size * 0.18, size * 0.34, p.foliageLight],
-    ];
-    for (const [dx, dy, r, color] of blobs) {
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(cx + dx, cy + dy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  private drawMidCityProp(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    x: number,
-    groundLine: number,
-    kind: number,
-    i: number
-  ): void {
-    if (kind < 0.42) {
-      // Street lamp with a pooled glow.
-      const height = 46 + hash(i + 12) * 18;
-      ctx.fillStyle = p.trunk;
-      ctx.fillRect(x, groundLine - height, 3, height);
-      ctx.fillRect(x, groundLine - height, 14, 3);
-      const glow = ctx.createRadialGradient(
-        x + 13, groundLine - height + 3, 0,
-        x + 13, groundLine - height + 3, 34
-      );
-      glow.addColorStop(0, 'rgba(255, 216, 138, 0.55)');
-      glow.addColorStop(1, 'rgba(255, 216, 138, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(x + 13, groundLine - height + 3, 34, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-
-    if (kind < 0.7) {
-      // A neon sign box — the theme's one piece of colour at this depth.
-      const w = 26 + hash(i + 31) * 22;
-      const hgt = 16 + hash(i + 71) * 12;
-      const post = 30;
-      const hue = hash(i + 91);
-      const neon = hue > 0.66 ? '#F472B6' : hue > 0.33 ? '#22D3EE' : '#A78BFA';
-      ctx.fillStyle = p.trunk;
-      ctx.fillRect(x + w / 2 - 1, groundLine - post, 2, post);
-      ctx.fillStyle = this.shade(p.foliageMid, -0.2);
-      ctx.fillRect(x, groundLine - post - hgt, w, hgt);
-      ctx.strokeStyle = neon;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x + 2, groundLine - post - hgt + 2, w - 4, hgt - 4);
-      ctx.globalAlpha = 0.35;
-      ctx.lineWidth = 5;
-      ctx.strokeRect(x + 2, groundLine - post - hgt + 2, w - 4, hgt - 4);
-      ctx.globalAlpha = 1;
-      return;
-    }
-
-    // Bare city tree.
-    this.drawMidTree(ctx, p, x, groundLine, 0.3, i);
-  }
-
-  private drawMidDesertProp(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    x: number,
-    groundLine: number,
-    kind: number,
-    i: number
-  ): void {
-    if (kind < 0.45) {
-      // Saguaro.
-      const height = 46 + hash(i + 17) * 36;
-      const w = 9;
-      ctx.fillStyle = p.foliageDark;
-      this.roundedBar(ctx, x, groundLine - height, w, height, w / 2);
-      // Arms, at least one, sometimes two.
-      const armY = groundLine - height * 0.62;
-      this.roundedBar(ctx, x - 14, armY, 7, height * 0.34, 3.5);
-      ctx.fillRect(x - 14, armY + height * 0.28, 16, 7);
-      if (hash(i + 63) > 0.45) {
-        const armY2 = groundLine - height * 0.46;
-        this.roundedBar(ctx, x + w + 7, armY2, 7, height * 0.26, 3.5);
-        ctx.fillRect(x + w - 2, armY2 + height * 0.2, 16, 7);
-      }
-      // Ribs.
-      ctx.strokeStyle = this.shade(p.foliageDark, -0.18);
-      ctx.lineWidth = 1;
-      for (let r = 1; r < 3; r++) {
-        ctx.beginPath();
-        ctx.moveTo(x + (w / 3) * r, groundLine - height + 4);
-        ctx.lineTo(x + (w / 3) * r, groundLine - 2);
-        ctx.stroke();
-      }
-      return;
-    }
-
-    if (kind < 0.7) {
-      // Mesa: a flat-topped rock, stratified.
-      const w = 48 + hash(i + 27) * 46;
-      const hgt = 30 + hash(i + 37) * 34;
-      const y = groundLine - hgt;
-      ctx.fillStyle = this.shade(p.ridgeNear, -0.12);
-      ctx.beginPath();
-      ctx.moveTo(x, groundLine);
-      ctx.lineTo(x + w * 0.1, y);
-      ctx.lineTo(x + w * 0.9, y);
-      ctx.lineTo(x + w, groundLine);
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalAlpha = 0.22;
-      ctx.fillStyle = '#FFFFFF';
-      for (let s = 1; s < 4; s++) {
-        ctx.fillRect(x + w * 0.08, y + (hgt / 4) * s, w * 0.84, 2);
-      }
-      ctx.globalAlpha = 1;
-      return;
-    }
-
-    // Sun-bleached skull-white scrub.
-    ctx.fillStyle = p.foliageMid;
-    for (let b = 0; b < 4; b++) {
-      const r = 5 + hash(i * 3 + b) * 7;
-      ctx.beginPath();
-      ctx.arc(x + b * 9, groundLine - r * 0.6, r, Math.PI, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // ----------------------------------------------------------- near band ---
-
-  private drawNear(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    const slot = 46;
-    const count = Math.round(width / slot);
-    for (let i = 0; i < count; i++) {
-      const x = (i / count) * width + hash(i + 7) * 18;
-      const kind = hash(i + 211);
-      const dark = this.shade(p.foliageDark, -0.22);
-
-      if (kind < 0.42) {
-        // Bush: a cluster of arcs sitting on the band floor.
-        const size = 11 + hash(i + 331) * 10;
-        ctx.fillStyle = dark;
-        for (let b = 0; b < 3; b++) {
-          const bx = x + b * size * 0.62;
-          const br = size * (0.62 + hash(i * 5 + b) * 0.42);
-          ctx.beginPath();
-          ctx.arc(bx, h - br * 0.25, br, Math.PI, Math.PI * 2);
-          ctx.fill();
-        }
-        // A lit rim along the top of the bush.
-        ctx.fillStyle = this.shade(p.foliageMid, -0.1);
-        ctx.beginPath();
-        ctx.arc(x + size * 0.62, h - size * 0.32, size * 0.5, Math.PI, Math.PI * 2);
-        ctx.fill();
-      } else if (kind < 0.62) {
-        // Fence post, occasionally with a rail running off it.
-        const height = 20 + hash(i + 401) * 14;
-        ctx.fillStyle = dark;
-        ctx.fillRect(x, h - height, 5, height);
-        ctx.fillRect(x - 1, h - height - 3, 7, 3);
-        if (hash(i + 421) > 0.5) ctx.fillRect(x + 5, h - height * 0.7, slot, 3);
-      } else if (kind < 0.78) {
-        // Tall grass tuft.
-        ctx.strokeStyle = dark;
-        ctx.lineWidth = 2;
-        for (let b = 0; b < 5; b++) {
-          const bx = x + b * 3;
-          const bh = 10 + hash(i * 9 + b) * 16;
-          ctx.beginPath();
-          ctx.moveTo(bx, h);
-          ctx.quadraticCurveTo(bx + 3, h - bh * 0.6, bx + (b - 2) * 2, h - bh);
-          ctx.stroke();
-        }
-      } else if (kind < 0.9) {
-        // Stones.
-        ctx.fillStyle = dark;
-        for (let r = 0; r < 3; r++) {
-          const rs = 3 + hash(i * 11 + r) * 6;
-          ctx.beginPath();
-          ctx.ellipse(x + r * 9, h - rs * 0.4, rs, rs * 0.72, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // The remaining tenth is left empty, so the band breathes.
-    }
-  }
-
-  /**
-   * Foreground silhouettes: grass blades, branches and rocks along the very
-   * bottom of the frame, almost black so they never compete with the runner.
-   */
-  private drawForeground(
-    ctx: CanvasRenderingContext2D,
-    p: ThemePalette,
-    width: number,
-    h: number
-  ): void {
-    const ink = this.shade(p.groundDeep, -0.55);
-    // Sparse: a dense band reads as a fence rather than as foreground.
-    const slot = 78;
-    const count = Math.round(width / slot);
-
-    for (let i = 0; i < count; i++) {
-      const x = (i / count) * width + hash(i + 17) * 24;
-      const kind = hash(i + 601);
-      ctx.fillStyle = ink;
-      ctx.strokeStyle = ink;
-
-      if (kind < 0.46) {
-        // A fan of tall blades reaching up from the bottom edge.
-        ctx.lineWidth = 4;
-        ctx.lineCap = 'round';
-        const blades = 4 + Math.floor(hash(i + 71) * 4);
-        for (let b = 0; b < blades; b++) {
-          const bx = x + b * 7;
-          const bh = 20 + hash(i * 13 + b) * 30;
-          ctx.beginPath();
-          ctx.moveTo(bx, h);
-          ctx.quadraticCurveTo(bx + 7, h - bh * 0.6, bx + (b - 2) * 5, h - bh);
-          ctx.stroke();
-        }
-      } else if (kind < 0.62) {
-        // A boulder breaking the bottom edge.
-        const r = 20 + hash(i + 133) * 18;
-        ctx.beginPath();
-        ctx.ellipse(x, h - r * 0.2, r, r * 0.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (kind < 0.74) {
-        // A branch leaning in, with a few leaf clumps.
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.moveTo(x - 24, h);
-        ctx.quadraticCurveTo(x + 4, h - 20, x + 44, h - 34);
-        ctx.stroke();
-        for (let l = 0; l < 3; l++) {
-          ctx.beginPath();
-          ctx.ellipse(x + 10 + l * 15, h - 18 - l * 7, 10, 6, -0.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // The rest is empty: the band has to breathe or it becomes a fence.
-    }
-  }
-
   // ------------------------------------------------------------- clouds ---
 
   private drawClouds(
@@ -1059,51 +592,69 @@ export class ParallaxSystem {
     width: number,
     h: number
   ): void {
-    const count = 7;
+    const count = Math.round(width / 210);
     for (let i = 0; i < count; i++) {
-      const x = (i / count) * width + hash(i + 3) * 90;
-      const y = 26 + hash(i + 61) * (h - 90);
-      const scale = 0.7 + hash(i + 97) * 0.8;
-      // Under a canopy the sky is mist, not weather — no cumulus there.
-      const wispy = p.skyline === 'canopy' || hash(i + 131) > 0.62;
-      ctx.globalAlpha = p.cloudAlpha * (0.55 + hash(i + 151) * 0.45);
+      const x = ((i + hash(i + 3) * 0.5) / count) * width;
+      // Under a canopy the sky is mist, not weather: no cumulus there, and
+      // the streaks hang low between the trunks, not up in the leaves.
+      const canopy = p.skyline === 'canopy';
+      const y = canopy ? h - 140 + hash(i + 61) * 90 : 40 + hash(i + 61) * (h - 150);
+      const scale = 0.8 + hash(i + 97) * 0.9;
+      const wispy = canopy || hash(i + 131) > 0.58;
+      ctx.globalAlpha = p.cloudAlpha * (0.6 + hash(i + 151) * 0.4);
 
-      if (wispy) {
-        ctx.fillStyle = p.cloudLight;
-        for (let s = 0; s < 3; s++) {
-          ctx.beginPath();
-          ctx.ellipse(
-            x + s * 34 * scale,
-            y + Math.sin(s + i) * 6,
-            48 * scale,
-            5 * scale,
-            0.06,
-            0,
-            Math.PI * 2
-          );
-          ctx.fill();
+      for (const at of x + 150 * scale > width ? [x, x - width] : [x]) {
+        if (wispy) {
+          ctx.fillStyle = p.cloudLight;
+          for (let s = 0; s < 3; s++) {
+            ctx.beginPath();
+            ctx.ellipse(
+              at + s * 38 * scale,
+              y + Math.sin(s + i) * 6,
+              54 * scale,
+              5 * scale,
+              0.04,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+          continue;
         }
-      } else {
-        // Cumulus: shadowed base, lit crown.
+        // Cumulus: a flat, shadowed base under a lit, piled crown.
         const puffs: [number, number, number][] = [
-          [0, 6, 22],
-          [24, 2, 28],
-          [52, 7, 20],
-          [20, -12, 20],
-          [40, -8, 16],
+          [0, 0, 20],
+          [26, -6, 27],
+          [58, -2, 22],
+          [84, 2, 15],
+          [18, -20, 19],
+          [44, -22, 21],
         ];
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(at - 40 * scale, y - 60 * scale, 170 * scale, 68 * scale);
+        ctx.clip();
+        // Each pass is one shape: puffs filled one by one show where they
+        // overlap, because the cloud is not opaque.
         ctx.fillStyle = p.cloudShadow;
+        ctx.beginPath();
         for (const [dx, dy, r] of puffs) {
-          ctx.beginPath();
-          ctx.arc(x + dx * scale, y + (dy + 6) * scale, r * scale, 0, Math.PI * 2);
-          ctx.fill();
+          const cx = at + dx * scale;
+          const cy = y + (dy + 5) * scale;
+          ctx.moveTo(cx + r * scale, cy);
+          ctx.arc(cx, cy, r * scale, 0, Math.PI * 2);
         }
+        ctx.fill();
         ctx.fillStyle = p.cloudLight;
+        ctx.beginPath();
         for (const [dx, dy, r] of puffs) {
-          ctx.beginPath();
-          ctx.arc(x + dx * scale, y + dy * scale, r * 0.92 * scale, 0, Math.PI * 2);
-          ctx.fill();
+          const cx = at + (dx - 2) * scale;
+          const cy = y + (dy - 3) * scale;
+          ctx.moveTo(cx + r * 0.88 * scale, cy);
+          ctx.arc(cx, cy, r * 0.88 * scale, 0, Math.PI * 2);
         }
+        ctx.fill();
+        ctx.restore();
       }
     }
     ctx.globalAlpha = 1;
@@ -1127,7 +678,7 @@ export class ParallaxSystem {
   }
 
   private spawnMote(p: ThemePalette): void {
-    const edgeX = this.canvasWidth + 20 + Math.random() * 80;
+    const edgeX = this.vw + 20 + Math.random() * 80;
     switch (p.ambient) {
       case 'pollen':
         this.motes.push({
@@ -1143,7 +694,7 @@ export class ParallaxSystem {
         break;
       case 'embers':
         this.motes.push({
-          x: Math.random() * this.canvasWidth,
+          x: Math.random() * this.vw,
           y: this.groundY - Math.random() * 30,
           vx: -30 - Math.random() * 40,
           vy: -18 - Math.random() * 34,
@@ -1155,7 +706,7 @@ export class ParallaxSystem {
         break;
       case 'fireflies':
         this.motes.push({
-          x: Math.random() * (this.canvasWidth + 60),
+          x: Math.random() * (this.vw + 60),
           y: this.groundY - 40 - Math.random() * 180,
           vx: -24 - Math.random() * 26,
           vy: -8 + Math.random() * 16,
@@ -1256,48 +807,5 @@ export class ParallaxSystem {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
-  }
-
-  // ------------------------------------------------------------- colour ---
-
-  /** Mix a hex colour toward white (amount > 0) or black (amount < 0). */
-  private shade(hex: string, amount: number): string {
-    const n = parseInt(hex.slice(1), 16);
-    const to = amount > 0 ? 255 : 0;
-    const t = Math.abs(amount);
-    const r = Math.round((n >> 16) + (to - (n >> 16)) * t);
-    const g = Math.round(((n >> 8) & 255) + (to - ((n >> 8) & 255)) * t);
-    const b = Math.round((n & 255) + (to - (n & 255)) * t);
-    return `rgb(${r}, ${g}, ${b})`;
-  }
-
-  private withAlpha(color: string, alpha: number): string {
-    if (color.startsWith('rgba')) {
-      return color.replace(/[\d.]+\)$/, `${alpha})`);
-    }
-    if (color.startsWith('#')) {
-      const n = parseInt(color.slice(1), 16);
-      return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-    }
-    return color;
-  }
-
-  private roundedBar(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number
-  ): void {
-    ctx.beginPath();
-    ctx.moveTo(x, y + h);
-    ctx.lineTo(x, y + r);
-    ctx.arc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
-    ctx.lineTo(x + w - r, y);
-    ctx.arc(x + w - r, y + r, r, Math.PI * 1.5, Math.PI * 2);
-    ctx.lineTo(x + w, y + h);
-    ctx.closePath();
-    ctx.fill();
   }
 }

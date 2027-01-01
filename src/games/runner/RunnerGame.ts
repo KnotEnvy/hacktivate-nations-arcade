@@ -15,7 +15,7 @@ import { ParticleSystem } from './systems/ParticleSystem';
 import { ScreenShake } from './systems/ScreenShake';
 import { ComboSystem } from './systems/ComboSystem';
 import { ComboFlash } from './systems/ComboFlash';
-import { EnvironmentSystem } from './systems/EnvironmentSystem';
+import { EnvironmentSystem, THEME_ORDER } from './systems/EnvironmentSystem';
 import { ParallaxSystem } from './systems/ParallaxSystem';
 import { PlayerAura } from './entities/PlayerAura';
 import { HudRenderer, HudState, sansFamily } from './systems/HudRenderer';
@@ -43,6 +43,14 @@ const CLEAN_BONUS = 150;
 import { Director, DirectorState, SpawnApi } from './systems/Director';
 import { GameCamera } from './systems/GameCamera';
 import { WorldRenderer } from './systems/WorldRenderer';
+import {
+  GROUND_Y,
+  View,
+  viewFor,
+  WIDE,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from './systems/view';
 
 /** Coins awarded for felling a boss. Referenced by the victory screen too, so
  *  the number the player is promised is the number they are paid. */
@@ -95,11 +103,13 @@ export const WORLD_OVERSCAN = 110;
 const HURT_FLASH_DURATION = 0.55;
 
 /**
- * One procedural track per stage, plus a boss theme.
+ * One track per stage, plus a boss theme and one for the title.
  *
- * The runner shipped silent apart from its effects. These are all existing
- * ProceduralMusicEngine tracks (see GAME_TRACK_MAPPING), chosen so the mood
- * climbs across the five stages and drops into tension for a boss.
+ * These are the music engine's general names, but in this game each of them
+ * plays a score written for the runner: Open Country, Ember Coast, Neon
+ * Skyline, Dune Sea and Deep Canopy for the five stages, End of the Stretch
+ * for a boss and Roadside Rest on the title (see `scenes` in
+ * services/music/themes.ts). No other game plays them.
  */
 const STAGE_MUSIC = [
   'arcade_bounce',
@@ -266,6 +276,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private director = new Director();
   private camera!: GameCamera;
   private world!: WorldRenderer;
+  /** Where the world is drawn on the canvas; follows the canvas's height. */
+  private view: View = WIDE;
   /**
    * Score earned by doing things, as opposed to by covering ground. `score`
    * is recomputed from distance every frame, so awards have to live here or
@@ -288,7 +300,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
 
   protected onInit(): void {
-    this.groundY = this.canvas.height - 50;
+    // The world is the same on every canvas; only the view of it changes.
+    this.groundY = GROUND_Y;
     this.player = new Player(100, this.groundY - 32, this.groundY, this.canvas.width);
     this.particles = new ParticleSystem();
     this.screenShake = new ScreenShake();
@@ -300,24 +313,15 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Connect combo flash to combo system
     this.comboSystem.setOnResetCallback(() => this.comboFlash.resetMilestones());
     // Initialize the new parallax system
-    this.parallaxSystem = new ParallaxSystem(
-      this.canvas.width,
-      this.canvas.height,
-      this.groundY
-    );
+    this.parallaxSystem = new ParallaxSystem(this.canvas.width, this.groundY);
     this.parallaxSystem.setOverscan(WORLD_OVERSCAN);
     this.parallaxSystem.reset();
     this.hud = new HudRenderer(this.canvas.width, this.canvas.height);
     this.popups = new ScorePopups();
-    this.popups.setViewport(this.canvas.width, this.canvas.height);
+    this.popups.setViewport(WORLD_WIDTH, WORLD_HEIGHT);
+    this.camera = new GameCamera(this.canvas.width);
+    this.world = new WorldRenderer(this.canvas.width);
     this.applyScreen();
-    this.camera = new GameCamera(this.canvas.width, this.canvas.height);
-    this.world = new WorldRenderer(
-      this.canvas.width,
-      this.canvas.height,
-      this.groundY,
-      WORLD_OVERSCAN
-    );
     this.grazes = new GrazeSystem();
     // The runner draws its own chrome; the base Score/Coins overlay would sit
     // straight on top of it.
@@ -405,6 +409,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     const downPressed = this.services.input.isDownPressed();
     const upPressed = this.services.input.isUpPressed();
 
+    this.applyScreen();
     this.hud.update(dt);
     this.updateMusic();
 
@@ -1038,13 +1043,30 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     return { x: offset.x * scale, y: offset.y * scale };
   }
 
-  /** Type size and prompt wording follow the screen, which can rotate. */
+  /**
+   * Type size, prompt wording and where the world is drawn follow the screen,
+   * which can turn mid-run. Nothing of the run is touched.
+   */
   private applyScreen(): void {
+    const view = viewFor(this.canvas.height);
+    if (view !== this.view) {
+      this.view = view;
+      this.parallaxSystem.setView(view);
+      this.camera.view = view;
+      this.world.view = view;
+      this.hud.setView(view);
+    }
     const compact = isSmallScreen();
     this.hud.compact = compact;
     this.hud.touch = isTouchScreen();
     this.popups.textScale = compact ? 1.5 : 1;
-    if (this.boss) this.boss.compact = compact;
+    // Popups and boss labels are drawn in the world, which the camera draws at
+    // 0.91 at top speed: 32 units there is still 11 CSS px on a 320 px phone.
+    this.popups.minSize = view.tall ? 32 : 0;
+    if (this.boss) {
+      this.boss.compact = compact;
+      this.boss.tall = view.tall;
+    }
   }
 
   private handleBossVictoryUpdate(dt: number): void {
@@ -1053,6 +1075,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Continue scrolling background slowly
     const slowSpeed = 0.3;
     this.parallaxSystem.update(slowSpeed * dt * 100, dt);
+    // The card is up for three seconds: paint the next stage behind it.
+    this.parallaxSystem.warm(THEME_ORDER[(this.themeLevel + 1) % THEME_ORDER.length]);
 
     // Transition back to playing after victory duration
     if (this.bossVictoryTimer >= this.bossVictoryDuration) {
@@ -1204,6 +1228,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.applyScreen();
     ctx.save();
     this.camera.apply(ctx);
 
@@ -1212,13 +1237,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     dimScenery(
       ctx,
       -WORLD_OVERSCAN,
-      -WORLD_OVERSCAN,
+      -this.view.lift - WORLD_OVERSCAN * 2,
       this.canvas.width + WORLD_OVERSCAN * 2,
-      this.groundY + WORLD_OVERSCAN
+      this.groundY + this.view.lift + WORLD_OVERSCAN * 2
     );
-    this.world.renderGround(
+    this.parallaxSystem.renderEarth(
       ctx,
-      this.environmentSystem.getPalette(),
+      this.environmentSystem.getCurrentTheme(),
       this.groundScroll
     );
 
@@ -1583,6 +1608,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private spawnBoss(): void {
     this.boss = new Boss(this.canvas.width + 100, this.groundY, this.themeLevel);
     this.boss.compact = this.hud.compact;
+    this.boss.tall = this.view.tall;
     this.screenShake.shake(20, 0.8);
     this.sfx('bossArrive');
 
