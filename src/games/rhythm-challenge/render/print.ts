@@ -14,6 +14,8 @@ const CACHE_SCALE = 2;
 /** Misses and failure: the one colour no song palette uses. */
 export const RED = '#c0141c';
 export const PAPER_WHITE = '#fbf8f0';
+/** Saved for a long run of hits. */
+export const GOLD = '#f2b01e';
 /** The same red for words in High contrast: deep enough to need no rim. */
 const DEEP_RED = '#8c0a10';
 

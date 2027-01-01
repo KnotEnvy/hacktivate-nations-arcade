@@ -85,8 +85,6 @@ function tallNotices(
   } else if (n.resumingIn !== null) {
     slip(ctx, palette, 'PICK IT BACK UP', n.cx, top + 190, 52, 560);
     if (n.resumingIn <= 2) big(String(n.resumingIn), top + 370, 150);
-  } else if (n.hint) {
-    slip(ctx, palette, n.hint, n.cx, top + 74, 38, 760);
   }
   if (n.lastLoop !== null) {
     type(ctx, `LAST LOOP ${n.lastLoop.toFixed(0)}%`, n.cx, top + 34, {
@@ -168,7 +166,7 @@ export function drawQuit(
   ctx.rect(r.x, r.y, r.w, r.h);
   ctx.stroke();
   type(ctx, label, r.x + r.w / 2, tall ? r.y + r.h / 2 + 12 : 24, {
-    size: tall ? 34 : 13,
+    size: tall ? 34 : 15,
     weight: 900,
     color: palette.over,
     align: 'center',
