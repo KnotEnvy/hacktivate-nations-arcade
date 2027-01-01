@@ -133,6 +133,10 @@ export class PowerUp {
     ctx.arc(cx, cy, r * 1.7, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.fillStyle = 'rgba(0, 12, 10, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 2, cy + r * 0.95, r * 0.85, r * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = PAL.frameDark;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);

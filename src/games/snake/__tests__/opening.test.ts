@@ -66,6 +66,50 @@ describe('the opening', () => {
   });
 });
 
+describe('the very first frame after Start', () => {
+  // The shell passes on only presses made once the run is live, so a key
+  // that is down on frame one was pressed by a quick player, not held over.
+  function fresh() {
+    const h = initGame(new SnakeGame());
+    const held = new Set<string>();
+    (h.services.input.isKeyPressed as jest.Mock).mockImplementation(
+      (code: string) => held.has(code)
+    );
+    const g = h.game as unknown as {
+      gameState: string;
+      snake: Array<{ x: number; y: number }>;
+    };
+    return { h, g, held };
+  }
+
+  it('takes an arrow that is already down as the first turn', () => {
+    const { h, g, held } = fresh();
+    const from = { ...g.snake[0] };
+    held.add('ArrowUp');
+    step(h, 1);
+    expect(g.gameState).toBe('playing');
+    step(h, 2);
+    expect(g.snake[0]).toEqual({ x: from.x, y: from.y - 1 });
+  });
+
+  it('takes it even when the key is let go before the second frame', () => {
+    const { h, g, held } = fresh();
+    held.add('KeyS');
+    step(h, 1);
+    held.delete('KeyS');
+    step(h, 3);
+    expect(g.gameState).toBe('playing');
+    expect(g.snake[0].y).toBeGreaterThan(g.snake[1].y);
+  });
+
+  it('still does not start on an arrow pointing back over the body', () => {
+    const { h, g, held } = fresh();
+    held.add('ArrowLeft');
+    step(h, 5);
+    expect(g.gameState).toBe('ready');
+  });
+});
+
 describe('queued turns', () => {
   it('are marked in the cells they lead to, and dropped by a pause', () => {
     const { h, g, tap } = rig();

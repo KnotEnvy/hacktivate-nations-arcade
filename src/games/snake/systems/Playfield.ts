@@ -27,8 +27,8 @@ import {
   PAL,
   RESPAWN_WAIT,
 } from '../constants';
-import { drawCoin, type Coin } from '../entities/Coin';
-import { drawApple, type Food } from '../entities/Food';
+import { COIN_R, drawCoin, type Coin } from '../entities/Coin';
+import { APPLE_R, drawApple, type Food } from '../entities/Food';
 import { drawPowerUpIcon } from '../entities/icons';
 import { POWERUP_CONFIGS, type PowerUp } from '../entities/PowerUp';
 import { boardVignette, tintBoard } from './BoardRenderer';
@@ -139,6 +139,8 @@ export function drawPlayfield(
     lookAt: v.hunger > 0 && v.food.isPlaced() ? foodPx : null,
     tongue:
       v.state === 'hit' || v.state === 'dying' ? 0 : tongue(idleTime(time)),
+    mouth: moving ? gape(v, head, foodPx) : 0,
+    turned,
   });
   if (v.shielded) drawShield(ctx, head);
   mark(ctx, 'player', head.x, head.y, CELL * 0.68);
@@ -237,6 +239,26 @@ function drawModeTells(ctx: CanvasRenderingContext2D, v: PlayfieldView): void {
   }
 }
 
+/**
+ * How wide the jaws are: they open as the apple comes within two squares
+ * dead ahead, and stay open on a bite until the mouth has closed over it.
+ */
+function gape(
+  v: PlayfieldView,
+  head: { x: number; y: number },
+  food: { x: number; y: number }
+): number {
+  if (v.morsels.some(m => m.kind === 'apple')) return 1;
+  if (!v.food.isPlaced()) return 0;
+  const dir = DIR_VEC[v.heading];
+  const dx = food.x - head.x;
+  const dy = food.y - head.y;
+  const ahead = dx * dir.x + dy * dir.y;
+  const aside = Math.abs(dx * dir.y - dy * dir.x);
+  if (ahead <= 0 || aside > CELL * 0.5) return 0;
+  return Math.max(0, Math.min(1, (CELL * 2.4 - ahead) / (CELL * 1.2)));
+}
+
 /** Two quick flicks every few seconds. */
 function tongue(time: number): number {
   const period = 2.7;
@@ -269,9 +291,9 @@ function drawMorsel(
   ctx.save();
   if (turned) standUp(ctx, cx, cy);
   if (m.kind === 'apple') {
-    drawApple(ctx, cx, cy, (CELL / 2 - 3) * shrink);
+    drawApple(ctx, cx, cy, APPLE_R * shrink);
   } else if (m.kind === 'coin') {
-    drawCoin(ctx, cx, cy, (CELL / 2 - 4) * shrink, idleTime(time) * 4);
+    drawCoin(ctx, cx, cy, COIN_R * shrink, idleTime(time) * 4);
   } else if (m.type) {
     const color = POWERUP_CONFIGS[m.type].color;
     drawPowerUpIcon(ctx, m.type, cx, cy, (CELL / 2 - 3) * shrink, color);

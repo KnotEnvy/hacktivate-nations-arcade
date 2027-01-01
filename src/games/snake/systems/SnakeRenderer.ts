@@ -7,10 +7,14 @@
 // constant length between steps. Corners stay on the cell centres (a
 // segment-by-segment lerp would cut them).
 //
-// Passes: a dark outline, the body with a gentle taper to the tail and a
-// travelling swallow bulge per apple, a lighter dorsal stripe, then the
-// wedge head, which turns smoothly because its angle is read off the rope
-// behind it. With WRAP the rope is unwrapped into one continuous line and
+// Passes: the shadow it lays on the moss, a dark outline, the body (its
+// underside in shade, its back lit from the upper left, so it reads as a
+// round thing) with a gentle taper to the tail and a travelling swallow
+// bulge per apple, darker bands and a lighter dorsal stripe, then the wedge
+// head, which turns smoothly because its angle is read off the rope behind
+// it and opens its mouth as an apple comes into reach. Pieces of one width
+// and tone are stroked as one path, so a long snake costs a few dozen
+// strokes, not hundreds. With WRAP the rope is unwrapped into one continuous line and
 // drawn again one board over, so it slides out of one edge and in at the
 // other.
 
@@ -60,9 +64,25 @@ export interface SnakeView {
   lookAt: Pt | null;
   /** 0..1 tongue extension. */
   tongue: number;
+  /** 0..1 jaws open: an apple is nearly in reach. */
+  mouth?: number;
+  /** Drawn on the upright board, a quarter turn round. */
+  turned?: boolean;
 }
 
-const BODY_W = CELL * 0.74;
+const BODY_W = CELL * 0.78;
+/** The head is drawn this much larger than the neck it sits on. */
+const HEAD_SCALE = 1.16;
+/** Tone steps from head to tail. */
+const BANDS = 10;
+const TAIL_TONE = '#23864a';
+const SHADE_TONE = '#0c3a24';
+const SHADOW = 'rgba(0, 12, 10, 0.36)';
+
+/** A direction on the screen, in the board's own axes. */
+function onScreen(turned: boolean | undefined, x: number, y: number): Pt {
+  return turned ? { x: -y, y: x } : { x, y };
+}
 const GHOST_TINT = '#dfe8f2';
 
 /** The rope through the snake, in cell units, unwrapped to be continuous. */
@@ -133,6 +153,16 @@ export function drawShed(
 
 // ------------------------------------------------------------- body ----
 
+interface Run {
+  pts: Pt[];
+  w: number;
+  band: number;
+  /** Rope distance (px) from the head to the run's start. */
+  from: number;
+  /** Rope distance (cells) at the middle of each piece. */
+  mids: number[];
+}
+
 function drawRope(
   ctx: CanvasRenderingContext2D,
   pts: Pt[],
@@ -148,39 +178,102 @@ function drawRope(
     }
     return w * hatch;
   };
-  ctx.lineCap = 'round';
+
+  // Pieces of one width and tone become one run, stroked as one path.
+  const runs: Run[] = [];
+  let walked = 0;
+  forEachPiece(pts, (a, b, sMid) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const from = walked;
+    walked += len;
+    if (sMid < v.popped) return;
+    const w = Math.round(width(sMid) * 2) / 2;
+    const band =
+      total > 0 ? Math.min(BANDS - 1, Math.floor((sMid / total) * BANDS)) : 0;
+    const last = runs[runs.length - 1];
+    if (last && last.w === w && last.band === band) {
+      last.pts.push(b);
+      last.mids.push(sMid);
+    } else {
+      runs.push({ pts: [a, b], w, band, from, mids: [sMid] });
+    }
+  });
+  if (runs.length === 0) return;
+
+  const tone = (band: number): string => {
+    if (v.flash) return PAL.snakeFlash;
+    const base = blendHex(PAL.snakeHead, TAIL_TONE, (band / BANDS) * 0.9);
+    return v.ghost ? blendHex(base, GHOST_TINT, 0.62) : base;
+  };
+  const line = (run: Run, w: number, color: string): void => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(0.5, w);
+    ctx.beginPath();
+    ctx.moveTo(run.pts[0].x, run.pts[0].y);
+    for (let i = 1; i < run.pts.length; i++) {
+      ctx.lineTo(run.pts[i].x, run.pts[i].y);
+    }
+    ctx.stroke();
+  };
+
   ctx.lineJoin = 'round';
 
-  const outline = v.ghost ? '#3f6470' : PAL.snakeOutline;
-  const pieces: Array<[Pt, Pt, number]> = [];
-  forEachPiece(pts, (a, b, sMid) => {
-    if (sMid >= v.popped) pieces.push([a, b, sMid]);
-  });
+  // Its shadow on the moss. Flat ends, so runs meet without doubling up.
+  const cast = onScreen(v.turned, 2.5, 3.5);
+  ctx.save();
+  ctx.translate(cast.x, cast.y);
+  ctx.lineCap = 'butt';
+  for (const run of runs) line(run, run.w + 3, SHADOW);
+  ctx.restore();
 
-  for (const [a, b, s] of pieces) {
-    stroke(ctx, a, b, width(s) + 4, outline);
+  ctx.lineCap = 'round';
+  const outline = v.ghost ? '#3f6470' : PAL.snakeOutline;
+  for (const run of runs) line(run, run.w + 4, outline);
+  // The underside, in shade.
+  for (const run of runs) {
+    line(run, run.w, blendHex(tone(run.band), SHADE_TONE, v.flash ? 0.12 : 0.5));
   }
-  for (const [a, b, s] of pieces) {
-    const u = total > 0 ? s / total : 0;
-    const base = mix(PAL.snakeHead, '#23864a', u * 0.9);
-    const color = v.flash
-      ? PAL.snakeFlash
-      : v.ghost
-        ? mix(base, GHOST_TINT, 0.62)
-        : base;
-    stroke(ctx, a, b, width(s), color);
+
+  // The back, lit: drawn a little toward the light.
+  const light = onScreen(v.turned, -1.1, -1.4);
+  ctx.save();
+  ctx.translate(light.x * hatch, light.y * hatch);
+  for (const run of runs) line(run, run.w * 0.76, tone(run.band));
+
+  // Saddle spots down the back, one to a square, under the stripe. They stop
+  // short of the flanks so the body keeps one clean, round outline.
+  if (!v.flash) {
+    ctx.setLineDash([CELL * 0.14, CELL * 0.86]);
+    for (const run of runs) {
+      ctx.lineDashOffset = run.from - CELL * 0.43;
+      line(run, run.w * 0.5, blendHex(tone(run.band), SHADE_TONE, 0.34));
+    }
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
   }
+
   // Dorsal stripe. After a coin it carries a hue sweep down the body.
   const shimmer = v.flash ? 0 : Math.min(1, v.rainbow);
-  for (const [a, b, s] of pieces) {
-    let color: string = v.flash ? '#ffffff' : (v.stripe ?? PAL.snakeStripe);
-    if (shimmer > 0) {
-      const hue = (((s * 34 - v.time * 300) % 360) + 360) % 360;
-      color = mix(PAL.snakeStripe, hslHex(hue, 0.85, 0.66), shimmer);
+  const plain = v.flash ? '#ffffff' : (v.stripe ?? PAL.snakeStripe);
+  for (const run of runs) {
+    const w = Math.max(1.5, run.w * (0.2 + shimmer * 0.16));
+    if (shimmer <= 0) {
+      line(run, w, plain);
+      continue;
     }
-    const w = width(s) * (0.24 + shimmer * 0.14);
-    stroke(ctx, a, b, Math.max(1.5, w), color);
+    // The sweep changes hue along the body, so it goes piece by piece.
+    for (let i = 0; i < run.mids.length; i++) {
+      const hue = (((run.mids[i] * 34 - v.time * 300) % 360) + 360) % 360;
+      stroke(
+        ctx,
+        run.pts[i],
+        run.pts[i + 1],
+        w,
+        mix(PAL.snakeStripe, hslHex(hue, 0.85, 0.66), shimmer)
+      );
+    }
   }
+  ctx.restore();
 }
 
 // ------------------------------------------------------------- head ----
@@ -201,12 +294,34 @@ function drawHead(
   const bump = v.nose * CELL * 0.32;
   const cx = tip.x + Math.cos(angle) * bump;
   const cy = tip.y + Math.sin(angle) * bump;
-  const sx = (1 - v.squash * 0.2 + v.nose * 0.12) * hatch;
-  const sy = (1 + v.squash * 0.26 - v.nose * 0.1) * hatch;
+  const sx = (1 - v.squash * 0.2 + v.nose * 0.12) * hatch * HEAD_SCALE;
+  const sy = (1 + v.squash * 0.26 - v.nose * 0.1) * hatch * HEAD_SCALE;
+  const mouth = Math.max(0, Math.min(1, v.mouth ?? 0));
 
   const L = CELL * 0.72;
   const B = CELL * 0.36;
   const H = CELL * 0.47;
+
+  const spade = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(L, 0);
+    ctx.bezierCurveTo(L, H * 0.55, L * 0.62, H, L * 0.1, H);
+    ctx.bezierCurveTo(-B * 0.5, H, -B, H * 0.72, -B, 0);
+    ctx.bezierCurveTo(-B, -H * 0.72, -B * 0.5, -H, L * 0.1, -H);
+    ctx.bezierCurveTo(L * 0.62, -H, L, -H * 0.55, L, 0);
+    ctx.closePath();
+  };
+
+  // The head's shadow on the moss.
+  const cast = onScreen(v.turned, 2.5, 3.5);
+  ctx.save();
+  ctx.translate(cx + cast.x, cy + cast.y);
+  ctx.rotate(angle);
+  ctx.scale(sx, sy);
+  spade();
+  ctx.fillStyle = SHADOW;
+  ctx.fill();
+  ctx.restore();
 
   ctx.save();
   ctx.translate(cx, cy);
@@ -214,7 +329,7 @@ function drawHead(
   ctx.scale(sx, sy);
 
   // Tongue first, so the head sits over its root.
-  if (v.tongue > 0) {
+  if (v.tongue > 0 && mouth < 0.2) {
     const len = CELL * 0.45 * v.tongue;
     const fork = 3.5 * v.tongue;
     ctx.strokeStyle = PAL.tongue;
@@ -230,27 +345,52 @@ function drawHead(
   }
 
   // A spade seen from above: widest just behind the eyes, a round snout.
-  ctx.beginPath();
-  ctx.moveTo(L, 0);
-  ctx.bezierCurveTo(L, H * 0.55, L * 0.62, H, L * 0.1, H);
-  ctx.bezierCurveTo(-B * 0.5, H, -B, H * 0.72, -B, 0);
-  ctx.bezierCurveTo(-B, -H * 0.72, -B * 0.5, -H, L * 0.1, -H);
-  ctx.bezierCurveTo(L * 0.62, -H, L, -H * 0.55, L, 0);
-  ctx.closePath();
-  ctx.fillStyle = v.flash
+  const skin = v.flash
     ? PAL.snakeFlash
     : v.ghost
-      ? mix(PAL.snakeHead, GHOST_TINT, 0.62)
+      ? blendHex(PAL.snakeHead, GHOST_TINT, 0.62)
       : PAL.snakeHead;
+  spade();
+  ctx.fillStyle = skin;
   ctx.fill();
+  // The jowls in shade, the crown in the light.
+  ctx.save();
+  spade();
+  ctx.clip();
+  ctx.fillStyle = blendHex(skin, SHADE_TONE, v.flash ? 0.1 : 0.34);
+  ctx.beginPath();
+  ctx.ellipse(-B * 0.1, 0, L * 1.2, H * 1.25, 0, 0, Math.PI * 2);
+  ctx.ellipse(L * 0.16, 0, L * 0.86, H * 0.76, 0, 0, Math.PI * 2, true);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(235, 255, 225, 0.2)';
+  ctx.beginPath();
+  ctx.ellipse(L * 0.42, 0, L * 0.3, H * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Jaws open: the snout parts on the dark of the mouth.
+  if (mouth > 0) {
+    const gape = H * 0.62 * mouth;
+    ctx.fillStyle = '#4a0f24';
+    ctx.beginPath();
+    ctx.moveTo(L * 0.34, 0);
+    ctx.lineTo(L * 1.1, -gape);
+    ctx.lineTo(L * 1.1, gape);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = PAL.tongue;
+    ctx.beginPath();
+    ctx.ellipse(L * 0.62, 0, L * 0.16, gape * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  spade();
   ctx.strokeStyle = PAL.snakeOutline;
   ctx.lineWidth = 2;
   ctx.stroke();
 
   // The dorsal stripe ends in a diamond on the crown.
-  ctx.fillStyle = v.flash ? '#ffffff' : PAL.snakeStripe;
+  ctx.fillStyle = v.flash ? '#ffffff' : (v.stripe ?? PAL.snakeStripe);
   ctx.beginPath();
-  ctx.moveTo(L * 0.3, 0);
+  ctx.moveTo(L * 0.24, 0);
   ctx.lineTo(-B * 0.1, H * 0.26);
   ctx.lineTo(-B * 0.75, 0);
   ctx.lineTo(-B * 0.1, -H * 0.26);
@@ -261,7 +401,7 @@ function drawHead(
   ctx.fillStyle = PAL.snakeOutline;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.arc(L * 0.8, side * H * 0.24, 1.1, 0, Math.PI * 2);
+    ctx.arc(L * 0.8, side * H * (0.24 + 0.2 * mouth), 1.1, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -275,11 +415,12 @@ function drawHead(
     lx = Math.cos(la);
     ly = Math.sin(la);
   }
-  // Eyes on the sides of the head, pupils pushed toward the gaze.
-  const er = CELL * 0.14;
+  // Eyes on the sides of the head, pupils pushed toward the gaze. They
+  // widen a little as the mouth opens.
+  const er = CELL * (0.165 + 0.02 * mouth);
   for (const side of [-1, 1]) {
-    const ex = L * 0.22;
-    const ey = side * H * 0.74;
+    const ex = L * 0.2;
+    const ey = side * H * 0.72;
     ctx.fillStyle = PAL.snakeOutline;
     ctx.beginPath();
     ctx.arc(ex, ey, er + 1.3, 0, Math.PI * 2);
@@ -448,6 +589,22 @@ function polyline(
     i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)
   );
   ctx.stroke();
+}
+
+/** Linear blend of two '#rrggbb' colours, as '#rrggbb' so it can blend again. */
+function blendHex(a: string, b: string, t: number): string {
+  const k = Math.max(0, Math.min(1, t));
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  let out = '#';
+  for (const shift of [16, 8, 0]) {
+    const ca = (pa >> shift) & 255;
+    const cb = (pb >> shift) & 255;
+    out += Math.round(ca + (cb - ca) * k)
+      .toString(16)
+      .padStart(2, '0');
+  }
+  return out;
 }
 
 /** hsl (h in degrees, s and l 0..1) to '#rrggbb', so it can be mixed. */
