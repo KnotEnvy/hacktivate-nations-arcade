@@ -2,7 +2,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { createRng } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import type { GameManifest } from '@/lib/types';
-import { SFX, type SfxName } from './audio/sfx';
+import { LOOPS, SFX, type SfxName } from './audio/sfx';
 import { STAGES, type RivalId } from './content/stages';
 import { WIDTH } from './render/canvas';
 import { Effects } from './render/effects';
@@ -60,8 +60,6 @@ export class SpeedRacerGame extends BaseGame {
   private banners: Banner[] = [];
   private lesson: { lesson: Lesson; alpha: number } | null = null;
   private clock = 0;
-  private engineIn = 0;
-  private screechIn = 0;
   private rotorIn = 0;
   private gunSounds = 0;
   private tierHeard = 0;
@@ -114,7 +112,7 @@ export class SpeedRacerGame extends BaseGame {
     this.stale.clear();
     this.drivingInput = IDLE;
     this.lesson = null;
-    this.clock = this.engineIn = this.screechIn = this.rotorIn = 0;
+    this.clock = this.rotorIn = 0;
     this.tierHeard = 0;
     this.hurtAt = -Infinity;
     this.banners = [];
@@ -190,17 +188,22 @@ export class SpeedRacerGame extends BaseGame {
     });
   }
 
-  /** Engine, tyres and rotors: short pulses that follow what the car is doing. */
+  /** Engine, tyres and rotors, following what the car is doing. */
   private loops(dt: number): void {
     const p = this.race.player;
     if (this.race.phase === 'over') return;
-    if ((this.engineIn -= dt) <= 0) {
-      this.engineIn = 0.13;
-      this.services.audio.playSfx?.(SFX.engine, { rate: 0.6 + p.speed / 330, volume: p.boosting ? 0.34 : 0.22 });
-    }
-    if (p.drifting && (this.screechIn -= dt) <= 0) {
-      this.screechIn = 0.15;
-      this.sound('screech', 1 + Math.min(2.4, p.charge) * 0.14, 0.6, p.x);
+    // The engine labours in a slide and opens up under nitro.
+    const load = p.boosting ? 1.06 : p.drifting ? 0.95 : 1;
+    this.services.audio.playLoop?.(LOOPS.engine, {
+      rate: (0.45 + p.speed / 500) * load,
+      volume: (p.boosting ? 0.27 : 0.14 + p.speed / 6000) * Math.min(1, p.speed / 150),
+    });
+    if (p.drifting || p.spin > 0) {
+      this.services.audio.playLoop?.(LOOPS.skid, {
+        rate: 0.94 + Math.min(2.4, p.charge) * 0.09 + Math.sin(this.clock * 9) * 0.03,
+        volume: 0.62,
+        pan: p.x * 0.4,
+      });
     }
     // Each turbo charge stored rings once, a step higher than the last.
     const tier = p.drifting ? driftTier(p.charge) : 0;

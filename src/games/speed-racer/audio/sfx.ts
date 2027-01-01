@@ -1,6 +1,7 @@
 // Engines, tyres and gunfire for the coast road. Synthwave-bright: saws,
 // filtered noise and fast pitch slides.
 
+import type { LoopRecipe } from '@/services/sfxLoop';
 import type { SfxRecipe } from '@/services/sfxSynth';
 
 type Layer = SfxRecipe['layers'][number];
@@ -21,25 +22,47 @@ const hiss = (decay: number, gain: number, type: BiquadFilterType, freq: number,
   filter: { type, freq, to, q: 1.4 },
 });
 
-export const SFX = {
+/** Lasting sounds, fed every frame by the game. */
+export const LOOPS = {
+  // Two saws a hair apart behind a dark filter, pulsing with the strokes, over
+  // the rush of the road.
   engine: {
     layers: [
-      { wave: 'sawtooth', freq: 62, to: 66, attack: 0.03, decay: 0.16, gain: 0.2, filter: { type: 'lowpass', freq: 420 } },
-      { wave: 'square', freq: 31, attack: 0.03, decay: 0.15, gain: 0.12, filter: { type: 'lowpass', freq: 300 } },
+      { wave: 'sawtooth', freq: 74, gain: 0.3, filter: { type: 'lowpass', freq: 560, q: 1.1 }, throb: { hz: 18.5, depth: 0.45 } },
+      { wave: 'sawtooth', freq: 74.9, gain: 0.24, filter: { type: 'lowpass', freq: 680 } },
+      { wave: 'triangle', freq: 148.5, gain: 0.2, throb: { hz: 37, depth: 0.3 } },
+      { wave: 'noise', gain: 0.16, filter: { type: 'bandpass', freq: 620, q: 0.6 } },
     ],
   },
+  // Rubber, not metal: a band of noise with two soft tones chattering inside it.
+  skid: {
+    layers: [
+      { wave: 'noise', gain: 0.42, filter: { type: 'bandpass', freq: 1250, q: 3.2 }, throb: { hz: 27, depth: 0.35 } },
+      { wave: 'triangle', freq: 690, gain: 0.1, throb: { hz: 27, depth: 0.6 } },
+      { wave: 'triangle', freq: 833, gain: 0.07, throb: { hz: 31, depth: 0.6 } },
+      { wave: 'noise', gain: 0.14, filter: { type: 'lowpass', freq: 420 } },
+    ],
+  },
+} satisfies Record<string, LoopRecipe>;
+
+export const SFX = {
   gun: {
     layers: [
-      { wave: 'square', freq: 640, to: 160, decay: 0.05, gain: 0.12 },
-      hiss(0.035, 0.12, 'highpass', 2200),
+      { wave: 'square', freq: 520, to: 130, decay: 0.05, gain: 0.1 },
+      { wave: 'triangle', freq: 210, to: 78, decay: 0.085, gain: 0.34 },
+      hiss(0.035, 0.1, 'bandpass', 2400),
+      hiss(0.07, 0.16, 'lowpass', 700, 200),
     ],
   },
   hit: { layers: [{ wave: 'triangle', freq: 900, to: 300, decay: 0.05, gain: 0.2 }, hiss(0.04, 0.16, 'bandpass', 3200)] },
+  // A crack, a body that drops through the floor and a tail of falling debris.
   explosion: {
     layers: [
-      hiss(0.45, 0.55, 'lowpass', 1800, 120),
-      { wave: 'sine', freq: 140, to: 34, decay: 0.38, gain: 0.5 },
-      hiss(0.12, 0.22, 'highpass', 2600, undefined, 0.03),
+      hiss(0.5, 0.5, 'lowpass', 1700, 110),
+      { wave: 'sine', freq: 150, to: 36, decay: 0.5, gain: 0.62 },
+      { wave: 'triangle', freq: 96, to: 41, attack: 0.01, decay: 0.6, gain: 0.36 },
+      hiss(0.08, 0.2, 'highpass', 2400),
+      hiss(0.55, 0.3, 'bandpass', 420, 130, 0.09),
     ],
   },
   bump: {
@@ -52,7 +75,6 @@ export const SFX = {
       note(1400, 0.02, 'square', 0.06, 0.06),
     ],
   },
-  screech: { layers: [hiss(0.18, 0.2, 'bandpass', 2300, 1900), { wave: 'sawtooth', freq: 760, to: 700, decay: 0.14, gain: 0.04 }] },
   turbo: {
     layers: [
       hiss(0.34, 0.3, 'bandpass', 500, 3600),
