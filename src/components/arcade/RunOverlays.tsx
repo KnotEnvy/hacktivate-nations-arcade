@@ -416,8 +416,9 @@ export function ResultsPanel({
             <p className="text-xs text-ink-muted">Nothing was recorded.</p>
           )}
         </div>
+        {/* Columns as wide as their figures: a long score does not run into the best. */}
         {played && (
-          <dl className="run-stats grid grid-cols-4 items-end gap-x-5 gap-y-2">
+          <dl className="run-stats grid grid-cols-[repeat(4,auto)] items-end justify-center gap-x-3 gap-y-2 min-[400px]:gap-x-5">
             <Stat label="Score" lead>
               <CountUp value={score} format={n => n.toLocaleString()} />
             </Stat>
