@@ -1,5 +1,6 @@
 import { playRecipe, type SfxOptions, type SfxRecipe } from '@/services/sfxSynth';
 import { preferredMusic } from '@/services/musicPrefs';
+import { effectBoost, recipeLoudness } from './music/loudness';
 import { SCENE_MUSIC, THEMES, type ThemeName } from './music/themes';
 import {
   ProceduralMusicEngine,
@@ -151,6 +152,23 @@ if (storageAllowed()) {
   }
 }
 
+/**
+ * How loud each built-in sound is on its own (its loudest tenth of a second at
+ * the default sliders, from tools/sfx-levels.cjs), so that the soft ones can be
+ * brought up to where they are heard over the music.
+ */
+const BUILT_IN_LOUDNESS: Record<SoundName, number> = {
+  coin: -19.7, jump: -19.6, whoosh: -19.6, powerup: -17.3, powerUp: -17.3, ufoSpawn: -17.3,
+  click: -28.5, switch_click: -28.5, collision: -22.9, game_over: -18.4, win: -19.4,
+  success: -18, achievement: -18, waveComplete: -18, unlock: -22.4, extraLife: -22.4, error: -29.8,
+  laser: -29.6, shoot: -29.6, enemyShoot: -29.6, hit: -26.6, playerHit: -26.6,
+  explosion: -16.2, bomb: -16.2, bounce: -28.9, hole: -24.2, splash: -25.3, land: -24.1,
+  footstep_stone: -32, sword_draw: -32, sword_sheathe: -36, sword_swing: -41.4, sword_clash: -24.4,
+  gate_open: -24.6, hurt_grunt: -28.2, death_cry: -23.7, pin_hit: -21.7, pin_scatter: -25, gutter: -20.6,
+};
+/** Decibels for games that make their own music, to sit with everyone else's. */
+const OWN_MUSIC_LEVELS: Record<string, number> = { 'target-shooter': 12 };
+
 const MAX_SFX_VOICES = 32;
 /** Over and above those, so a warning is heard in the busiest scene. */
 const WARNING_VOICES = 4;
@@ -208,6 +226,7 @@ export class AudioManager {
   private playingPick: string | null = null;
   private pendingMusic: number | null = null;
   private musicBus: GainNode | null = null;
+  private ownMusic: { game: string; bus: GainNode } | null = null;
   private currentTrackVariant: 'primary' | 'secondary' = 'primary';
 
   // Pause/resume state
@@ -261,6 +280,7 @@ export class AudioManager {
       window.addEventListener(type, this.unlock, true);
     }
 
+    this.ownMusic = null;
     this.musicBus = this.context.createGain();
     this.musicBus.connect(this.masterGain);
     this.proceduralEngine = new ProceduralMusicEngine(this.context, this.musicBus);
@@ -351,7 +371,7 @@ export class AudioManager {
         this.context,
         recipe.warning ? this.masterGain : this.sfxBus,
         recipe,
-        (options.volume ?? 1) * this.sfxVolume,
+        (options.volume ?? 1) * this.sfxVolume * effectBoost(recipeLoudness(recipe)),
         options
       );
       this.sfxEnds.push(end);
@@ -376,21 +396,29 @@ export class AudioManager {
   }
 
   /**
-   * The live context and master bus, for a game that synthesises its own music.
-   * Master volume and mute apply to anything connected there. Null until audio
-   * exists.
+   * The live context and a way into the master bus, for a game that synthesises
+   * its own music. Master volume and mute apply to anything connected there.
+   * Null until audio exists.
    */
   getOutput(): { context: AudioContext; destination: AudioNode } | null {
-    return this.context && this.masterGain
-      ? { context: this.context, destination: this.masterGain }
-      : null;
+    if (!this.context || !this.masterGain) return null;
+    const level = OWN_MUSIC_LEVELS[this.gameMusicId ?? ''];
+    if (!level) return { context: this.context, destination: this.masterGain };
+    if (this.ownMusic?.game !== this.gameMusicId) {
+      this.ownMusic?.bus.disconnect();
+      const bus = this.context.createGain();
+      bus.gain.value = Math.pow(10, level / 20);
+      bus.connect(this.masterGain);
+      this.ownMusic = { game: this.gameMusicId!, bus };
+    }
+    return { context: this.context, destination: this.ownMusic!.bus };
   }
 
   playSound(name: SoundName, options: AudioOptions = {}): void {
     if (!this.context || !this.masterGain) return;
     if (this.muted) return;
 
-    const volume = this.getEffectiveVolume(options.volume);
+    const volume = this.getEffectiveVolume(options.volume) * effectBoost(BUILT_IN_LOUDNESS[name]);
     const ctx = this.context;
     const now = ctx.currentTime;
     const stinger = STINGERS[name];

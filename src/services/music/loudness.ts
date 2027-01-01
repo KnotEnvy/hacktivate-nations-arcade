@@ -36,9 +36,21 @@ function power(layer: SfxLayer, share: number): number {
   return POWER[layer.wave] * kept * heard(hz);
 }
 
+/** The reading below, moved to what the mixer gives at the default sliders. */
+const AT_DEFAULT = -6.7;
+
+/**
+ * A multiplier that brings a soft effect up to where it is heard over the music
+ * and leaves a loud one nearly alone, so their order never changes.
+ */
+export function effectBoost(loudness: number): number {
+  const decibels = Math.min(10, Math.max(0, 7 - 0.4 * (loudness + 29)));
+  return Math.pow(10, decibels / 20);
+}
+
 const known = new WeakMap<SfxRecipe, number>();
 
-/** Loudest tenth of a second, in decibels at full effects volume. */
+/** Loudest tenth of a second, in decibels at the default sliders. */
 export function recipeLoudness(recipe: SfxRecipe): number {
   const before = known.get(recipe);
   if (before !== undefined) return before;
@@ -65,7 +77,7 @@ export function recipeLoudness(recipe: SfxRecipe): number {
     for (let j = i; j < i + 10; j++) sum += frames[j] ?? 0;
     best = Math.max(best, sum / 10);
   }
-  const loud = 10 * Math.log10(best) + 20 * Math.log10(recipe.gain ?? 1);
+  const loud = AT_DEFAULT + 10 * Math.log10(best) + 20 * Math.log10(recipe.gain ?? 1);
   known.set(recipe, loud);
   return loud;
 }

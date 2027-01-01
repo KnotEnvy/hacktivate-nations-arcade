@@ -2,6 +2,7 @@
 // still heard when the scene is busy.
 
 import { AudioManager } from '@/services/AudioManager';
+import { effectBoost, recipeLoudness } from '@/services/music/loudness';
 import type { SfxRecipe } from '@/services/sfxSynth';
 
 interface Param {
@@ -66,6 +67,8 @@ const context = {
 
 const ordinary: SfxRecipe = { layers: [{ wave: 'sine', freq: 440, decay: 1, gain: 0.5 }] };
 const warning: SfxRecipe = { ...ordinary, warning: true };
+/** The coin's own peak, and the lift that brings it clear of the music. */
+const COIN = 0.4 * effectBoost(-19.7);
 
 async function setup(master: number) {
   localStorage.clear();
@@ -95,22 +98,35 @@ describe('effect volume', () => {
   it.each([1, 0.5])('applies a master level of %p once, on the master bus', async master => {
     const { audio, masterBus } = await setup(master);
     audio.playSound('coin');
-    // The same peak at any master level: at full volume it is as loud as ever.
-    expect(coinPeak()).toBeCloseTo(0.4);
+    // The same peak at any master level.
+    expect(coinPeak()).toBeCloseTo(COIN);
     expect(masterBus.gain.value).toBe(master);
   });
 
-  it('gives a built-in sound and a recipe the same share of the master level', async () => {
+  it('gives a recipe its lift and no share of the master level of its own', async () => {
     const { audio } = await setup(0.5);
     audio.playSfx(ordinary);
-    expect(gains[0].gain.value).toBe(1);
+    expect(gains[0].gain.value).toBeCloseTo(effectBoost(recipeLoudness(ordinary)));
+  });
+
+  it('lifts a soft effect more than a loud one, and never past it', () => {
+    const at = (gain: number): SfxRecipe => ({ layers: [{ wave: 'sine', freq: 880, decay: 0.15, gain }] });
+    const loudness = [0.02, 0.05, 0.12, 0.3, 0.6, 1].map(gain => recipeLoudness(at(gain)));
+    const lifts = loudness.map(effectBoost);
+    const heard = loudness.map((value, i) => value + 20 * Math.log10(lifts[i]));
+    for (let i = 1; i < heard.length; i++) {
+      expect(lifts[i]).toBeLessThanOrEqual(lifts[i - 1]);
+      expect(heard[i]).toBeGreaterThan(heard[i - 1]);
+    }
+    expect(Math.min(...lifts)).toBeGreaterThanOrEqual(1);
+    expect(Math.max(...lifts)).toBeLessThanOrEqual(3.17);
   });
 
   it('still follows the effects slider', async () => {
     const { audio } = await setup(0.5);
     audio.setSfxVolume(0.5);
     audio.playSound('coin');
-    expect(coinPeak()).toBeCloseTo(0.2);
+    expect(coinPeak()).toBeCloseTo(COIN / 2);
   });
 
   it('plays nothing at all when muted, warnings included', async () => {
@@ -162,5 +178,22 @@ describe('warnings', () => {
     gains = [];
     audio.playSound('click');
     expect(gains.every(g => g.connect.mock.calls.every(call => call[0] === effectsBus))).toBe(true);
+  });
+});
+
+describe('a game that makes its own music', () => {
+  it('plays straight into the master bus unless it needs lifting', async () => {
+    const { audio, masterBus } = await setup(0.5);
+    audio.playGameMusic('rhythm-challenge');
+    expect(audio.getOutput()?.destination).toBe(masterBus);
+  });
+
+  it('is lifted to sit with the others, through one bus it keeps', async () => {
+    const { audio, masterBus } = await setup(0.5);
+    audio.playGameMusic('target-shooter');
+    const bus = audio.getOutput()!.destination as unknown as ReturnType<typeof node>;
+    expect(bus.gain.value).toBeGreaterThan(1);
+    expect(bus.connect).toHaveBeenCalledWith(masterBus);
+    expect(audio.getOutput()!.destination).toBe(bus);
   });
 });
