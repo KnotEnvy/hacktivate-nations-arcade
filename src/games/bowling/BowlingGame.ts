@@ -6,7 +6,7 @@ import { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, RunPhase } from '@/lib/types';
 
-import { play, type SoundId } from './audio/sfx';
+import { play, roll, type SoundId } from './audio/sfx';
 import { BALLS, BALL_ORDER, type BallId } from './content/balls';
 import { RIVALS } from './content/rivals';
 import { TRICKS } from './content/tricks';
@@ -119,7 +119,6 @@ export class BowlingGame extends BaseGame {
   private rivalNote: RivalNote | null = null;
   private result: ResultCard = { score: 0, rivalScore: 0, stats: [], news: [], coins: 0 };
   private hover = { x: -1, y: -1 };
-  private rollIn = 0;
   private knockIn = 0;
   private struck = false;
   private throws = 0;
@@ -530,7 +529,6 @@ export class BowlingGame extends BaseGame {
     this.throws++;
     this.struck = false;
     this.slow = 0;
-    this.rollIn = 0.1;
     this.sound('release', 0.6 + power * 0.4, project(t.stance, 0, 0).x);
     this.clearFx();
     if (power > WILD) this.verdict = { word: 'TOO HARD', color: '#ff9b8a', age: 0, stance: t.stance };
@@ -570,12 +568,10 @@ export class BowlingGame extends BaseGame {
     this.hops.watch(this.deck.pins, step);
     const ball = this.deck.delivery?.ball;
     if (ball && !ball.done && ball.z < 700) {
-      this.rollIn -= step;
-      if (this.rollIn <= 0) {
-        this.rollIn = 0.12;
-        const speed = mph(Math.hypot(ball.vx, ball.vz));
-        this.sound(ball.gutter ? 'gutter' : 'roll', ball.gutter ? 0.25 : 0.35 + speed / 45, project(ball.x, 0, ball.z).x, speed / 17);
-      }
+      const speed = mph(Math.hypot(ball.vx, ball.vz));
+      // It fades a little down the lane, and the big moment slows it too.
+      const volume = (0.25 + speed / 48) * (1 - ball.z / 1700);
+      roll(this.services, ball.gutter, this.slow > 0 ? speed * 0.5 : speed, volume, (project(ball.x, 0, ball.z).x - 400) / 600);
     }
     if (result) this.settle(result);
   }
@@ -586,7 +582,7 @@ export class BowlingGame extends BaseGame {
     if (hit.kind === 'ball-pin') {
       if (!this.struck) {
         this.struck = true;
-        this.sound('crash', 0.5 + loud * 0.5, at.x);
+        this.sound('crash', 0.5 + loud * 0.5, at.x, 0.94 + this.fxRng() * 0.12);
         this.shake.add(Math.min(0.62, hit.power / 260));
         this.hitStop.trigger(0.06);
         if (!getPlayerSettings().reducedMotion) this.slow = 0.4;
@@ -845,7 +841,7 @@ export class BowlingGame extends BaseGame {
     const loud = Math.min(1, hit.power / 150);
     if (hit.kind === 'ball-pin' && !this.struck) {
       this.struck = true;
-      this.sound('crash', 0.3 + loud * 0.3, at.x);
+      this.sound('crash', 0.3 + loud * 0.3, at.x, 0.94 + this.fxRng() * 0.12);
       this.shake.add(Math.min(0.25, hit.power / 600));
       this.splinters(at.x, at.y, 4);
       this.burst = { x: at.x, y: at.y - 6 * at.s, r: (4 + loud * 4) * at.s, age: 0 };

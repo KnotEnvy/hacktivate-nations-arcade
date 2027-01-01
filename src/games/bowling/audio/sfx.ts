@@ -2,6 +2,7 @@
 // small crowd.
 
 import type { Services } from '@/lib/types';
+import type { LoopRecipe } from '@/services/sfxLoop';
 import type { SfxLayer, SfxRecipe } from '@/services/sfxSynth';
 
 /** A pin's hollow wooden knock. */
@@ -18,6 +19,26 @@ const brass = (notes: Array<[number, number, number]>, gain = 0.22): SfxRecipe =
   ]),
 });
 
+/** The ball on its way, fed every frame while it rolls. */
+export const LOOPS = {
+  // Weight on hard maple: a low rumble, the grain of the boards, and the
+  // finger holes coming round.
+  roll: {
+    layers: [
+      { wave: 'noise', gain: 0.62, filter: { type: 'lowpass', freq: 210, q: 1 }, throb: { hz: 6.5, depth: 0.3 } },
+      { wave: 'noise', gain: 0.8, filter: { type: 'bandpass', freq: 460, q: 0.9 }, throb: { hz: 13, depth: 0.45 } },
+      { wave: 'sine', freq: 96, gain: 0.12, throb: { hz: 6.5, depth: 0.5 } },
+    ],
+  },
+  // The same ball in a hard, hollow channel.
+  trough: {
+    layers: [
+      { wave: 'noise', gain: 0.9, filter: { type: 'bandpass', freq: 310, q: 3.4 }, throb: { hz: 9, depth: 0.4 } },
+      { wave: 'triangle', freq: 112, gain: 0.12, throb: { hz: 9, depth: 0.6 } },
+    ],
+  },
+} satisfies Record<string, LoopRecipe>;
+
 export const SFX = {
   release: {
     layers: [
@@ -28,18 +49,20 @@ export const SFX = {
       ...clack(190, 0.005, 0.22),
     ],
   },
-  roll: {
-    layers: [
-      { wave: 'noise', attack: 0.05, decay: 0.2, gain: 0.5, filter: { type: 'lowpass', freq: 260, q: 1.1 } },
-      { wave: 'sine', freq: 68, attack: 0.04, decay: 0.16, gain: 0.3 },
-    ],
-  },
+  // The ball going through the pack: a deep thud, splintering wood, then the
+  // last pins toppling ever further apart.
   crash: {
     layers: [
-      { wave: 'noise', decay: 0.24, gain: 0.75, filter: { type: 'bandpass', freq: 1700, to: 600, q: 0.5 } },
-      { wave: 'sine', freq: 150, to: 55, decay: 0.2, gain: 0.55 },
-      ...clack(520, 0.01, 0.45),
-      ...clack(410, 0.045, 0.34),
+      { wave: 'sine', freq: 165, to: 44, decay: 0.34, gain: 0.8 },
+      { wave: 'noise', decay: 0.2, gain: 0.7, filter: { type: 'bandpass', freq: 1500, to: 520, q: 0.5 } },
+      { wave: 'noise', attack: 0.01, delay: 0.03, decay: 0.55, gain: 0.32, filter: { type: 'bandpass', freq: 760, to: 300, q: 0.8 } },
+      ...clack(430, 0.008, 0.5),
+      ...clack(520, 0.05, 0.36),
+      ...clack(375, 0.1, 0.3),
+      ...clack(585, 0.17, 0.22),
+      ...clack(460, 0.27, 0.16),
+      ...clack(545, 0.4, 0.1),
+      ...clack(405, 0.56, 0.06),
     ],
   },
   /** Under a strike: the whole deck going over at once. */
@@ -97,6 +120,14 @@ export const SFX = {
 } satisfies Record<string, SfxRecipe>;
 
 export type SoundId = keyof typeof SFX;
+
+export function roll(services: Services, gutter: boolean, mph: number, volume: number, pan: number): void {
+  services.audio?.playLoop?.(gutter ? LOOPS.trough : LOOPS.roll, {
+    volume,
+    pan: Math.max(-1, Math.min(1, pan)),
+    rate: 0.45 + mph / 30,
+  });
+}
 
 export function play(services: Services, id: SoundId, volume = 1, pan = 0, rate = 1): void {
   services.audio?.playSfx?.(SFX[id], { volume, pan: Math.max(-1, Math.min(1, pan)), rate });
