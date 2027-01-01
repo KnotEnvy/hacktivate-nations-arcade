@@ -27,7 +27,7 @@ import {
   FEATURE_FOR_THEME,
   FEATURE_HINTS,
 } from './entities/StageFeature';
-import { SFX } from './systems/sfx';
+import { SCRAPE, SFX } from './systems/sfx';
 import { gradeRun } from './systems/recap';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -127,6 +127,9 @@ interface ActivePowerUp {
   maxDuration: number;
 }
 
+/** Seconds between footfalls, as the run cycle is drawn. */
+const STRIDE = Math.PI / 11;
+
 type GameState = 'menu' | 'tutorial' | 'playing' | 'boss-victory' | 'death-animation' | 'stats-recap';
 
 interface TutorialProgress {
@@ -174,6 +177,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private playerAura!: PlayerAura;
   
   private gameSpeed: number = 1;
+  private stride = 0;
+  private varied = 0;
   // Distance based spawning
   private nextObstacleDistance: number = 0;
   private nextAerialDistance: number = 0;
@@ -480,12 +485,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     const slideStarted = !wasSliding && isSliding;
 
     if (jumpStarted) {
-      this.sfx('jump');
+      this.sfx('jump', { rate: this.vary() });
       this.jumpInProgress = true;
     }
 
     if (landing && this.jumpInProgress) {
-      this.sfx('land', { volume: 0.6 });
+      this.sfx('land', { volume: 0.65, rate: this.vary() });
+      this.stride = 0;
       this.jumps++;
       this.jumpInProgress = false;
 
@@ -496,12 +502,19 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
 
     if (slideStarted) {
-      this.sfx('slide');
+      this.sfx('slide', { rate: this.vary() });
 
       // Tutorial tracking
       if (this.gameState === 'tutorial' && this.tutorialProgress.currentStep === 1) {
         this.tutorialProgress.slidesCompleted++;
       }
+    }
+
+    if (isSliding) {
+      this.services.audio.playLoop?.(SCRAPE, { volume: 0.5, rate: 0.85 + this.gameSpeed * 0.12 });
+    } else if (isGrounded && (this.stride += dt) >= STRIDE) {
+      this.stride -= STRIDE;
+      this.sfx('step', { volume: 0.5, rate: this.vary() });
     }
 
     // Handle particle effects
@@ -1031,6 +1044,12 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     const touch = input.getTouches?.()[0];
     if (touch) return touch;
     return input.isMousePressed?.(0) ? input.getMousePosition() : null;
+  }
+
+  /** A slightly different pitch each time, without touching the run's dice. */
+  private vary(): number {
+    this.varied = (this.varied + 0.618) % 1;
+    return 0.94 + this.varied * 0.12;
   }
 
   private sfx(name: keyof typeof SFX, options?: SfxOptions): void {
