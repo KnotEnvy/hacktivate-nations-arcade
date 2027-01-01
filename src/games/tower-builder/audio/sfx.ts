@@ -134,6 +134,7 @@ export const SFX = {
     layers: [bell(587, 0.2, 0.28), bell(880, 0.4, 0.28, 0.12)],
   },
   gustWarn: {
+    gain: 2.8,
     layers: [
       {
         wave: 'noise',
@@ -180,6 +181,7 @@ export const SFX = {
     ],
   },
   collapse: {
+    gain: 0.45,
     layers: [
       { wave: 'sine', freq: 90, to: 30, hold: 0.3, decay: 0.9, gain: 0.7 },
       {

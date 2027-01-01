@@ -118,6 +118,7 @@ export const RECIPES = {
     ],
   },
   ko: {
+    gain: 0.55,
     layers: [
       tone('sine', 160, 34, 0.55, 0.9),
       hiss('lowpass', 2200, 150, 0.42, 0.7),
@@ -134,6 +135,7 @@ export const RECIPES = {
     layers: [hiss('bandpass', 900, 1400, 0.4, 0.3, { attack: 0.12 })],
   },
   quake: {
+    gain: 0.6,
     layers: [tone('sine', 82, 30, 0.6, 1), hiss('lowpass', 900, 90, 0.5, 0.8)],
   },
   special: {
@@ -163,6 +165,7 @@ export const RECIPES = {
     layers: [note(392, 0, 0.3), note(330, 0.24, 0.3), note(247, 0.48, 0.8)],
   },
   gong: {
+    gain: 0.6,
     layers: [
       tone('sine', 98, 96, 1.4, 0.55),
       tone('sine', 147.5, 146, 1.1, 0.35),

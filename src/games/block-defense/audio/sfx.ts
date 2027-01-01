@@ -159,6 +159,7 @@ export const RECIPES = {
     ],
   },
   chalk: {
+    gain: 1.4,
     layers: [
       {
         wave: 'noise',
@@ -206,6 +207,7 @@ export const RECIPES = {
     ],
   },
   tick: {
+    gain: 2.2,
     layers: [
       {
         wave: 'noise',
@@ -216,6 +218,7 @@ export const RECIPES = {
     ],
   },
   tock: {
+    gain: 2.4,
     layers: [
       {
         wave: 'noise',

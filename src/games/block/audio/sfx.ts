@@ -60,12 +60,13 @@ const STEP = [587.33, 739.99, 880, 987.77];
 
 export const SFX = {
   move: {
+    gain: 2,
     layers: [
       { wave: 'triangle', freq: 1500, to: 1200, decay: 0.022, gain: 0.11 },
     ],
   },
   turn: { layers: pane(1174.66, 0.14, 0, 0.09) },
-  soft: { layers: [{ wave: 'sine', freq: 700, decay: 0.018, gain: 0.06 }] },
+  soft: { gain: 2.5, layers: [{ wave: 'sine', freq: 700, decay: 0.018, gain: 0.06 }] },
   slam: { layers: [...thud(0, 0.7), ...pane(440, 0.14, 0.01, 0.12)] },
   lock: {
     layers: [

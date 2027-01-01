@@ -39,6 +39,7 @@ export const MISS: SfxRecipe = {
 };
 
 export const EMPTY_TAP: SfxRecipe = {
+  gain: 4,
   layers: [
     {
       wave: 'noise',

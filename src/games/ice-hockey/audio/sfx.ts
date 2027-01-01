@@ -16,6 +16,7 @@ export const SFX = {
     ],
   },
   stop: {
+    gain: 0.35,
     layers: [
       {
         wave: 'noise',
