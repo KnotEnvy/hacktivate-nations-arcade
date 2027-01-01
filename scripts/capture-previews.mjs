@@ -7,24 +7,61 @@
 //   node scripts/sync-dev-routes.js clean                              (after)
 //
 // PREVIEW_URL names the dev server; FFMPEG any ffmpeg with libvpx (the one
-// Playwright downloads for video will do).
+// Playwright downloads for video will do). PREVIEW_CDP is a running browser's
+// debugging address, used in place of starting one. PREVIEW_OUT is another
+// folder to write to. PREVIEW_DEBUG is a folder that gets some frames of each
+// clip to look at; with PREVIEW_WHOLE=1 they are the whole picture and no clip
+// is written, to choose a game's FRAME from.
+//
+// A card is small, so each game is framed on its action (FRAME) and not shown
+// whole. After recording, look at every clip: a game that changes its look or
+// its internals can leave its pilot here playing badly.
 
 import { chromium } from '@playwright/test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const URL_BASE = process.env.PREVIEW_URL ?? 'http://127.0.0.1:3217';
-const OUT = path.resolve('public/previews');
-const WIDTH = 400;
-const HEIGHT = 300;
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const OUT = process.env.PREVIEW_OUT ?? path.resolve(HERE, '../public/previews');
+const DEBUG = process.env.PREVIEW_DEBUG;
+/** With PREVIEW_DEBUG: the whole picture, to choose a FRAME from. */
+const WHOLE = process.env.PREVIEW_WHOLE === '1';
+/** The front page shows one of these large, so they are a little over a card's size. */
+const WIDTH = 480;
+const HEIGHT = 360;
 const FPS = 15;
+const BITRATE = process.env.PREVIEW_BITRATE ?? '190k';
+/** The game is drawn at twice its size, so a close frame is still sharp. */
+const SCALE = 2;
+/** Frames over which the end of a loop dissolves into its start. */
+const BLEND = 6;
+/**
+ * The part of each game's 800 by 600 picture that a clip shows: left, top and
+ * width, at 4:3. HUD rows and empty edges are left out.
+ */
+const FRAME = {
+  // The hero, the ground ahead and the coins over it.
+  runner: [0, 250, 460],
+  // Close enough to see its face; the view follows the head (see its pilot).
+  snake: [180, 135, 440],
+  // The field's upper rows, where the pilot works.
+  minesweeper: [222, 30, 552],
+  // Wall to paddle, side to side: the balls use all of it.
+  breakout: [53, 80, 693],
+  // The table and the rail of pairs won.
+  memory: [12, 60, 648],
+  // The five lanes and the canyon's edges, without the rows of figures.
+  tapdodge: [68, 58, 664],
+};
 /**
  * These spread their action out: play on for this many steps past the warm-up
  * and keep the busiest stretch.
  */
-const SEARCH = { breakout: 60 * 30, tapdodge: 60 * 60 };
+const SEARCH = { runner: 60 * 25, breakout: 60 * 30, tapdodge: 60 * 60 };
 /** The sim runs at 60 steps a second; every fourth one is a frame. */
 const STEPS = 60 * 4;
 const EVERY = 60 / FPS;
@@ -43,7 +80,7 @@ const findFfmpeg = () => {
  * Runs inside the page: plays the game with a small scripted player and keeps
  * every EVERY-th frame. `warmup` steps pass before the first kept frame.
  */
-const record = ({ id, steps, search, every, width, height }) => {
+const record = async ({ id, steps, search, every, width, height, frame, scale, blend }) => {
   const gc = window.__gc;
   const g = gc.game();
   const source = document.querySelector('[data-testid="game-capture-canvas"]');
@@ -53,8 +90,13 @@ const record = ({ id, steps, search, every, width, height }) => {
   const ctx = small.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
 
+  const [fx, fy, fw] = frame;
+  const fh = (fw * height) / width;
+
   let heldFor = 0;
   let turn = 0;
+  let armed = false;
+  let burst = -1000;
   const pilots = {
     runner: {
       setup() {
@@ -72,38 +114,84 @@ const record = ({ id, steps, search, every, width, height }) => {
         }
         if (heldFor-- === 1) gc.release('Space');
       },
+      // Coins and hazards inside the frame; nothing once the run is over.
+      busy: () =>
+        g.gameState !== 'playing'
+          ? -100
+          : [...g.coins, ...g.obstacles, ...g.flyingEnemies, ...g.hoverEnemies].filter(
+              o => o.position.x > 60 && o.position.x < fx + fw
+            ).length,
     },
     snake: {
       setup() {
         gc.press('ArrowRight', 2);
         gc.step(8);
-        g.snake = Array.from({ length: 9 }, (_, i) => ({ x: 14 - i, y: 9 }));
-        g.prevTail = { x: 5, y: 9 };
+        // Long enough to read as a snake, and to have to steer around itself.
+        g.snake = Array.from({ length: 15 }, (_, i) => ({ x: 19 - i, y: 12 }));
+        g.prevTail = { x: 4, y: 12 };
         g.turns.force('right');
-        g.food.setPosition(20, 6);
+        g.food.setPosition(24, 7);
       },
       play() {
+        if (g.turns.pending.length > 0) return;
         const head = g.snake[0];
-        const { x, y } = g.food;
-        if (x > head.x) g.turns.push('right');
-        else if (x < head.x) g.turns.push('left');
-        if (x === head.x) g.turns.push(y > head.y ? 'down' : 'up');
+        const steps = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
+        const back = { right: 'left', left: 'right', up: 'down', down: 'up' };
+        const heading = g.turns.heading;
+        const dx = g.food.x - head.x;
+        const dy = g.food.y - head.y;
+        const across = dx > 0 ? 'right' : 'left';
+        const along = dy > 0 ? 'down' : 'up';
+        // Toward the apple by the longer way first, then straight on, then anywhere free.
+        const wanted = [
+          ...(Math.abs(dx) >= Math.abs(dy) ? [dx && across, dy && along] : [dy && along, dx && across]),
+          heading,
+          'up',
+          'right',
+          'down',
+          'left',
+        ].filter(Boolean);
+        const body = g.snake.slice(0, -1);
+        const free = dir => {
+          const x = head.x + steps[dir][0];
+          const y = head.y + steps[dir][1];
+          return (
+            dir !== back[heading] &&
+            x >= 0 && y >= 0 && x < 31 && y < 19 &&
+            !body.some(cell => cell.x === x && cell.y === y)
+          );
+        };
+        const go = wanted.find(free);
+        if (go && go !== heading) g.turns.push(go);
       },
+      // The head, leaning toward the apple, so both are in the picture.
+      aim() {
+        const at = cell => [28 + (cell.x + 0.5) * 24, 82 + (cell.y + 0.5) * 24];
+        const [hx, hy] = at(g.snake[0]);
+        const [ax, ay] = at(g.food);
+        return [hx + Math.max(-90, Math.min(90, (ax - hx) * 0.4)), hy + Math.max(-70, Math.min(70, (ay - hy) * 0.4))];
+      },
+      within: [14, 68, 786, 550],
     },
     minesweeper: {
       setup() {
-        // The first click puts the how-to card away, the second opens ground.
+        // One click puts the how-to card away. The clip opens the ground itself.
         const L = g.layout;
-        const x = L.board.x + L.cell * 4.5;
-        const y = L.board.y + L.cell * 4.5;
-        gc.click(x, y, 0, 2);
+        gc.click(L.board.x + L.cell * 4.5, L.board.y + L.cell * 2.5, 0, 2);
         gc.step(30);
-        if (!g.board.cells.some(row => row.some(cell => cell.revealed))) gc.click(x, y, 0, 2);
       },
       play(step) {
-        if (step % 16 !== 8) return;
         const L = g.layout;
         const B = g.board;
+        const at = (r, c, button) =>
+          gc.click(L.board.x + L.cell * (c + 0.5), L.board.y + L.cell * (r + 0.5), button, 1);
+        const opened = B.cells.some(row => row.some(cell => cell.revealed));
+        // The first move opens a stretch of ground; it waits for the clip to begin.
+        if (!opened) {
+          if (step === 40) at(2, 4, 0);
+          return;
+        }
+        if (step % 20 !== 12) return;
         const frontier = [];
         for (let r = 0; r < B.rows; r++) {
           for (let c = 0; c < B.cols; c++) {
@@ -114,11 +202,11 @@ const record = ({ id, steps, search, every, width, height }) => {
             }
           }
         }
-        const pick = frontier[(turn++ * 7) % Math.max(1, frontier.length)];
-        if (!pick) return;
-        const px = L.board.x + L.cell * (pick.c + 0.5);
-        const py = L.board.y + L.cell * (pick.r + 0.5);
-        gc.click(px, py, pick.mine ? 2 : 0, 1);
+        // In the rows the frame shows, while there is anything left there.
+        const shown = frontier.filter(cell => cell.r < 6);
+        const from = shown.length ? shown : frontier;
+        const pick = from[(turn++ * 7) % Math.max(1, from.length)];
+        if (pick) at(pick.r, pick.c, pick.mine ? 2 : 0);
       },
     },
     breakout: {
@@ -128,13 +216,24 @@ const record = ({ id, steps, search, every, width, height }) => {
         g.splitBalls();
       },
       play(step) {
-        // Keep more than one ball in the air, and go to the lowest falling one.
-        if (step % 200 === 150 && g.balls.length < 3) g.splitBalls();
+        // Keep several balls in the air, and go to the lowest falling one.
+        if (step % 40 === 20 && g.balls.length < 4) g.splitBalls();
+        // A blast now and then: the next brick hit takes its neighbours with it.
+        if (step % 170 === 60) g.powers.blast = true;
+        if (armed && !g.powers.blast) burst = step;
+        armed = g.powers.blast;
         const ball =
           g.balls.filter(b => b.vy > 0).sort((a, b) => b.y - a.y)[0] ?? g.balls[0];
         if (ball) g.paddle.cx = ball.x + 24 * Math.sin(step / 90);
       },
-      busy: () => g.balls.length * 2 + g.capsules.length,
+      busy: step =>
+        g.gameState !== 'playing'
+          ? -100
+          : g.balls.filter(b => b.y < 560).length * 2 +
+            g.capsules.length +
+            // A wall still standing reads as the game; an empty field does not.
+            Math.min(30, g.bricks.filter(b => b.alive).length) * 0.4 +
+            (step - burst > 20 && step - burst < 90 ? 10 : 0),
     },
     memory: {
       setup() {
@@ -204,7 +303,7 @@ const record = ({ id, steps, search, every, width, height }) => {
   gc.step(90);
   pilot.setup();
   // Past the title and its banner, into the middle of a run.
-  const warmup = { runner: 150, snake: 0, minesweeper: 70, breakout: 600, memory: 0, tapdodge: 1500 }[
+  const warmup = { runner: 150, snake: 0, minesweeper: 0, breakout: 60, memory: 0, tapdodge: 1500 }[
     id
   ];
   for (let step = 0; step < warmup; step += 1) {
@@ -214,23 +313,51 @@ const record = ({ id, steps, search, every, width, height }) => {
   const frames = [];
   const stills = [];
   const busy = [];
-  for (let step = 0; step < steps + search; step += 1) {
+  // A pilot with an `aim` has the view follow it, eased, inside `within`.
+  const [x0, y0, x1, y1] = pilot.within ?? [0, 0, 800, 600];
+  const look = () => {
+    const [ax, ay] = pilot.aim();
+    return [
+      Math.max(x0, Math.min(x1 - fw, ax - fw / 2)),
+      Math.max(y0, Math.min(y1 - fh, ay - fh / 2)),
+    ];
+  };
+  let [vx, vy] = pilot.aim ? look() : [fx, fy];
+  for (let step = 0; step < steps + search + blend * every; step += 1) {
     pilot.play(step);
     gc.step(1);
+    if (pilot.aim) {
+      const [tx, ty] = look();
+      vx += (tx - vx) * 0.045;
+      vy += (ty - vy) * 0.045;
+    }
     if (step % every === 0) {
-      ctx.drawImage(source, 0, 0, width, height);
+      ctx.drawImage(source, vx * scale, vy * scale, fw * scale, fh * scale, 0, 0, width, height);
       frames.push(small.toDataURL('image/jpeg', 0.92));
       // The still is downloaded with the page, so it is squeezed harder.
       stills.push(small.toDataURL('image/jpeg', 0.75));
-      busy.push(pilot.busy?.() ?? 0);
+      busy.push(pilot.busy?.(step) ?? 0);
     }
   }
   const length = steps / every;
   const total = from => busy.slice(from, from + length).reduce((a, b) => a + b, 0);
-  let start = 0;
-  for (let from = 1; from <= frames.length - length; from += 1) {
+  // The frames before the start are what the end dissolves into.
+  let start = blend;
+  for (let from = blend + 1; from <= frames.length - length; from += 1) {
     if (total(from) > total(start)) start = from;
   }
+  // A loop that ends where it began does not jump: the last frames fade into
+  // the ones that came just before the first.
+  const picture = async url => createImageBitmap(await (await fetch(url)).blob());
+  for (let i = 0; i < blend; i += 1) {
+    const at = start + length - blend + i;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(await picture(frames[at]), 0, 0);
+    ctx.globalAlpha = (i + 1) / (blend + 1);
+    ctx.drawImage(await picture(frames[at - length]), 0, 0);
+    frames[at] = small.toDataURL('image/jpeg', 0.92);
+  }
+  ctx.globalAlpha = 1;
   const kept = busy.slice(start, start + length);
   // The still is the fullest moment; where nothing counts, a little past halfway.
   const fullest = Math.max(...kept);
@@ -242,32 +369,74 @@ const bytes = dataUrl => Buffer.from(dataUrl.split(',')[1], 'base64');
 
 const ffmpeg = findFfmpeg();
 mkdirSync(OUT, { recursive: true });
-const browser = await chromium.launch({
-  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?.replace(/^~/, homedir()),
-});
-const page = await browser.newPage({ viewport: { width: 860, height: 700 } });
+if (WHOLE && !DEBUG) throw new Error('PREVIEW_WHOLE needs PREVIEW_DEBUG, a folder for the frames');
+const shared = process.env.PREVIEW_CDP;
+const browser = shared
+  ? await chromium.connectOverCDP(
+      // The browser names its own address; it is reached at the one given.
+      (await (await fetch(`${shared}/json/version`)).json()).webSocketDebuggerUrl.replace(
+        /^ws:\/\/[^/]+/,
+        shared.replace(/^http/, 'ws')
+      )
+    )
+  : await chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?.replace(/^~/, homedir()),
+    });
+const context = await browser.newContext({ viewport: { width: 860, height: 700 } });
+const page = await context.newPage();
+if (DEBUG) mkdirSync(DEBUG, { recursive: true });
 const only = process.argv.slice(2);
 let total = 0;
 
 for (const id of only.length ? only : GAMES) {
-  await page.goto(`${URL_BASE}/dev/game?game=${id}&seed=7&scale=1`);
-  await page.waitForFunction(() => window.__gc?.ready === true, undefined, { timeout: 90_000 });
+  // A game whose page will not load (a busy server, a file half saved) keeps
+  // the clip it has.
+  let loaded = false;
+  for (let attempt = 0; attempt < 3 && !loaded; attempt += 1) {
+    try {
+      await page.goto(`${URL_BASE}/dev/game?game=${id}&seed=7&scale=${SCALE}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 60_000,
+      });
+      await page.waitForFunction(() => window.__gc?.ready === true, undefined, { timeout: 60_000 });
+      loaded = true;
+    } catch {
+      // Try again.
+    }
+  }
+  if (!loaded) {
+    console.log(`${id.padEnd(12)} did not load: left as it was`);
+    continue;
+  }
   const { frames, still: poster, state } = await page.evaluate(record, {
     id,
     steps: STEPS,
     search: SEARCH[id] ?? 0,
     every: EVERY,
-    width: WIDTH,
-    height: HEIGHT,
+    width: WHOLE ? 800 : WIDTH,
+    height: WHOLE ? 600 : HEIGHT,
+    frame: WHOLE ? [0, 0, 800] : FRAME[id],
+    scale: SCALE,
+    blend: BLEND,
   });
+  if (DEBUG) {
+    for (const at of [0, 10, 20, 30, 40, 50, 56, 59]) {
+      writeFileSync(path.join(DEBUG, `${id}-${String(at).padStart(2, '0')}.jpg`), bytes(frames[at]));
+    }
+    writeFileSync(path.join(DEBUG, `${id}-still.jpg`), bytes(poster));
+  }
+  if (WHOLE) {
+    console.log(`${id.padEnd(12)} whole frames written, ended in "${state}"`);
+    continue;
+  }
   const video = path.join(OUT, `${id}.webm`);
   const encoded = spawnSync(
     ffmpeg,
     [
       ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS)],
       ...['-c:v', 'mjpeg', '-i', 'pipe:0', '-an', '-c:v', 'libvpx'],
-      // Six of these share a phone's first screen: keep each one small.
-      ...['-b:v', '130k', '-crf', '30', '-pix_fmt', 'yuv420p', video],
+      // About 100 KB each: one plays large on the front page, six small in the chooser.
+      ...['-b:v', BITRATE, '-crf', '24', '-pix_fmt', 'yuv420p', video],
     ],
     { input: Buffer.concat(frames.map(bytes)), maxBuffer: 1 << 26 }
   );
@@ -284,5 +453,8 @@ for (const id of only.length ? only : GAMES) {
   );
 }
 
-console.log(`total ${(total / 1024).toFixed(0)} KB`);
-await browser.close();
+if (!DEBUG) console.log(`total ${(total / 1024).toFixed(0)} KB`);
+await context.close();
+// A shared browser is left running for whoever else is using it.
+if (!shared) await browser.close();
+process.exit(0);
