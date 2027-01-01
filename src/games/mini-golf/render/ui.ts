@@ -9,9 +9,11 @@ import { drawBallSkin } from './scene';
 
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
-const INK = '#3a2716';
-const FADED_INK = '#7d5a35';
+export const INK = '#3a2716';
+export const FADED_INK = '#7d5a35';
 const PAPER = '#fbf3dc';
+/** Coloured inks that high contrast writes in full ink instead. */
+const SOFT_INKS = new Set([FADED_INK, '#7d4e25', '#8a6410', '#526070', '#2f7a47', '#a8481f']);
 
 export interface Box {
   x: number;
@@ -23,7 +25,7 @@ export interface Box {
 export const inBox = (p: { x: number; y: number }, b: Box): boolean =>
   p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 
-const rounded = (ctx: Ctx, b: Box, r: number) => {
+export const rounded = (ctx: Ctx, b: Box, r: number) => {
   ctx.beginPath();
   ctx.roundRect(b.x, b.y, b.w, b.h, r);
 };
@@ -41,7 +43,7 @@ export function text(
   ctx.font = sansFont(size, weight);
   // In high contrast faded lettering turns full ink rather than taking the
   // black rim that light words get, which muddies it on paper.
-  ctx.fillStyle = color === FADED_INK && getPlayerSettings().highContrast ? INK : color;
+  ctx.fillStyle = SOFT_INKS.has(color) && getPlayerSettings().highContrast ? INK : color;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.fillText(value, x, y);
@@ -205,8 +207,12 @@ export function banner(ctx: Ctx, title: string, sub: string, y: number, alpha: n
 }
 
 /** Classic scorecard marks: circles under par, squares over. */
-function scoreMark(ctx: Ctx, x: number, y: number, strokes: number, par: number): void {
+export function scoreMark(ctx: Ctx, x: number, y: number, strokes: number, par: number, size = 24, ring = 1): void {
   const d = strokes - par;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(ring, ring);
+  ctx.translate(-x, -y);
   ctx.strokeStyle = d < 0 ? '#c4372c' : '#2a5f9e';
   ctx.lineWidth = 2.5;
   if (d < 0) {
@@ -222,7 +228,8 @@ function scoreMark(ctx: Ctx, x: number, y: number, strokes: number, par: number)
     ctx.strokeRect(x - 16, y - 16, 32, 32);
     if (d > 1) ctx.strokeRect(x - 20, y - 20, 40, 40);
   }
-  text(ctx, `${strokes}`, x, y + 1, 24, INK, 'center', 900);
+  ctx.restore();
+  text(ctx, `${strokes}`, x, y + 1, size, INK, 'center', 900);
 }
 
 /** The nine-column card. `fresh` is the hole just written, popping in. */
@@ -309,7 +316,7 @@ export const SKIN_BOXES: Box[] = BALL_SKINS.map((_, i) => ({ x: 176 + i * 92, y:
 export const TEE_OFF: Box = { x: 260, y: 462, w: 280, h: 68 };
 
 /** The title lettering: one painted toy block per letter. */
-function blockTitle(ctx: Ctx, word: string, cx: number, y: number, t: number, offset: number): void {
+export function blockTitle(ctx: Ctx, word: string, cx: number, y: number, t: number, offset: number): void {
   const colors = ['#e2493b', '#2f7de1', '#f2a41f', '#2f9a55', '#9b5cd0'];
   const size = 62;
   const gap = 8;

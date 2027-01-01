@@ -5,6 +5,7 @@ import { RAIL_R } from '../logic/physics';
 import type { Hole, Rect, Vec } from '../logic/types';
 import { drawProp } from './props';
 import { THEMES, type Theme } from './themes';
+import { lean, VIEW_W, WIDE_VIEW, type GolfView } from './view';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -64,26 +65,30 @@ export function makeLayer(width: number, height: number, scale: number): { canva
 }
 
 /** Ground flock and props round the course, softened like a tilt-shift photo. */
-function paintSurround(ctx: Ctx, hole: Hole, theme: Theme, seed: number): void {
+function paintSurround(ctx: Ctx, hole: Hole, theme: Theme, seed: number, view: GolfView): void {
   const rng = createRng(seed);
+  const H = view.height;
+  // A taller table wants the same thickness of scenery on it.
+  const more = H / 600;
   ctx.fillStyle = theme.ground;
-  ctx.fillRect(0, 0, 800, 600);
-  for (let i = 0; i < 90; i++) {
+  ctx.fillRect(0, 0, 800, H);
+  for (let i = 0; i < Math.round(90 * more); i++) {
     ctx.fillStyle = i % 2 ? theme.groundAlt : theme.ground;
     ctx.beginPath();
-    ctx.ellipse(rng() * 800, rng() * 600, 20 + rng() * 50, 12 + rng() * 24, rng() * 3, 0, Math.PI * 2);
+    ctx.ellipse(rng() * 800, rng() * H, 20 + rng() * 50, 12 + rng() * 24, rng() * 3, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = theme.speck;
-  for (let i = 0; i < 2600; i++) ctx.fillRect(rng() * 800, rng() * 600, 2, 2);
-
+  for (let i = 0; i < Math.round(2600 * more); i++) ctx.fillRect(rng() * 800, rng() * H, 2, 2);
   // Scatter props wherever the felt leaves room, far ones first.
+  const greens = hole.greens.map(g => g.map(v => view.at(v.x, v.y)));
+  const grow = view.tall ? 1.3 : 1;
   const placed: { x: number; y: number; s: number }[] = [];
-  for (let i = 0; i < 900 && placed.length < 60; i++) {
+  for (let i = 0; i < 900 * more && placed.length < 60 * more; i++) {
     const x = rng() * 800;
-    const y = 56 + rng() * 560;
-    const s = 11 + rng() * (i < 250 ? 24 : 9);
-    const clear = hole.greens.every(g => distToPoly(x, y - s * 0.5, g) > s * 0.95 + 10 && distToPoly(x, y, g) > s * 0.6 + 9);
+    const y = 56 + rng() * (H - 40);
+    const s = (11 + rng() * (i < 250 * more ? 24 : 9)) * grow;
+    const clear = greens.every(g => distToPoly(x, y - s * 0.5, g) > s * 0.95 + 10 * grow && distToPoly(x, y, g) > s * 0.6 + 9 * grow);
     if (!clear || placed.some(p => Math.hypot(p.x - x, p.y - y) < (p.s + s) * 1.05)) continue;
     placed.push({ x, y, s });
   }
@@ -95,16 +100,16 @@ function paintSurround(ctx: Ctx, hole: Hole, theme: Theme, seed: number): void {
 }
 
 /** Blurs the top and bottom of the surround, the tilt-shift look. */
-function tiltShift(layer: HTMLCanvasElement, ctx: Ctx): void {
-  const soft = makeLayer(200, 150, 1);
-  const masked = makeLayer(800, 600, 1);
+function tiltShift(layer: HTMLCanvasElement, ctx: Ctx, H: number): void {
+  const soft = makeLayer(200, H / 4, 1);
+  const masked = makeLayer(800, H, 1);
   if (!soft || !masked) return;
   soft.ctx.imageSmoothingEnabled = true;
-  soft.ctx.drawImage(layer, 0, 0, 200, 150);
+  soft.ctx.drawImage(layer, 0, 0, 200, H / 4);
   masked.ctx.imageSmoothingEnabled = true;
-  masked.ctx.drawImage(soft.canvas, 0, 0, 800, 600);
+  masked.ctx.drawImage(soft.canvas, 0, 0, 800, H);
   masked.ctx.globalCompositeOperation = 'destination-in';
-  const g = masked.ctx.createLinearGradient(0, 0, 0, 600);
+  const g = masked.ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, 'rgba(0,0,0,1)');
   g.addColorStop(0.2, 'rgba(0,0,0,0.85)');
   g.addColorStop(0.34, 'rgba(0,0,0,0)');
@@ -112,15 +117,15 @@ function tiltShift(layer: HTMLCanvasElement, ctx: Ctx): void {
   g.addColorStop(0.9, 'rgba(0,0,0,0.9)');
   g.addColorStop(1, 'rgba(0,0,0,1)');
   masked.ctx.fillStyle = g;
-  masked.ctx.fillRect(0, 0, 800, 600);
-  ctx.drawImage(masked.canvas, 0, 0, 800, 600);
+  masked.ctx.fillRect(0, 0, 800, H);
+  ctx.drawImage(masked.canvas, 0, 0, 800, H);
 }
 
-function paintFelt(ctx: Ctx, hole: Hole, theme: Theme, seed: number): void {
+function paintFelt(ctx: Ctx, hole: Hole, theme: Theme, seed: number, turned: boolean): void {
   const rng = createRng(seed + 7);
   // The course is a raised model: a deep soft shadow, then its wooden plinth.
   ctx.save();
-  ctx.translate(12, 16);
+  ctx.translate(...lean(turned, 12, 16));
   greensPath(ctx, hole);
   ctx.lineWidth = RAIL_R * 2 + 6;
   ctx.lineJoin = 'round';
@@ -156,7 +161,7 @@ function paintFelt(ctx: Ctx, hole: Hole, theme: Theme, seed: number): void {
   ctx.restore();
 }
 
-function paintSlopes(ctx: Ctx, hole: Hole): void {
+function paintSlopes(ctx: Ctx, hole: Hole, turned: boolean): void {
   ctx.save();
   greensPath(ctx, hole);
   ctx.clip();
@@ -165,7 +170,8 @@ function paintSlopes(ctx: Ctx, hole: Hole): void {
       // Lit from the upper left: a mound shines there, a bowl on the far side.
       const up = s.push > 0 ? -1 : 1;
       const k = Math.min(1, Math.abs(s.push) / 130);
-      const g = ctx.createRadialGradient(s.x + up * s.r * 0.35, s.y + up * s.r * 0.35, 2, s.x, s.y, s.r);
+      const [lx, ly] = lean(turned, up * s.r * 0.35, up * s.r * 0.35);
+      const g = ctx.createRadialGradient(s.x + lx, s.y + ly, 2, s.x, s.y, s.r);
       g.addColorStop(0, `rgba(255, 255, 210, ${0.42 * k})`);
       g.addColorStop(0.55, `rgba(255, 255, 210, ${0.1 * k})`);
       g.addColorStop(1, 'rgba(255, 255, 210, 0)');
@@ -173,7 +179,8 @@ function paintSlopes(ctx: Ctx, hole: Hole): void {
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
-      const d = ctx.createRadialGradient(s.x - up * s.r * 0.4, s.y - up * s.r * 0.4, 2, s.x - up * s.r * 0.2, s.y - up * s.r * 0.2, s.r);
+      const [dx, dy] = lean(turned, up * s.r, up * s.r);
+      const d = ctx.createRadialGradient(s.x - dx * 0.4, s.y - dy * 0.4, 2, s.x - dx * 0.2, s.y - dy * 0.2, s.r);
       d.addColorStop(0, `rgba(0, 28, 20, ${0.4 * k})`);
       d.addColorStop(1, 'rgba(0, 28, 20, 0)');
       ctx.fillStyle = d;
@@ -266,9 +273,10 @@ function paintPatches(ctx: Ctx, hole: Hole, theme: Theme, seed: number): void {
   ctx.restore();
 }
 
-const plank = (ctx: Ctx, b: Rect) => {
+const plank = (ctx: Ctx, b: Rect, turned: boolean) => {
+  const [sx, sy] = lean(turned, 5, 9);
   ctx.fillStyle = 'rgba(10, 40, 60, 0.35)';
-  ctx.fillRect(b.x + 5, b.y + 9, b.w, b.h);
+  ctx.fillRect(b.x + sx, b.y + sy, b.w, b.h);
   ctx.fillStyle = '#c98f55';
   ctx.fillRect(b.x, b.y, b.w, b.h);
   for (let x = b.x; x < b.x + b.w; x += 18) {
@@ -283,9 +291,10 @@ const plank = (ctx: Ctx, b: Rect) => {
 };
 
 /** A painted wooden bar between two points. */
-export function paintBar(ctx: Ctx, a: Vec, b: Vec, r: number, theme: Theme): void {
+export function paintBar(ctx: Ctx, a: Vec, b: Vec, r: number, theme: Theme, turned = false): void {
   ctx.lineCap = 'round';
-  const line = (dx: number, dy: number, w: number, c: string) => {
+  const line = (sx: number, sy: number, w: number, c: string) => {
+    const [dx, dy] = lean(turned, sx, sy);
     ctx.strokeStyle = c;
     ctx.lineWidth = w;
     ctx.beginPath();
@@ -299,24 +308,33 @@ export function paintBar(ctx: Ctx, a: Vec, b: Vec, r: number, theme: Theme): voi
   line(-1, -r * 0.45, Math.max(2, r * 0.5), theme.railLight);
 }
 
-export function paintCourse(hole: Hole, index: number, scale: number): HTMLCanvasElement | null {
+export function paintCourse(
+  hole: Hole,
+  index: number,
+  scale: number,
+  view: GolfView = WIDE_VIEW
+): HTMLCanvasElement | null {
   const theme = THEMES[hole.theme];
-  const layer = makeLayer(800, 600, scale);
+  const layer = makeLayer(VIEW_W, view.height, scale);
   if (!layer) return null;
   const { ctx } = layer;
   const seed = 300 + index * 41;
-  paintSurround(ctx, hole, theme, seed);
-  tiltShift(layer.canvas, ctx);
-  paintFelt(ctx, hole, theme, seed);
-  paintSlopes(ctx, hole);
+  const turned = view.tall;
+  paintSurround(ctx, hole, theme, seed, view);
+  tiltShift(layer.canvas, ctx, view.height);
+  // The course itself is painted in its own units, turned on a tall table.
+  ctx.save();
+  view.enter(ctx);
+  paintFelt(ctx, hole, theme, seed, turned);
+  paintSlopes(ctx, hole, turned);
   paintPatches(ctx, hole, theme, seed);
-  for (const b of hole.bridges ?? []) plank(ctx, b);
+  for (const b of hole.bridges ?? []) plank(ctx, b, turned);
 
   // Outer rails.
   ctx.lineJoin = 'round';
   greensPath(ctx, hole);
   ctx.save();
-  ctx.translate(0, 3);
+  ctx.translate(...lean(turned, 0, 3));
   ctx.strokeStyle = theme.railDark;
   ctx.lineWidth = RAIL_R * 2 + 2;
   greensPath(ctx, hole);
@@ -327,7 +345,7 @@ export function paintCourse(hole: Hole, index: number, scale: number): HTMLCanva
   ctx.lineWidth = RAIL_R * 2;
   ctx.stroke();
   ctx.save();
-  ctx.translate(-1, -2.5);
+  ctx.translate(...lean(turned, -1, -2.5));
   greensPath(ctx, hole);
   ctx.strokeStyle = theme.railLight;
   ctx.lineWidth = 3.5;
@@ -344,7 +362,7 @@ export function paintCourse(hole: Hole, index: number, scale: number): HTMLCanva
   }
 
   for (const wall of hole.walls ?? []) {
-    paintBar(ctx, wall.a, wall.b, wall.r, theme);
+    paintBar(ctx, wall.a, wall.b, wall.r, theme, turned);
     if (wall.low) {
       // Hazard chevrons mark a kerb a flying ball clears.
       ctx.strokeStyle = '#ffd23f';
@@ -365,7 +383,8 @@ export function paintCourse(hole: Hole, index: number, scale: number): HTMLCanva
   for (const jump of hole.jumps ?? []) {
     const r = jump.rect;
     ctx.fillStyle = 'rgba(0, 25, 10, 0.3)';
-    ctx.fillRect(r.x + 7, r.y + 7, r.w, r.h);
+    const [jx, jy] = lean(turned, 7, 7);
+    ctx.fillRect(r.x + jx, r.y + jy, r.w, r.h);
     const g = ctx.createLinearGradient(r.x, 0, r.x + r.w, 0);
     g.addColorStop(0, '#b9772e');
     g.addColorStop(1, '#ffd36b');
@@ -386,18 +405,22 @@ export function paintCourse(hole: Hole, index: number, scale: number): HTMLCanva
 
   // Tee mat.
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(hole.tee.x - 17, hole.tee.y - 17, 38, 40);
+  const [tx, ty] = lean(turned, 3, 3);
+  ctx.fillRect(hole.tee.x - 20 + tx, hole.tee.y - 20 + ty, 38, 40);
   ctx.fillStyle = '#2c3540';
   ctx.fillRect(hole.tee.x - 20, hole.tee.y - 20, 38, 40);
   ctx.fillStyle = '#4a5564';
   for (let i = -15; i <= 12; i += 9) for (let j = -15; j <= 15; j += 10) ctx.fillRect(hole.tee.x + i, hole.tee.y + j, 3, 3);
 
+  ctx.restore();
+
   // Warm afternoon sun from the upper left, and a soft vignette.
-  const sun = ctx.createRadialGradient(120, 40, 10, 200, 100, 760);
+  const reach = Math.max(760, view.height * 1.1);
+  const sun = ctx.createRadialGradient(120, 40, 10, 200, 100, reach);
   sun.addColorStop(0, theme.night ? 'rgba(120, 150, 255, 0.16)' : 'rgba(255, 236, 170, 0.3)');
   sun.addColorStop(0.55, 'rgba(255, 220, 150, 0)');
   sun.addColorStop(1, theme.night ? 'rgba(4, 6, 24, 0.5)' : 'rgba(60, 25, 0, 0.26)');
   ctx.fillStyle = sun;
-  ctx.fillRect(0, 0, 800, 600);
+  ctx.fillRect(0, 0, 800, view.height);
   return layer.canvas;
 }

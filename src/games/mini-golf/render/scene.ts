@@ -18,6 +18,7 @@ import type { Hole, Mechanism, Vec } from '../logic/types';
 import type { BallSkin } from '../content/balls';
 import { paintBar, trace, traceSoft, greensPath } from './course';
 import type { Theme } from './themes';
+import { lean, stand, type GolfView } from './view';
 
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
@@ -27,6 +28,12 @@ const disc = (ctx: Ctx, x: number, y: number, r: number, fill: string) => {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
   ctx.fill();
+};
+
+/** A disc set off from a point by so much on the screen, turned or not. */
+const off = (ctx: Ctx, turned: boolean, x: number, y: number, dx: number, dy: number, r: number, fill: string) => {
+  const [lx, ly] = lean(turned, dx, dy);
+  disc(ctx, x + lx, y + ly, r, fill);
 };
 
 /** High contrast: rings every pond, since the ball cannot be hit out of one. */
@@ -50,7 +57,7 @@ export function drawHazardEdges(ctx: Ctx, hole: Hole): void {
   ctx.restore();
 }
 
-export function drawWater(ctx: Ctx, hole: Hole, t: number): void {
+export function drawWater(ctx: Ctx, hole: Hole, t: number, turned = false): void {
   for (const patch of hole.patches ?? []) {
     if (patch.kind !== 'water') continue;
     ctx.save();
@@ -67,13 +74,20 @@ export function drawWater(ctx: Ctx, hole: Hole, t: number): void {
     ctx.strokeStyle = 'rgba(220, 246, 255, 0.5)';
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
-    for (let y = y0 + 14, row = 0; y < y1; y += 24, row++) {
+    // Rows of wavelets, level on the screen.
+    const [a0, a1, b0, b1] = turned ? [y0, y1, x0, x1] : [x0, x1, y0, y1];
+    for (let b = b0 + 14, row = 0; b < b1; b += 24, row++) {
       const drift = ((t * 14 + row * 37) % 60) - 60;
-      for (let x = x0 + drift; x < x1; x += 60) {
-        const lift = Math.sin(t * 2 + row + x * 0.05) * 2;
+      for (let a = a0 + drift; a < a1; a += 60) {
+        const lift = Math.sin(t * 2 + row + a * 0.05) * 2;
         ctx.beginPath();
-        ctx.moveTo(x, y + lift);
-        ctx.quadraticCurveTo(x + 9, y - 5 + lift, x + 18, y + lift);
+        if (turned) {
+          ctx.moveTo(b - lift, a);
+          ctx.quadraticCurveTo(b + 5 - lift, a + 9, b - lift, a + 18);
+        } else {
+          ctx.moveTo(a, b + lift);
+          ctx.quadraticCurveTo(a + 9, b - 5 + lift, a + 18, b + lift);
+        }
         ctx.stroke();
       }
     }
@@ -148,7 +162,7 @@ export function drawSlopeFlow(ctx: Ctx, hole: Hole, t: number): void {
   }
 }
 
-export function drawTunnels(ctx: Ctx, hole: Hole, theme: Theme, t: number): void {
+export function drawTunnels(ctx: Ctx, hole: Hole, theme: Theme, t: number, turned = false): void {
   for (const pipe of hole.tunnels ?? []) {
     // The run of pipe under the felt, so it is plain where a ball will surface.
     ctx.strokeStyle = 'rgba(8,20,10,0.22)';
@@ -164,14 +178,14 @@ export function drawTunnels(ctx: Ctx, hole: Hole, theme: Theme, t: number): void
     ctx.lineDashOffset = 0;
     for (const [end, entry] of [[pipe.in, true], [pipe.out, false]] as const) {
       // A bolted collar, unlike the cup, which is flush and flagged.
-      disc(ctx, end.x + 3, end.y + 6, 22, 'rgba(0,0,0,0.28)');
-      disc(ctx, end.x, end.y + 2, 22, theme.railDark);
-      disc(ctx, end.x, end.y - 1, 21, theme.accent);
+      off(ctx, turned, end.x, end.y, 3, 6, 22, 'rgba(0,0,0,0.28)');
+      off(ctx, turned, end.x, end.y, 0, 2, 22, theme.railDark);
+      off(ctx, turned, end.x, end.y, 0, -1, 21, theme.accent);
       for (let i = 0; i < 6; i++) {
         const a = (i * TAU) / 6 + 0.5;
-        disc(ctx, end.x + Math.cos(a) * 17.5, end.y - 1 + Math.sin(a) * 17.5, 2, '#fff6e2');
+        off(ctx, turned, end.x + Math.cos(a) * 17.5, end.y + Math.sin(a) * 17.5, 0, -1, 2, '#fff6e2');
       }
-      disc(ctx, end.x, end.y - 1, 14, '#8b95a5');
+      off(ctx, turned, end.x, end.y, 0, -1, 14, '#8b95a5');
       disc(ctx, end.x, end.y, 12, '#14100f');
       ctx.strokeStyle = '#fff6e2';
       ctx.lineWidth = 2.5;
@@ -197,7 +211,7 @@ export function drawTunnels(ctx: Ctx, hole: Hole, theme: Theme, t: number): void
   }
 }
 
-export function drawBumpers(ctx: Ctx, hole: Hole, theme: Theme, flash: readonly number[]): void {
+export function drawBumpers(ctx: Ctx, hole: Hole, theme: Theme, flash: readonly number[], turned = false): void {
   const list = hole.bumpers ?? [];
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
@@ -205,16 +219,16 @@ export function drawBumpers(ctx: Ctx, hole: Hole, theme: Theme, flash: readonly 
     const { reducedMotion, flashes } = getPlayerSettings();
     // A struck bumper swells; with Reduce motion it lights instead, if it may.
     const r = b.r * (1 + (reducedMotion ? 0 : hot * 0.22));
-    disc(ctx, b.x + 5, b.y + 8, r, 'rgba(20,10,0,0.28)');
-    disc(ctx, b.x, b.y + 2, r, theme.railDark);
-    disc(ctx, b.x, b.y - 2, r - 1, b.kick ? theme.accent : theme.rail);
-    disc(ctx, b.x, b.y - 3, r * 0.64, hot > 0 && flashes ? '#fff7d1' : '#fdf6e6');
-    disc(ctx, b.x, b.y - 3, r * 0.36, b.kick ? theme.accent : theme.railDark);
-    disc(ctx, b.x - r * 0.32, b.y - r * 0.4 - 2, r * 0.14, 'rgba(255,255,255,0.85)');
+    off(ctx, turned, b.x, b.y, 5, 8, r, 'rgba(20,10,0,0.28)');
+    off(ctx, turned, b.x, b.y, 0, 2, r, theme.railDark);
+    off(ctx, turned, b.x, b.y, 0, -2, r - 1, b.kick ? theme.accent : theme.rail);
+    off(ctx, turned, b.x, b.y, 0, -3, r * 0.64, hot > 0 && flashes ? '#fff7d1' : '#fdf6e6');
+    off(ctx, turned, b.x, b.y, 0, -3, r * 0.36, b.kick ? theme.accent : theme.railDark);
+    off(ctx, turned, b.x, b.y, -r * 0.32, -r * 0.4 - 2, r * 0.14, 'rgba(255,255,255,0.85)');
   }
 }
 
-function drawSlider(ctx: Ctx, m: Extract<Mechanism, { kind: 'slider' }>, theme: Theme, t: number): void {
+function drawSlider(ctx: Ctx, m: Extract<Mechanism, { kind: 'slider' }>, theme: Theme, t: number, turned: boolean): void {
   const c = sliderAt(m, t);
   // The slot it rides in.
   ctx.strokeStyle = 'rgba(0,0,0,0.2)';
@@ -229,51 +243,59 @@ function drawSlider(ctx: Ctx, m: Extract<Mechanism, { kind: 'slider' }>, theme: 
   const x = c.x - m.w / 2;
   const y = c.y - m.h / 2;
   ctx.fillStyle = 'rgba(20,10,0,0.3)';
-  ctx.fillRect(x + 7, y + 9, m.w, m.h);
+  const [sx, sy] = lean(turned, 7, 9);
+  ctx.fillRect(x + sx, y + sy, m.w, m.h);
   if (m.look === 'gnome') {
-    disc(ctx, c.x, c.y + 6, m.w / 2, '#2f6fbf');
-    disc(ctx, c.x, c.y - 4, m.w * 0.34, '#f6c9a4');
-    disc(ctx, c.x, c.y + 3, m.w * 0.27, '#f4f1ea');
-    ctx.fillStyle = '#d9372c';
-    ctx.beginPath();
-    ctx.moveTo(c.x - m.w * 0.42, c.y - 8);
-    ctx.quadraticCurveTo(c.x - 4, c.y - 14, c.x + 6, c.y - 30);
-    ctx.quadraticCurveTo(c.x + 10, c.y - 14, c.x + m.w * 0.42, c.y - 8);
-    ctx.closePath();
-    ctx.fill();
-    disc(ctx, c.x - 4, c.y - 4, 1.8, '#3a2a20');
-    disc(ctx, c.x + 4, c.y - 4, 1.8, '#3a2a20');
-    disc(ctx, c.x, c.y - 1, 2.6, '#eda882');
+    stand(ctx, turned, c.x, c.y, () => drawGnome(ctx, c, m.w));
     return;
   }
   ctx.fillStyle = theme.accent;
   ctx.fillRect(x, y, m.w, m.h);
+  // Lit along the screen's top edge, shaded along its foot.
   ctx.fillStyle = 'rgba(255,255,255,0.32)';
-  ctx.fillRect(x, y, m.w, 5);
+  if (turned) ctx.fillRect(x + m.w - 5, y, 5, m.h);
+  else ctx.fillRect(x, y, m.w, 5);
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(x, y + m.h - 5, m.w, 5);
+  if (turned) ctx.fillRect(x, y, 5, m.h);
+  else ctx.fillRect(x, y + m.h - 5, m.w, 5);
   ctx.strokeStyle = '#fff3d6';
   ctx.lineWidth = 2;
   ctx.strokeRect(x + 6, y + 6, m.w - 12, m.h - 12);
 }
 
-function drawPaddle(ctx: Ctx, m: Extract<Mechanism, { kind: 'paddle' }>, theme: Theme, t: number): void {
+function drawGnome(ctx: Ctx, c: Vec, w: number): void {
+  disc(ctx, c.x, c.y + 6, w / 2, '#2f6fbf');
+  disc(ctx, c.x, c.y - 4, w * 0.34, '#f6c9a4');
+  disc(ctx, c.x, c.y + 3, w * 0.27, '#f4f1ea');
+  ctx.fillStyle = '#d9372c';
+  ctx.beginPath();
+  ctx.moveTo(c.x - w * 0.42, c.y - 8);
+  ctx.quadraticCurveTo(c.x - 4, c.y - 14, c.x + 6, c.y - 30);
+  ctx.quadraticCurveTo(c.x + 10, c.y - 14, c.x + w * 0.42, c.y - 8);
+  ctx.closePath();
+  ctx.fill();
+  disc(ctx, c.x - 4, c.y - 4, 1.8, '#3a2a20');
+  disc(ctx, c.x + 4, c.y - 4, 1.8, '#3a2a20');
+  disc(ctx, c.x, c.y - 1, 2.6, '#eda882');
+}
+
+function drawPaddle(ctx: Ctx, m: Extract<Mechanism, { kind: 'paddle' }>, theme: Theme, t: number, turned: boolean): void {
   disc(ctx, m.x, m.y, m.length, 'rgba(0,0,0,0.07)');
   for (let arm = 0; arm < m.arms; arm++) {
     const a = paddleAngle(m, arm, t);
-    paintBar(ctx, m, { x: m.x + Math.cos(a) * m.length, y: m.y + Math.sin(a) * m.length }, 5, theme);
+    paintBar(ctx, m, { x: m.x + Math.cos(a) * m.length, y: m.y + Math.sin(a) * m.length }, 5, theme, turned);
   }
   disc(ctx, m.x, m.y, 9, theme.railDark);
-  disc(ctx, m.x - 1, m.y - 2, 6, theme.accent);
+  off(ctx, turned, m.x, m.y, -1, -2, 6, theme.accent);
 }
 
-function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Theme, t: number): void {
+function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Theme, t: number, turned: boolean): void {
   const open = doorOpening(m, t);
   const vertical = Math.abs(m.b.y - m.a.y) > Math.abs(m.b.x - m.a.x);
   const mx = (m.a.x + m.b.x) / 2;
   const len = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y);
   // A lamp over the gap: a ring when shut, a tick when open.
-  const lamp = (x: number, y: number) => {
+  const lamp = (x: number, y: number) => stand(ctx, turned, x, y, () => {
     disc(ctx, x, y, 9, '#2a2420');
     disc(ctx, x, y, 7, open > 0 ? '#5fd36c' : '#f0564a');
     ctx.strokeStyle = '#fff';
@@ -290,7 +312,7 @@ function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Them
       ctx.lineTo(x - 3, y + 3);
     }
     ctx.stroke();
-  };
+  });
   if (m.look === 'portcullis') {
     const reach = 1 - open;
     // The sill and posts stay, so the gate is there to be timed even when up.
@@ -303,10 +325,12 @@ function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Them
     ctx.stroke();
     ctx.setLineDash([]);
     for (const end of [m.a, m.b]) {
-      ctx.fillStyle = '#4a4744';
-      ctx.fillRect(end.x - 14, end.y - 9, 28, 18);
-      ctx.fillStyle = '#d8d5ce';
-      ctx.fillRect(end.x - 11, end.y - 7, 22, 6);
+      stand(ctx, turned, end.x, end.y, () => {
+        ctx.fillStyle = '#4a4744';
+        ctx.fillRect(end.x - 14, end.y - 9, 28, 18);
+        ctx.fillStyle = '#d8d5ce';
+        ctx.fillRect(end.x - 11, end.y - 7, 22, 6);
+      });
     }
     ctx.strokeStyle = '#3d3b39';
     ctx.lineWidth = 6;
@@ -327,7 +351,8 @@ function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Them
   if (m.look === 'drawbridge') {
     const lift = 1 - open;
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(mx - 20 + 6, m.a.y + 8, 40, len);
+    const [sx, sy] = lean(turned, 6, 8);
+    ctx.fillRect(mx - 20 + sx, m.a.y + sy, 40, len);
     ctx.fillStyle = '#20394e';
     ctx.fillRect(mx - 16, m.a.y, 32, len);
     // The deck folds up out of the way when open.
@@ -347,9 +372,16 @@ function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Them
     ctx.fillStyle = '#f7f1e1';
     ctx.fillRect(mx - 4, m.a.y + 3, 8, Math.max(0, len * reach - 6));
   }
+  // Turned, the mill stands upright further along its wall, so its sails
+  // never hang over the way through.
   const hx = mx;
-  const hy = m.a.y - 46;
+  const hy = m.a.y - (turned ? 112 : 46);
   ctx.save();
+  if (turned) {
+    ctx.translate(hx, hy + 50);
+    ctx.rotate(Math.PI / 2);
+    ctx.translate(-hx, -(hy + 50));
+  }
   ctx.translate(hx, hy + 50);
   ctx.scale(1.22, 1.22);
   ctx.translate(-hx, -(hy + 50));
@@ -398,7 +430,7 @@ function drawDoor(ctx: Ctx, m: Extract<Mechanism, { kind: 'door' }>, theme: Them
   lamp(mx, m.b.y + 8);
 }
 
-function drawPendulum(ctx: Ctx, m: Extract<Mechanism, { kind: 'pendulum' }>, theme: Theme, t: number): void {
+function drawPendulum(ctx: Ctx, m: Extract<Mechanism, { kind: 'pendulum' }>, theme: Theme, t: number, turned: boolean): void {
   const bob = pendulumAt(m, t);
   ctx.strokeStyle = 'rgba(0,0,0,0.12)';
   ctx.lineWidth = m.r * 2;
@@ -406,7 +438,7 @@ function drawPendulum(ctx: Ctx, m: Extract<Mechanism, { kind: 'pendulum' }>, the
   ctx.beginPath();
   ctx.arc(m.x, m.y, m.length, m.angle - m.swing, m.angle + m.swing);
   ctx.stroke();
-  disc(ctx, bob.x + 7, bob.y + 11, m.r, 'rgba(0,0,0,0.28)');
+  off(ctx, turned, bob.x, bob.y, 7, 11, m.r, 'rgba(0,0,0,0.28)');
   ctx.strokeStyle = '#4a3b2c';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -414,14 +446,14 @@ function drawPendulum(ctx: Ctx, m: Extract<Mechanism, { kind: 'pendulum' }>, the
   ctx.lineTo(bob.x, bob.y);
   ctx.stroke();
   disc(ctx, bob.x, bob.y, m.r, '#55504a');
-  disc(ctx, bob.x - 2, bob.y - 3, m.r * 0.72, '#8d877e');
-  disc(ctx, bob.x - m.r * 0.35, bob.y - m.r * 0.4, m.r * 0.18, '#ece7dd');
+  off(ctx, turned, bob.x, bob.y, -2, -3, m.r * 0.72, '#8d877e');
+  off(ctx, turned, bob.x, bob.y, -m.r * 0.35, -m.r * 0.4, m.r * 0.18, '#ece7dd');
   disc(ctx, m.x, m.y, 9, theme.railDark);
-  disc(ctx, m.x - 1, m.y - 2, 5, theme.railLight);
+  off(ctx, turned, m.x, m.y, -1, -2, 5, theme.railLight);
 }
 
-function drawTurntable(ctx: Ctx, m: Extract<Mechanism, { kind: 'turntable' }>, theme: Theme, t: number): void {
-  disc(ctx, m.x + 4, m.y + 6, m.r + 3, 'rgba(0,0,0,0.25)');
+function drawTurntable(ctx: Ctx, m: Extract<Mechanism, { kind: 'turntable' }>, theme: Theme, t: number, turned: boolean): void {
+  off(ctx, turned, m.x, m.y, 4, 6, m.r + 3, 'rgba(0,0,0,0.25)');
   disc(ctx, m.x, m.y, m.r + 3, theme.railDark);
   disc(ctx, m.x, m.y, m.r - 2, '#3b2d6b');
   ctx.save();
@@ -440,7 +472,7 @@ function drawTurntable(ctx: Ctx, m: Extract<Mechanism, { kind: 'turntable' }>, t
   disc(ctx, m.x, m.y, 8, theme.railLight);
 }
 
-function drawTrain(ctx: Ctx, m: Extract<Mechanism, { kind: 'train' }>, theme: Theme, t: number): void {
+function drawTrain(ctx: Ctx, m: Extract<Mechanism, { kind: 'train' }>, theme: Theme, t: number, turned: boolean): void {
   // Sleepers and rails.
   ctx.save();
   trace(ctx, m.track);
@@ -463,7 +495,7 @@ function drawTrain(ctx: Ctx, m: Extract<Mechanism, { kind: 'train' }>, theme: Th
   const paints = ['#e2493b', '#f2b631', '#2f7de1', '#46a85a', '#9b5cd0'];
   for (let car = m.cars - 1; car >= 0; car--) {
     const c = trainCar(m, car, t);
-    disc(ctx, c.x + 5, c.y + 8, TRAIN_CAR_R, 'rgba(0,0,0,0.25)');
+    off(ctx, turned, c.x, c.y, 5, 8, TRAIN_CAR_R, 'rgba(0,0,0,0.25)');
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(c.angle);
@@ -488,21 +520,26 @@ function drawTrain(ctx: Ctx, m: Extract<Mechanism, { kind: 'train' }>, theme: Th
   }
 }
 
-export function drawMechanisms(ctx: Ctx, hole: Hole, theme: Theme, t: number): void {
+export function drawMechanisms(ctx: Ctx, hole: Hole, theme: Theme, t: number, turned = false): void {
   for (const m of hole.mechanisms ?? []) {
-    if (m.kind === 'slider') drawSlider(ctx, m, theme, t);
-    else if (m.kind === 'paddle') drawPaddle(ctx, m, theme, t);
-    else if (m.kind === 'door') drawDoor(ctx, m, theme, t);
-    else if (m.kind === 'pendulum') drawPendulum(ctx, m, theme, t);
-    else if (m.kind === 'turntable') drawTurntable(ctx, m, theme, t);
-    else drawTrain(ctx, m, theme, t);
+    if (m.kind === 'slider') drawSlider(ctx, m, theme, t, turned);
+    else if (m.kind === 'paddle') drawPaddle(ctx, m, theme, t, turned);
+    else if (m.kind === 'door') drawDoor(ctx, m, theme, t, turned);
+    else if (m.kind === 'pendulum') drawPendulum(ctx, m, theme, t, turned);
+    else if (m.kind === 'turntable') drawTurntable(ctx, m, theme, t, turned);
+    else drawTrain(ctx, m, theme, t, turned);
   }
 }
 
-export function drawCup(ctx: Ctx, cup: Vec, theme: Theme, t: number, flagLift: number): void {
+/** `jiggle` runs from 1 to 0 after the cup or the lip is struck. */
+export function drawCup(ctx: Ctx, cup: Vec, theme: Theme, t: number, flagLift: number, turned = false, jiggle = 0): void {
   disc(ctx, cup.x, cup.y, CUP_R + 3, 'rgba(255,255,255,0.75)');
   disc(ctx, cup.x, cup.y, CUP_R + 0.5, '#0d0b08');
-  disc(ctx, cup.x, cup.y + 2.5, CUP_R - 2.5, '#2a241c');
+  off(ctx, turned, cup.x, cup.y, 0, 2.5, CUP_R - 2.5, '#2a241c');
+  stand(ctx, turned, cup.x, cup.y, () => drawFlag(ctx, cup, theme, t, flagLift, jiggle));
+}
+
+function drawFlag(ctx: Ctx, cup: Vec, theme: Theme, t: number, flagLift: number, jiggle: number): void {
   // The pin lifts out of the way as the ball closes in.
   const lift = flagLift * 34;
   const alpha = 1 - flagLift * 0.5;
@@ -514,13 +551,19 @@ export function drawCup(ctx: Ctx, cup: Vec, theme: Theme, t: number, flagLift: n
   ctx.lineTo(cup.x + 30, cup.y + 12);
   ctx.stroke();
   const top = cup.y - 56 - lift;
+  ctx.save();
+  if (jiggle > 0) {
+    ctx.translate(cup.x, cup.y);
+    ctx.rotate(Math.sin(jiggle * 22) * jiggle * 0.22);
+    ctx.translate(-cup.x, -cup.y);
+  }
   ctx.strokeStyle = '#f7f3ea';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(cup.x, cup.y - lift);
   ctx.lineTo(cup.x, top);
   ctx.stroke();
-  const wave = Math.sin(t * 4) * 3;
+  const wave = Math.sin(t * 4) * (3 + jiggle * 4);
   ctx.fillStyle = theme.accent;
   ctx.beginPath();
   ctx.moveTo(cup.x + 1, top);
@@ -529,12 +572,13 @@ export function drawCup(ctx: Ctx, cup: Vec, theme: Theme, t: number, flagLift: n
   ctx.closePath();
   ctx.fill();
   disc(ctx, cup.x, top - 2, 3, '#ffd23f');
+  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
-export function drawBallSkin(ctx: Ctx, x: number, y: number, r: number, skin: BallSkin, roll: number, heading: number): void {
+export function drawBallSkin(ctx: Ctx, x: number, y: number, r: number, skin: BallSkin, roll: number, heading: number, turned = false): void {
   disc(ctx, x, y, r, skin.shade);
-  disc(ctx, x - r * 0.12, y - r * 0.14, r * 0.86, skin.base);
+  off(ctx, turned, x, y, -r * 0.12, -r * 0.14, r * 0.86, skin.base);
   ctx.save();
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
@@ -576,10 +620,10 @@ export function drawBallSkin(ctx: Ctx, x: number, y: number, r: number, skin: Ba
     }
   }
   ctx.restore();
-  disc(ctx, x - r * 0.34, y - r * 0.38, r * 0.24, 'rgba(255,255,255,0.9)');
+  off(ctx, turned, x, y, -r * 0.34, -r * 0.38, r * 0.24, 'rgba(255,255,255,0.9)');
 }
 
-export function drawBall(ctx: Ctx, ball: Ball, skin: BallSkin, sink: number, cup: Vec, heading: number): void {
+export function drawBall(ctx: Ctx, ball: Ball, skin: BallSkin, sink: number, cup: Vec, heading: number, turned = false): void {
   if (ball.pipe >= 0) return;
   let x = ball.x;
   let y = ball.y;
@@ -589,14 +633,17 @@ export function drawBall(ctx: Ctx, ball: Ball, skin: BallSkin, sink: number, cup
     // Circle the lip once, then drop.
     const spin = sink * 9;
     const rad = (1 - sink) * 5;
-    x = cup.x + Math.cos(spin) * rad;
-    y = cup.y + Math.sin(spin) * rad + sink * 4;
+    const [dx, dy] = lean(turned, 0, sink * 4);
+    x = cup.x + Math.cos(spin) * rad + dx;
+    y = cup.y + Math.sin(spin) * rad + dy;
     r = BALL_R * (1 - sink * 0.55);
   }
   const k = ball.air > 0 && ball.airTime > 0 ? 1 - ball.air / ball.airTime : 0;
   const height = Math.sin(k * Math.PI) * (ball.airTime * 80);
-  if (!ball.sunk) disc(ctx, x + 3 + height * 0.3, y + 5, r * (1 - height * 0.006), 'rgba(0,0,0,0.3)');
-  drawBallSkin(ctx, x, y - height, r * (1 + height * 0.008), skin, ball.travel, heading);
+  if (!ball.sunk) off(ctx, turned, x, y, 3 + height * 0.3, 5, r * (1 - height * 0.006), 'rgba(0,0,0,0.3)');
+  // A ball in flight rises up the screen.
+  const [hx, hy] = lean(turned, 0, -height);
+  drawBallSkin(ctx, x + hx, y + hy, r * (1 + height * 0.008), skin, ball.travel, heading, turned);
 }
 
 export const FORECAST_LABEL = {
@@ -612,11 +659,7 @@ const FORECAST_COLOR = {
 } as const;
 
 /** The pad's verdict on this putt: the flight, where it comes down, and in words. */
-export function drawForecast(
-  ctx: Ctx,
-  forecast: JumpForecast,
-  font: string
-): void {
+export function drawForecast(ctx: Ctx, forecast: JumpForecast, turned = false): void {
   const { kind, from, to } = forecast;
   const color = FORECAST_COLOR[kind];
   ctx.save();
@@ -631,12 +674,9 @@ export function drawForecast(
       ctx.setLineDash([8, 9]);
       ctx.beginPath();
       ctx.moveTo(from.x, from.y);
-      ctx.quadraticCurveTo(
-        (from.x + to.x) / 2,
-        Math.min(from.y, to.y) - 62,
-        to.x,
-        to.y
-      );
+      // The flight arches up the screen.
+      if (turned) ctx.quadraticCurveTo(Math.max(from.x, to.x) + 62, (from.y + to.y) / 2, to.x, to.y);
+      else ctx.quadraticCurveTo((from.x + to.x) / 2, Math.min(from.y, to.y) - 62, to.x, to.y);
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -662,16 +702,33 @@ export function drawForecast(
     }
     ctx.stroke();
   }
-  const label = FORECAST_LABEL[kind];
+  ctx.restore();
+}
+
+/** The verdict in words, level on the canvas whichever way the hole is turned. */
+export function drawForecastLabel(ctx: Ctx, forecast: JumpForecast, view: GolfView, ball: Vec, font: string): void {
+  const label = FORECAST_LABEL[forecast.kind];
+  const to = view.at(forecast.to.x, forecast.to.y);
+  const tall = view.tall;
+  const half = tall ? 27 : 16;
+  ctx.save();
   ctx.font = font;
   const w = ctx.measureText(label).width + 22;
-  const x = Math.max(w / 2 + 66, Math.min(734 - w / 2, to.x));
-  const y = Math.min(540, to.y + 36);
+  const edge = tall ? 12 : 66;
+  const x = Math.max(w / 2 + edge, Math.min(800 - edge - w / 2, to.x));
+  let y = Math.min(540, to.y + 36);
+  if (tall) {
+    const gap = 14 * view.s + half + 6;
+    const from = view.at(ball.x, ball.y);
+    y = Math.min(view.deck - half, to.y + gap);
+    // Never over the ball and its dial: the words go above the mark instead.
+    if (Math.abs(x - from.x) < w / 2 + 130 && Math.abs(y - from.y) < half + 30 * view.s) y = to.y - gap;
+  }
   ctx.fillStyle = 'rgba(28, 22, 14, 0.86)';
   ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - 16, w, 32, 9);
+  ctx.roundRect(x - w / 2, y - half, w, half * 2, 9);
   ctx.fill();
-  ctx.fillStyle = color;
+  ctx.fillStyle = FORECAST_COLOR[forecast.kind];
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, x, y + 1);
@@ -691,7 +748,7 @@ export interface AimState {
 export const powerColor = (p: number): string => (p < 0.4 ? '#ffffff' : p < 0.75 ? '#ffe066' : '#ff9a3c');
 
 /** Direction dots and a power dial. It shows where you point, not where it goes. */
-export function drawAim(ctx: Ctx, ball: Vec, aim: AimState, font: string, t: number): void {
+export function drawAim(ctx: Ctx, ball: Vec, aim: AimState, t: number, turned = false): void {
   const ux = Math.cos(aim.angle);
   const uy = Math.sin(aim.angle);
   if (aim.dragging && aim.pointer) {
@@ -731,6 +788,7 @@ export function drawAim(ctx: Ctx, ball: Vec, aim: AimState, font: string, t: num
 
   // Power dial: an arc round the ball that fills clockwise from the top.
   const R = 24;
+  const top = turned ? 0 : -Math.PI / 2;
   ctx.lineCap = 'butt';
   ctx.strokeStyle = 'rgba(20,20,10,0.45)';
   ctx.lineWidth = 7;
@@ -740,19 +798,19 @@ export function drawAim(ctx: Ctx, ball: Vec, aim: AimState, font: string, t: num
   ctx.strokeStyle = powerColor(aim.power);
   ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, R, -Math.PI / 2, -Math.PI / 2 + aim.power * TAU);
+  ctx.arc(ball.x, ball.y, R, top, top + aim.power * TAU);
   ctx.stroke();
   ctx.strokeStyle = 'rgba(20,20,10,0.6)';
   ctx.lineWidth = 1.5;
   for (let i = 0; i < 4; i++) {
-    const a = -Math.PI / 2 + (i * TAU) / 4;
+    const a = top + (i * TAU) / 4;
     ctx.beginPath();
     ctx.moveTo(ball.x + Math.cos(a) * (R - 4), ball.y + Math.sin(a) * (R - 4));
     ctx.lineTo(ball.x + Math.cos(a) * (R + 4), ball.y + Math.sin(a) * (R + 4));
     ctx.stroke();
   }
   if (aim.last !== null) {
-    const a = -Math.PI / 2 + aim.last * TAU;
+    const a = top + aim.last * TAU;
     ctx.strokeStyle = '#4ee1ff';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -761,18 +819,37 @@ export function drawAim(ctx: Ctx, ball: Vec, aim: AimState, font: string, t: num
     ctx.stroke();
   }
 
-  // The number sits above the ball (below it when aiming up), clear of the pull.
-  const lx = ball.x;
-  const above = uy > -0.45 && ball.y - 52 > 84;
-  const ly = above ? ball.y - 48 : Math.min(578, ball.y + 48);
-  const label = `${Math.round(aim.power * 100)}`;
+}
+
+/**
+ * The power in figures, by the ball. Above it on a wide table; otherwise, and
+ * always upright, beside it: behind the ball is where the putter waits.
+ */
+export function drawPowerTag(ctx: Ctx, ball: Vec, aim: AimState, view: GolfView, font: string): void {
+  const at = view.at(ball.x, ball.y);
+  const dir = view.dir(Math.cos(aim.angle), Math.sin(aim.angle));
+  const ux = dir.x / view.s;
+  const uy = dir.y / view.s;
+  const tall = view.tall;
+  const w = tall ? 88 : 48;
+  const h = tall ? 54 : 30;
+  let x = at.x;
+  let y = at.y - 48;
+  if (tall || uy <= -0.45 || at.y - 52 <= 84) {
+    const gap = tall ? 30 * view.s + w / 2 + 12 : 62;
+    // The side the ball is not being sent to.
+    let side = ux > 0.2 ? -1 : 1;
+    if (at.x + side * (gap + w / 2) > 792 || at.x + side * (gap + w / 2) < 8) side = -side;
+    x = at.x + side * gap;
+    y = at.y;
+  }
   ctx.fillStyle = 'rgba(28, 22, 14, 0.82)';
   ctx.beginPath();
-  ctx.roundRect(lx - 24, ly - 15, 48, 30, 9);
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, 9);
   ctx.fill();
   ctx.fillStyle = powerColor(aim.power);
   ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, lx, ly + 1);
+  ctx.fillText(`${Math.round(aim.power * 100)}`, x, y + 1);
 }
