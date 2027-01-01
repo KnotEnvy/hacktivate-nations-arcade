@@ -78,7 +78,11 @@ export function AccessibleDialog({
       className={`fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 ${overlayClassName}`}
       data-testid={testId}
       onMouseDown={event => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target !== event.currentTarget) return;
+        // Otherwise the press itself moves focus to the page, after it was
+        // given back to whatever opened the dialog.
+        event.preventDefault();
+        onClose();
       }}
     >
       <div

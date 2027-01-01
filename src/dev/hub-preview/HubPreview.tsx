@@ -34,7 +34,9 @@ import { totalCost } from '@/lib/gameLibrary';
 import { getTierUnlockCost } from '@/lib/unlocks';
 import { formatCoins } from '@/lib/utils';
 
-type Scenario = 'fresh' | 'mid' | 'rich' | 'gate' | 'choose' | 'run' | 'results';
+type Hub = 'fresh' | 'mid' | 'shelf' | 'rich';
+type Scenario = Hub | 'gate' | 'choose' | 'run' | 'results';
+const isHub = (scenario: Scenario): scenario is Hub => scenario in SCENARIOS;
 
 /**
  * A stand-in GameModule so the run shell (title bar, HUD, ready/paused/ended
@@ -75,7 +77,7 @@ interface ScenarioState {
   unlockedGames: string[];
 }
 
-const SCENARIOS: Record<'fresh' | 'mid' | 'rich', ScenarioState> = {
+const SCENARIOS: Record<Hub, ScenarioState> = {
   fresh: {
     label: 'New player',
     coins: 320,
@@ -87,6 +89,14 @@ const SCENARIOS: Record<'fresh' | 'mid' | 'rich', ScenarioState> = {
     coins: 6400,
     unlockedTiers: [0, 1, 2],
     unlockedGames: ['runner', 'snake', 'breakout', 'puzzle', 'bubble', 'space'],
+  },
+  // Enough for a game on the next shelf and the shelf with it: the unlock
+  // dialog opens from a Main Floor card, and from the shelf's own button.
+  shelf: {
+    label: 'Shelf shut',
+    coins: 12_000,
+    unlockedTiers: [0, 1],
+    unlockedGames: ['runner', 'snake', 'breakout', 'puzzle', 'bubble'],
   },
   rich: {
     label: 'Deep progression',
@@ -111,10 +121,7 @@ export default function HubPreview() {
   // Never initialised, so it stays silent but answers every call.
   const stubAudio = useMemo(() => new AudioManager(), []);
 
-  const base =
-    scenario === 'fresh' || scenario === 'mid' || scenario === 'rich'
-      ? SCENARIOS[scenario]
-      : SCENARIOS.mid;
+  const base = isHub(scenario) ? SCENARIOS[scenario] : SCENARIOS.mid;
   // Unlocks made here are real for as long as the state is on show, so a
   // card's own unlock moment and the dialog can be seen as a player sees them.
   const [bought, setBought] = useState({ spent: 0, tiers: [] as number[], games: [] as string[] });
@@ -161,7 +168,7 @@ export default function HubPreview() {
       <HubHeader
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        showTabs={scenario === 'fresh' || scenario === 'mid' || scenario === 'rich'}
+        showTabs={isHub(scenario)}
         inGame={scenario === 'run' || scenario === 'results'}
         onBackToHub={() => {}}
         signedIn={scenario !== 'gate'}

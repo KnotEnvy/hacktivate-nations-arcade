@@ -83,6 +83,7 @@ export function GameCard({
   const was = useRef(status);
   const asked = useRef(0);
   const [fresh, setFresh] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (
       status === 'playable' &&
@@ -93,6 +94,12 @@ export function GameCard({
     }
     was.current = status;
   }, [status]);
+  useEffect(() => {
+    // The button that was pressed is gone, and focus with it: it goes to Play,
+    // which took its place, unless the player has moved on to something else.
+    if (!fresh || (document.activeElement && document.activeElement !== document.body)) return;
+    cardRef.current?.querySelector<HTMLElement>('[data-primary]')?.focus({ preventScroll: true });
+  }, [fresh]);
   const ask = () => {
     asked.current = Date.now();
   };
@@ -101,6 +108,7 @@ export function GameCard({
 
   return (
     <article
+      ref={cardRef}
       data-testid={`game-card-${game.id}`}
       data-status={status}
       data-card

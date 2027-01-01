@@ -12,6 +12,9 @@ import { totalCost, type GameEntry } from '@/lib/gameLibrary';
 import { getTierGameIncrement, getTierUnlockCost } from '@/lib/unlocks';
 import { formatCoins } from '@/lib/utils';
 
+/** A finger's height on a phone, whichever way it is held. */
+const TOUCH = 'max-sm:h-11 [@media(pointer:coarse)]:h-11';
+
 export type UnlockRequest =
   /** A game in a tier that is still shut: both, for one total. */
   | { kind: 'both'; entry: GameEntry }
@@ -38,11 +41,13 @@ export function UnlockDialog({
       titleId="unlock-title"
       testId="unlock-dialog"
       onClose={onClose}
-      className="w-full max-w-md overflow-hidden rounded-panel border border-line-strong bg-surface p-6 shadow-pop"
+      // Never taller than the screen: on a phone held sideways it scrolls, and
+      // leaves its picture out.
+      className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overflow-x-hidden rounded-panel border border-line-strong bg-surface p-6 shadow-pop"
     >
       {request.kind === 'both' && request.entry.game.thumbnail && (
         // What the coins are for, above what they cost.
-        <div className="relative -mx-6 -mt-6 mb-5 aspect-[5/2] bg-surface-2">
+        <div className="relative -mx-6 -mt-6 mb-5 aspect-[5/2] bg-surface-2 [@media(max-height:480px)]:hidden">
           <Image
             src={request.entry.game.thumbnail}
             alt=""
@@ -83,13 +88,14 @@ export function UnlockDialog({
       <div className="mt-6 flex flex-wrap gap-2">
         <Button
           variant="coin"
+          className={TOUCH}
           data-testid="unlock-confirm"
           disabled={coins < total}
           onClick={onConfirm}
         >
           Unlock for {formatCoins(total)}
         </Button>
-        <Button variant="ghost" onClick={onClose}>
+        <Button variant="ghost" className={TOUCH} onClick={onClose}>
           Not now
         </Button>
       </div>

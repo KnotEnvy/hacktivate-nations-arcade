@@ -246,6 +246,26 @@ describe('GameLibrary', () => {
     expect(screen.getByTestId('game-card-space')).toHaveClass('card-unlocked');
   });
 
+  it('puts focus on Play when the button that unlocked the game is gone', () => {
+    const { props, rerender } = renderLibrary({ unlockedTiers: [0, 2], currentCoins: 5000 });
+    const unlock = screen.getByTestId('game-unlock-space');
+    unlock.focus();
+    fireEvent.click(unlock);
+
+    rerender(<GameLibrary {...props} unlockedGames={['runner', 'space']} currentCoins={0} />);
+    expect(screen.getByTestId('game-play-space')).toHaveFocus();
+  });
+
+  it('puts focus on a shelf\'s first game when the shelf was opened from its own button', () => {
+    const { props, rerender } = renderLibrary({ currentCoins: 20000 });
+    const open = screen.getByTestId('tier-unlock-2');
+    open.focus();
+    fireEvent.click(open);
+
+    rerender(<GameLibrary {...props} unlockedTiers={[0, 2]} currentCoins={15000} />);
+    expect(screen.getByTestId('game-unlock-space')).toHaveFocus();
+  });
+
   it('stays quiet about a game that arrives some other way', () => {
     const { props, rerender } = renderLibrary({ unlockedTiers: [0, 2], currentCoins: 5000 });
 
