@@ -46,7 +46,11 @@ export const SFX = {
     ],
   },
   swap: {
-    layers: [rustle(0, 2600, 4200, 0.07, 0.14), { wave: 'sine', freq: 520, to: 700, decay: 0.06, gain: 0.12 }],
+    layers: [
+      rustle(0, 2200, 3800, 0.09, 0.24),
+      { wave: 'sine', freq: 494, to: 659, decay: 0.09, gain: 0.2 },
+      { wave: 'sine', freq: 988, delay: 0.03, decay: 0.08, gain: 0.09 },
+    ],
   },
   deny: {
     layers: [
@@ -54,7 +58,12 @@ export const SFX = {
       { wave: 'square', freq: 117, to: 98, delay: 0.07, decay: 0.1, gain: 0.14 },
     ],
   },
-  select: { layers: [{ wave: 'triangle', freq: 1046, decay: 0.045, gain: 0.16 }] },
+  select: {
+    layers: [
+      { wave: 'triangle', freq: 988, decay: 0.06, gain: 0.26 },
+      { wave: 'sine', freq: 1976, decay: 0.035, gain: 0.08 },
+    ],
+  },
   land: { layers: [{ wave: 'sine', freq: 240, to: 170, decay: 0.05, gain: 0.2 }, rustle(0, 3200, 2000, 0.03, 0.08)] },
   pane: {
     layers: [...chime(1046.5, 0.2), ...chime(1568, 0.18, 0.06), ...chime(2093, 0.14, 0.12)],
