@@ -7,6 +7,7 @@ import type { SfxRecipe } from '@/services/sfxSynth';
 const RECIPES = {
   /** Blade through air. */
   sword_swing: {
+    repeats: true,
     gain: 1.9,
     layers: [
       { wave: 'noise', decay: 0.14, attack: 0.02, gain: 1, filter: { type: 'bandpass', freq: 750, to: 2400, q: 0.9 } },
@@ -16,6 +17,7 @@ const RECIPES = {
   },
   /** A boot on flagstones, with the grit under it. */
   footstep_stone: {
+    repeats: true,
     layers: [
       { wave: 'sine', freq: 140, to: 74, decay: 0.06, gain: 0.5 },
       { wave: 'noise', decay: 0.045, gain: 0.5, filter: { type: 'bandpass', freq: 1000, to: 620, q: 0.9 } },
@@ -39,6 +41,7 @@ const RECIPES = {
   },
   /** A blow that lands. */
   hit: {
+    repeats: true,
     layers: [
       { wave: 'triangle', freq: 220, to: 74, decay: 0.12, gain: 1 },
       { wave: 'sine', freq: 130, to: 52, decay: 0.14, gain: 0.6 },
