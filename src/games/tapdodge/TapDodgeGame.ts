@@ -37,6 +37,7 @@ import {
   DECK_Y,
   Rect,
   SPAWN_Y,
+  ROAD_W,
   VIEW_H,
   VIEW_W,
   intersects,
@@ -401,7 +402,7 @@ export class TapDodgeGame extends BaseGame {
         Math.sign(hopped),
         SHIP.flame
       );
-      this.sound('hop', 0.06);
+      this.sound('hop', 0.06, hopped > 0 ? 1.06 : 0.94, this.panAt(this.player.x));
     }
     if (this.pendingDodge && this.player.startDodge(this.pendingDodge.kind)) {
       const jumped = this.pendingDodge.kind === 'jump';
@@ -564,6 +565,7 @@ export class TapDodgeGame extends BaseGame {
     this.lesson.bumped();
     this.player.setInvulnerable(0.6);
     this.particles.sparks(this.player.x, this.player.y, HAZARD.signal, 8);
+    this.particles.debris(o.x + o.w / 2, o.y + o.h / 2, HAZARD.signal);
     this.shake.shake(5, 0.2);
     this.sound('shield');
   }
@@ -599,7 +601,8 @@ export class TapDodgeGame extends BaseGame {
     this.fever.onDamage();
     this.combo.breakChain();
     this.particles.sparks(this.player.x, this.player.y, HAZARD.signal, 10);
-    this.sound('hit');
+    this.particles.debris(this.player.x, this.player.y, SHIP.hullShade, 5);
+    this.sound('hit', 0.05, 1, this.panAt(this.player.x));
     if (this.lives <= 0) {
       this.die();
     } else {
@@ -627,7 +630,14 @@ export class TapDodgeGame extends BaseGame {
       `+${pts}`,
       this.accentHex()
     );
-    this.sound('close');
+    // Sparks off the wing that nearly touched; each pass in a chain rings
+    // a step higher.
+    const side = o.flashSide === 'right' ? -1 : o.flashSide === 'left' ? 1 : 0;
+    if (side !== 0) {
+      this.particles.scrape(this.player.x, this.player.y, side, '#ffffff');
+    }
+    const chain = Math.min(8, this.combo.getChain());
+    this.sound('close', 0.05, 1 + 0.05 * Math.max(0, chain - 1), side * 0.4);
     this.services?.analytics?.trackFeatureUsage?.('tapdodge_near_miss');
   }
 
@@ -641,7 +651,7 @@ export class TapDodgeGame extends BaseGame {
       `+${pts}`,
       this.accentHex()
     );
-    this.sound('close');
+    this.sound(o.band === 'high' ? 'under' : 'over_beam');
   }
 
   private collectPickups(ship: Rect): void {
@@ -658,7 +668,8 @@ export class TapDodgeGame extends BaseGame {
       this.addPoints(COIN_POINTS);
       this.particles.sparkle(c.x, c.y, UI.coin);
       this.popup(c.x, c.y - 16, '', `+${COIN_POINTS}`, UI.ink);
-      this.sound('coin', 0.04);
+      const run = Math.min(10, this.combo.getCoinCombo());
+      this.sound('coin', 0.04, 1 + 0.04 * Math.max(0, run - 1), this.panAt(c.x));
     }
     for (const g of this.gems) {
       if (g.collected || !intersects(ship, g.hitbox())) continue;
@@ -714,7 +725,8 @@ export class TapDodgeGame extends BaseGame {
           const up = this.upright;
           const sparkY = o.y + o.h / 2 + (up ? lift(up, o.y + o.h) : 0);
           this.particles.sparks(o.x + o.w / 2, sparkY, HAZARD.signal, 8);
-          this.sound('zap');
+          this.particles.debris(o.x + o.w / 2, sparkY, HAZARD.signal);
+          this.sound('zap', 0.05, 1, this.panAt(o.x + o.w / 2));
           break;
         }
       }
@@ -796,7 +808,13 @@ export class TapDodgeGame extends BaseGame {
     this.gameState = 'dying';
     this.phaseTime = 0;
     this.freeze = 0;
-    this.particles.explode(this.player.x, this.player.y, SHIP.hull, SHIP.glow);
+    this.particles.explode(
+      this.player.x,
+      this.player.y,
+      SHIP.hull,
+      SHIP.glow,
+      getPlayerSettings().flashes
+    );
     this.shake.shake(14, 0.6);
     this.hitFlash = 0.9;
     this.progression.abandonRush();
@@ -929,12 +947,20 @@ export class TapDodgeGame extends BaseGame {
     this.popups = this.popups.filter(p => p.life > 0);
   }
 
-  /** Play a sound at most once per `gap` seconds of game time. */
-  private sound(name: SfxName, gap = 0.05): void {
+  /**
+   * Play a sound at most once per `gap` seconds of game time. `rate` bends
+   * its pitch (a chain climbs) and `pan` puts it on the side it happened.
+   */
+  private sound(name: SfxName, gap = 0.05, rate = 1, pan = 0): void {
     const last = this.soundAt.get(name);
     if (last !== undefined && this.gameTime - last < gap) return;
     this.soundAt.set(name, this.gameTime);
-    this.services?.audio?.playSfx?.(SFX[name]);
+    this.services?.audio?.playSfx?.(SFX[name], { rate, pan });
+  }
+
+  /** Where across the road something happened, for the stereo field. */
+  private panAt(x: number): number {
+    return Math.max(-0.6, Math.min(0.6, ((x - VIEW_W / 2) / (ROAD_W / 2)) * 0.6));
   }
 
   private accentHex(): string {

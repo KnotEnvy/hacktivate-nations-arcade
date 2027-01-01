@@ -157,8 +157,35 @@ export class ParticleSystem {
     this.scatter('dot', x, y, n, 190, 2.4, 0.4, color);
   }
 
+  /** A near miss: a few sparks thrown back from the side that nearly touched. */
+  scrape(x: number, y: number, dir: number, color: string): void {
+    for (let i = 0; i < 5; i++) {
+      this.add({
+        kind: 'dot',
+        x: x + dir * 15,
+        y: y - 8 + i * 4,
+        vx: dir * (40 + Math.random() * 90),
+        vy: 120 + Math.random() * 160,
+        life: 0.22 + Math.random() * 0.14,
+        size: 2,
+        color,
+      });
+    }
+  }
+
+  /** Something solid broke: a handful of tumbling pieces. */
+  debris(x: number, y: number, color: string, n = 6): void {
+    this.scatter('shard', x, y, n, 170, 4.5, 0.5, color);
+  }
+
   /** The ship coming apart: hull shards and two rings. */
-  explode(x: number, y: number, hull: string, glow: string): void {
+  explode(
+    x: number,
+    y: number,
+    hull: string,
+    glow: string,
+    flash = true
+  ): void {
     this.scatter('shard', x, y, 16, 240, 6, 1.1, hull);
     this.scatter('dot', x, y, 10, 160, 3, 0.8, glow);
     this.ring(x, y, glow, 34);
@@ -171,6 +198,18 @@ export class ParticleSystem {
       life: 0.9,
       size: 70,
       color: hull,
+    });
+    // The flash at the heart of it: one white dot that is gone at once.
+    if (!flash) return;
+    this.add({
+      kind: 'dot',
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      life: 0.16,
+      size: 30,
+      color: '#ffffff',
     });
   }
 }

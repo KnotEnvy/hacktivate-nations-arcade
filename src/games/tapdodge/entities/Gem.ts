@@ -49,6 +49,9 @@ export class Gem {
     const y = this.y;
     const s = GEM_SIZE / 2;
     ctx.save();
+    gemPath(ctx, x + 3, y + 7, GEM_SIZE);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.fill();
     gemPath(ctx, x, y, GEM_SIZE);
     ctx.fillStyle = GEM.base;
     ctx.fill();
