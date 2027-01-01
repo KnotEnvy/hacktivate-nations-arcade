@@ -27,6 +27,8 @@ const achievement = (
 export const definition: GameDefinition = {
   id: ID,
   ownTitle: true,
+  upright: true,
+  showsScore: true,
   controls: [
     {
       action: 'Aim',

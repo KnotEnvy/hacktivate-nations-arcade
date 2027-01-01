@@ -22,6 +22,7 @@ import {
   text,
   type Ctx,
 } from './kit';
+import { thumbButtons, type Button } from './layout';
 
 export interface HudView {
   run: DrillRun;
@@ -41,15 +42,17 @@ export interface HudView {
   showStrikes: boolean;
   /** The run has ended: no key hints. */
   over: boolean;
+  /** 1 the moment the count or the chain moves on, fading to 0. */
+  goalPulse: number;
+  chainPulse: number;
 }
-
-export const RELOAD_BUTTON = { x: 72, y: 542, r: 46 };
-export const BREATH_BUTTON = { x: 728, y: 542, r: 46 };
 
 export function drawTopHud(ctx: Ctx, view: HudView): void {
   const { run } = view;
 
-  board(ctx, 12, 8, 232, 62);
+  const lit = (pulse: number) =>
+    pulse > 0 ? { rim: '#fff3c4', fill: 'rgba(104, 52, 40, 0.97)' } : {};
+  board(ctx, 12, 8, 232, 62, lit(view.chainPulse));
   text(ctx, formatScore(view.score), 26, 41, {
     size: 31,
     display: true,
@@ -72,7 +75,7 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
     text(ctx, 'ROUND', 200, 41, { size: 20, color: CREAM_DIM });
   }
 
-  board(ctx, 296, 8, 208, 62);
+  board(ctx, 296, 8, 208, 62, lit(view.goalPulse));
   text(ctx, view.goal, 400, 31, { size: 30, display: true });
   text(ctx, view.goalLabel, 400, 55, { size: 20, color: CREAM_DIM });
   ctx.fillStyle = INK;
@@ -135,7 +138,7 @@ export function drawTopHud(ctx: Ctx, view: HudView): void {
   }
 }
 
-function cartridge(ctx: Ctx, x: number, y: number, full: boolean): void {
+export function cartridge(ctx: Ctx, x: number, y: number, full: boolean): void {
   if (full) {
     bar(ctx, x, y + 9, 13, 27, ['#e2495a', '#a32a3a', '#5e1220'], 3);
     bar(ctx, x, y + 27, 13, 11, BRASS_STOPS, 2);
@@ -248,12 +251,20 @@ export function drawTouchButtons(
   ctx: Ctx,
   view: HudView,
   reloadHeld: boolean,
-  breathHeld: boolean
+  breathHeld: boolean,
+  buttons: { load: Button; hold: Button } = thumbButtons({
+    height: 600,
+    tall: false,
+    s: 1,
+    ox: 0,
+    oy: 0,
+  })
 ): void {
   const { rifle } = view.run;
+  const size = Math.round(buttons.load.r * 0.46);
   for (const [button, held, label] of [
-    [RELOAD_BUTTON, reloadHeld, 'LOAD'],
-    [BREATH_BUTTON, breathHeld, 'HOLD'],
+    [buttons.load, reloadHeld, 'LOAD'],
+    [buttons.hold, breathHeld, 'HOLD'],
   ] as const) {
     ctx.fillStyle = held ? BRASS : 'rgba(30, 13, 26, 0.92)';
     ctx.beginPath();
@@ -263,7 +274,7 @@ export function drawTouchButtons(
     ctx.lineWidth = 3;
     ctx.stroke();
     text(ctx, label, button.x, button.y + 2, {
-      size: 21,
+      size,
       display: true,
       color: held ? INK : CREAM,
     });
@@ -272,20 +283,20 @@ export function drawTouchButtons(
   const r = rifle.reload;
   if (r) {
     const turn = (t: number) => -Math.PI / 2 + t * Math.PI * 2;
-    const { x, y } = RELOAD_BUTTON;
+    const { x, y, r: radius } = buttons.load;
     ctx.lineCap = 'butt';
     ctx.lineWidth = 9;
     if (!r.jammed && !r.tried) {
       ctx.strokeStyle = '#fff0b8';
       ctx.beginPath();
-      ctx.arc(x, y, RELOAD_BUTTON.r + 6, turn(r.from), turn(r.to));
+      ctx.arc(x, y, radius + 6, turn(r.from), turn(r.to));
       ctx.stroke();
     }
     ctx.strokeStyle = r.jammed ? DECOY_RED : CREAM;
     ctx.lineWidth = 9;
     const at = Math.min(1, r.t / r.duration);
     ctx.beginPath();
-    ctx.arc(x, y, RELOAD_BUTTON.r + 6, turn(at) - 0.09, turn(at) + 0.09);
+    ctx.arc(x, y, radius + 6, turn(at) - 0.09, turn(at) + 0.09);
     ctx.stroke();
   }
   if (rifle.breath < 0.99) {
@@ -293,9 +304,9 @@ export function drawTouchButtons(
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.arc(
-      BREATH_BUTTON.x,
-      BREATH_BUTTON.y,
-      BREATH_BUTTON.r + 6,
+      buttons.hold.x,
+      buttons.hold.y,
+      buttons.hold.r + 6,
       -Math.PI / 2,
       -Math.PI / 2 + Math.PI * 2 * rifle.breath
     );
@@ -304,18 +315,31 @@ export function drawTouchButtons(
 }
 
 /** A short instruction on a ribbon, above the counter. */
-export function drawHint(ctx: Ctx, value: string, alpha: number): void {
+export function drawHint(
+  ctx: Ctx,
+  value: string,
+  alpha: number,
+  y = 448,
+  big = false
+): void {
   if (alpha <= 0) return;
   ctx.globalAlpha = Math.min(1, alpha);
-  ctx.font = '700 23px system-ui, sans-serif';
-  const w = Math.min(700, Math.max(260, ctx.measureText(value).width + 70));
+  const size = big ? 30 : 23;
+  const h = big ? 54 : 36;
+  const most = big ? 776 : 700;
+  ctx.font = `700 ${size}px system-ui, sans-serif`;
+  const w = Math.min(most, Math.max(260, ctx.measureText(value).width + 70));
   const x = 400 - w / 2;
   ctx.fillStyle = '#1a0a1a';
-  rrect(ctx, x, 448, w, 36, 18);
+  rrect(ctx, x, y, w, h, h / 2);
   ctx.fill();
   ctx.strokeStyle = BRASS_LO;
   ctx.lineWidth = 2;
   ctx.stroke();
-  text(ctx, value, 400, 467, { size: 21, color: BRASS_HI, maxWidth: w - 30 });
+  text(ctx, value, 400, y + h / 2 + 1, {
+    size: big ? 30 : 21,
+    color: BRASS_HI,
+    maxWidth: w - 30,
+  });
   ctx.globalAlpha = 1;
 }

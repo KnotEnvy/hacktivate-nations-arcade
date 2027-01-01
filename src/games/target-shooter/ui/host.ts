@@ -39,6 +39,8 @@ export interface Host {
   readonly effects: Effects;
   /** Seconds the game has been on screen, for idle animation. */
   readonly time: number;
+  /** Canvas height in units: 600, or taller on an upright phone. */
+  readonly height: number;
   /** How the player last aimed or pressed. */
   readonly kind: InputKind;
   /** Comfort settings, read once a frame. */

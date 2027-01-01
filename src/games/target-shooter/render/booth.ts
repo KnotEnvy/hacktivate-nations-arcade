@@ -12,6 +12,7 @@ import {
   BULB,
   CREAM,
   INK,
+  exactLayer,
   makeLayer,
   rrect,
   starPath,
@@ -220,6 +221,15 @@ function paintFrame(ctx: Ctx, booth: number): void {
 }
 
 const frames = new Map<number, Layer>();
+
+const sized = new Map<string, Layer>();
+
+/** The frame at exactly the size it shows, for the upright view. */
+export function exactFrame(booth: number, scale: number): Layer {
+  return exactLayer(sized, `${booth}`, 800, 600, scale, ctx =>
+    paintFrame(ctx, booth)
+  );
+}
 
 export function frameLayer(booth: number): Layer {
   let layer = frames.get(booth);

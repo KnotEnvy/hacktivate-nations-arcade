@@ -4,7 +4,7 @@
 import { dimScenery, mark, screenFlash } from '@/games/shared/fx/comfort';
 import { HitStop, Shake } from '@/games/shared/fx/juice';
 import type { Tune } from '../audio/band';
-import { idleInput, type FrameInput } from '../core/drill';
+import { comboPay, idleInput, type FrameInput } from '../core/drill';
 import { DailyShow, EndlessShow, type Show } from '../core/show';
 import type { DrillEvent, LoseReason, Vec } from '../core/types';
 import { drawRibbons } from '../render/booth';
@@ -17,16 +17,15 @@ import {
   muzzleAt,
 } from '../render/gun';
 import {
-  BREATH_BUTTON,
   drawAmmo,
   drawBreath,
   drawHint,
   drawTopHud,
   drawTouchButtons,
   drawWind,
-  RELOAD_BUTTON,
   type HudView,
 } from '../render/hud';
+import { drawTallGear, drawTallPlaques } from '../render/hudTall';
 import {
   BRASS_HI,
   CREAM,
@@ -35,12 +34,25 @@ import {
   INK,
   text,
   board,
+  formatScore,
+  rrect,
+  bar,
+  BRASS_STOPS,
   type Ctx,
 } from '../render/kit';
+import {
+  counterY,
+  stageFor,
+  thumbButtons,
+  toBooth,
+  type Stage,
+} from '../render/layout';
 import { MACHINES } from '../render/machines';
 import { MachineShow } from '../render/machines/wreck';
+import { call, drawCall, type Call } from '../render/moments';
 import { drawRange } from '../render/range';
 import { warmSprites } from '../render/sprites';
+import { drawTallBack, marquee } from '../render/tall';
 import {
   BACK_KEYS,
   BREATH_KEYS,
@@ -51,6 +63,7 @@ import {
 } from './controls';
 import type { Host, Screen, ShowRequest } from './host';
 import { drawFront, drawSky, type Scene } from './scenery';
+import { medalScores } from '../state/progress';
 
 /** How far above the finger the sights float in offset aiming. */
 export const TOUCH_LIFT = 110;
@@ -60,9 +73,15 @@ const BUFFER = 0.1;
 const LINGER = 1.3;
 /** Longer when a contraption is coming down. */
 const COLLAPSE = 2.8;
+/** Advice is said once and then gets out of the way. */
+const HINT_LASTS = 4.5;
 const CONFETTI = ['#f0b429', '#c2495a', '#4fa3a0', '#f6e7c8', '#8a6cc0'];
 
 type Role = 'aim' | 'reload' | 'breath' | 'tap';
+
+/** Chains worth stopping to call out. */
+const milestone = (combo: number): boolean =>
+  combo > 0 && (combo === 5 || combo % 10 === 0 || combo === 15);
 
 interface Held {
   role: Role;
@@ -94,7 +113,11 @@ export class PlayScreen implements Screen {
   private turn = 0;
   private excite = 0;
   private hurt = 0;
-  private banner: { text: string; left: number; color: string } | null = null;
+  private banner: Call | null = null;
+  private goalPulse = 0;
+  private chainPulse = 0;
+  private lastProgress = 0;
+  private readonly hintAge = new Map<string, number>();
   private note: { text: string; left: number } | null = null;
   private leaving = 0;
   private linger = LINGER;
@@ -149,7 +172,7 @@ export class PlayScreen implements Screen {
     this.reloadHeld = false;
     this.breathHeld = false;
     if (kind === 'mouse') {
-      input.point = frame.mouse;
+      input.point = toBooth(this.stage, frame.mouse.x, frame.mouse.y);
       if (frame.leftPressed) input.fire = true;
       if (frame.rightPressed) input.reload = true;
     }
@@ -163,15 +186,17 @@ export class PlayScreen implements Screen {
 
   private readFingers(fingers: readonly Finger[], input: FrameInput): void {
     const drag = this.host.save.touchAim === 'drag';
+    const stage = this.stage;
+    const buttons = thumbButtons(stage);
     const live = new Set<number>();
     for (const f of fingers) {
       live.add(f.id);
       let held = this.held.get(f.id);
       const fresh = !held;
       if (!held) {
-        const role: Role = near(f.startX, f.startY, RELOAD_BUTTON)
+        const role: Role = near(f.startX, f.startY, buttons.load)
           ? 'reload'
-          : near(f.startX, f.startY, BREATH_BUTTON)
+          : near(f.startX, f.startY, buttons.hold)
             ? 'breath'
             : [...this.held.values()].some(h => h.role === 'aim')
               ? 'tap'
@@ -194,11 +219,15 @@ export class PlayScreen implements Screen {
         if (fresh) input.fire = true;
       } else if (drag) {
         const from = input.point ?? this.show.run.aim;
-        input.point = { x: from.x + dx * 1.3, y: from.y + dy * 1.3 };
+        input.point = {
+          x: from.x + (dx * 1.3) / stage.s,
+          y: from.y + (dy * 1.3) / stage.s,
+        };
         if (f.ended && f.held < 0.3 && held.moved < 18) input.fire = true;
       } else {
-        this.touchPoint = f.ended ? null : { x: f.x, y: f.y };
-        input.point = { x: f.x, y: f.y - TOUCH_LIFT };
+        const at = toBooth(stage, f.x, f.y);
+        this.touchPoint = f.ended ? null : at;
+        input.point = { x: at.x, y: at.y - TOUCH_LIFT };
         if (f.ended) input.fire = true;
       }
       if (f.ended) this.held.delete(f.id);
@@ -303,6 +332,16 @@ export class PlayScreen implements Screen {
     const combo = Math.min(1, this.show.run.combo / 16);
     this.excite = Math.max(combo, this.excite - dt * 0.6);
     this.leaving = Math.max(0, this.leaving - dt);
+    this.goalPulse = Math.max(0, this.goalPulse - dt * 4);
+    this.chainPulse = Math.max(0, this.chainPulse - dt * 2.5);
+    const progress = this.show.run.progress;
+    if (progress > this.lastProgress) this.goalPulse = 1;
+    this.lastProgress = progress;
+    const advice = this.advice();
+    if (advice) {
+      this.hintAge.set(advice, (this.hintAge.get(advice) ?? 0) + dt);
+    }
+    this.host.effects.boost = this.stage.tall ? 1.25 : 1;
     this.shake.update(dt);
     this.host.effects.update(dt);
     if (this.host.effects.takeLandings()) {
@@ -316,8 +355,18 @@ export class PlayScreen implements Screen {
     if (this.note && (this.note.left -= dt) <= 0) this.note = null;
   }
 
-  private say(value: string, seconds = 1.5, color = CREAM): void {
-    this.banner = { text: value, left: seconds, color };
+  private get stage(): Stage {
+    return stageFor(this.host.height);
+  }
+
+  private say(
+    value: string,
+    seconds = 1.5,
+    color = CREAM,
+    kicker?: string,
+    grand = false
+  ): void {
+    this.banner = call(value, seconds, color, kicker, grand);
   }
 
   private react(e: DrillEvent): void {
@@ -350,26 +399,41 @@ export class PlayScreen implements Screen {
           this.machine?.lost(target, x, y);
           if (target.key) this.crowd.react('cheer', 0.45);
         }
+        const bull = e.precision === 'bull';
         if (e.destroyed && target.gone) {
           effects.wreck(target, x, y, 400);
           this.shake.add(target.key ? 0.3 : 0.1);
           if (target.key) this.stop.trigger(0.07);
+          // A part of the machine going is the bigger news of the two.
+          if (target.key && this.machine) {
+            effects.ring(x, y, target.r * 1.5, '#ff9a5c', true);
+            effects.burst('chip', x, y, 14, '#c9973d', 320, 7);
+          }
         } else {
           effects.burst('spark', x, y, 12, BRASS_HI, 280, 3);
           this.shake.add(0.07);
         }
-        const bull = e.precision === 'bull';
+        if (bull || e.bank) effects.ring(x, y, target.r, '#ffd35c', true);
         if (!this.quiet && e.points > 0)
           effects.float(
             x,
             y - target.r - 12,
             `${e.bank ? 'BANK ' : bull ? 'BULL ' : ''}+${e.points}`,
             e.bank || bull ? '#ffd35c' : CREAM,
-            bull || e.bank ? 26 : 21
+            bull || e.bank ? 29 : 22
           );
         this.excite = Math.min(1, this.excite + 0.12);
+        if (milestone(e.combo)) {
+          this.say(
+            `${e.combo} in a row!`,
+            1.2,
+            '#ffd35c',
+            `pays x${comboPay(e.combo).toFixed(2)}`,
+            e.combo % 10 === 0
+          );
+          this.chainPulse = 1;
+        }
         if (e.combo > 0 && e.combo % 10 === 0) {
-          this.say(`${e.combo} in a row!`, 1.2, '#ffd35c');
           audio.play('cheer', { volume: 0.55 });
           this.excite = 1;
           this.crowd.react('cheer', 1, 'Bravo!');
@@ -381,7 +445,8 @@ export class PlayScreen implements Screen {
         audio.struck(e.target.kind, e.x, 0, true);
         effects.wreck(e.target, e.x, e.y, 400);
         effects.burst('chip', e.x, e.y, 18, DECOY_RED, 300, 6);
-        effects.float(e.x, e.y - 30, `DECOY ${e.points}`, '#ff8a90', 28);
+        effects.ring(e.x, e.y, e.target.r * 1.4, DECOY_RED);
+        effects.float(e.x, e.y - 30, `DECOY ${e.points}`, '#ff8a90', 32);
         this.shake.add(0.45);
         this.hurt = 0.55;
         this.crowd.watch(e.x);
@@ -467,7 +532,17 @@ export class PlayScreen implements Screen {
         break;
       case 'phase':
         audio.play('crank');
-        this.say(e.banner, 1.8);
+        this.say(
+          e.banner,
+          1.8,
+          CREAM,
+          this.machine
+            ? e.index === 0
+              ? `BOSS: ${run.def.name}`
+              : `PHASE ${e.index + 1} of ${run.def.phases.length}`
+            : undefined,
+          Boolean(this.machine) && e.index > 0
+        );
         if (e.index > 0) {
           audio.play('steam');
           this.crowd.react('cheer', 0.8);
@@ -485,7 +560,13 @@ export class PlayScreen implements Screen {
         break;
       case 'win':
         audio.play('cheer');
-        this.say('Cleared!', 2, '#ffd35c');
+        this.say(
+          'Cleared!',
+          this.machine ? 2.6 : 2,
+          '#ffd35c',
+          this.machine ? `${run.def.name} is down` : `${run.hits} hits`,
+          true
+        );
         this.excite = 1;
         this.crowd.react('cheer', 1, 'Hurrah!');
         for (let i = 0; i < CONFETTI.length; i++) {
@@ -505,7 +586,8 @@ export class PlayScreen implements Screen {
             ? 'Lights out'
             : LOSE_WORDS[e.reason],
           2,
-          '#ff8a90'
+          '#ff8a90',
+          `${formatScore(this.show.score)} this round`
         );
         break;
       case 'wind':
@@ -549,6 +631,8 @@ export class PlayScreen implements Screen {
       par: endless ? 0 : Math.max(0, run.def.par * run.timeFactor - run.clock),
       time: this.host.time,
       touch: this.host.kind === 'touch',
+      goalPulse: screenFlash(this.goalPulse),
+      chainPulse: screenFlash(this.chainPulse),
       showStrikes:
         !endless &&
         run.def.phases.some(p =>
@@ -563,8 +647,21 @@ export class PlayScreen implements Screen {
 
   /** One short line, only while it is news to this player. */
   private hint(): string | null {
-    if (this.leaving > 0) return 'Press again to leave this drill';
+    const touch = this.host.kind === 'touch';
+    if (this.leaving > 0) {
+      return touch
+        ? 'Tap back again to leave this drill'
+        : 'Press again to leave this drill';
+    }
     if (this.note) return this.note.text;
+    const advice = this.advice();
+    return advice && (this.hintAge.get(advice) ?? 0) < HINT_LASTS
+      ? advice
+      : null;
+  }
+
+  /** What there is to tell, whether or not it has already been told. */
+  private advice(): string | null {
     if (this.show.over) return null;
     const { host } = this;
     const run = this.show.run;
@@ -607,6 +704,7 @@ export class PlayScreen implements Screen {
     const { host, show } = this;
     const run = show.run;
     const { still } = host;
+    const stage = this.stage;
     const scene: Scene = {
       booth: run.def.booth,
       time: host.time,
@@ -614,15 +712,20 @@ export class PlayScreen implements Screen {
       excite: this.excite,
       crowd: this.crowd,
       wind: run.wind,
+      tall: stage.tall,
     };
     const id = run.rifle.load.id;
     const reload = run.rifle.reload;
     const loading = reload
       ? Math.sin(Math.PI * Math.min(1, reload.t / reload.duration))
       : 0;
+    const hint = host.over ? null : this.hint();
 
+    if (stage.tall) drawTallBack(ctx, run.def.booth, stage);
     ctx.save();
-    if (!still) this.shake.apply(ctx);
+    if (!still) this.shake.apply(ctx, 400, stage.tall ? stage.oy + 272 : 300);
+    ctx.translate(stage.ox, stage.oy);
+    ctx.scale(stage.s, stage.s);
     drawSky(ctx, scene);
     // The booth drops back behind the targets.
     dimScenery(ctx, 0, 0, 800, 600, 0.4);
@@ -638,11 +741,10 @@ export class PlayScreen implements Screen {
     host.effects.drawWrecks(ctx);
     this.machine?.drawDebris(ctx);
     this.crowd.drawShout(ctx);
-    const hint = host.over ? null : this.hint();
-    // The hint takes the name plate's place while it is up.
-    drawFront(ctx, scene, !hint);
+    // On a desktop the hint takes the name plate's place while it is up.
+    drawFront(ctx, scene, stage.tall || !hint);
     drawRibbons(ctx, run.wind, host.time, still);
-    drawRifle(ctx, id, run.aim, this.recoil, loading);
+    drawRifle(ctx, id, run.aim, this.recoil, loading, stage.tall);
     drawFlash(ctx, id, run.aim, this.flash, this.turn);
     host.effects.draw(ctx);
     mark(ctx, 'player', run.aim.x, run.aim.y, 15);
@@ -652,22 +754,37 @@ export class PlayScreen implements Screen {
       ctx.strokeStyle = DECOY_RED;
       ctx.globalAlpha = screenFlash(this.hurt);
       ctx.lineWidth = 26;
-      ctx.strokeRect(0, 0, 800, 600);
+      ctx.strokeRect(0, 0, 800, stage.height);
       ctx.globalAlpha = 1;
     }
 
     const hud = this.hud();
-    drawTopHud(ctx, hud);
-    drawAmmo(ctx, hud);
-    drawBreath(ctx, hud);
-    if (run.def.wind || Math.abs(run.wind) >= 0.25) {
-      drawWind(ctx, run.wind, hud.touch);
+    if (stage.tall) {
+      this.drawSign(ctx, stage);
+      drawTallPlaques(ctx, hud);
+      drawTallGear(ctx, hud, stage);
+    } else {
+      drawTopHud(ctx, hud);
+      drawAmmo(ctx, hud);
+      drawBreath(ctx, hud);
+      if (run.def.wind || Math.abs(run.wind) >= 0.25) {
+        drawWind(ctx, run.wind, hud.touch);
+      }
     }
     if (hud.touch && !hud.over) {
-      drawTouchButtons(ctx, hud, this.reloadHeld, this.breathHeld);
+      drawTouchButtons(
+        ctx,
+        hud,
+        this.reloadHeld,
+        this.breathHeld,
+        thumbButtons(stage)
+      );
     }
 
     if (!show.over && !host.over) {
+      ctx.save();
+      ctx.translate(stage.ox, stage.oy);
+      ctx.scale(stage.s, stage.s);
       const at = run.reticle;
       if (hud.touch && this.touchPoint) {
         ctx.strokeStyle = 'rgba(255, 231, 163, 0.55)';
@@ -687,22 +804,86 @@ export class PlayScreen implements Screen {
         still,
       });
       drawReload(ctx, at, run.rifle, hud.touch);
+      ctx.restore();
     }
 
-    if (show instanceof DailyShow && show.between > 0) this.drawNext(ctx, show);
+    if (show instanceof DailyShow && show.between > 0) {
+      ctx.save();
+      ctx.translate(stage.ox, stage.oy);
+      ctx.scale(stage.s, stage.s);
+      this.drawNext(ctx, show);
+      ctx.restore();
+    }
 
     if (this.banner) {
-      ctx.globalAlpha = Math.min(1, this.banner.left * 3);
-      text(ctx, this.banner.text, 400, 144, {
-        size: 40,
-        display: true,
-        color: this.banner.color,
-        outline: true,
-        maxWidth: 640,
-      });
-      ctx.globalAlpha = 1;
+      // Upright, there is sky for it; in the booth it sits under the awning.
+      const y = stage.tall
+        ? Math.max(268, Math.round((204 + stage.oy + 60) / 2))
+        : this.banner.kicker
+          ? 138
+          : 124;
+      drawCall(ctx, this.banner, y, stage.tall, host.time);
     }
-    if (hint) drawHint(ctx, hint, 1);
+    if (hint) {
+      drawHint(
+        ctx,
+        hint,
+        1,
+        stage.tall ? counterY(stage) + 30 : 448,
+        stage.tall
+      );
+    }
+  }
+
+  /**
+   * The sky between the plaques and the awning: the drill's name in lights and
+   * what the medals ask. Only where there is room for it.
+   */
+  private drawSign(ctx: Ctx, stage: Stage): void {
+    const room = stage.oy - 214;
+    if (room < 150 || this.banner) return;
+    const { host, show, request } = this;
+    const run = show.run;
+    const y = 222 + Math.max(0, room - 236) / 2;
+    const title = show instanceof EndlessShow ? 'Midnight Run' : run.def.name;
+    marquee(ctx, title, y, 118, {
+      time: host.time,
+      still: host.still,
+      excite: this.excite,
+      size: 44,
+    });
+    if (room < 216) return;
+    const at = y + 138;
+    if (request.mode !== 'drill') {
+      const line =
+        show instanceof EndlessShow
+          ? `Wave ${show.wave}: ${show.waveName}`
+          : show instanceof DailyShow
+            ? `Daily Gauntlet, drill ${show.index + 1} of 3`
+            : '';
+      text(ctx, line, 400, at + 26, { size: 30, outline: true, maxWidth: 740 });
+      return;
+    }
+    // How this round stands against the next medal up.
+    const [silver, gold] = medalScores(run.def.id, host.kind);
+    const goal = show.score < silver ? silver : gold;
+    const name = show.score < silver ? 'Silver' : 'Gold';
+    const part = Math.min(1, show.score / goal);
+    ctx.fillStyle = INK;
+    rrect(ctx, 90, at, 620, 22, 10);
+    ctx.fill();
+    if (part > 0.01) {
+      bar(ctx, 94, at + 4, Math.max(14, 612 * part), 14, BRASS_STOPS, 6);
+    }
+    text(
+      ctx,
+      show.score >= gold
+        ? `Past the gold mark, ${formatScore(gold)}`
+        : `${name} at ${formatScore(goal)}`,
+      400,
+      at + 50,
+      { size: 30, outline: true, color: BRASS_HI, maxWidth: 740 }
+    );
   }
 
   private drawNext(ctx: Ctx, show: DailyShow): void {

@@ -21,6 +21,7 @@ import type { InputKind } from './core/types';
 import { definition } from './definition';
 import { Effects } from './render/effects';
 import type { Ctx } from './render/kit';
+import { drawClosing } from './render/moments';
 import { award, bossesBeaten, goldCount, medalCount } from './state/progress';
 import { parseSave, type SaveData } from './state/save';
 import { BenchScreen } from './ui/benchScreen';
@@ -133,6 +134,17 @@ export class TargetShooterGame extends BaseGame implements Host {
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
     this.screen.render(ctx as Ctx);
+    drawClosing(
+      ctx as Ctx,
+      this.canvas.height,
+      {
+        banked: this.score,
+        fresh: this.pickups,
+        medals: medalCount(this.save),
+        golds: goldCount(this.save),
+      },
+      this.time
+    );
   }
 
   protected onPause(): void {
@@ -155,6 +167,10 @@ export class TargetShooterGame extends BaseGame implements Host {
 
   get banked(): number {
     return this.score;
+  }
+
+  get height(): number {
+    return this.canvas.height;
   }
 
   today(): string {

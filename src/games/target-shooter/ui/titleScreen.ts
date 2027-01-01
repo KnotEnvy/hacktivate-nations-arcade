@@ -9,6 +9,8 @@ import type { DrillEvent, Vec } from '../core/types';
 import { drawChain } from '../render/booth';
 import { drawFlash, drawRifle, drawSights, muzzleAt } from '../render/gun';
 import { drawHint } from '../render/hud';
+import { counterY, stageFor, toBooth, type Stage } from '../render/layout';
+import { drawTallBack, marquee } from '../render/tall';
 import {
   board,
   BRASS_HI,
@@ -110,8 +112,9 @@ export class TitleScreen implements Screen {
 
     let fire = false;
     let direct: Vec | null = null;
+    const stage = stageFor(host.height);
     if (host.kind === 'mouse') {
-      this.aim = { ...frame.mouse };
+      this.aim = toBooth(stage, frame.mouse.x, frame.mouse.y);
       if (frame.leftPressed) fire = true;
     }
     const length = Math.hypot(frame.move.x, frame.move.y);
@@ -123,12 +126,13 @@ export class TitleScreen implements Screen {
     }
     for (const f of frame.fingers) {
       if (f.fresh) this.lifted = null;
-      this.aim = { x: f.x, y: f.y - TOUCH_LIFT };
+      const at = toBooth(stage, f.x, f.y);
+      this.aim = { x: at.x, y: at.y - TOUCH_LIFT };
       if (f.ended && this.lifted !== f.id) {
         this.lifted = f.id;
         fire = true;
         // Tapping the bell itself counts too: nobody has been told yet.
-        direct = { x: f.x, y: f.y };
+        direct = at;
       }
     }
     this.aim.x = clamp(this.aim.x, AIM_BOUNDS.left, AIM_BOUNDS.right);
@@ -155,14 +159,18 @@ export class TitleScreen implements Screen {
     else host.toMap();
   }
 
-  render(ctx: Ctx): void {
+  private get how(): string {
+    const { kind } = this.host;
+    return kind === 'touch'
+      ? 'Ring the bell: tap it, or drag and lift'
+      : kind === 'keys'
+        ? 'Ring the bell: arrows aim, Space fires'
+        : 'Ring the bell: aim and click';
+  }
+
+  /** The booth and what is in it, in the booth's own units. */
+  private booth(ctx: Ctx, scene: Scene, tall: boolean): void {
     const { host } = this;
-    const scene: Scene = {
-      booth: 0,
-      time: host.time,
-      still: host.still,
-      excite: this.rung >= 0 ? 1 : 0,
-    };
     drawSky(ctx, scene);
     host.effects.drawMarks(ctx);
     const bell = this.bellAt();
@@ -181,7 +189,77 @@ export class TitleScreen implements Screen {
       SPRITE_BOX
     );
     ctx.restore();
-    drawFront(ctx, scene);
+    drawFront(ctx, scene, !tall);
+  }
+
+  private hands(ctx: Ctx, tall = false): void {
+    const { host } = this;
+    drawRifle(ctx, this.rifle.load.id, this.aim, this.recoil, 0, tall);
+    drawFlash(ctx, this.rifle.load.id, this.aim, this.flash, host.time * 7);
+    host.effects.draw(ctx);
+  }
+
+  private sights(ctx: Ctx): void {
+    drawSights(ctx, {
+      at: this.reticle,
+      rifle: this.rifle,
+      time: this.host.time,
+      bloom: this.recoil,
+      still: this.host.still,
+    });
+  }
+
+  private renderTall(ctx: Ctx, scene: Scene, stage: Stage): void {
+    const { host } = this;
+    drawTallBack(ctx, 0, stage);
+    scene.tall = true;
+    ctx.save();
+    ctx.translate(stage.ox, stage.oy);
+    ctx.scale(stage.s, stage.s);
+    this.booth(ctx, scene, true);
+    this.hands(ctx, true);
+    this.sights(ctx);
+    ctx.restore();
+
+    const h = Math.min(220, stage.oy - 100);
+    marquee(ctx, 'LANTERN ROW', Math.round((stage.oy - h) / 2) + 14, h, {
+      time: host.time,
+      still: host.still,
+      excite: scene.excite,
+      line: 'shooting gallery',
+      size: 76,
+      w: 750,
+    });
+    if (this.rung < 0) {
+      drawHint(ctx, this.how, 1, counterY(stage) + 40, true);
+    }
+    const earned = medalCount(host.save);
+    if (earned) {
+      medal(ctx, 250, stage.height - 104, 40, 3);
+      text(ctx, `${earned} of 90 medals`, 312, stage.height - 102, {
+        size: 44,
+        display: true,
+        align: 'left',
+        outline: true,
+        maxWidth: 440,
+      });
+    }
+  }
+
+  render(ctx: Ctx): void {
+    const { host } = this;
+    const scene: Scene = {
+      booth: 0,
+      time: host.time,
+      still: host.still,
+      excite: this.rung >= 0 ? 1 : 0,
+    };
+    const stage = stageFor(host.height);
+    if (stage.tall) {
+      this.renderTall(ctx, scene, stage);
+      return;
+    }
+    this.booth(ctx, scene, false);
 
     board(ctx, 176, 82, 448, 112);
     text(ctx, 'LANTERN ROW', 400, 124, {
@@ -192,9 +270,7 @@ export class TitleScreen implements Screen {
     });
     text(ctx, 'shooting gallery', 400, 170, { size: 25, color: CREAM });
 
-    drawRifle(ctx, this.rifle.load.id, this.aim, this.recoil, 0);
-    drawFlash(ctx, this.rifle.load.id, this.aim, this.flash, host.time * 7);
-    host.effects.draw(ctx);
+    this.hands(ctx);
 
     const earned = medalCount(host.save);
     if (earned) {
@@ -213,22 +289,8 @@ export class TitleScreen implements Screen {
       });
     }
 
-    drawSights(ctx, {
-      at: this.reticle,
-      rifle: this.rifle,
-      time: host.time,
-      bloom: this.recoil,
-      still: host.still,
-    });
+    this.sights(ctx);
 
-    if (this.rung < 0) {
-      const how =
-        host.kind === 'touch'
-          ? 'Ring the bell: tap it, or drag and lift'
-          : host.kind === 'keys'
-            ? 'Ring the bell: arrows aim, Space fires'
-            : 'Ring the bell: aim and click';
-      drawHint(ctx, how, 1);
-    }
+    if (this.rung < 0) drawHint(ctx, this.how, 1);
   }
 }

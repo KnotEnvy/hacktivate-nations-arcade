@@ -1,6 +1,13 @@
 // Where each booth stands, in the order the night wears on.
 
-import { makeLayer, blit, type Ctx, type Layer } from '../kit';
+import {
+  blit,
+  exactLayer,
+  makeLayer,
+  pixelsPerUnit,
+  type Ctx,
+  type Layer,
+} from '../kit';
 import { ALLEY } from './alley';
 import { CELLAR } from './cellar';
 import { HALL } from './hall';
@@ -17,13 +24,30 @@ export const placeOf = (booth: number): Place =>
 
 const painted = new Map<number, Layer>();
 
-export function drawPlace(ctx: Ctx, booth: number, t: number): void {
+const sized = new Map<string, Layer>();
+
+/** `exact` paints the still part at the size it shows, for the upright view. */
+export function drawPlace(
+  ctx: Ctx,
+  booth: number,
+  t: number,
+  exact = false
+): void {
   const place = placeOf(booth);
   let layer = painted.get(booth);
-  if (!layer) {
+  if (exact) {
+    layer = exactLayer(
+      sized,
+      `${booth}`,
+      800,
+      486,
+      pixelsPerUnit(ctx),
+      c => place.paint(c)
+    );
+  } else if (!layer) {
     layer = makeLayer(800, 486, c => place.paint(c));
     painted.set(booth, layer);
   }
-  blit(ctx, layer);
+  blit(ctx, layer!);
   place.live(ctx, t);
 }
