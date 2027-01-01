@@ -7,7 +7,7 @@ import { dimScenery, mark, screenFlash } from '@/games/shared/fx/comfort';
 import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, RunPhase } from '@/lib/types';
-import { play, type SfxName } from './audio/sfx';
+import { play, ROLL, type SfxName } from './audio/sfx';
 import { BALL_SKINS, type BallSkin } from './content/balls';
 import { HOLES, TOTAL_PAR } from './content/holes';
 import {
@@ -173,7 +173,6 @@ export class MiniGolfGame extends BaseGame {
   private sink = 0;
   private flash = 0;
   private message = { title: '', sub: '', time: 0 };
-  private rollSound = 0;
   private bestLabel = false;
   private newBestRound = false;
   private unlocked: string | null = null;
@@ -528,10 +527,13 @@ export class MiniGolfGame extends BaseGame {
       if (speed > 130 && this.ball.air <= 0 && this.ball.pipe < 0 && !this.ball.sunk) {
         this.trail.push({ x: this.ball.x, y: this.ball.y, age: 0 });
       }
-      this.rollSound -= dt;
-      if (speed > 50 && this.ball.air <= 0 && this.ball.pipe < 0 && this.rollSound <= 0) {
-        this.services.audio?.playSfx?.(ROLL_SOUND, { volume: Math.min(1, speed / 500), rate: 0.8 + speed / 900 });
-        this.rollSound = 0.11;
+      if (speed > 12 && this.ball.air <= 0 && this.ball.pipe < 0 && !this.ball.rest) {
+        this.services.audio?.playLoop?.(ROLL, {
+          // Dies away softly at the very end of the roll.
+          volume: Math.min(1, speed / 70) * Math.min(0.7, 0.16 + speed / 850),
+          rate: 0.7 + speed / 620,
+          pan: (this.view.at(this.ball.x, this.ball.y).x - 400) / 600,
+        });
       }
       if (this.ball.rest && !this.ball.sunk) this.onRest();
     }
@@ -587,7 +589,8 @@ export class MiniGolfGame extends BaseGame {
         this.shake.add(0.15);
         break;
       case 'hop':
-        this.sound('lip', 0.6, e.x, e.y);
+        // Too fast to drop: it raps the flagstick on its way over.
+        this.sound('stick', 0.75, e.x, e.y);
         break;
       case 'tunnelIn':
         this.trail = [];
@@ -601,6 +604,7 @@ export class MiniGolfGame extends BaseGame {
         this.splash(e.x, e.y);
         break;
       case 'sink':
+        if (e.power > 70) this.sound('stick', 0.25 + e.power / 600, e.x, e.y);
         this.holeOut();
         break;
       case 'rest':
@@ -1085,8 +1089,3 @@ function backingScale(ctx: CanvasRenderingContext2D): number {
 }
 
 const CONFETTI = ['#e2493b', '#f2b631', '#2f7de1', '#46a85a', '#ffffff', '#ff7ab0'];
-
-const ROLL_SOUND = {
-  layers: [{ wave: 'noise' as const, attack: 0.02, decay: 0.12, gain: 0.16, filter: { type: 'lowpass' as const, freq: 420 } }],
-};
-

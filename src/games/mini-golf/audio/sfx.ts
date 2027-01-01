@@ -1,5 +1,6 @@
 // The course's own sounds: wooden knocks, felt, a ceramic cup and garden chimes.
 
+import type { LoopRecipe } from '@/services/sfxLoop';
 import type { SfxLayer, SfxRecipe } from '@/services/sfxSynth';
 import type { Services } from '@/lib/types';
 
@@ -16,6 +17,14 @@ const chime = (freqs: number[], step: number, gain = 0.3): SfxRecipe => ({
     { wave: 'sine', freq: f * 3.01, delay: i * step, decay: 0.12, gain: gain * 0.22 },
   ]),
 });
+
+/** A small hard ball on felt, fed every frame while it rolls. */
+export const ROLL: LoopRecipe = {
+  layers: [
+    { wave: 'noise', gain: 0.5, filter: { type: 'bandpass', freq: 560, q: 0.7 }, throb: { hz: 11, depth: 0.22 } },
+    { wave: 'noise', gain: 0.45, filter: { type: 'lowpass', freq: 240 } },
+  ],
+};
 
 export const SFX = {
   putt: {
@@ -52,6 +61,16 @@ export const SFX = {
       { wave: 'sine', freq: 1480, decay: 0.07, gain: 0.3 },
       { wave: 'sine', freq: 1180, delay: 0.06, decay: 0.09, gain: 0.26 },
       { wave: 'sine', freq: 940, delay: 0.13, decay: 0.12, gain: 0.2 },
+    ],
+  },
+  /** The ball against the flagstick: a thin, hollow rod that shivers. */
+  stick: {
+    layers: [
+      { wave: 'sine', freq: 1240, decay: 0.16, gain: 0.34 },
+      { wave: 'sine', freq: 1985, decay: 0.07, gain: 0.16 },
+      { wave: 'triangle', freq: 415, decay: 0.05, gain: 0.3 },
+      { wave: 'noise', decay: 0.012, gain: 0.3, filter: { type: 'bandpass', freq: 2600, q: 1.2 } },
+      { wave: 'sine', freq: 1240, delay: 0.055, decay: 0.1, gain: 0.1 },
     ],
   },
   cup: {
