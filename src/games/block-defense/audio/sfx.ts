@@ -37,6 +37,14 @@ const note = (
   },
 ];
 
+/** One tooth of a clockwork key. */
+const ratchet = (freq: number, delay: number): SfxRecipe['layers'] => [
+  { wave: 'noise', decay: 0.028, gain: 0.5, delay, filter: { type: 'bandpass', freq, q: 2 } },
+  { wave: 'triangle', freq: freq * 0.36, decay: 0.03, gain: 0.24, delay },
+];
+
+const WINDING = [0, 0.1, 0.19, 0.27, 0.34, 0.4];
+
 export const RECIPES = {
   pick: { layers: knock(520, 0.3), gain: 0.7 },
   turn: {
@@ -200,10 +208,13 @@ export const RECIPES = {
       { wave: 'sine', freq: 900, to: 260, decay: 0.16, gain: 0.2, delay: 0.05 },
     ],
   },
+  // The toy's fist on the lid of the chest, and the lid answering.
   leak: {
     layers: [
-      { wave: 'square', freq: 196, to: 98, decay: 0.3, gain: 0.25 },
-      ...knock(110, 0.7),
+      ...knock(165, 0.8),
+      ...knock(140, 0.7, 0.13),
+      { wave: 'sine', freq: 92, to: 44, decay: 0.26, gain: 0.55, delay: 0.13 },
+      { wave: 'triangle', freq: 233, to: 147, decay: 0.3, gain: 0.26, delay: 0.16 },
     ],
   },
   tick: {
@@ -228,12 +239,14 @@ export const RECIPES = {
       },
     ],
   },
+  // A key wound in a clockwork back, faster and faster, then off they go.
   march: {
     layers: [
-      ...knock(180, 0.6),
-      ...knock(180, 0.5, 0.14),
-      ...knock(240, 0.7, 0.28),
-      ...note(392, 0.3, 0.35, 0.2),
+      ...WINDING.flatMap((delay, i) => ratchet(1250 + i * 90, delay)),
+      ...knock(180, 0.6, 0.5),
+      ...knock(180, 0.5, 0.64),
+      ...knock(240, 0.7, 0.78),
+      ...note(392, 0.8, 0.35, 0.2),
     ],
   },
   wave: {
