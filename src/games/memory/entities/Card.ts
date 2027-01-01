@@ -97,8 +97,15 @@ export const isTall = (canvasH: number): boolean => canvasH > 600;
 export const TALL_TOP = 172;
 export const TALL_BOTTOM = 214;
 const TALL_PAD = 10;
-/** Upright: the most the row of won pairs takes above the cards. */
-const TALL_TRAY = 150;
+/** Upright: the most the tray of won pairs takes above the cards. */
+const TALL_TRAY = 196;
+/** Upright, the least felt the tray needs above the cards to be laid. */
+const TALL_TRAY_MIN = 150;
+/**
+ * Upright, a card may stand this much taller than it is wide where the felt
+ * allows, so a small table fills a tall screen instead of floating in it.
+ */
+const TALL_STRETCH = 1.48;
 
 export interface Box {
   x: number;
@@ -219,17 +226,26 @@ function tallLayout(
   const areaH = canvasH - TALL_TOP - TALL_BOTTOM - TALL_PAD * 2;
   const gap = rows >= 6 ? 8 : rows >= 5 ? 9 : 12;
   const cardW = Math.floor((canvasW - TALL_PAD * 2 - (cols - 1) * gap) / cols);
-  const cardH = Math.min(
+  const gaps = (rows - 1) * gap;
+  const plainH = Math.min(
     Math.floor(cardW / ASPECT),
-    Math.floor((areaH - (rows - 1) * gap) / rows)
+    Math.floor((areaH - gaps) / rows)
+  );
+  // Where the cards leave enough felt above them, the pairs already won are
+  // laid out there in a tray. Felt still to spare goes into taller cards.
+  const plainSlack = areaH - rows * plainH - gaps;
+  const trayed = plainSlack >= TALL_TRAY_MIN;
+  const spare = plainSlack - (trayed ? TALL_TRAY + 56 : 0);
+  const cardH = Math.min(
+    Math.max(plainH, Math.floor(cardW * TALL_STRETCH)),
+    plainH + Math.max(0, Math.floor(spare / rows))
   );
   const width = cols * cardW + (cols - 1) * gap;
-  const height = rows * cardH + (rows - 1) * gap;
+  const height = rows * cardH + gaps;
   const originX = Math.round((canvasW - width) / 2);
-  // A little low of centre, toward the thumb; where the cards leave enough
-  // felt above them, the pairs already won are laid out there in a row.
+  // A little low of centre, toward the thumb.
   const slack = areaH - height;
-  const trayH = slack >= 150 ? Math.min(TALL_TRAY, slack - 40) : 0;
+  const trayH = trayed ? Math.min(TALL_TRAY, slack - 40) : 0;
   const originY = Math.round(
     TALL_TOP +
       TALL_PAD +

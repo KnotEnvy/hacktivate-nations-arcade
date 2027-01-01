@@ -32,6 +32,12 @@ export const P = {
   text: '#f1e7d6',
   textMuted: '#b99db1',
   textFaint: '#927a8d',
+  /** The ladder's small print: lighter than muted, read at a glance. */
+  rung: '#d3bccb',
+
+  // The lamp catching a card's gilt edge when a pair is found: candlelight,
+  // far paler than the platform's amber, which stays currency.
+  glint: '#ffecc0',
 
   // The studio accent: the cursor, the selected mode, the ornaments.
   rose: '#f2a6c2',

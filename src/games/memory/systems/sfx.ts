@@ -63,14 +63,21 @@ export const SFX = {
       },
     ],
   },
-  /** A pair: the little brass bell, struck over a soft felt thump. */
+  /**
+   * A pair: a warm chord rising from the felt, root to octave, each note
+   * rung over the last. It lasts long enough to count as a stinger, so the
+   * music steps back for it.
+   */
   match: {
-    gain: 1.25,
+    gain: 1.3,
     layers: [
-      { wave: 'sine', freq: 784, decay: 0.3, gain: 0.22 },
-      { wave: 'sine', freq: 1175, delay: 0.07, decay: 0.38, gain: 0.2 },
-      { wave: 'sine', freq: 1976, delay: 0.07, decay: 0.12, gain: 0.05 },
-      { wave: 'sine', freq: 196, to: 150, decay: 0.09, gain: 0.16 },
+      { wave: 'sine', freq: 196, to: 150, decay: 0.09, gain: 0.14 },
+      { wave: 'sine', freq: 261.63, decay: 0.42, gain: 0.15 },
+      { wave: 'triangle', freq: 523.25, decay: 0.4, gain: 0.2 },
+      { wave: 'triangle', freq: 659.25, delay: 0.065, decay: 0.42, gain: 0.19 },
+      { wave: 'triangle', freq: 783.99, delay: 0.13, decay: 0.46, gain: 0.19 },
+      { wave: 'sine', freq: 1046.5, delay: 0.195, decay: 0.6, gain: 0.18 },
+      { wave: 'sine', freq: 2093, delay: 0.195, decay: 0.2, gain: 0.035 },
     ],
   },
   /** Every card lifts at once. */

@@ -5,7 +5,12 @@
 // All counts are capped; everything advances with dt in update and render
 // only reads.
 
-import { sansFont, displayFont, withAlpha } from '@/games/shared/hud/canvasUi';
+import {
+  sansFont,
+  displayFont,
+  roundRectPath,
+  withAlpha,
+} from '@/games/shared/hud/canvasUi';
 import { screenFlash } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { CONFETTI, P } from './palette';
@@ -52,7 +57,23 @@ interface Link {
   t: number;
 }
 
+/** Lamplight running across a card of a found pair. */
+interface Shimmer {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  t: number;
+}
+
 const LINK_LIFE = 0.34;
+const SHIMMER_LIFE = 0.62;
+const MAX_SHIMMERS = 4;
+/** Where the two glints stand on a card, as fractions of it. */
+const GLINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [0.24, 0.2, 0.1],
+  [0.78, 0.72, 0.42],
+];
 const FLARE_LIFE = 0.32;
 
 interface Slip {
@@ -69,7 +90,7 @@ const MAX_SPARKS = 120;
 const MAX_PAPER = 90;
 const MAX_SLIPS = 5;
 const MAX_LINKS = 3;
-const MOTES = 14;
+const MOTES = 8;
 
 export class Effects {
   private rings: Ring[] = [];
@@ -77,6 +98,7 @@ export class Effects {
   private paper: Paper[] = [];
   private slips: Slip[] = [];
   private links: Link[] = [];
+  private shimmers: Shimmer[] = [];
   /** The lamp flaring over the table: strength left, 0..1. */
   private flareT = 0;
   private flareStrength = 0;
@@ -85,6 +107,7 @@ export class Effects {
 
   clear(): void {
     this.links = [];
+    this.shimmers = [];
     this.flareT = 0;
     this.rings = [];
     this.sparks = [];
@@ -125,6 +148,12 @@ export class Effects {
   link(ax: number, ay: number, bx: number, by: number): void {
     this.links.push({ ax, ay, bx, by, t: 0 });
     if (this.links.length > MAX_LINKS) this.links.shift();
+  }
+
+  /** A card of a found pair catches the lamp: a sheen, a rim, two glints. */
+  shimmer(x: number, y: number, w: number, h: number): void {
+    this.shimmers.push({ x, y, w, h, t: 0 });
+    if (this.shimmers.length > MAX_SHIMMERS) this.shimmers.shift();
   }
 
   /** The lamp flares, `strength` 0..1: a streak, or a table cleared. */
@@ -169,6 +198,10 @@ export class Effects {
   update(dt: number): void {
     for (const l of this.links) l.t += dt;
     this.links = this.links.filter(l => l.t < LINK_LIFE);
+    if (this.shimmers.length > 0) {
+      for (const s of this.shimmers) s.t += dt;
+      this.shimmers = this.shimmers.filter(s => s.t < SHIMMER_LIFE);
+    }
     this.flareT = Math.max(0, this.flareT - dt);
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter(r => r.t < r.life);
@@ -245,6 +278,7 @@ export class Effects {
       ctx.fillStyle = withAlpha(P.lamp, flare);
       ctx.fillRect(clip.x, clip.y, clip.w, clip.h);
     }
+    for (const s of this.shimmers) this.renderShimmer(ctx, s, calm);
     for (const l of this.links) {
       const k = l.t / LINK_LIFE;
       // Both ends draw in toward the middle as it fades.
@@ -290,6 +324,58 @@ export class Effects {
     }
     for (const s of this.slips) this.renderSlip(ctx, s);
     ctx.restore();
+  }
+
+  /**
+   * The prize on a found pair: a warm rim round the card, a band of lamplight
+   * that runs across it once, and two glints. Reduce motion keeps the rim
+   * and drops the run of light; with flashes off the band is not drawn.
+   */
+  private renderShimmer(
+    ctx: CanvasRenderingContext2D,
+    s: Shimmer,
+    calm: boolean
+  ): void {
+    const k = s.t / SHIMMER_LIFE;
+    const r = Math.max(4, s.w * 0.08);
+    const fade = 1 - k;
+    ctx.strokeStyle = withAlpha(P.glint, 0.95 * fade);
+    ctx.lineWidth = Math.max(2.5, s.w * 0.03);
+    roundRectPath(ctx, s.x + 1, s.y + 1, s.w - 2, s.h - 2, r);
+    ctx.stroke();
+    const band = calm ? 0 : screenFlash(0.62 * Math.sin(Math.PI * k));
+    if (band > 0) {
+      // A slanted band, wider than it is bright, crossing left to right.
+      const at = s.x + (-0.35 + 1.7 * k) * s.w;
+      const half = s.w * 0.3;
+      const g = ctx.createLinearGradient(
+        at - half,
+        s.y,
+        at + half,
+        s.y + s.h * 0.35
+      );
+      g.addColorStop(0, withAlpha(P.glint, 0));
+      g.addColorStop(0.5, withAlpha(P.glint, band));
+      g.addColorStop(1, withAlpha(P.glint, 0));
+      ctx.save();
+      roundRectPath(ctx, s.x, s.y, s.w, s.h, r);
+      ctx.clip();
+      ctx.fillStyle = g;
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.restore();
+    }
+    if (calm) return;
+    // Two four-point glints, one after the other.
+    for (const [gx, gy, at] of GLINTS) {
+      const q = (k - at) / 0.3;
+      if (q <= 0 || q >= 1) continue;
+      const size = Math.sin(Math.PI * q) * s.w * 0.13;
+      const cx = s.x + gx * s.w;
+      const cy = s.y + gy * s.h;
+      ctx.fillStyle = withAlpha('#ffffff', 0.95);
+      ctx.fillRect(cx - size, cy - 1, size * 2, 2);
+      ctx.fillRect(cx - 1, cy - size, 2, size * 2);
+    }
   }
 
   /** A score slip: an ivory ticket with the points, the streak in rose. */

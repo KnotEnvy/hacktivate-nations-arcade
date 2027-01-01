@@ -81,6 +81,7 @@ import {
   NO_DRESSING,
   Rung,
   TableRenderer,
+  SHALLOW_TRAY,
 } from './systems/TableRenderer';
 import { Tray, traySlots } from './systems/Tray';
 import { SFX } from './systems/sfx';
@@ -232,7 +233,27 @@ export class MemoryMatchGame extends BaseGame {
     }
     const def = TABLES[this.tableIndex];
     const wells = sideWells(width, height, this.hud.compact);
-    const area: Box | undefined = wells?.tray ?? this.layout.tray;
+    // Upright the tray is a well of its own, its places under its name; a
+    // shallow one, on a short phone, sets them beside the name instead, so
+    // the little cards keep the well's whole depth.
+    const trayWell = wells ? null : (this.layout.tray ?? null);
+    const area: Box | undefined =
+      wells?.tray ??
+      (trayWell
+        ? trayWell.h < SHALLOW_TRAY
+          ? {
+              x: trayWell.x + 190,
+              y: trayWell.y + 8,
+              w: trayWell.w - 206,
+              h: trayWell.h - 16,
+            }
+          : {
+              x: trayWell.x + 16,
+              y: trayWell.y + 50,
+              w: trayWell.w - 32,
+              h: trayWell.h - 60,
+            }
+        : undefined);
     const slots = area ? traySlots(area, def.pairs, !wells) : [];
     const b = this.bests;
     const best =
@@ -263,6 +284,7 @@ export class MemoryMatchGame extends BaseGame {
       key: `${this.tableIndex}|${def.pairs}|${rungs.map(r => r.state[0] + r.note).join(',')}|${area ? `${area.x},${area.y},${area.h}` : ''}`,
       slots,
       wells: wells ? { ...wells, rungs } : null,
+      trayWell,
       fan: null,
     };
   }
@@ -736,9 +758,12 @@ export class MemoryMatchGame extends BaseGame {
     const r0 = Math.max(a.w, a.h) * 0.5;
     this.fx.ring(ax, ay, r0);
     this.fx.ring(bx, by, r0);
-    this.fx.sparksAt(ax, ay, 10);
-    this.fx.sparksAt(bx, by, 10);
+    this.fx.sparksAt(ax, ay, 6);
+    this.fx.sparksAt(bx, by, 6);
     this.fx.link(ax, ay, bx, by);
+    // The prize: lamplight runs across both cards.
+    this.fx.shimmer(a.x, a.y, a.w, a.h);
+    this.fx.shimmer(b.x, b.y, b.w, b.h);
     this.tray.add(a.value, (ax + bx) / 2, (ay + by) / 2);
     const midX = (ax + bx) / 2;
     // Low enough that a slip never rises behind the top rail.

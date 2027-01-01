@@ -6,6 +6,7 @@ import { MemoryMatchGame } from '../MemoryMatchGame';
 import {
   BOTTOM_BAND,
   sideWells,
+  TALL_BOTTOM,
   TALL_TOP,
   TOP_BAND,
   type Box,
@@ -22,7 +23,11 @@ interface Internals {
   phase: string;
   compare: unknown;
   score: number;
-  dress: { slots: Box[]; wells: { tray: Box; ladder: Box } | null };
+  dress: {
+    slots: Box[];
+    wells: { tray: Box; ladder: Box } | null;
+    trayWell?: Box | null;
+  };
   layout: { stack?: { x: number; y: number }; cardW: number; cardH: number };
   tray: { won: unknown[] };
   beginRun(mode: 'classic' | 'timed', keyboard: boolean): void;
@@ -96,6 +101,42 @@ describe('the upright table', () => {
     }
   );
 
+  it.each([1200, 1434, 1650, 1699])(
+    'stands the cards taller where a %i tall felt allows, never wider',
+    height => {
+      const { g } = rig(height);
+      TABLES.forEach((def, i) => {
+        g.startTable(i);
+        const { cardW, cardH } = g.layout;
+        // The same columns across the width, so the width is as it was.
+        expect(new Set(g.cards.map(c => c.x)).size).toBe(def.cols);
+        expect(new Set(g.cards.map(c => c.y)).size).toBe(def.rows);
+        expect(cardW * def.cols).toBeLessThanOrEqual(800);
+        // Never squatter than they are wide, never a sliver.
+        expect(cardH).toBeLessThanOrEqual(cardW * 1.48);
+        for (const c of g.cards) {
+          expect(c.y).toBeGreaterThanOrEqual(TALL_TOP);
+          expect(c.y + c.h).toBeLessThanOrEqual(height - TALL_BOTTOM);
+        }
+      });
+    }
+  );
+
+  it('fills a long phone: the first table gets taller cards and its tray', () => {
+    const { g } = rig(1699);
+    const { cardW, cardH } = g.layout;
+    expect(cardH).toBeGreaterThan(cardW * 1.4);
+    expect(g.dress.slots).toHaveLength(TABLES[0].pairs);
+    const well = g.dress.trayWell!;
+    expect(well).toBeTruthy();
+    for (const slot of g.dress.slots) {
+      // Under the tray's name, inside its walls, big enough to show a card.
+      expect(inside(slot, well)).toBe(true);
+      expect(slot.y).toBeGreaterThanOrEqual(well.y + 44);
+      expect(slot.w).toBeGreaterThanOrEqual(80);
+    }
+  });
+
   it('has room for the tray on the first table of an ordinary phone', () => {
     const { g } = rig(1434);
     expect(g.dress.slots).toHaveLength(TABLES[0].pairs);
@@ -103,6 +144,23 @@ describe('the upright table', () => {
 });
 
 describe('a found pair', () => {
+  it('rings a chord that rises, long enough for the music to step back', () => {
+    const notes = SFX.match.layers.filter(
+      l => l.freq >= 500 && !('to' in l) && l.decay >= 0.3
+    );
+    // Each note enters after the last and sits above it.
+    for (let i = 1; i < notes.length; i++) {
+      expect(notes[i].freq!).toBeGreaterThan(notes[i - 1].freq!);
+      expect(notes[i].delay ?? 0).toBeGreaterThan(notes[i - 1].delay ?? 0);
+    }
+    expect(notes.length).toBeGreaterThanOrEqual(4);
+    // AudioManager lets an effect longer than 0.6s through the music.
+    const length = Math.max(
+      ...SFX.match.layers.map(l => (l.delay ?? 0) + l.decay)
+    );
+    expect(length).toBeGreaterThan(0.6);
+  });
+
   it('goes to the tray and rings higher with each pair of a streak', () => {
     const { h, g } = rig();
     for (let i = 0; i < 600 && g.phase !== 'play'; i++) step(h, 1);

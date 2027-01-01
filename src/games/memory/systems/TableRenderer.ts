@@ -54,9 +54,14 @@ export interface Dressing {
   slots: readonly Box[];
   /** The desk's two wells, with the ladder's rungs. */
   wells: { tray: Box; ladder: Box; rungs: readonly Rung[] } | null;
+  /** Upright: the tray the won pairs lie in, above the cards. */
+  trayWell?: Box | null;
   /** The mode card is up: cards are fanned out from under it instead. */
   fan: Box | null;
 }
+
+/** Upright: a tray shallower than this sets its name beside its places. */
+export const SHALLOW_TRAY = 150;
 
 export const NO_DRESSING: Dressing = {
   key: '',
@@ -186,6 +191,8 @@ export class TableRenderer {
       this.paintWell(ctx, dress.wells.ladder, 'THE NIGHT');
       this.paintLadder(ctx, dress.wells.ladder, dress.wells.rungs);
     }
+    // The rail above already counts the pairs; the tray says what is in it.
+    if (dress.trayWell) this.paintWell(ctx, dress.trayWell, 'FOUND', true);
     this.paintSlots(ctx, dress.slots, dress.wells ? FAN : 0);
 
     // Shadows the rails cast on the baize.
@@ -240,10 +247,16 @@ export class TableRenderer {
   }
 
   /** A well let into the felt, with its name engraved along the top. */
-  private paintWell(ctx: CanvasRenderingContext2D, r: Box, name: string): void {
+  private paintWell(
+    ctx: CanvasRenderingContext2D,
+    r: Box,
+    name: string,
+    /** The upright tray: lettered for a phone held at arm's length. */
+    big = false
+  ): void {
     ctx.save();
     roundRectPath(ctx, r.x, r.y, r.w, r.h, 12);
-    ctx.fillStyle = 'rgba(12, 5, 10, 0.5)';
+    ctx.fillStyle = big ? 'rgba(12, 5, 10, 0.58)' : 'rgba(12, 5, 10, 0.5)';
     ctx.fill();
     // The near wall's shadow falls into the well.
     ctx.save();
@@ -255,19 +268,28 @@ export class TableRenderer {
     ctx.fillStyle = sh;
     ctx.fillRect(r.x, r.y, r.w, 18);
     ctx.restore();
-    ctx.strokeStyle = 'rgba(244, 234, 216, 0.16)';
-    ctx.lineWidth = 1;
+    // The well's lip catches the lamp: a light line round it, brighter below.
+    ctx.strokeStyle = 'rgba(244, 234, 216, 0.3)';
+    ctx.lineWidth = big ? 2 : 1;
     roundRectPath(ctx, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 12);
     ctx.stroke();
 
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
-    ctx.font = sansFont(10, 700);
-    rhombus(ctx, r.x + 14, r.y + 18.5, 3.5, P.rose);
-    ctx.fillStyle = P.textMuted;
-    tracked(ctx, name, r.x + 22, r.y + 22, 1.6);
-    ctx.fillStyle = 'rgba(244, 234, 216, 0.12)';
-    ctx.fillRect(r.x + 10, r.y + 31, r.w - 20, 1);
+    ctx.fillStyle = P.text;
+    if (big) {
+      // A shallow tray has its name beside its places, not over them.
+      const mid = r.h < SHALLOW_TRAY ? r.y + r.h / 2 : r.y + 27;
+      ctx.font = sansFont(28, 700);
+      rhombus(ctx, r.x + 26, mid, 8, P.rose);
+      tracked(ctx, name, r.x + 44, mid + 10, 3.4);
+    } else {
+      ctx.font = sansFont(11, 700);
+      rhombus(ctx, r.x + 14, r.y + 18.5, 3.5, P.rose);
+      tracked(ctx, name, r.x + 22, r.y + 22.5, 1.6);
+      ctx.fillStyle = 'rgba(244, 234, 216, 0.2)';
+      ctx.fillRect(r.x + 10, r.y + 31, r.w - 20, 1);
+    }
     ctx.restore();
   }
 
@@ -283,7 +305,7 @@ export class TableRenderer {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
     // The rail the rungs hang on.
-    ctx.fillStyle = 'rgba(244, 234, 216, 0.14)';
+    ctx.fillStyle = 'rgba(244, 234, 216, 0.3)';
     ctx.fillRect(mx - 0.5, top + step / 2, 1, step * (rungs.length - 1));
     rungs.forEach((rung, i) => {
       const cy = top + step * (i + 0.5);
@@ -305,21 +327,22 @@ export class TableRenderer {
         ctx.arc(mx, cy, 11, 0, Math.PI * 2);
         ctx.fillStyle = now ? P.rose : P.feltDeep;
         ctx.fill();
-        ctx.strokeStyle = now ? P.rose : 'rgba(244, 234, 216, 0.3)';
+        ctx.strokeStyle = now ? P.rose : 'rgba(244, 234, 216, 0.62)';
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.font = monoFont(12, 700);
         ctx.textAlign = 'center';
-        ctx.fillStyle = now ? P.ink : P.textMuted;
+        ctx.fillStyle = now ? P.ink : P.text;
         ctx.fillText(String(rung.def.number), mx, cy + 4.5);
       }
       const tx = mx + 17;
       ctx.textAlign = 'left';
-      ctx.font = sansFont(11, 700);
-      ctx.fillStyle = now ? P.text : done ? P.textMuted : P.textFaint;
+      // Every table reads at a glance; the one in play is only the boldest.
+      ctx.font = sansFont(11.5, 700);
+      ctx.fillStyle = now ? '#ffffff' : P.text;
       ctx.fillText(rung.def.name.replace(/^The /, ''), tx, cy - 6);
       ctx.font = monoFont(10, 600);
-      ctx.fillStyle = now ? P.textMuted : P.textFaint;
+      ctx.fillStyle = now ? P.text : P.rung;
       ctx.fillText(
         `${rung.def.rows}\u00d7${rung.def.cols}  par ${rung.def.par}`,
         tx,
@@ -354,7 +377,8 @@ export class TableRenderer {
         roundRectPath(ctx, s.x + dx, s.y, s.w, s.h, r);
         ctx.fillStyle = 'rgba(10, 4, 8, 0.36)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(244, 234, 216, 0.3)';
+        // A crisp cream outline: an empty place is a place to fill.
+        ctx.strokeStyle = 'rgba(244, 234, 216, 0.66)';
         roundRectPath(ctx, s.x + dx + 0.5, s.y + 0.5, s.w - 1, s.h - 1, r);
         ctx.stroke();
       }
