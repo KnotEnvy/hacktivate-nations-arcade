@@ -24,6 +24,8 @@ import {
   headline,
   meter,
   paragraph,
+  READY_TEAL,
+  readyGlow,
   RED,
   ROSE,
   schoolIcon,
@@ -33,7 +35,6 @@ import {
 } from './ui';
 import { CREAM, INK, view } from './view';
 
-const FAVOUR_NAMES = ['Murmur', 'Stirring', 'Roaring', 'Legend'];
 /** A new rival takes the panel only when clearly the nearer one. */
 const STICK = 40;
 
@@ -111,7 +112,8 @@ function panels(
   const { y, h } = m.panel;
   const art = m.short ? 92 : 124;
   const wide = 386 - art - 28;
-  const row = m.short ? [36, 48, 30, 88, 20] : [46, 64, 36, 114, 26];
+  // The short panel packs its bars high to leave the words their own line.
+  const row = m.short ? [34, 42, 24, 72, 18] : [46, 64, 36, 114, 26];
   const [nameY, barY, barH, lineY, lineH] = row;
 
   // You, on the left.
@@ -135,15 +137,9 @@ function panels(
   const ready = me.sig >= cost;
   // The signature's own bar, short of the dodge pips.
   const sigWide = wide - me.stats.charges * 26 - 8;
-  meter(
-    ctx,
-    x,
-    y + lineY,
-    sigWide,
-    lineH,
-    me.sig / cost,
-    ready && blink(Math.floor(info.time * 6) % 2, 0) ? CREAM : TEAL
-  );
+  if (ready) readyGlow(ctx, x, y + lineY, sigWide, lineH, info.time);
+  const fill = ready ? READY_TEAL : TEAL;
+  meter(ctx, x, y + lineY, sigWide, lineH, me.sig / cost, fill);
   for (let i = 0; i < me.stats.charges; i++) {
     const cx = x + wide - 11 - i * 26;
     const cy = y + lineY + lineH / 2;
@@ -160,9 +156,11 @@ function panels(
   // The last line says the move: the one under way, or the one that is ready.
   const signature = me.script?.name ?? KITS[me.kind].signature.name;
   const now = moveName(me);
-  const line = now || (ready ? `${signature}: SIG` : signature);
-  const tone = now ? '#ffe9a8' : ready ? '#8fe3d8' : '#d9c4d6';
-  text(ctx, line, x, y + h - 14, fit(line, wide, 30), tone, 'left', 900);
+  const line = now || (ready ? 'SIG: READY' : signature);
+  const tone = now ? '#ffe9a8' : ready ? READY_TEAL : '#d9c4d6';
+  // A ready meter wears a halo, so its words drop clear of it.
+  const foot = ready && !now ? 8 : 14;
+  text(ctx, line, x, y + h - foot, fit(line, wide, 30), tone, 'left', 900);
 
   // The rival, on the right.
   slab(ctx, 404, y, 386, h);
@@ -192,7 +190,7 @@ function strip(ctx: CanvasRenderingContext2D, w: World, info: HudInfo): void {
   const { y, h } = HUD().strip;
   const level = favourLevel(w.favour);
   slab(ctx, 10, y, 386, h);
-  const name = `${FAVOUR_NAMES[level]} x${favourMultiplier(w)}`;
+  const name = `CROWD x${favourMultiplier(w)}`;
   const tone = level ? '#ffc2e0' : CREAM;
   text(ctx, name, 22, y + h / 2 + 10, 30, tone, 'left', 900);
   meter(ctx, 228, y + h / 2 - 10, 154, 20, w.favour / 100, ROSE);

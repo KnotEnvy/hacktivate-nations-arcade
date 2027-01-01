@@ -593,6 +593,9 @@ export class Scene {
     ctx.textAlign = 'center';
     ctx.lineCap = 'round';
     const { highContrast } = getPlayerSettings();
+    // One on one, the large bar at the top says it all.
+    const duel =
+      w.fighters.filter(f => !f.isPlayer && !f.image && alive(f)).length === 1;
     for (const f of w.fighters) {
       if (!alive(f)) continue;
       const x = sx(f.x);
@@ -617,14 +620,16 @@ export class Scene {
         ctx.stroke();
         continue;
       }
-      if (!f.boss && f.hp < f.maxHp) {
+      if (!f.boss && f.hp < f.maxHp && !(duel && !f.image)) {
         const wide = 38;
+        // Clear of helmets and raised hammers, but not up into the readouts.
+        const y = Math.max(top - 18 * f.scale, this.camera.viewY(view.top + 8));
         ctx.fillStyle = INK;
-        ctx.fillRect(x - wide / 2 - 1.5, top - 1.5, wide + 3, 7);
+        ctx.fillRect(x - wide / 2 - 1.5, y - 1.5, wide + 3, 7);
         ctx.fillStyle = '#6a4a62';
-        ctx.fillRect(x - wide / 2, top, wide, 4);
+        ctx.fillRect(x - wide / 2, y, wide, 4);
         ctx.fillStyle = '#ff8a80';
-        ctx.fillRect(x - wide / 2, top, (wide * f.hp) / f.maxHp, 4);
+        ctx.fillRect(x - wide / 2, y, (wide * f.hp) / f.maxHp, 4);
       }
       // Names only while fighting; menus and cards label themselves.
       const label = f.image

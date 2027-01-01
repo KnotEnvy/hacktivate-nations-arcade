@@ -17,6 +17,8 @@ import {
   fit,
   headline,
   meter,
+  READY_TEAL,
+  readyGlow,
   RED,
   ROSE,
   schoolIcon,
@@ -42,7 +44,6 @@ export interface HudInfo {
   colour: number;
 }
 
-const FAVOUR_NAMES = ['Murmur', 'Stirring', 'Roaring', 'Legend'];
 const FACE_W = 68;
 const FACE_H = 70;
 /** Remembered between pictures so the rival panel does not flicker. */
@@ -105,7 +106,7 @@ function drawTallReady(ctx: CanvasRenderingContext2D, left: number): void {
 function middle(ctx: CanvasRenderingContext2D, w: World, info: HudInfo): void {
   const level = favourLevel(w.favour);
   slab(ctx, 290, 8, 220, 82);
-  text(ctx, FAVOUR_NAMES[level], 302, 29, 19, CREAM, 'left', 800);
+  text(ctx, 'CROWD', 302, 29, 19, CREAM, 'left', 900);
   const times = `x${favourMultiplier(w)}`;
   text(ctx, times, 498, 29, 19, level ? '#ffc2e0' : CREAM, 'right', 900);
   meter(ctx, 302, 35, 196, 10, w.favour / 100, ROSE);
@@ -208,7 +209,15 @@ export function drawHud(
 
   // Health, breath and signature.
   slab(ctx, 8, 8, 270, 82);
-  text(ctx, KITS[me.kind].name, 20, 32, 22, CREAM, 'left', 800);
+  const cost = sigCost(me);
+  const ready = me.sig >= cost;
+  const own = KITS[me.kind].name;
+  const room = ready ? 116 : 246;
+  text(ctx, own, 20, 32, fit(own, room, 22, 14), CREAM, 'left', 800);
+  if (ready) {
+    const says = info.touch ? 'SIG: READY' : 'E: READY';
+    text(ctx, says, 266, 32, 22, READY_TEAL, 'right', 900);
+  }
   const low = me.hp < me.maxHp * 0.3;
   const throb = low && blink(Math.floor(info.time * 5) % 2, 0);
   meter(
@@ -220,20 +229,8 @@ export function drawHud(
     me.hp / me.maxHp,
     low ? (throb ? '#ff9aa2' : RED) : '#f2e6c6'
   );
-  const cost = sigCost(me);
-  const ready = me.sig >= cost;
-  meter(
-    ctx,
-    20,
-    70,
-    160,
-    11,
-    me.sig / cost,
-    ready && blink(Math.floor(info.time * 6) % 2, 0) ? CREAM : TEAL
-  );
-  if (ready) {
-    text(ctx, info.touch ? 'SIG' : 'E', 204, 83, 22, CREAM, 'center', 900);
-  }
+  if (ready) readyGlow(ctx, 20, 70, 160, 11, info.time);
+  meter(ctx, 20, 70, 160, 11, me.sig / cost, ready ? READY_TEAL : TEAL);
   // Dodges in reserve.
   for (let i = 0; i < me.stats.charges; i++) {
     const x = 260 - i * 18;
