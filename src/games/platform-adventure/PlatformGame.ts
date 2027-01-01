@@ -553,7 +553,7 @@ export class PlatformGame extends BaseGame {
             const onStone = session.world.solidityAt(Math.floor(player.centerX / 48), row) === 'solid';
             // Left and right foot, quieter when he creeps with a drawn sword.
             this.leftFoot = !this.leftFoot;
-            this.sound.play(onStone ? 'stepStone' : 'stepLedge', { volume: player.inCombatMode ? 0.4 : 0.52, rate: this.leftFoot ? 0.95 : 1.06 });
+            this.sound.play(onStone ? 'stepStone' : 'stepLedge', { volume: (player.inCombatMode ? 0.4 : 0.52) * (onStone ? 0.8 : 1), rate: this.leftFoot ? 0.95 : 1.06 });
         }
         this.hud.hint = this.hintFor(session);
 

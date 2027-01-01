@@ -16,18 +16,20 @@ const crystal = (freq: number, decay: number, gain: number, delay = 0): SfxLayer
 ];
 
 const recipe = (...layers: SfxLayer[]): SfxRecipe => ({ layers });
+/** The same, for what is heard at every stride and stroke. */
+const often = (...layers: SfxLayer[]): SfxRecipe => ({ layers, repeats: true });
 
 export const RECIPES = {
     // Leather on rock: the heel, the grit under it, and a little of the cave.
-    stepStone: recipe(tone('sine', 150, 0.055, 0.3, { to: 84 }), noise(0.04, 'bandpass', 1150, 0.34), noise(0.05, 'bandpass', 2300, 0.12, { delay: 0.03 }), noise(0.16, 'bandpass', 620, 0.07, { delay: 0.05 })),
-    stepLedge: recipe(tone('triangle', 255, 0.06, 0.2, { to: 205 }), noise(0.04, 'bandpass', 1700, 0.3), noise(0.05, 'bandpass', 900, 0.12, { delay: 0.03 })),
+    stepStone: often(tone('sine', 150, 0.055, 0.3, { to: 84 }), noise(0.04, 'bandpass', 1150, 0.34), noise(0.05, 'bandpass', 2300, 0.12, { delay: 0.03 }), noise(0.16, 'bandpass', 620, 0.07, { delay: 0.05 })),
+    stepLedge: often(tone('triangle', 255, 0.06, 0.2, { to: 205 }), noise(0.04, 'bandpass', 1700, 0.3), noise(0.05, 'bandpass', 900, 0.12, { delay: 0.03 })),
     jump: recipe(noise(0.12, 'bandpass', 500, 0.2, { attack: 0.02 }, 1500), tone('sine', 150, 0.08, 0.14, { to: 260 })),
     landSoft: recipe(noise(0.08, 'lowpass', 700, 0.3), tone('sine', 120, 0.07, 0.2, { to: 70 })),
     landHard: recipe(noise(0.22, 'lowpass', 500, 0.5), tone('sine', 100, 0.2, 0.45, { to: 40 }), noise(0.3, 'highpass', 2500, 0.08, { delay: 0.04 })),
     mantle: recipe(noise(0.16, 'bandpass', 900, 0.22, { attack: 0.03 }, 500), tone('sine', 180, 0.06, 0.1, { delay: 0.1 })),
     dash: recipe(noise(0.2, 'highpass', 700, 0.3, { attack: 0.01 }, 4200), tone('sine', 420, 0.12, 0.1, { to: 900 })),
-    swingBlade: recipe(noise(0.14, 'bandpass', 900, 0.34, { attack: 0.02 }, 3600)),
-    swingFist: recipe(noise(0.08, 'lowpass', 800, 0.24, { attack: 0.015 }, 1600)),
+    swingBlade: often(noise(0.14, 'bandpass', 900, 0.34, { attack: 0.02 }, 3600)),
+    swingFist: often(noise(0.08, 'lowpass', 800, 0.24, { attack: 0.015 }, 1600)),
     bite: recipe(noise(0.05, 'bandpass', 2400, 0.42), tone('sine', 175, 0.14, 0.5, { to: 52 }), noise(0.13, 'bandpass', 760, 0.4, { delay: 0.012 }, 340), tone('square', 190, 0.09, 0.16, { to: 80 }), ...crystal(1760, 0.18, 0.1)),
     punchHit: recipe(tone('sine', 190, 0.15, 0.62, { to: 48 }), noise(0.035, 'bandpass', 1700, 0.5), noise(0.12, 'lowpass', 900, 0.45, { delay: 0.008 }, 260)),
     clash: recipe(noise(0.05, 'highpass', 3000, 0.3), tone('square', 1320, 0.12, 0.12, { to: 1180 }), tone('triangle', 2093, 0.22, 0.14), tone('triangle', 2637, 0.16, 0.09)),
