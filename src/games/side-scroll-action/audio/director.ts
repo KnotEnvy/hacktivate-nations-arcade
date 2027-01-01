@@ -14,12 +14,16 @@ export type PlayLoop = (recipe: LoopRecipe, options: LoopOptions) => void;
 const GAPS: Partial<Record<SfxName, number>> = {
   hit: 0.045,
   clank: 0.07,
+  splinter: 0.07,
   enemyShot: 0.05,
   explode: 0.07,
   telegraph: 0.14,
   scrap: 0.06,
   slam: 0.08,
 };
+
+/** What a round that does no harm has hit; armour when nothing is said. */
+const CLANKS: Record<string, SfxName | undefined> = { break: 'break', disc: 'bounce', spark: 'splinter' };
 
 const WEAPON_VOLUME: Record<WeaponId, number> = { rivet: 0.5, scatter: 0.85, arc: 0.65, lance: 0.9, disc: 0.75 };
 
@@ -60,10 +64,10 @@ export class SoundDirector {
     if (p.dead) return;
     const strides = Math.floor(p.runPhase);
     if (strides !== this.strides && p.onGround) {
-      this.sound('step', 0.55, this.pan(p.x, camX), 0.09);
+      this.sound('step', 0.44, this.pan(p.x, camX), 0.09);
     }
     this.strides = strides;
-    if (p.hovering) this.loop?.(GLIDE, { volume: 0.5, pan: this.pan(p.x, camX) });
+    if (p.hovering) this.loop?.(GLIDE, { volume: 0.44, pan: this.pan(p.x, camX) });
   }
 
   handle(e: SimEvent, camX: number): void {
@@ -79,7 +83,7 @@ export class SoundDirector {
         this.sound('hit', 0.62, pan, 0.14);
         break;
       case 'clank':
-        this.sound(e.tag === 'break' ? 'break' : e.tag === 'disc' ? 'bounce' : 'clank', 0.7, pan, 0.1);
+        this.sound(CLANKS[e.tag ?? ''] ?? 'clank', 0.7, pan, 0.08);
         break;
       case 'kill':
         this.sound('kill', 0.85, pan, 0.1);
