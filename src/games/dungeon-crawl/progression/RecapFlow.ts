@@ -9,7 +9,7 @@
 import { SoundName } from '@/services/AudioManager';
 import { OVERLAY } from '../data/constants';
 import { PROGRESSION } from '../data/progression';
-import type { RecapStats } from '../rendering/HudRenderer';
+import type { RecapStats } from '../rendering/pageScreens';
 import { DraftInput } from './DraftFlow';
 import { ProgressionController } from './ProgressionController';
 
@@ -71,7 +71,9 @@ export class RecapFlow {
       this.retireHold = 0;
     }
 
-    if ((canDismiss && confirm && !this.host.confirmWas()) || this.timer > OVERLAY.RECAP_AUTO_DISMISS) {
+    // The page never turns itself under a finger that is still deciding.
+    const idle = this.timer > OVERLAY.RECAP_AUTO_DISMISS && this.retireHold === 0;
+    if ((canDismiss && confirm && !this.host.confirmWas()) || idle) {
       this.host.endGame();
     }
   }

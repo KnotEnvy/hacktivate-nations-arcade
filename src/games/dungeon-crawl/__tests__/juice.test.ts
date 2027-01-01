@@ -55,11 +55,11 @@ function walkToTown(h: Harness, held: Set<string>): void {
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60); // pick fighter -> the bloodline page
   held.clear();
   h.game.update(1 / 60); // releasing arms the lineage digits
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60); // forge a HUMAN -> Lastlight
   held.clear();
   h.game.update(1 / 60);

@@ -19,7 +19,7 @@ jest.mock('@/lib/supabase', () => ({
 }));
 
 const mockedGetSupabaseBrowserClient = jest.mocked(getSupabaseBrowserClient);
-const OUTBOX_STORAGE_KEY = 'hacktivate-supabase-sync-outbox-v1';
+const queuedOnDisk = () => new SupabaseSyncOutbox('user-1').getItems();
 
 type HookOptions = Parameters<typeof useArcadeSupabaseSync>[0];
 
@@ -73,6 +73,7 @@ const createServices = (overrides: {
     }),
     getChallenges: jest.fn(() => []),
     setChallenges: jest.fn(),
+    setPlayer: jest.fn(),
   };
 
   const achievementService = {
@@ -165,6 +166,9 @@ const mockHydrationQueries = () => {
     .spyOn(SupabaseArcadeService.prototype, 'fetchChallenges')
     .mockResolvedValue([]);
   jest
+    .spyOn(SupabaseArcadeService.prototype, 'fetchDailyChallenges')
+    .mockResolvedValue({ day: '2026-04-15', challenges: [] } as never);
+  jest
     .spyOn(SupabaseArcadeService.prototype, 'fetchGameSave')
     .mockResolvedValue(null);
   jest
@@ -196,6 +200,7 @@ const renderSupabaseSyncHook = (
       current: {
         tiers: [0],
         games: ['runner'],
+        starter: 'runner',
       },
     },
     saveUnlockState,
@@ -223,8 +228,16 @@ describe('useArcadeSupabaseSync', () => {
       .spyOn(SupabaseArcadeService.prototype, 'syncChallengesTrusted')
       .mockResolvedValue({ synced: 0 });
     jest
-      .spyOn(SupabaseArcadeService.prototype, 'upsertProfile')
-      .mockResolvedValue({ id: 'user-1' } as never);
+      .spyOn(SupabaseArcadeService.prototype, 'createProfile')
+      // What the database does with a name it refuses.
+      .mockImplementation(async ({ id, username }) =>
+        ({ id, username: username === 'refused' ? 'Player' : username }) as never
+      );
+    jest.spyOn(SupabaseArcadeService.prototype, 'updateAvatar').mockResolvedValue();
+    jest
+      .spyOn(SupabaseArcadeService.prototype, 'fetchBackPay')
+      .mockResolvedValue({ balance: 25, backPay: null });
+    jest.spyOn(SupabaseArcadeService.prototype, 'markBackPaySeen').mockResolvedValue();
     jest
       .spyOn(SupabaseArcadeService.prototype, 'upsertPlayerState')
       .mockResolvedValue({ user_id: 'user-1' } as never);
@@ -332,7 +345,7 @@ describe('useArcadeSupabaseSync', () => {
   it('queues a profile sync when the permitted debounced write fails', async () => {
     jest.useFakeTimers();
     jest
-      .spyOn(SupabaseArcadeService.prototype, 'upsertProfile')
+      .spyOn(SupabaseArcadeService.prototype, 'updateAvatar')
       .mockRejectedValue(new Error('profile write failed'));
 
     const { result } = renderSupabaseSyncHook();
@@ -352,10 +365,10 @@ describe('useArcadeSupabaseSync', () => {
       expect(result.current.pendingSyncCount).toBe(1);
     });
 
-    const queued = JSON.parse(localStorage.getItem(OUTBOX_STORAGE_KEY) ?? '[]') as Array<{
-      kind: string;
-    }>;
+    const queued = queuedOnDisk();
     expect(queued.map(entry => entry.kind)).toEqual(['profile-sync']);
+    // A name sent late could undo a change made on another device.
+    expect(queued[0].payload).toEqual({ id: 'user-1', avatar: '🕹️' });
   });
 
   it('flushes queued trusted unlocks and reconciles balance plus unlock state', async () => {
@@ -428,9 +441,7 @@ describe('useArcadeSupabaseSync', () => {
     await flushEffects();
 
     expect(result.current.pendingSyncCount).toBe(1);
-    const queued = JSON.parse(
-      localStorage.getItem(OUTBOX_STORAGE_KEY) ?? '[]'
-    ) as Array<{ kind: string; payload?: Record<string, unknown> }>;
+    const queued = queuedOnDisk();
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({
       kind: 'trusted-session-record',
@@ -508,6 +519,24 @@ describe('useArcadeSupabaseSync', () => {
     jest
       .spyOn(SupabaseArcadeService.prototype, 'fetchWallet')
       .mockResolvedValue(null as never);
+    // The server has only just made this account: it owns nothing yet.
+    jest
+      .spyOn(SupabaseArcadeService.prototype, 'bootstrapTrusted')
+      .mockResolvedValue({
+        playerState: {
+          user_id: 'user-1',
+          level: 1,
+          experience: 0,
+          total_play_time: 0,
+          games_played: 0,
+          last_active_at: null,
+          unlocked_tiers: [0],
+          unlocked_games: [],
+          stats: {},
+          settings: {},
+        },
+        wallet: { user_id: 'user-1', balance: 0, lifetime_earned: 0 },
+      } as never);
 
     const services = createServices({
       profile: {
@@ -556,10 +585,11 @@ describe('useArcadeSupabaseSync', () => {
         accessToken: 'token-123',
       });
     });
-    expect(SupabaseArcadeService.prototype.syncChallengesTrusted).toHaveBeenCalledWith(
-      expect.any(Array),
-      { accessToken: 'token-123' }
-    );
+    expect(SupabaseArcadeService.prototype.fetchDailyChallenges).toHaveBeenCalledWith({
+      accessToken: 'token-123',
+    });
+    // The server chooses the tasks; the browser sends none of its own.
+    expect(SupabaseArcadeService.prototype.syncChallengesTrusted).not.toHaveBeenCalled();
     expect(directChallengeWrite).not.toHaveBeenCalled();
     expect(services.userService.setProfile).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -577,11 +607,161 @@ describe('useArcadeSupabaseSync', () => {
         challengesCompleted: 0,
       })
     );
-    expect(saveUnlockState).toHaveBeenCalledWith(
-      [0],
-      expect.arrayContaining(['runner']),
-      { sync: false }
+    expect(saveUnlockState).toHaveBeenCalledWith([0], [], { sync: false, starter: null });
+  });
+
+  it('takes the name the database kept, not the one asked for at sign-up', async () => {
+    jest.mocked(SupabaseArcadeService.prototype.fetchProfile).mockResolvedValue(null as never);
+    const session = createSession();
+    session.user.user_metadata = { preferred_username: 'refused' };
+    const { result, services } = renderSupabaseSyncHook({ session });
+    await waitFor(() => expect(services.userService.setProfile).toHaveBeenCalled());
+    expect(services.userService.setProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ username: 'Player' })
     );
+    expect(result.current.accountProblem).toBe(false);
+  });
+
+  describe('coins owed for old achievements', () => {
+    const owed = (coins: number, achievements: number, upTo: number) => ({ coins, achievements, upTo });
+
+    it('loads the paid balance, says so once, and remembers that it was seen', async () => {
+      jest
+        .mocked(SupabaseArcadeService.prototype.fetchBackPay)
+        .mockResolvedValue({ balance: 475, backPay: owed(450, 6, 3) });
+      const { result, services } = renderSupabaseSyncHook();
+      await waitFor(() => expect(result.current.backPay).toEqual(owed(450, 6, 3)));
+      // Read, not earned: nothing counts it as today's.
+      expect(services.currencyService.setBalance).toHaveBeenCalledWith(475, { loaded: true });
+      expect(services.currencyService.setBalance).toHaveBeenCalledTimes(1);
+
+      act(() => result.current.dismissBackPay());
+      expect(result.current.backPay).toBeNull();
+      expect(SupabaseArcadeService.prototype.markBackPaySeen).toHaveBeenCalledWith(3, {
+        accessToken: 'token-123',
+      });
+    });
+
+    it('adds what a run was paid to a notice still open, and never the same twice', async () => {
+      const { result } = renderSupabaseSyncHook();
+      await waitFor(() => expect(result.current.isAccountHydrating).toBe(false));
+      act(() => result.current.showBackPay(owed(50, 1, 4)));
+      act(() => result.current.showBackPay(owed(50, 1, 4)));
+      act(() => result.current.showBackPay(owed(400, 2, 5)));
+      expect(result.current.backPay).toEqual(owed(450, 3, 5));
+    });
+
+    it('loads the account as before when it cannot be asked', async () => {
+      jest
+        .mocked(SupabaseArcadeService.prototype.fetchBackPay)
+        .mockRejectedValue(new Error('down'));
+      const { result, services } = renderSupabaseSyncHook();
+      await waitFor(() => expect(result.current.isAccountHydrating).toBe(false));
+      expect(result.current.accountProblem).toBe(false);
+      expect(services.currencyService.setBalance).toHaveBeenCalledWith(25, { loaded: true });
+      expect(result.current.backPay).toBeNull();
+    });
+  });
+
+  describe('choosing the first game', () => {
+    const setup = async () => {
+      const unlocksRef = {
+        current: { tiers: [0], games: [] as string[], starter: null as string | null },
+      };
+      const saveUnlockState = jest.fn(
+        (tiers: number[], games: string[], options?: { starter?: string | null }) => {
+          unlocksRef.current = { tiers, games, starter: options?.starter ?? null };
+        }
+      );
+      const hook = renderSupabaseSyncHook({ unlocksRef, saveUnlockState });
+      await flushEffects();
+      await waitFor(() => expect(hook.result.current.supabaseService).not.toBeNull());
+      await waitFor(() => expect(hook.result.current.isAccountHydrating).toBe(false));
+      // What hydration found is not what this is about.
+      unlocksRef.current = { tiers: [0], games: [], starter: null };
+      return hook;
+    };
+    const choose = async (hook: Awaited<ReturnType<typeof setup>>, gameId: string) => {
+      let starter: string | null = null;
+      await act(async () => {
+        starter = await hook.result.current.chooseFirstGame(gameId);
+      });
+      return starter;
+    };
+
+    it('takes what the server granted', async () => {
+      jest.spyOn(SupabaseArcadeService.prototype, 'chooseFirstGameTrusted').mockResolvedValue({
+        starter: 'snake',
+        unlockedGames: ['snake'],
+        unlockedTiers: [0],
+        balance: 0,
+      });
+      const hook = await setup();
+      await expect(choose(hook, 'snake')).resolves.toBe('snake');
+      expect(hook.options.saveUnlockState).toHaveBeenLastCalledWith([0], ['snake'], {
+        sync: false,
+        starter: 'snake',
+      });
+    });
+
+    const accountHolding = (games: string[], settings: Record<string, unknown>) =>
+      jest.spyOn(SupabaseArcadeService.prototype, 'bootstrapTrusted').mockResolvedValue({
+        playerState: { unlocked_tiers: [0], unlocked_games: games, settings },
+        wallet: { balance: 0, lifetime_earned: 0 },
+      } as never);
+    const lostReply = () =>
+      jest
+        .spyOn(SupabaseArcadeService.prototype, 'chooseFirstGameTrusted')
+        .mockRejectedValue(new Error('network'));
+
+    it('asks the account when the reply is lost after the grant', async () => {
+      lostReply();
+      const hook = await setup();
+      accountHolding(['memory'], { firstGame: 'memory' });
+      await expect(choose(hook, 'memory')).resolves.toBe('memory');
+    });
+
+    it('chooses nothing when the server never got the request', async () => {
+      lostReply();
+      const hook = await setup();
+      accountHolding([], {});
+      await expect(choose(hook, 'memory')).resolves.toBeNull();
+    });
+  });
+
+  it("shows the server's set for the day, chosen for the games the account owns", async () => {
+    jest.spyOn(SupabaseArcadeService.prototype, 'fetchDailyChallenges').mockResolvedValue({
+      day: '2026-04-15',
+      challenges: [
+        {
+          user_id: 'user-1',
+          challenge_id: 'daily-2026-04-15-runner_coin_collector',
+          title: 'Coin Collector',
+          description: 'Collect 50 coins in a single run',
+          type: 'daily',
+          game_id: 'runner',
+          target: 50,
+          progress: 20,
+          reward: 300,
+          completed_at: null,
+          claimed_at: null,
+          expires_at: '2026-04-16T00:00:00.000Z',
+        },
+      ],
+    } as never);
+
+    const { services } = renderSupabaseSyncHook();
+
+    await waitFor(() =>
+      expect(services.challengeService.setChallenges).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'daily-2026-04-15-runner_coin_collector', progress: 20 }),
+      ])
+    );
+    expect(services.challengeService.setPlayer).toHaveBeenCalledWith(
+      'user-1',
+      expect.arrayContaining(['runner'])
+    );
+    expect(SupabaseArcadeService.prototype.fetchChallenges).not.toHaveBeenCalled();
   });
 
   it('tracks offline state and keeps queued sync work local until connectivity returns', async () => {
@@ -682,6 +862,7 @@ describe('useArcadeSupabaseSync', () => {
         current: {
           tiers: [0],
           games: ['runner'],
+          starter: 'runner',
         },
       },
       resetLocalState: jest.fn(),
@@ -715,5 +896,81 @@ describe('useArcadeSupabaseSync', () => {
     await flushEffects();
 
     expect(flushSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the account cannot be loaded, pushes no placeholder, and recovers', async () => {
+    const fetchWallet = jest.mocked(SupabaseArcadeService.prototype.fetchWallet);
+    fetchWallet.mockRejectedValueOnce(new Error('timeout'));
+    const { result, services } = renderSupabaseSyncHook();
+
+    await waitFor(() => expect(result.current.accountProblem).toBe(true));
+    expect(result.current.isAccountHydrating).toBe(false);
+    act(() => result.current.schedulePlayerSync());
+    await new Promise(resolve => setTimeout(resolve, 700));
+    expect(SupabaseArcadeService.prototype.updateAvatar).not.toHaveBeenCalled();
+
+    await act(() => result.current.retryPendingSyncs());
+    await waitFor(() => expect(result.current.accountProblem).toBe(false));
+    expect(services.currencyService.setBalance).toHaveBeenCalledWith(25, { loaded: true });
+  });
+
+  it('gives up on an account that never answers, and tries again later', async () => {
+    jest.useFakeTimers();
+    jest
+      .mocked(SupabaseArcadeService.prototype.fetchWallet)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const { result } = renderSupabaseSyncHook();
+    await waitFor(() => expect(result.current.supabaseService).not.toBeNull());
+    expect(result.current.isAccountHydrating).toBe(true);
+
+    await act(() => jest.advanceTimersByTimeAsync(15_000));
+    expect(result.current.isAccountHydrating).toBe(false);
+    expect(result.current.accountProblem).toBe(true);
+
+    await act(() => jest.advanceTimersByTimeAsync(15_000));
+    expect(result.current.accountProblem).toBe(false);
+  });
+
+  it('never reports an unreachable save as no save', async () => {
+    jest.spyOn(GameSaveSync.prototype, 'reconcile').mockResolvedValue([]);
+    const { result } = renderSupabaseSyncHook();
+    await waitFor(() => expect(result.current.supabaseService).not.toBeNull());
+    await waitFor(() => expect(result.current.isAccountHydrating).toBe(false));
+
+    jest
+      .mocked(SupabaseArcadeService.prototype.fetchGameSave)
+      .mockRejectedValueOnce(new Error('Failed to fetch'));
+    let answer: unknown;
+    await act(async () => {
+      answer = await result.current.prepareGameSave('dungeon-crawl');
+    });
+    expect(answer).toEqual({ state: 'unreachable' });
+
+    await act(async () => {
+      answer = await result.current.prepareGameSave('dungeon-crawl');
+    });
+    expect(answer).toEqual({ state: 'ready' });
+    // A game without a save in the account has nothing to wait for.
+    await act(async () => {
+      answer = await result.current.prepareGameSave('runner');
+    });
+    expect(answer).toEqual({ state: 'ready' });
+  });
+
+  it('does not show a balance older than the run that was just paid', async () => {
+    let answerWallet: (row: unknown) => void = () => {};
+    jest.mocked(SupabaseArcadeService.prototype.fetchWallet).mockImplementationOnce(
+      () => new Promise(resolve => (answerWallet = resolve as typeof answerWallet))
+    );
+    const { result, services } = renderSupabaseSyncHook();
+    await waitFor(() => expect(result.current.supabaseService).not.toBeNull());
+    await waitFor(() =>
+      expect(SupabaseArcadeService.prototype.fetchWallet).toHaveBeenCalled()
+    );
+
+    act(() => result.current.reconcileTrustedBalance(125));
+    await act(async () => answerWallet({ user_id: 'user-1', balance: 25 }));
+    await waitFor(() => expect(result.current.isAccountHydrating).toBe(false));
+    expect(services.currencyService.setBalance.mock.calls).toEqual([[125]]);
   });
 });

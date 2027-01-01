@@ -1,4 +1,5 @@
 // ===== src/services/AchievementService.ts =====
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import { ACHIEVEMENTS } from '@/data/Achievements';
 export interface Achievement {
   id: string;
@@ -17,13 +18,27 @@ export interface Achievement {
 }
 
 export class AchievementService {
+  /** The most recently initialised service, for dialogs opened without one. */
+  static current: AchievementService | null = null;
   private achievements: Achievement[] = [];
   private unlockedAchievements: Set<string> = new Set();
   private listeners: Array<(achievements: Achievement[]) => void> = [];
+  private runMetrics = new Map<string, Record<string, number>>();
+  private readonly tracksOnly: boolean;
+
+  /**
+   * `tracksOnly` for a guest: a run's figures are collected, but nothing is
+   * unlocked, read or stored, because achievements are kept with an account.
+   */
+  constructor({ tracksOnly = false }: { tracksOnly?: boolean } = {}) {
+    this.tracksOnly = tracksOnly;
+  }
 
   init(): void {
     this.setupAchievements();
+    if (this.tracksOnly) return;
     this.loadProgress();
+    AchievementService.current = this;
   }
 
   private setupAchievements(): void {
@@ -31,7 +46,9 @@ export class AchievementService {
   }
 
   private loadProgress(): void {
-    const saved = localStorage.getItem('hacktivate-achievements');
+    this.unlockedAchievements = new Set();
+    this.runMetrics.clear();
+    const saved = readDevice('hacktivate-achievements');
     if (saved) {
       try {
         const unlockedIds = JSON.parse(saved);
@@ -49,11 +66,12 @@ export class AchievementService {
 
   private saveProgress(): void {
     const unlockedIds = Array.from(this.unlockedAchievements);
-    localStorage.setItem('hacktivate-achievements', JSON.stringify(unlockedIds));
+    writeDevice('hacktivate-achievements', JSON.stringify(unlockedIds));
   }
 
   checkAchievement(type: string, value: number, gameId?: string): Achievement[] {
     const newlyUnlocked: Achievement[] = [];
+    if (this.tracksOnly) return newlyUnlocked;
 
     this.achievements.forEach(achievement => {
       if (achievement.unlocked) return;
@@ -108,7 +126,25 @@ export class AchievementService {
 
   // Enhanced stat tracking methods
   trackGameSpecificStat(gameId: string, statType: string, value: number): Achievement[] {
+    // Kept so the run report carries stats a game only tracks mid-run.
+    if (Number.isFinite(value) && value >= 0) {
+      const metrics = this.runMetrics.get(gameId) ?? {};
+      metrics[statType] = Math.max(metrics[statType] ?? 0, value);
+      this.runMetrics.set(gameId, metrics);
+    }
     return this.checkAchievement(statType, value, gameId);
+  }
+
+  /** The stats tracked so far, left in place for takeRunMetrics. */
+  peekRunMetrics(gameId: string): Record<string, number> {
+    return { ...this.runMetrics.get(gameId) };
+  }
+
+  /** The stats tracked since the last call for this game. */
+  takeRunMetrics(gameId: string): Record<string, number> {
+    const metrics = this.peekRunMetrics(gameId);
+    this.runMetrics.delete(gameId);
+    return metrics;
   }
 
   trackCrossGameStat(statType: string, value: number): Achievement[] {

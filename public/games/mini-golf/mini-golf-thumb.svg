@@ -1,130 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <!-- Grass pattern -->
-    <pattern id="grass" patternUnits="userSpaceOnUse" width="20" height="20">
-      <rect width="20" height="20" fill="#228B22"/>
-      <circle cx="5" cy="5" r="1" fill="#1E7B1E" opacity="0.5"/>
-      <circle cx="15" cy="15" r="1" fill="#32CD32" opacity="0.5"/>
-      <circle cx="10" cy="10" r="0.5" fill="#1E7B1E" opacity="0.3"/>
-    </pattern>
-    
-    <!-- Sky gradient -->
-    <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" style="stop-color:#87CEEB"/>
-      <stop offset="100%" style="stop-color:#98D8C8"/>
+    <linearGradient id="table" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c9e27a"/><stop offset="1" stop-color="#6d9a38"/>
     </linearGradient>
-    
-    <!-- Ball gradient -->
-    <radialGradient id="ballGradient" cx="35%" cy="35%">
-      <stop offset="0%" style="stop-color:#ffffff"/>
-      <stop offset="70%" style="stop-color:#f0f0f0"/>
-      <stop offset="100%" style="stop-color:#cccccc"/>
+    <radialGradient id="sun" cx="0.18" cy="0.1" r="1">
+      <stop offset="0" stop-color="#fff3b0" stop-opacity="0.75"/><stop offset="0.55" stop-color="#ffd46b" stop-opacity="0"/><stop offset="1" stop-color="#3c1e00" stop-opacity="0.35"/>
     </radialGradient>
-    
-    <!-- Flag gradient -->
-    <linearGradient id="flagGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#FF4444"/>
-      <stop offset="100%" style="stop-color:#CC0000"/>
-    </linearGradient>
-    
-    <!-- Hole shadow -->
-    <radialGradient id="holeShadow" cx="50%" cy="50%">
-      <stop offset="0%" style="stop-color:#000000"/>
-      <stop offset="70%" style="stop-color:#1a1a1a"/>
-      <stop offset="100%" style="stop-color:#333333"/>
+    <radialGradient id="ball" cx="0.36" cy="0.32" r="0.72">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.6" stop-color="#eef0f4"/><stop offset="1" stop-color="#a9adb8"/>
     </radialGradient>
+    <filter id="tilt" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="4"/></filter>
+    <clipPath id="felt"><path d="M52 262 L250 262 L300 150 L448 150 L478 190 L478 398 L432 446 L52 446 Z"/></clipPath>
   </defs>
-  
-  <!-- Background sky -->
-  <rect width="512" height="512" fill="url(#sky)"/>
-  
-  <!-- Sun -->
-  <circle cx="420" cy="80" r="45" fill="#FFD93D" opacity="0.9"/>
-  <circle cx="420" cy="80" r="55" fill="#FFD93D" opacity="0.2"/>
-  
-  <!-- Clouds -->
-  <g fill="white" opacity="0.8">
-    <ellipse cx="100" cy="70" rx="50" ry="25"/>
-    <ellipse cx="130" cy="60" rx="40" ry="20"/>
-    <ellipse cx="70" cy="65" rx="35" ry="18"/>
-    
-    <ellipse cx="350" cy="100" rx="45" ry="22"/>
-    <ellipse cx="380" cy="90" rx="35" ry="18"/>
+  <rect width="512" height="512" fill="url(#table)"/>
+  <g filter="url(#tilt)">
+    <g fill="#3f7f2e"><circle cx="70" cy="70" r="44"/><circle cx="452" cy="72" r="34"/><circle cx="486" cy="478" r="44"/><circle cx="36" cy="486" r="34"/></g>
+    <g fill="#68b244"><circle cx="54" cy="54" r="26"/><circle cx="440" cy="60" r="19"/><circle cx="470" cy="462" r="24"/></g>
+    <g fill="#e8445a"><circle cx="150" cy="488" r="11"/><circle cx="178" cy="480" r="9"/></g>
+    <g fill="#f8c537"><circle cx="380" cy="490" r="10"/><circle cx="404" cy="478" r="8"/></g>
   </g>
-  
-  <!-- Ground/fairway -->
-  <rect y="280" width="512" height="232" fill="url(#grass)"/>
-  
-  <!-- Fairway path (lighter green) -->
-  <path d="M 50 512 Q 100 350 200 320 Q 300 290 400 350 Q 480 400 512 380 L 512 512 Z" fill="#32CD32" opacity="0.6"/>
-  
-  <!-- Water hazard -->
-  <ellipse cx="380" cy="420" rx="60" ry="35" fill="#2E86AB"/>
-  <ellipse cx="380" cy="420" rx="55" ry="30" fill="#3498DB" opacity="0.7"/>
-  <ellipse cx="370" cy="415" rx="20" ry="8" fill="white" opacity="0.2"/>
-  
-  <!-- Sand bunker -->
-  <ellipse cx="130" cy="400" rx="45" ry="28" fill="#F4D03F"/>
-  <ellipse cx="130" cy="400" rx="40" ry="24" fill="#E6B800" opacity="0.5"/>
-  
-  <!-- Hole -->
-  <ellipse cx="300" cy="340" rx="22" ry="22" fill="url(#holeShadow)"/>
-  <ellipse cx="300" cy="340" rx="18" ry="18" fill="#000000"/>
-  
-  <!-- Flag pole -->
-  <rect x="298" y="240" width="4" height="100" fill="#666666"/>
-  <rect x="299" y="242" width="2" height="96" fill="#888888"/>
-  
-  <!-- Flag -->
-  <path d="M 302 240 Q 335 255 302 270 Z" fill="url(#flagGradient)"/>
-  <path d="M 302 240 Q 335 255 302 270 Z" stroke="#990000" stroke-width="1" fill="none"/>
-  
-  <!-- Golf ball -->
-  <circle cx="180" cy="370" r="20" fill="url(#ballGradient)"/>
-  <circle cx="180" cy="370" r="20" stroke="#999999" stroke-width="1" fill="none"/>
-  <!-- Ball dimples -->
-  <circle cx="173" cy="365" r="2" fill="#cccccc" opacity="0.5"/>
-  <circle cx="185" cy="362" r="2" fill="#cccccc" opacity="0.5"/>
-  <circle cx="178" cy="375" r="2" fill="#cccccc" opacity="0.5"/>
-  <circle cx="188" cy="373" r="2" fill="#cccccc" opacity="0.5"/>
-  <!-- Ball highlight -->
-  <circle cx="174" cy="364" r="4" fill="white" opacity="0.6"/>
-  
-  <!-- Aim arrow/trajectory line -->
-  <g stroke="#ffffff" stroke-width="3" stroke-dasharray="10,5" opacity="0.7">
-    <line x1="180" y1="370" x2="250" y2="355"/>
+  <path d="M66 280 L264 280 L314 168 L462 168 L492 208 L492 416 L446 464 L66 464 Z" fill="#20300c" opacity="0.32"/>
+  <path d="M52 262 L250 262 L300 150 L448 150 L478 190 L478 398 L432 446 L52 446 Z" fill="#3c9e4d"/>
+  <g clip-path="url(#felt)" fill="#4db25b">
+    <path d="M40 460 L140 140 L178 140 L78 460 Z"/><path d="M120 460 L220 140 L258 140 L158 460 Z"/><path d="M200 460 L300 140 L338 140 L238 460 Z"/><path d="M280 460 L380 140 L418 140 L318 460 Z"/><path d="M360 460 L460 140 L498 140 L398 460 Z"/>
   </g>
-  <polygon points="250,355 240,348 242,360" fill="white" opacity="0.8"/>
-  
-  <!-- Power meter -->
-  <rect x="60" y="450" width="120" height="20" rx="5" fill="rgba(0,0,0,0.5)"/>
-  <rect x="63" y="453" width="80" height="14" rx="3" fill="#4CAF50"/>
-  <rect x="143" y="453" width="20" height="14" rx="3" fill="#FFC107"/>
-  
-  <!-- Trees -->
-  <g>
-    <!-- Tree 1 -->
-    <rect x="45" y="320" width="10" height="35" fill="#8B4513"/>
-    <circle cx="50" cy="300" r="25" fill="#228B22"/>
-    <circle cx="35" cy="310" r="20" fill="#2E8B2E"/>
-    <circle cx="65" cy="310" r="20" fill="#2E8B2E"/>
+  <path d="M52 262 L250 262 L300 150 L448 150 L478 190 L478 398 L432 446 L52 446 Z" fill="none" stroke="#a99572" stroke-width="22" stroke-linejoin="round" transform="translate(0 5)"/>
+  <path d="M52 262 L250 262 L300 150 L448 150 L478 190 L478 398 L432 446 L52 446 Z" fill="none" stroke="#f4ead2" stroke-width="18" stroke-linejoin="round"/>
+  <!-- cup and flag -->
+  <ellipse cx="404" cy="384" rx="34" ry="24" fill="#ffffff" opacity="0.8"/>
+  <ellipse cx="404" cy="384" rx="29" ry="20" fill="#100d09"/>
+  <path d="M404 384 V188" stroke="#f7f3ea" stroke-width="8" stroke-linecap="round"/>
+  <path d="M406 188 C430 188 444 206 478 210 C450 220 436 236 406 232 Z" fill="#e2493b"/>
+  <circle cx="404" cy="184" r="7" fill="#ffd23f"/>
+  <!-- windmill -->
+  <ellipse cx="228" cy="300" rx="70" ry="20" fill="#20300c" opacity="0.3"/>
+  <path d="M158 296 L180 168 L246 168 L268 296 Z" fill="#c4483a"/>
+  <path d="M158 296 L180 168 L198 168 L190 296 Z" fill="#e2685a"/>
+  <path d="M170 172 Q213 112 256 172 Z" fill="#f6ecd4"/>
+  <path d="M198 296 V258 Q213 240 228 258 V296 Z" fill="#3a2a1c"/>
+  <g transform="translate(213 176) rotate(24)">
+    <g id="sail"><rect x="0" y="-5" width="112" height="10" fill="#7a4a26"/><rect x="30" y="5" width="80" height="28" fill="#fbf5e6"/><path d="M48 5v28M68 5v28M88 5v28" stroke="#c4a37a" stroke-width="4"/></g>
+    <use href="#sail" transform="rotate(90)"/><use href="#sail" transform="rotate(180)"/><use href="#sail" transform="rotate(270)"/>
+    <circle r="15" fill="#3a2a1c"/><circle r="6" fill="#ffd23f"/>
   </g>
-  
-  <g>
-    <!-- Tree 2 -->
-    <rect x="455" y="340" width="12" height="40" fill="#8B4513"/>
-    <circle cx="461" cy="315" r="30" fill="#228B22"/>
-    <circle cx="442" cy="328" r="22" fill="#2E8B2E"/>
-    <circle cx="478" cy="325" r="24" fill="#2E8B2E"/>
+  <!-- ball and aim -->
+  <g fill="#ffe066" stroke="#2b2408" stroke-width="3"><circle cx="196" cy="388" r="7"/><circle cx="224" cy="386" r="7"/><circle cx="252" cy="385" r="7"/><circle cx="280" cy="384" r="7"/><path d="M300 372 L326 384 L300 396 Z"/></g>
+  <ellipse cx="128" cy="412" rx="36" ry="17" fill="#10300c" opacity="0.4"/>
+  <circle cx="118" cy="390" r="38" fill="url(#ball)"/>
+  <g fill="#c4c8d2"><circle cx="128" cy="384" r="5"/><circle cx="108" cy="402" r="5"/><circle cx="134" cy="406" r="4"/><circle cx="102" cy="382" r="4"/></g>
+  <rect width="512" height="512" fill="url(#sun)"/>
+  <!-- title blocks -->
+  <g font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="44" text-anchor="middle" fill="#fff8e8">
+    <g transform="translate(70 66) rotate(-6)"><rect x="-30" y="-30" width="60" height="60" fill="#e2493b"/><text y="16">G</text></g>
+    <g transform="translate(138 62) rotate(5)"><rect x="-30" y="-30" width="60" height="60" fill="#2f7de1"/><text y="16">O</text></g>
+    <g transform="translate(206 66) rotate(-3)"><rect x="-30" y="-30" width="60" height="60" fill="#f2a41f"/><text y="16">L</text></g>
+    <g transform="translate(274 62) rotate(6)"><rect x="-30" y="-30" width="60" height="60" fill="#9b5cd0"/><text y="16">F</text></g>
   </g>
-  
-  <!-- Title text background -->
-  <rect x="90" y="480" width="332" height="50" rx="10" fill="rgba(0,0,0,0.6)"/>
-  
-  <!-- Title text -->
-  <text x="256" y="515" font-family="Arial, sans-serif" font-size="32" font-weight="bold" fill="#FFD700" text-anchor="middle">MINI GOLF</text>
-  
-  <!-- Decorative elements -->
-  <text x="140" y="508" font-size="24">⛳</text>
-  <text x="340" y="508" font-size="24">🏌️</text>
 </svg>

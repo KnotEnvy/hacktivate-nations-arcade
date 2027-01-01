@@ -42,6 +42,9 @@ import {
   timeBonus,
 } from '../systems/rules';
 import { initGame, Harness } from '@/games/shared/gameTestHarness';
+import { quietCanvas } from '../testing/quietCanvas';
+import { SFX } from '../systems/sfx';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 const DT = 1 / 60;
 
@@ -95,6 +98,7 @@ interface Rig {
 
 function rig(): Rig {
   const h = initGame(new MemoryMatchGame());
+  quietCanvas(h);
   const g = h.game as unknown as MemoryInternals;
   const held = new Set<string>();
   const mouse = { x: 0, y: 0, down: false };
@@ -140,6 +144,8 @@ function rig(): Rig {
       frames(1);
     },
   };
+  // One idle frame: the Start button has been let go, so input counts.
+  frames(1);
   return r;
 }
 
@@ -251,6 +257,8 @@ describe('input is edge-triggered', () => {
 
   it('does not let a key held from the shell Start skip the mode choice', () => {
     const r = rig();
+    // A fresh card: the key is already down on its very first frame.
+    r.h.game.restart?.();
     r.held.add('Enter');
     r.frames(20);
     expect(r.g.phase).toBe('mode');
@@ -260,6 +268,21 @@ describe('input is edge-triggered', () => {
     r.press('Enter');
     expect(r.g.phase).toBe('deal');
     expect(r.g.mode).toBe('timed');
+  });
+
+  it('ignores a button or finger still down when the mode card appears', () => {
+    for (const held of ['mouse', 'touch'] as const) {
+      const r = rig();
+      r.h.game.restart?.();
+      const { classic } = r.g.hud.modeTickets();
+      const at = { x: classic.x + 20, y: classic.y + 20 };
+      if (held === 'mouse') r.click(at.x, at.y);
+      else r.tap(at.x, at.y);
+      expect(r.g.phase).toBe('mode');
+      // The next, fresh one is real.
+      r.click(at.x, at.y);
+      expect(r.g.phase).toBe('deal');
+    }
   });
 
   it('starts a run from a click on a mode ticket', () => {
@@ -620,23 +643,26 @@ describe('the ladder', () => {
     expect(s.perfect_levels).toBe(5);
   });
 
-  it('ends a won run on the win, and a timed-out run on the default', () => {
+  it('ends a won run on the fanfare, and a timed-out run on the closing', () => {
     const r = playing();
     for (let i = 0; i < TABLES.length; i++) {
       waitForTable(r, i);
       solve(r);
     }
-    const play = r.h.services.audio.playSound as jest.Mock;
+    const play = r.h.services.audio.playSfx as jest.Mock;
     play.mockClear();
     r.seconds(FINALE_TIME + 0.1);
     expect(r.h.game.isGameOver?.()).toBe(true);
-    expect(play.mock.calls.map(c => c[0])).toEqual(['win']);
+    expect(play.mock.calls.map(c => c[0])).toEqual([SFX.fanfare]);
     expect(r.h.services.analytics.trackGameEnd).toHaveBeenLastCalledWith(
       'memory',
       expect.any(Number),
       expect.any(Number),
       'completed'
     );
+
+    // Only the parlour's own recipes, never the shared generic sounds.
+    expect(r.h.services.audio.playSound).not.toHaveBeenCalled();
 
     // restart() puts the defaults back for the next run.
     r.h.game.restart?.();
@@ -647,7 +673,7 @@ describe('the ladder', () => {
     play.mockClear();
     r.seconds(FINALE_TIME + 0.1);
     expect(r.h.game.isGameOver?.()).toBe(true);
-    expect(play.mock.calls.map(c => c[0])).toEqual(['game_over']);
+    expect(play.mock.calls.map(c => c[0])).toEqual([SFX.over]);
     expect(r.h.services.analytics.trackGameEnd).toHaveBeenLastCalledWith(
       'memory',
       expect.any(Number),
@@ -698,7 +724,7 @@ describe('the ladder', () => {
   it('keeps the legacy bests key per grid and mode', () => {
     const r = playing();
     solve(r, 2);
-    const raw = localStorage.getItem('memory_bests_3x4_classic');
+    const raw = new OwnedBests('memory').read('memory_bests_3x4_classic');
     expect(raw).not.toBeNull();
     expect(JSON.parse(raw as string).leastMoves).toBe(8);
   });
@@ -783,6 +809,81 @@ describe('per-table stats for achievements', () => {
         { seconds: 45 } as TableResult,
       ])
     ).toBe(0);
+  });
+});
+
+// ========================================================= leaving early ==
+
+describe('a run left early', () => {
+  it('reports the pairs found when ended from the pause menu', () => {
+    const r = playing();
+    const a = r.g.cards[0];
+    turn(r, a, partnerOf(r.g, a));
+    r.h.game.finishRun?.();
+    expect(r.h.game.getScore?.()).toMatchObject({
+      matches_made: 1,
+      levels_completed: 0,
+      perfect_levels: 0,
+      fast_tables: 0,
+    });
+  });
+
+  it('plays no sting when the player just leaves', () => {
+    const r = playing();
+    const play = r.h.services.audio.playSfx as jest.Mock;
+    play.mockClear();
+    r.h.game.destroy?.();
+    expect(play).not.toHaveBeenCalled();
+  });
+});
+
+// ================================================================== phone ==
+
+describe('on a phone', () => {
+  const withTouchScreen = (test: () => void): void => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('coarse'),
+      addEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      test();
+    } finally {
+      window.matchMedia = before;
+    }
+  };
+
+  it('words the mode card for fingers before the first touch', () => {
+    withTouchScreen(() => {
+      const r = rig();
+      const fillText = r.h.ctx.fillText as unknown as jest.Mock;
+      fillText.mockClear?.();
+      const texts: string[] = [];
+      const ctx = r.h.ctx as unknown as { fillText: (t: string) => void };
+      ctx.fillText = t => texts.push(String(t));
+      r.frames(1);
+      const all = texts.join(' | ');
+      expect(all).toContain('Tap a mode to deal.');
+      expect(all).not.toMatch(/click|space|arrows/i);
+    });
+  });
+
+  it('keeps both mode tickets and both power plates large and apart', () => {
+    withTouchScreen(() => {
+      const r = rig();
+      const { classic, timed } = r.g.hud.modeTickets();
+      const { peek, hint } = r.g.hud.plates();
+      for (const [a, b] of [
+        [classic, timed],
+        [peek, hint],
+      ]) {
+        expect(a.x + a.w).toBeLessThanOrEqual(b.x);
+        expect(a.x).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.w).toBeLessThanOrEqual(800);
+        expect(Math.min(a.h, b.h)).toBeGreaterThanOrEqual(52);
+      }
+      expect(peek.y + peek.h).toBeLessThanOrEqual(600);
+    });
   });
 });
 

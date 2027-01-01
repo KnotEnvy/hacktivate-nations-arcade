@@ -43,8 +43,10 @@ describe('FrogHopGame characterization', () => {
       expect(h.canvas.height).toBe(600);
     });
 
-    test('trackGameStart is reported to analytics on init', () => {
+    test('a game is reported to analytics when play starts, not on opening', () => {
       const h = newHarness();
+      expect(h.services.analytics.trackGameStart).not.toHaveBeenCalled();
+      step(h, 1);
       expect(h.services.analytics.trackGameStart).toHaveBeenCalledWith('frog-hop');
     });
   });
@@ -93,6 +95,11 @@ describe('FrogHopGame characterization', () => {
       jest.useFakeTimers();
       try {
         const h = newHarness();
+        // The clock waits for a first hop: one step aside, then sit still.
+        const keys = h.services.input.isKeyPressed as jest.Mock;
+        keys.mockImplementation((code: string) => code === 'ArrowLeft');
+        h.game.update(0.05);
+        keys.mockImplementation(() => false);
         // dt of 0.05s -> clamped to 0.033s -> 33ms per frame. The 30000ms
         // round timer drains in ~910 frames; loop with generous bound and
         // flush the death/respawn setTimeouts between phases.

@@ -7,7 +7,7 @@
 
 import { roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
 import { P } from './palette';
-import { BOTTOM_BAND, GridLayout, TOP_BAND } from '../entities/Card';
+import { BOTTOM_BAND, GridLayout, isTall, topBand } from '../entities/Card';
 
 /** Small deterministic PRNG so the felt nap never shimmers between builds. */
 function lcg(seed: number): () => number {
@@ -26,26 +26,28 @@ export class TableRenderer {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    layout: GridLayout | null
+    layout: GridLayout | null,
+    bottom: number = BOTTOM_BAND
   ): void {
     const key = layout
-      ? `${w}x${h}:${layout.originX},${layout.originY},${layout.width},${layout.height}`
-      : `${w}x${h}:none`;
+      ? `${w}x${h}-${bottom}:${layout.originX},${layout.originY},${layout.width},${layout.height}`
+      : `${w}x${h}-${bottom}:none`;
     if (key !== this.key) {
       this.key = key;
-      this.cache = this.build(w, h, layout);
+      this.cache = this.build(w, h, layout, bottom);
     }
     if (this.cache) {
       ctx.drawImage(this.cache, 0, 0);
     } else {
-      this.paint(ctx, w, h, layout);
+      this.paint(ctx, w, h, layout, bottom);
     }
   }
 
   private build(
     w: number,
     h: number,
-    layout: GridLayout | null
+    layout: GridLayout | null,
+    bottom: number
   ): HTMLCanvasElement | null {
     try {
       if (typeof document === 'undefined') return null;
@@ -54,7 +56,7 @@ export class TableRenderer {
       canvas.height = h;
       const c = canvas.getContext('2d');
       if (!c) return null;
-      this.paint(c, w, h, layout);
+      this.paint(c, w, h, layout, bottom);
       return canvas;
     } catch {
       return null;
@@ -65,11 +67,13 @@ export class TableRenderer {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    layout: GridLayout | null
+    layout: GridLayout | null,
+    bottom: number
   ): void {
     ctx.save();
-    const feltTop = TOP_BAND;
-    const feltBottom = h - BOTTOM_BAND;
+    const tall = isTall(h);
+    const feltTop = topBand(h);
+    const feltBottom = h - bottom;
     const cy = feltTop + (feltBottom - feltTop) * 0.42;
 
     // Baize, lit from above.
@@ -96,7 +100,9 @@ export class TableRenderer {
 
     // Nap: short fibres, a few light and a few dark.
     const rand = lcg(1873);
-    for (let i = 0; i < 2600; i++) {
+    // The same nap to the square inch on the longer upright table.
+    const fibres = tall ? Math.round((2600 * h) / 600) : 2600;
+    for (let i = 0; i < fibres; i++) {
       const x = rand() * w;
       const y = feltTop + rand() * (feltBottom - feltTop);
       const light = rand() < 0.5;
@@ -110,10 +116,10 @@ export class TableRenderer {
     const v = ctx.createRadialGradient(
       w / 2,
       cy,
-      h * 0.35,
+      tall ? w * 0.45 : h * 0.35,
       w / 2,
       cy,
-      w * 0.72
+      tall ? h * 0.62 : w * 0.72
     );
     v.addColorStop(0, 'rgba(0, 0, 0, 0)');
     v.addColorStop(1, 'rgba(0, 0, 0, 0.55)');

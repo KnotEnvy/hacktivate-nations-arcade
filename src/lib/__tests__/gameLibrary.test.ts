@@ -6,14 +6,16 @@ import {
   groupByTier,
   listCategories,
   pickFeatured,
+  pickNextGame,
   sortEntries,
+  totalCost,
 } from '@/lib/gameLibrary';
 import { getTierUnlockCost } from '@/lib/unlocks';
 import type { GameManifest } from '@/lib/types';
 
 // Registry-backed ids so `isGameImplemented` resolves deterministically:
 // runner/snake are registered tier-0 games, space is a registered tier-2 game,
-// and ice-hockey is a catalog-only entry.
+// and unreleased-game is never registered.
 const game = (overrides: Partial<GameManifest> & { id: string }): GameManifest => ({
   title: overrides.id,
   thumbnail: `/games/${overrides.id}/thumb.svg`,
@@ -26,7 +28,7 @@ const game = (overrides: Partial<GameManifest> & { id: string }): GameManifest =
 const RUNNER = game({ id: 'runner', title: 'Endless Runner', tier: 0, category: 'Action' });
 const SNAKE = game({ id: 'snake', title: 'Snake', tier: 0, category: 'Arcade' });
 const SPACE = game({ id: 'space', title: 'Space Shooter', tier: 2, category: 'Shooter' });
-const ICE = game({ id: 'ice-hockey', title: 'Ice Hockey', tier: 3, category: 'Sports' });
+const ICE = game({ id: 'unreleased-game', title: 'Unreleased Game', tier: 3, category: 'Sports' });
 const MINESWEEPER = game({ id: 'minesweeper', title: 'Minesweeper', tier: 0, category: 'Puzzle' });
 
 const CATALOG = [RUNNER, SNAKE, SPACE, ICE];
@@ -38,14 +40,20 @@ const statusFor = (
   buildGameEntries(CATALOG, state).find(entry => entry.game.id === id)?.status;
 
 describe('buildGameEntries', () => {
-  const base = { unlockedTiers: [0], unlockedGames: [] as string[], currentCoins: 0 };
+  const base = {
+    unlockedTiers: [0],
+    unlockedGames: ['runner'],
+    starterGame: 'runner',
+    currentCoins: 0,
+  };
 
-  it('treats the default-unlocked game as playable', () => {
+  it('treats only what the account owns as playable', () => {
     expect(statusFor('runner', base)).toBe('playable');
+    expect(statusFor('runner', { ...base, unlockedGames: [], starterGame: null })).toBe('short');
   });
 
   it('treats an unregistered catalog entry as coming soon regardless of tier state', () => {
-    expect(statusFor('ice-hockey', { ...base, unlockedTiers: [0, 3] })).toBe(
+    expect(statusFor('unreleased-game', { ...base, unlockedTiers: [0, 3] })).toBe(
       'coming-soon'
     );
   });
@@ -62,20 +70,37 @@ describe('buildGameEntries', () => {
 
   it('marks a purchased game as playable', () => {
     expect(
-      statusFor('space', { unlockedTiers: [0, 2], unlockedGames: ['space'], currentCoins: 0 })
+      statusFor('space', { ...base, unlockedTiers: [0, 2], unlockedGames: ['runner', 'space'] })
     ).toBe('playable');
   });
 
   it('prices the next tier-0 game from how many are already owned', () => {
     const tier0 = [RUNNER, SNAKE, MINESWEEPER];
     const first = buildGameEntries(tier0, base);
-    // Tier 0's increment is 100 and runner is free, so the first paid unlock is 100.
+    // Tier 0's increment is 100 and the free game never counts, so the first paid
+    // unlock is 100.
     expect(first.find(entry => entry.game.id === 'snake')?.unlockCost).toBe(100);
     expect(first.find(entry => entry.game.id === 'minesweeper')?.unlockCost).toBe(100);
 
-    const afterOne = buildGameEntries(tier0, { ...base, unlockedGames: ['snake'] });
+    const afterOne = buildGameEntries(tier0, { ...base, unlockedGames: ['runner', 'snake'] });
     // With one paid tier-0 unlock owned, the next one costs 200.
     expect(afterOne.find(entry => entry.game.id === 'minesweeper')?.unlockCost).toBe(200);
+  });
+
+  it('prices the same from any free game', () => {
+    const tier0 = [RUNNER, SNAKE, MINESWEEPER];
+    const entries = buildGameEntries(tier0, {
+      ...base,
+      unlockedGames: ['snake'],
+      starterGame: 'snake',
+    });
+    expect(entries.find(entry => entry.game.id === 'runner')?.unlockCost).toBe(100);
+  });
+
+  it('adds the tier to the price while its shelf is shut', () => {
+    const space = buildGameEntries(CATALOG, base).find(entry => entry.game.id === 'space')!;
+    expect(space.tierCost).toBe(5000);
+    expect(totalCost(space)).toBe(5000 + space.unlockCost);
   });
 
   it('carries play history onto the entry', () => {
@@ -92,7 +117,8 @@ describe('buildGameEntries', () => {
 describe('filtering and sorting', () => {
   const entries = buildGameEntries(CATALOG, {
     unlockedTiers: [0, 2],
-    unlockedGames: ['space'],
+    unlockedGames: ['runner', 'space'],
+    starterGame: 'runner',
     currentCoins: 100,
   });
 
@@ -109,8 +135,8 @@ describe('filtering and sorting', () => {
       filterEntries(entries, { ...EMPTY_FILTERS, search: 'shooter' }).map(e => e.game.id)
     ).toEqual(['space']);
     expect(
-      filterEntries(entries, { ...EMPTY_FILTERS, search: 'ice-hockey' }).map(e => e.game.id)
-    ).toEqual(['ice-hockey']);
+      filterEntries(entries, { ...EMPTY_FILTERS, search: 'unreleased-game' }).map(e => e.game.id)
+    ).toEqual(['unreleased-game']);
   });
 
   it('ignores case and surrounding whitespace in the search term', () => {
@@ -138,7 +164,7 @@ describe('filtering and sorting', () => {
       'runner', // playable, "Endless Runner"
       'space', // playable, "Space Shooter"
       'snake', // affordable
-      'ice-hockey', // coming soon
+      'unreleased-game', // coming soon
     ]);
   });
 
@@ -148,7 +174,7 @@ describe('filtering and sorting', () => {
 });
 
 describe('groupByTier', () => {
-  const state = { unlockedTiers: [0], unlockedGames: [] as string[] };
+  const state = { unlockedTiers: [0], unlockedGames: ['runner'], starterGame: 'runner' };
   const entries = buildGameEntries(CATALOG, { ...state, currentCoins: 0 });
 
   it('groups by tier and reports per-tier unlock progress', () => {
@@ -161,7 +187,7 @@ describe('groupByTier', () => {
     expect(tier0.releasedCount).toBe(2); // runner + snake
 
     const tier3 = groups[2];
-    // Ice hockey is catalog-only, so tier 3 has nothing purchasable.
+    // The unreleased game is catalog-only, so tier 3 has nothing purchasable.
     expect(tier3.hasReleasedGames).toBe(false);
     expect(tier3.unlocked).toBe(false);
   });
@@ -175,7 +201,12 @@ describe('groupByTier', () => {
 });
 
 describe('pickFeatured', () => {
-  const state = { unlockedTiers: [0, 2], unlockedGames: ['space'], currentCoins: 0 };
+  const state = {
+    unlockedTiers: [0, 2],
+    unlockedGames: ['runner', 'space'],
+    starterGame: 'runner',
+    currentCoins: 0,
+  };
 
   it('prefers the most recently played unlocked game', () => {
     const entries = buildGameEntries(CATALOG, {
@@ -185,6 +216,20 @@ describe('pickFeatured', () => {
         space: { plays: 1, lastPlayed: 9000 },
       },
     });
+    expect(pickFeatured(entries)?.game.id).toBe('space');
+  });
+
+  it('leads with a newer save over an older run', () => {
+    const entries = buildGameEntries(CATALOG, {
+      ...state,
+      activity: { runner: { plays: 9, lastPlayed: 1000 } },
+      resumes: { space: { where: 'wave 3', savedAt: 9000 } },
+    });
+    expect(pickFeatured(entries)?.game.id).toBe('space');
+  });
+
+  it('leads with a score to beat over an untouched game', () => {
+    const entries = buildGameEntries(CATALOG, { ...state, bests: { space: 40 } });
     expect(pickFeatured(entries)?.game.id).toBe('space');
   });
 
@@ -198,6 +243,7 @@ describe('pickFeatured', () => {
     const entries = buildGameEntries([SPACE, ICE], {
       unlockedTiers: [0, 2],
       unlockedGames: [],
+      starterGame: null,
       currentCoins: 999_999,
     });
     expect(pickFeatured(entries)?.game.id).toBe('space');
@@ -207,8 +253,36 @@ describe('pickFeatured', () => {
     const entries = buildGameEntries([ICE], {
       unlockedTiers: [0],
       unlockedGames: [],
+      starterGame: null,
       currentCoins: 0,
     });
     expect(pickFeatured(entries)).toBeNull();
+  });
+});
+
+describe('pickNextGame', () => {
+  const state = {
+    unlockedTiers: [0],
+    unlockedGames: ['runner'],
+    starterGame: 'runner',
+    currentCoins: 0,
+  };
+
+  it('is the cheapest game not owned, tier included', () => {
+    expect(pickNextGame(buildGameEntries(CATALOG, state))?.game.id).toBe('snake');
+  });
+
+  it('prefers a different kind of game between equal prices', () => {
+    const entries = buildGameEntries([RUNNER, SNAKE, MINESWEEPER], {
+      ...state,
+      unlockedGames: ['minesweeper'],
+      starterGame: 'minesweeper',
+    });
+    expect(pickNextGame(entries, 'snake')?.game.id).toBe('runner');
+  });
+
+  it('is nothing once every game is owned', () => {
+    const entries = buildGameEntries([RUNNER], state);
+    expect(pickNextGame(entries)).toBeNull();
   });
 });

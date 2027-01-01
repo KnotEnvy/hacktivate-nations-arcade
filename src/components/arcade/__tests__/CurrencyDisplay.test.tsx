@@ -52,6 +52,19 @@ describe('CurrencyDisplay', () => {
     }
   });
 
+  it('does not show a balance that was only loaded as coins just earned', () => {
+    const service = new CurrencyService();
+    render(<CurrencyDisplay currencyService={service} />);
+
+    act(() => service.setBalance(306, { loaded: true }));
+    expect(screen.getByLabelText('Coins')).toHaveTextContent('306');
+    expect(screen.queryByText('+306')).not.toBeInTheDocument();
+
+    // What is earned next is counted from it.
+    act(() => service.setBalance(316));
+    expect(screen.getByText('+10')).toBeInTheDocument();
+  });
+
   it('unsubscribes from the service on unmount', () => {
     const service = new CurrencyService();
     service.setBalance(5);

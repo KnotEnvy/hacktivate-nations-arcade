@@ -8,10 +8,11 @@ import {
 } from '@/lib/gameCatalog';
 import { GAME_CONFIG, PERFORMANCE, TIER_GAME_COST_INCREMENTS, TIER_UNLOCK_COSTS } from '@/lib/constants';
 import {
-  DEFAULT_UNLOCKED_GAME_IDS,
   getNextGameUnlockCost,
   getTierUnlockCost,
   isGameUnlocked,
+  ownedGameIds,
+  starterGameOf,
 } from '@/lib/unlocks';
 import {
   buildTrustedSessionProgressionState,
@@ -32,6 +33,14 @@ import { gameLoader } from '@/games/registry';
 import { assertSupabaseEnv } from '@/lib/supabase';
 
 const EXPECTED_PLAYABLE_GAME_IDS = [
+  'block-defense',
+  'target-shooter',
+  'side-scroll-action',
+  'battle-arena',
+  'puzzle-rpg',
+  'ice-hockey',
+  'puzzle-quest',
+  'sim-farm',
   'asteroids',
   'bowling',
   'breakout',
@@ -44,6 +53,7 @@ const EXPECTED_PLAYABLE_GAME_IDS = [
   'minesweeper',
   'platform-adventure',
   'puzzle',
+  'rhythm-challenge',
   'runner',
   'snake',
   'space',
@@ -67,13 +77,15 @@ const speedRacerSession = {
 };
 
 describe('release approval checks', () => {
-  it('keeps the release catalog at the expected 18 playable games and 9 coming-soon games', () => {
+  it('keeps the release catalog at the expected 27 games, playable or coming soon', () => {
     const ids = AVAILABLE_GAMES.map(game => game.id);
 
     expect(new Set(ids).size).toBe(AVAILABLE_GAMES.length);
     expect(AVAILABLE_GAMES).toHaveLength(27);
-    expect(PLAYABLE_GAME_CATALOG).toHaveLength(18);
-    expect(COMING_SOON_GAME_CATALOG).toHaveLength(9);
+    expect(PLAYABLE_GAME_CATALOG).toHaveLength(EXPECTED_PLAYABLE_GAME_IDS.length);
+    expect(COMING_SOON_GAME_CATALOG).toHaveLength(
+      AVAILABLE_GAMES.length - EXPECTED_PLAYABLE_GAME_IDS.length
+    );
   });
 
   it('keeps the registry and playable catalog in sync', () => {
@@ -118,13 +130,17 @@ describe('release approval checks', () => {
   });
 
   it('keeps unlock rules aligned with the signed-in progression model', () => {
-    expect(DEFAULT_UNLOCKED_GAME_IDS).toEqual(['runner']);
-    expect(isGameUnlocked('runner', [0], [])).toBe(true);
+    // A new account owns nothing until it picks; an older one keeps Runner.
+    expect(starterGameOf({ unlocked_games: [], unlocked_tiers: [0] }, {})).toBeNull();
+    expect(starterGameOf({ unlocked_games: ['runner'], unlocked_tiers: [0] }, {})).toBe('runner');
+    expect(ownedGameIds(null, [])).toEqual([]);
+    expect(isGameUnlocked('runner', [0], [])).toBe(false);
+    expect(isGameUnlocked('runner', [0], ownedGameIds('runner', []))).toBe(true);
     expect(isGameUnlocked('snake', [0], [])).toBe(false);
     expect(isGameUnlocked('snake', [0], ['snake'])).toBe(true);
     expect(isGameUnlocked('speed-racer', [0, 1, 2], [])).toBe(false);
     expect(isGameUnlocked('speed-racer', [0, 1, 2], ['speed-racer'])).toBe(true);
-    expect(isGameUnlocked(COMING_SOON_GAME_CATALOG[0].id, [0, 1, 2, 3, 4], [COMING_SOON_GAME_CATALOG[0].id])).toBe(false);
+    expect(isGameUnlocked('not-registered', [0, 1, 2, 3, 4], ['not-registered'])).toBe(false);
 
     expect(getTierUnlockCost(0)).toBe(TIER_UNLOCK_COSTS[0]);
     expect(getNextGameUnlockCost(0, 0)).toBe(TIER_GAME_COST_INCREMENTS[0]);
@@ -165,13 +181,15 @@ describe('release approval checks', () => {
     expect(session).toEqual(speedRacerSession);
     expect(calculateTrustedGameReward({
       level: 1,
+      gameId: session.gameId,
+      timePlayedMs: session.timePlayedMs ?? 0,
       score: session.score,
       pickups: session.pickups,
       dailyChallengeMultiplierActive: false,
     })).toBe(170);
     expect(() =>
       validateTrustedGameSession({
-        gameId: COMING_SOON_GAME_CATALOG[0].id,
+        gameId: 'not-registered',
         score: 100,
         pickups: 1,
       })
@@ -182,6 +200,8 @@ describe('release approval checks', () => {
     const session = validateTrustedGameSession(speedRacerSession);
     const rewardAwarded = calculateTrustedGameReward({
       level: 1,
+      gameId: session.gameId,
+      timePlayedMs: session.timePlayedMs ?? 0,
       score: session.score,
       pickups: session.pickups,
       dailyChallengeMultiplierActive: false,

@@ -15,7 +15,7 @@ import {
 import { QUESTS } from '@/games/dungeon-crawl/data/quests';
 import type { Room } from '@/games/dungeon-crawl/dungeon/DungeonGenerator';
 import { Rng } from '@/games/dungeon-crawl/dungeon/rng';
-import type { TileMap } from '@/games/dungeon-crawl/dungeon/TileMap';
+import { Tile, type TileMap } from '@/games/dungeon-crawl/dungeon/TileMap';
 import { DungeonCrawlGame } from '@/games/dungeon-crawl/DungeonCrawlGame';
 import { Enemy, type EnemyUpdateContext } from '@/games/dungeon-crawl/entities/Enemy';
 import { pickWanderType, wanderChance, wanderSpawnSpot } from '@/games/dungeon-crawl/systems/Rest';
@@ -234,11 +234,11 @@ function startWithClass(h: Harness, digit: string): Set<string> {
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
-  held.add(digit);
+  held.add(digit).add('Space');
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
-  held.add('Digit1');
+  held.add('Digit1').add('Space');
   h.game.update(1 / 60);
   held.clear();
   h.game.update(1 / 60);
@@ -286,6 +286,25 @@ describe('the morale sweep through the live game', () => {
 
     h.game.update(1 / 60); // syncExtendedData rebuilds the metric
     expect(metrics(h).foes_routed).toBe(1);
+  });
+
+  test('a rout does not spread through a wall', () => {
+    const h = initGame(new DungeonCrawlGame());
+    const held = startWithClass(h, 'Digit1');
+    const game = enterDepths(h, held);
+
+    const { x: px, y: py } = game.player;
+    const { tx, ty } = game.map.tileAtWorld(px, py);
+    const map = game.map as unknown as TileMap;
+    map.set(tx + 1, ty, Tile.Wall);
+    const beyond = game.map.tileCenter(tx + 2, ty);
+    const victim = new Enemy('slime', px, py);
+    const bat = new Enemy('bat', beyond.x, beyond.y);
+    stage(game, [victim, bat]);
+
+    game.rng.next = () => 0; // every roll would break
+    game.combat.killEnemy(victim);
+    expect(bat.fleeTimer).toBe(0);
   });
 
   test('elites never break', () => {

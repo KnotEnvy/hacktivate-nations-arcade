@@ -2,9 +2,10 @@
 // The Ember Depths — Tier 3 action dungeon crawler. Orchestrates the seeded
 // floor generator, real-time combat, relic draft, boss kits, biome hazards,
 // the merchant shop, and the arcade service contract (scoring, achievements
-// metrics, recap→endGame). Screen-space chrome lives in rendering/HudRenderer.
+// metrics, recap→endGame). Screen-space chrome lives in rendering/ and ui/.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import type { SoundName } from '@/services/AudioManager';
 import { GameManifest } from '@/lib/types';
 import {
   paletteById,
@@ -21,18 +22,10 @@ import {
   VIEW,
 } from './data/constants';
 import { BOON_TUNING } from './data/boons';
-import {
-  ALL_CLASS_IDS,
-  CLASSES,
-  ClassId,
-  openLocksChance,
-  removeTrapsChance,
-  THIEF_SKILLS,
-} from './data/classes';
+import { ClassId, THIEF_SKILLS } from './data/classes';
 import { CURSES } from './data/curses';
 import { Hireling } from './entities/Hireling';
 import { RecapFlow } from './progression/RecapFlow';
-import { ALL_LINEAGE_IDS, LINEAGES } from './data/lineages';
 import { BOSS } from './data/enemies';
 import { PROGRESSION } from './data/progression';
 import { bossKitById } from './data/bosses';
@@ -73,22 +66,21 @@ import { MerchantShop } from './systems/MerchantShop';
 import { Rest } from './systems/Rest';
 import { ThiefSkills } from './systems/ThiefSkills';
 import { HudRenderer } from './rendering/HudRenderer';
-import { renderDarkness } from './rendering/lights';
+import { SHEET_PAGES } from './rendering/recordScreens';
+import { renderStateScreen, ScreenState } from './rendering/screenRouter';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { playCue } from './audio/sfx';
+import { UiHits } from './ui/hits';
+import { InputBuffer } from './systems/InputBuffer';
+import { drawLastlight } from './rendering/townscape';
+import { renderChartAndBoss } from './rendering/chart';
+import { TALL_FOOTER } from './ui/tallChoice';
+import { cameraFor, enterWorld, enterWorldRect, SLOTS, View, viewFor } from './rendering/view';
+import { keepTabOnGame, TapInput } from './ui/tapInput';
+import { emitTorchEmbers, renderDarkness } from './rendering/lights';
 import { TileRenderer } from './rendering/TileRenderer';
 
-type GameState =
-  | 'title'
-  | 'classSelect'
-  | 'lineageSelect'
-  | 'town'
-  | 'playing'
-  | 'relic'
-  | 'levelUp'
-  | 'victory'
-  | 'interlude'
-  | 'sheet'
-  | 'inventory'
-  | 'recap';
+type GameState = ScreenState;
 
 export class DungeonCrawlGame extends BaseGame {
   manifest: GameManifest = {
@@ -129,8 +121,15 @@ export class DungeonCrawlGame extends BaseGame {
   private minimap = new Minimap();
   private tiles = new TileRenderer();
   private hud = new HudRenderer();
+  private hits = new UiHits();
+  private pad = new TapInput(() => this.services?.input);
+  private sheetPage = 0;
+  private buffer = new InputBuffer();
+  private releaseTab: (() => void) | null = null;
   private camX = 0;
   private camY = 0;
+  /** The canvas height the camera was last placed for. */
+  private camHeight = 600;
 
   // v3 — combat resolution system; the host closes over live run state so the
   // per-floor array/rng reassignments below stay visible to it.
@@ -168,7 +167,7 @@ export class DungeonCrawlGame extends BaseGame {
     },
     revealMap: () => this.minimap.revealAll(this.map),
     crackWall: (tx, ty) => this.crackWall(tx, ty),
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     damagePlayer: (amount, cause) => this.damagePlayer(amount, cause),
     registerKill: baseScore => this.registerKill(baseScore),
     onEnemySlain: enemy => this.onEnemySlain(enemy),
@@ -183,7 +182,7 @@ export class DungeonCrawlGame extends BaseGame {
     rng: () => this.rng,
     map: () => this.map,
     particles: this.particles,
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     showBanner: (text, sub) => this.showBanner(text, sub),
     shake: amount => this.shake.add(amount),
     floatText: (x, y, text, color) => this.floatingText.push(x, y, text, color),
@@ -225,7 +224,7 @@ export class DungeonCrawlGame extends BaseGame {
     hero: () => this.progression.character(),
     inTown: () => this.inTownWorld(),
     save: () => this.progression.saveCheckpoint(),
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     showBanner: (text, sub) => this.showBanner(text, sub),
     refreshFolds: () => this.refreshItemFolds(),
     onItemFound: () => {
@@ -243,7 +242,7 @@ export class DungeonCrawlGame extends BaseGame {
         return enemy;
       }),
     showBanner: (text, sub) => this.showBanner(text, sub),
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     grantNestReward: gold => {
       this.goldBalance += gold; // run wallet only — arcade coins untouched
     },
@@ -272,7 +271,7 @@ export class DungeonCrawlGame extends BaseGame {
     heroLevel: () => this.progression.character()?.level ?? 1,
     dexDelta: () => this.player.statMods.dex,
     particles: this.particles,
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     floatText: (x, y, text, color) => this.floatingText.push(x, y, text, color),
     addPickup: pickup => this.pickupItems.push(pickup),
     findOpenSpotNear: (x, y) =>
@@ -314,7 +313,7 @@ export class DungeonCrawlGame extends BaseGame {
     heal: amount => this.combat.healPlayer(amount),
     spawnWanderingPack: () => this.reinforcements.spawnPack(),
     particles: this.particles,
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     floatText: (x, y, text, color) => this.floatingText.push(x, y, text, color),
   });
 
@@ -328,7 +327,7 @@ export class DungeonCrawlGame extends BaseGame {
     levelPressure: () => this.progression.levelPressure(),
     addEnemy: enemy => this.enemies.push(enemy),
     showBanner: (text, sub) => this.showBanner(text, sub),
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
   });
 
   // Run stats (extendedGameData / achievements).
@@ -386,6 +385,8 @@ export class DungeonCrawlGame extends BaseGame {
   private bannerText = '';
   private bannerSub = '';
   private bannerTimer = 0;
+  /** Raised from inside a dialog, so it is drawn there too. */
+  private bannerOverDialog = false;
   // v3 — run-start class draft.
   private chosenClass: ClassId | null = null;
   // v4 — the persistent hero + retire affordance.
@@ -393,7 +394,7 @@ export class DungeonCrawlGame extends BaseGame {
   // v5 Wave E — class + level-up drafts (extracted); the host closes over
   // live run state (rng is reassigned per expedition).
   private draftFlow = new DraftFlow({
-    input: () => this.services?.input,
+    input: () => this.pad,
     rng: () => this.rng,
     floor: () => this.floor,
     progression: () => this.progression,
@@ -401,7 +402,7 @@ export class DungeonCrawlGame extends BaseGame {
     particles: () => this.particles,
     confirmWas: () => this.confirmWas,
     draftNav: (index, count) => this.draftNav(index, count),
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     showBanner: (text, sub) => this.showBanner(text, sub),
     trackStat: (key, value) => this.trackStat(key, value),
     setChosenClass: id => {
@@ -419,10 +420,10 @@ export class DungeonCrawlGame extends BaseGame {
   });
   // Wave O valve — the death-recap overlay lifecycle (timers + hold-R retire).
   private recap = new RecapFlow({
-    input: () => this.services?.input,
+    input: () => this.pad,
     confirmWas: () => this.confirmWas,
     progression: () => this.progression,
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     endGame: () => this.endGame(),
   });
   // v4 Wave B — Lastlight + quest expeditions. v5 Wave G: the expedition
@@ -430,7 +431,7 @@ export class DungeonCrawlGame extends BaseGame {
   // counters stay here in the host callbacks.
   private town = new TownController();
   private quests = new QuestDirector({
-    input: () => this.services?.input,
+    input: () => this.pad,
     confirmWas: () => this.confirmWas,
     rng: () => this.rng,
     progression: () => this.progression,
@@ -444,7 +445,7 @@ export class DungeonCrawlGame extends BaseGame {
       this.progression.pendingLevelUp() ? this.draftFlow.openBoonDraft(returnTo) : null,
     refreshItemFolds: () => this.refreshItemFolds(),
     showBanner: (text, sub) => this.showBanner(text, sub),
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     triggerStinger: name => this.services?.audio?.triggerMusicStinger?.(name),
     shake: amount => this.shake.add(amount),
     trackStat: (key, value) => this.trackStat(key, value),
@@ -479,7 +480,7 @@ export class DungeonCrawlGame extends BaseGame {
     player: () => this.player,
     goldBalance: () => this.goldBalance,
     particles: this.particles,
-    playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+    playSound: (name, volume) => this.cue(name, volume),
     applyPurchase: product => this.combat.applyShopPurchase(product),
     onPurchase: (product, price) => {
       this.goldBalance -= price;
@@ -515,6 +516,8 @@ export class DungeonCrawlGame extends BaseGame {
 
   protected onInit(): void {
     this.renderBaseHud = false;
+    this.hits.touch = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+    this.releaseTab = keepTabOnGame(this.canvas, () => this.isRunning && !this.isPaused);
     this.startRun();
   }
 
@@ -523,6 +526,7 @@ export class DungeonCrawlGame extends BaseGame {
   }
 
   protected onDestroy(): void {
+    this.releaseTab?.();
     // v4 — a mid-floor quit still banks the hero's progress.
     this.progression.saveCheckpoint();
     this.services?.audio?.setMusicIntensity?.(0.5);
@@ -588,6 +592,9 @@ export class DungeonCrawlGame extends BaseGame {
     this.nestsCleared = 0;
     this.spellsCast = 0;
     this.activeSpellIndex = 0;
+    this.sheetPage = 0;
+    this.pad.reset();
+    this.hits.clear();
     this.state = 'title';
 
     this.enterTownWorld();
@@ -729,7 +736,13 @@ export class DungeonCrawlGame extends BaseGame {
     }
   }
 
+  /** A counter, the sheet or the pack is up over the world. */
+  private dialogOpen(): boolean {
+    return this.state === 'town' ? this.town.overlay !== 'none' : this.state === 'sheet' || this.state === 'inventory';
+  }
+
   private showBanner(text: string, sub: string): void {
+    this.bannerOverDialog = this.dialogOpen();
     this.bannerText = text;
     this.bannerSub = sub;
     this.bannerTimer = OVERLAY.BANNER_FADE_IN + OVERLAY.BANNER_HOLD + OVERLAY.BANNER_FADE_OUT;
@@ -743,45 +756,53 @@ export class DungeonCrawlGame extends BaseGame {
     this.lighting.update(dt);
     this.juice.update(dt); // real dt — freezes thaw in real time
     this.floatingText.update(dt); // real dt — numbers read through hit-stop
+    const tap = this.pad.poll(dt, this.hits);
+    if (tap) this.onTap(tap.x, tap.y);
+    if (this.state !== 'playing') this.buffer.clear(); // a menu press is not a swing
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
     this.merchantShop.tickFlash(dt); // Wave K — the buy-denial flash fades on real dt
 
     // v4 Wave D — Tab flips the character sheet open from play or town (and
     // closed again); the world holds its breath underneath.
-    const tabDown = this.services?.input?.isKeyPressed('Tab') ?? false;
+    const tabDown = this.pad?.isKeyPressed('Tab') ?? false;
     if (tabDown && !this.sheetWas && this.progression.hasCharacter()) {
       if (this.state === 'playing' || this.state === 'town') {
         this.sheetReturn = this.state;
         this.state = 'sheet';
-        this.services?.audio?.playSound?.('click', { volume: 0.4 });
+        this.cue('click', 0.4);
       } else if (this.state === 'sheet') {
         this.state = this.sheetReturn;
-        this.services?.audio?.playSound?.('click', { volume: 0.35 });
+        this.cue('click', 0.35);
       }
     }
 
     // v5 Wave F — I flips the pack open the same way (world frozen beneath).
-    const invDown = this.services?.input?.isKeyPressed('KeyI') ?? false;
+    const invDown = this.pad?.isKeyPressed('KeyI') ?? false;
     if (invDown && !this.invWas && this.progression.hasCharacter()) {
       if (this.state === 'playing' || this.state === 'town') {
         this.inventoryReturn = this.state;
         this.state = 'inventory';
-        this.services?.audio?.playSound?.('click', { volume: 0.4 });
+        this.cue('click', 0.4);
       } else if (this.state === 'inventory') {
         this.state = this.inventoryReturn;
-        this.services?.audio?.playSound?.('click', { volume: 0.35 });
+        this.cue('click', 0.35);
+      } else if (this.state === 'sheet') {
+        // The sheet's own "open pack" button.
+        this.inventoryReturn = this.sheetReturn;
+        this.state = 'inventory';
+        this.cue('click', 0.4);
       }
     }
 
     switch (this.state) {
       case 'title': {
         // Wave I — the opening page: any confirm turns it.
-        const input = this.services?.input;
+        const input = this.pad;
         const confirm =
           input?.isKeyPressed('Space') || input?.isKeyPressed('Enter') || input?.isKeyPressed('KeyJ');
         if (confirm && !this.confirmWas) {
           this.state = 'classSelect';
-          this.services?.audio?.playSound?.('success', { volume: 0.5 });
+          this.cue('success', 0.5);
         }
         break;
       }
@@ -803,9 +824,10 @@ export class DungeonCrawlGame extends BaseGame {
         this.updatePlaying(this.juice.simDt(dt));
         break;
       case 'sheet':
-        break; // frozen under the character sheet
+        this.updateSheet(); // the world stays frozen beneath
+        break;
       case 'inventory':
-        this.inventory.update(this.services?.input, {
+        this.inventory.update(this.pad, {
           navUpWas: this.navUpWas,
           navDownWas: this.navDownWas,
           confirmWas: this.confirmWas,
@@ -838,9 +860,43 @@ export class DungeonCrawlGame extends BaseGame {
     this.syncExtendedData();
   }
 
+  /** Turn the sheet's pages and ready the next spell from it. */
+  private updateSheet(): void {
+    const turn =
+      (this.pad.isRightPressed() && !this.navRightWas ? 1 : 0) -
+      (this.pad.isLeftPressed() && !this.navLeftWas ? 1 : 0);
+    if (turn !== 0) {
+      this.sheetPage = (this.sheetPage + turn + SHEET_PAGES) % SHEET_PAGES;
+      this.cue('click', 0.3);
+    }
+    if (this.pad.isKeyPressed('KeyG') && !this.spellCycleWas) this.cycleActiveSpell();
+  }
+
+  /** A tap or click on a recorded region. Key regions are one-frame presses. */
+  private onTap(x: number, y: number): void {
+    const action = this.hits.at(x, y);
+    const counter: Parameters<TownController['select']>[1] = {
+      hero: this.progression.character(),
+      pickRumor: pool => this.rng.pick(pool),
+      playSound: (name, volume) => this.cue(name, volume),
+    };
+    if (!action && this.state === 'town') {
+      const view = this.view();
+      this.town.tapAt(x / view.zoom + this.camX, (y - view.top) / view.zoom + this.camY, counter);
+    }
+    if (!action) return;
+    if (action.kind === 'key') return this.pad.press(action.code);
+    if (action.kind !== 'select') return;
+    const { index } = action;
+    if (this.state === 'town') return this.town.select(index, counter);
+    if (this.state === 'inventory') this.inventory.index = index;
+    else if (this.state === 'sheet') this.sheetPage = index;
+    else this.draftFlow.select(this.state, index);
+    this.cue('click', 0.3);
+  }
+
   private updateInputEdges(): void {
-    const input = this.services?.input;
-    if (!input) return;
+    const input = this.pad;
     this.attackWas = input.isKeyPressed('Space') || input.isKeyPressed('KeyJ');
     this.daggerWas = input.isKeyPressed('KeyX') || input.isKeyPressed('KeyK');
     this.dashWas =
@@ -860,18 +916,18 @@ export class DungeonCrawlGame extends BaseGame {
     this.invWas = input.isKeyPressed('KeyI');
   }
 
-  /** Shared ←/→/digit navigation for every draft overlay (edge-detected). */
+  /** Shared arrow/digit navigation for every draft list (edge-detected). */
   private draftNav(index: number, count: number): number {
-    const input = this.services?.input;
-    if (!input || count === 0) return index;
+    const input = this.pad;
+    if (count === 0) return index;
     let next = index;
-    if (input.isLeftPressed() && !this.navLeftWas) {
+    if ((input.isLeftPressed() && !this.navLeftWas) || (input.isUpPressed() && !this.navUpWas)) {
       next = (next + count - 1) % count;
-      this.services?.audio?.playSound?.('click', { volume: 0.3 });
+      this.cue('click', 0.3);
     }
-    if (input.isRightPressed() && !this.navRightWas) {
+    if ((input.isRightPressed() && !this.navRightWas) || (input.isDownPressed() && !this.navDownWas)) {
       next = (next + 1) % count;
-      this.services?.audio?.playSound?.('click', { volume: 0.3 });
+      this.cue('click', 0.3);
     }
     for (let i = 0; i < count; i++) {
       if (input.isKeyPressed(`Digit${i + 1}`)) next = i;
@@ -882,7 +938,7 @@ export class DungeonCrawlGame extends BaseGame {
   // ------------------------------------------------------------ v4 the town
 
   private updateTown(dt: number): void {
-    const input = this.services?.input;
+    const input = this.pad;
     this.refreshTownDressing(); // Wave P — the square wears the live arc
     this.town.update({
       dt,
@@ -898,7 +954,7 @@ export class DungeonCrawlGame extends BaseGame {
       player: this.player,
       hero: this.progression.character(),
       save: () => this.progression.saveCheckpoint(),
-      playSound: (name, volume) => this.services?.audio?.playSound?.(name, { volume }),
+      playSound: (name, volume) => this.cue(name, volume),
       showBanner: (text, sub) => this.showBanner(text, sub),
       depart: quest => this.departOnQuest(quest),
       pickRumor: pool => this.rng.pick(pool),
@@ -916,7 +972,7 @@ export class DungeonCrawlGame extends BaseGame {
       this.player.y,
       Lighting.playerTorchRadius(this.player.torchBonus()),
     );
-    this.emitTorchEmbers();
+    emitTorchEmbers(this.plan.torches, this.player, this.biome, this.particles);
   }
 
   /** Set out from the gate (thin delegate — QuestDirector owns the flow). */
@@ -950,7 +1006,7 @@ export class DungeonCrawlGame extends BaseGame {
   }
 
   private updatePlaying(dt: number): void {
-    const input = this.services?.input;
+    const input = this.pad;
 
     // --- Player movement + combat inputs.
     let moveX = 0;
@@ -966,14 +1022,17 @@ export class DungeonCrawlGame extends BaseGame {
     const attackDown = input
       ? input.isKeyPressed('Space') || input.isKeyPressed('KeyJ')
       : false;
-    if (attackDown && !this.attackWas && this.player.trySwing()) {
-      this.services?.audio?.playSound?.('sword_swing', { volume: 0.4 });
+    const owed = this.buffer;
+    if (owed.want('attack', attackDown && !this.attackWas, dt) && this.player.trySwing()) {
+      owed.spend('attack');
+      this.cue('sword_swing', 0.4);
     }
 
     const daggerDown = input ? input.isKeyPressed('KeyX') || input.isKeyPressed('KeyK') : false;
-    if (daggerDown && !this.daggerWas) {
+    if (owed.want('dagger', daggerDown && !this.daggerWas, dt)) {
       const thrown = this.player.tryThrowDagger();
       if (thrown) {
+        owed.spend('dagger');
         this.daggersThrown++;
         this.projectiles.push(
           new Projectile(
@@ -987,7 +1046,7 @@ export class DungeonCrawlGame extends BaseGame {
             this.player.kit.daggerHoming, // v3 — mage mana bolts seek
           ),
         );
-        this.services?.audio?.playSound?.('whoosh', { volume: 0.35 });
+        this.cue('whoosh', 0.35);
       }
     }
 
@@ -995,9 +1054,10 @@ export class DungeonCrawlGame extends BaseGame {
     const dashDown = input
       ? input.isKeyPressed('ShiftLeft') || input.isKeyPressed('ShiftRight') || input.isKeyPressed('KeyC')
       : false;
-    if (dashDown && !this.dashWas && this.player.tryDash(moveX, moveY)) {
+    if (owed.want('dash', dashDown && !this.dashWas, dt) && this.player.tryDash(moveX, moveY)) {
+      owed.spend('dash');
       this.dashesUsed++;
-      this.services?.audio?.playSound?.('whoosh', { volume: 0.45 });
+      this.cue('whoosh', 0.45);
       this.particles.spray(this.player.x, this.player.y, -this.player.faceX, -this.player.faceY, '#9a7bff', 8);
       this.trackStat('dashes_used', this.dashesUsed);
     }
@@ -1005,7 +1065,9 @@ export class DungeonCrawlGame extends BaseGame {
     // v3 — signature class ability (Q / L). Effects resolve in Combat; the
     // thief's hide is pure player state.
     const abilityDown = input ? input.isKeyPressed('KeyQ') || input.isKeyPressed('KeyL') : false;
-    if (abilityDown && !this.abilityWas && this.chosenClass && this.player.tryAbility()) {
+    const skill = owed.want('ability', abilityDown && !this.abilityWas, dt);
+    if (skill && this.chosenClass && this.player.tryAbility()) {
+      owed.spend('ability');
       this.abilitiesUsed++;
       this.trackStat('abilities_used', this.abilitiesUsed);
       this.combat.castAbility(this.player.kit.abilityId);
@@ -1098,7 +1160,7 @@ export class DungeonCrawlGame extends BaseGame {
       this.player.y,
       Lighting.playerTorchRadius(this.player.torchBonus()),
     );
-    this.emitTorchEmbers();
+    emitTorchEmbers(this.plan.torches, this.player, this.biome, this.particles);
     this.updateMusicIntensity();
   }
 
@@ -1122,7 +1184,7 @@ export class DungeonCrawlGame extends BaseGame {
     const id = this.activeSpell();
     if (!id) return;
     if (this.player.spellCooldown(id) > 0) {
-      this.services?.audio?.playSound?.('error', { volume: 0.3 });
+      this.cue('error', 0.3);
       return;
     }
     this.player.startSpellCooldown(id, SPELLS[id].cooldown);
@@ -1135,7 +1197,7 @@ export class DungeonCrawlGame extends BaseGame {
     const spells = this.progression.character()?.spells;
     if (!spells || spells.length < 2) return;
     this.activeSpellIndex = (this.activeSpellIndex + 1) % spells.length;
-    this.services?.audio?.playSound?.('click', { volume: 0.35 });
+    this.cue('click', 0.35);
     this.showBanner(SPELLS[spells[this.activeSpellIndex]].name, 'READIED — V TO CAST');
   }
 
@@ -1180,7 +1242,7 @@ export class DungeonCrawlGame extends BaseGame {
   private onMimicWake(enemy: Enemy): void {
     this.mimicsFound++;
     this.shake.add(0.25);
-    this.services?.audio?.playSound?.('sword_draw', { volume: 0.5 });
+    this.cue('sword_draw', 0.5);
     this.particles.burst(enemy.x, enemy.y, PALETTE.gold, 10, 100, 0.5);
     this.trackStat('mimics_found', this.mimicsFound);
   }
@@ -1241,7 +1303,7 @@ export class DungeonCrawlGame extends BaseGame {
 
     // Unlock the way down.
     this.stairsLocked = false;
-    this.services?.audio?.playSound?.('gate_open', { volume: 0.6 });
+    this.cue('gate_open', 0.6);
     this.showBanner(`${boss.kit.name} FELLED`, 'THE STAIRS ARE OPEN');
     this.trackStat('bosses_slain', this.bossesSlain);
     this.trackStat('unique_bosses', this.uniqueBossKits.size);
@@ -1265,7 +1327,7 @@ export class DungeonCrawlGame extends BaseGame {
 
     if (this.player.onKill()) {
       this.particles.burst(this.player.x, this.player.y, PALETTE.heart, 8, 80, 0.5);
-      this.services?.audio?.playSound?.('powerup', { volume: 0.3 });
+      this.cue('powerup', 0.3);
     }
   }
 
@@ -1278,12 +1340,12 @@ export class DungeonCrawlGame extends BaseGame {
     // only says what KIND of harm arrived and plays what answered it.
     const absorbed = this.player.absorbBlow(blowKindFor(cause), this.rng);
     if (absorbed === 'stone-sense') {
-      this.services?.audio?.playSound?.('collision', { volume: 0.25 });
+      this.cue('collision', 0.25);
       this.particles.burst(this.player.x, this.player.y, '#9aa0a8', 10, 90, 0.4);
       return;
     }
     if (absorbed) {
-      this.services?.audio?.playSound?.('whoosh', { volume: 0.3 });
+      this.cue('whoosh', 0.3);
       this.particles.burst(this.player.x, this.player.y, '#8fd8ff', 10, 100, 0.45);
       if (absorbed === 'evasion') {
         this.floatingText.push(this.player.x, this.player.y - 18, 'EVADED', '#8fd8ff');
@@ -1305,7 +1367,7 @@ export class DungeonCrawlGame extends BaseGame {
     this.shake.add(0.4);
     this.shake.kick(0, 1, JUICE.KICK_HURT); // Wave K — the hit jolts downward
     this.juice.hitStop(JUICE.HITSTOP_PLAYER_HURT); // Wave K — the blow lands heavy
-    this.services?.audio?.playSound?.('hurt_grunt', { volume: 0.5 });
+    this.cue('hurt_grunt', 0.5);
     this.particles.burst(this.player.x, this.player.y, PALETTE.blood, 10, 120, 0.5, 200);
 
     // v2 — Thorn Mail: retaliate against everything close.
@@ -1327,7 +1389,7 @@ export class DungeonCrawlGame extends BaseGame {
       // v2 — Phoenix Feather cheats death once per stack.
       if (this.player.tryConsumePhoenix()) {
         this.shake.add(0.6);
-        this.services?.audio?.playSound?.('extraLife', { volume: 0.7 });
+        this.cue('extraLife', 0.7);
         this.particles.burst(this.player.x, this.player.y, '#ff9a3d', 30, 200, 0.9);
         this.showBanner('THE FEATHER BURNS', 'DEATH REFUSED');
         return;
@@ -1335,7 +1397,7 @@ export class DungeonCrawlGame extends BaseGame {
       // v4 — Survivor training: magic burns before grit, grit before the grave.
       if (this.player.tryConsumeSurvivor()) {
         this.shake.add(0.6);
-        this.services?.audio?.playSound?.('extraLife', { volume: 0.7 });
+        this.cue('extraLife', 0.7);
         this.particles.burst(this.player.x, this.player.y, '#ffd24a', 26, 180, 0.8);
         this.showBanner('SHEER GRIT', 'DEATH REFUSED — ONCE');
         return;
@@ -1343,7 +1405,7 @@ export class DungeonCrawlGame extends BaseGame {
       // Wave I — a halfling's luck gets the last word (after magic and grit).
       if (this.player.tryConsumeLuck()) {
         this.shake.add(0.6);
-        this.services?.audio?.playSound?.('extraLife', { volume: 0.7 });
+        this.cue('extraLife', 0.7);
         this.particles.burst(this.player.x, this.player.y, '#d8c96a', 26, 180, 0.8);
         this.showBanner("LUCK'S LAST WORD", 'THE BLOW MISSES — ONCE');
         return;
@@ -1363,7 +1425,7 @@ export class DungeonCrawlGame extends BaseGame {
     this.particles.burst(center.x, center.y, this.biome.floorCrack, 8, 80, 0.5);
     this.shake.add(0.2);
     this.juice.flashLight(center.x, center.y, JUICE.FLASH_SPELL_RADIUS, JUICE.FLASH_SPELL_LIFE);
-    this.services?.audio?.playSound?.('collision', { volume: 0.5 });
+    this.cue('collision', 0.5);
     this.secretRooms.onWallCracked(tx, ty);
   }
 
@@ -1409,7 +1471,7 @@ export class DungeonCrawlGame extends BaseGame {
     this.trackStat('depth', this.floor);
     if (this.chosenClass) this.trackStat(`${this.chosenClass}_depth`, this.floor);
     this.progression.saveCheckpoint(); // v4 — bank the floor's XP
-    this.services?.audio?.playSound?.('gate_open', { volume: 0.5 });
+    this.cue('gate_open', 0.5);
     this.services?.audio?.triggerMusicStinger?.('transition');
     this.state = 'playing';
     this.loadFloor();
@@ -1444,25 +1506,16 @@ export class DungeonCrawlGame extends BaseGame {
 
   // ------------------------------------------------------------ camera / ambience / metrics
 
-  private updateCamera(): void {
-    const worldW = this.map.cols * TILE;
-    const worldH = this.map.rows * TILE;
-    this.camX = Math.max(0, Math.min(worldW - VIEW.WIDTH, this.player.x - VIEW.WIDTH / 2));
-    this.camY = Math.max(0, Math.min(worldH - VIEW.HEIGHT, this.player.y - VIEW.HEIGHT / 2));
-    if (worldW <= VIEW.WIDTH) this.camX = (worldW - VIEW.WIDTH) / 2;
-    if (worldH <= VIEW.HEIGHT) this.camY = (worldH - VIEW.HEIGHT) / 2;
+  /** How this canvas shows the world; see rendering/view.ts. */
+  private view(): View {
+    return viewFor(this.canvas.height, Lighting.playerTorchRadius(this.player.torchBonus()));
   }
 
-  private emitTorchEmbers(): void {
-    for (const torch of this.plan.torches) {
-      const x = torch.tx * TILE + TILE / 2;
-      const y = torch.ty * TILE + TILE / 2;
-      if (Math.abs(x - this.player.x) > VIEW.WIDTH / 2 + TILE) continue;
-      if (Math.abs(y - this.player.y) > VIEW.HEIGHT / 2 + TILE) continue;
-      if (Math.random() < 0.02) {
-        this.particles.ember(x, y - 6, Math.random() < 0.5 ? this.biome.flameOuter : this.biome.flameInner);
-      }
-    }
+  private updateCamera(): void {
+    const camera = cameraFor(this.view(), this.player, this.map.cols * TILE, this.map.rows * TILE);
+    this.camX = camera.x;
+    this.camY = camera.y;
+    this.camHeight = this.canvas.height;
   }
 
   private updateMusicIntensity(): void {
@@ -1483,6 +1536,10 @@ export class DungeonCrawlGame extends BaseGame {
       this.musicIntensity = target;
       this.services?.audio?.setMusicIntensity?.(target);
     }
+  }
+
+  private cue(name: SoundName, volume: number): void {
+    playCue(this.services?.audio, name, volume);
   }
 
   private trackStat(type: string, value: number): void {
@@ -1549,18 +1606,28 @@ export class DungeonCrawlGame extends BaseGame {
 
   // ------------------------------------------------------------ render
 
+  /** The finished page is drawn once more, without what can no longer be pressed. */
+  protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.onRender(ctx);
+    this.onRenderUI(ctx);
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    // The phone turned while the world stood still: place the camera again.
+    if (this.canvas.height !== this.camHeight) this.updateCamera();
+    const view = this.view();
     const offset = this.shake.getOffset();
+    const { zoom } = view;
     ctx.save();
-    ctx.translate(Math.round(-this.camX + offset.x), Math.round(-this.camY + offset.y));
+    enterWorld(ctx, view, this.camX - offset.x, this.camY - offset.y);
 
     this.tiles.renderTiles(
       ctx,
       this.map,
       this.camX,
       this.camY,
-      VIEW.WIDTH,
-      VIEW.HEIGHT,
+      VIEW.WIDTH / zoom,
+      view.h / zoom,
       this.gameTime,
       this.stairsLocked,
       this.biome,
@@ -1568,44 +1635,34 @@ export class DungeonCrawlGame extends BaseGame {
 
     for (const hazard of this.hazards) this.tiles.drawHazard(ctx, hazard, this.gameTime);
     for (const urn of this.urns) {
-      if (urn.alive) this.tiles.drawUrn(ctx, urn);
+      if (urn.alive) this.tiles.drawUrn(ctx, urn, this.biome.cold);
     }
-    for (const chest of this.chests) this.tiles.drawChest(ctx, chest, this.gameTime); // Wave M
-    this.merchantShop.render(ctx, this.tiles, this.gameTime);
+    for (const chest of this.chests) this.tiles.drawChest(ctx, chest, this.gameTime, this.biome.cold);
+    this.merchantShop.render(ctx, this.tiles, this.gameTime, view.minType);
     if (this.inTownWorld()) {
-      // Lastlight's fixtures: smith (soot-brown), alchemist (violet), board,
-      // and (v5 Wave G) the keeper of THE LAST LANTERN at the inn door.
-      this.tiles.drawMerchant(ctx, this.town.spots.smith.x, this.town.spots.smith.y, this.gameTime, '#5a3a22', '#3a2414');
-      this.tiles.drawMerchant(ctx, this.town.spots.alchemist.x, this.town.spots.alchemist.y, this.gameTime);
-      this.tiles.drawMerchant(ctx, this.town.spots.inn.x, this.town.spots.inn.y, this.gameTime, '#7a5a30', '#4a3418');
-      // Wave O — the temple keeper in pale vestments before the chapel door.
-      this.tiles.drawMerchant(ctx, this.town.spots.temple.x, this.town.spots.temple.y, this.gameTime, '#d8d2c4', '#b89a4a');
-      this.tiles.drawQuestBoard(ctx, this.town.spots.quests.x, this.town.spots.quests.y, this.gameTime);
-      // Wave P — the arc's cloth hangs while its tale is unfinished.
       const live = this.dressedFor ? SAGAS[this.dressedFor].dressing : null;
-      if (live) {
-        for (const spot of this.town.banners) {
-          this.tiles.drawBanner(ctx, spot.x, spot.y, live.color, live.accent, this.gameTime);
-        }
-      }
+      drawLastlight(ctx, this.tiles, this.town, live, this.biome, this.gameTime);
     }
     for (const pickup of this.pickupItems) this.tiles.drawPickup(ctx, pickup, this.gameTime);
+    this.tiles.drawFallen(ctx, this.gameTime);
     for (const enemy of this.enemies) this.tiles.drawEnemy(ctx, enemy, this.gameTime);
-    if (this.hireling?.alive && !this.inTownWorld()) {
-      this.tiles.drawHireling(ctx, this.hireling, this.gameTime); // Wave O
-    }
+    // Wave O — the sellsword stays below ground.
+    this.tiles.drawHireling(ctx, this.inTownWorld() ? null : this.hireling, this.gameTime);
     if (this.boss?.alive) this.tiles.drawBoss(ctx, this.boss, this.gameTime);
 
     this.tiles.drawProjectiles(ctx, this.projectiles);
     this.combat.renderEffects(ctx, this.gameTime);
 
-    if (this.state !== 'recap') this.tiles.drawPlayer(ctx, this.player, this.gameTime);
+    this.tiles.drawPlayer(ctx, this.player, this.gameTime, this.state === 'recap');
     this.particles.render(ctx);
-    this.floatingText.render(ctx); // Wave L — combat numbers ride world space
+    this.floatingText.render(ctx, view.minType); // Wave L — combat numbers ride world space
     ctx.restore();
 
     // Darkness + torchlight (screen space) — assembly AND composite live in
     // rendering/lights.ts; the orchestrator only says what is on screen.
+    ctx.save();
+    if (view.tall) enterWorldRect(ctx, view);
+    ctx.scale(zoom, zoom);
     renderDarkness(ctx, this.lighting, {
       player: this.player,
       torches: this.plan.torches,
@@ -1618,28 +1675,62 @@ export class DungeonCrawlGame extends BaseGame {
       flashLights: this.juice.lights(),
       camX: this.camX - offset.x,
       camY: this.camY - offset.y,
-      width: VIEW.WIDTH,
-      height: VIEW.HEIGHT,
+      // Whole numbers: the dark's buffer is only resized when these change.
+      width: Math.ceil(VIEW.WIDTH / zoom),
+      height: Math.ceil(view.h / zoom),
       floor: this.floor,
       darkness: this.biome.darkness, // a plane is lit by what it IS
+      tint: { shade: this.biome.shade ?? '4, 2, 8', glow: this.biome.flameOuter },
+      // What High contrast outlines over the dark.
+      time: this.gameTime,
+      hireling: this.inTownWorld() ? null : this.hireling,
+      projectiles: this.projectiles,
+      hazards: this.hazards,
+      chests: this.chests,
+      pickups: this.pickupItems,
     });
+    ctx.restore();
   }
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
+    this.hits.clear();
+    this.hits.height = this.canvas.height;
     // Wave K — floor-entry curtain: the world fades in under the HUD chrome.
     const curtain = this.juice.curtainAlpha();
     if (curtain > 0) {
       ctx.fillStyle = `rgba(2, 1, 4, ${curtain.toFixed(3)})`;
-      ctx.fillRect(0, 0, VIEW.WIDTH, VIEW.HEIGHT);
+      ctx.fillRect(0, 0, VIEW.WIDTH, this.hits.height);
     }
+    if (this.state === 'playing' || (this.state === 'town' && this.town.overlay === 'none')) {
+      this.renderPlayChrome(ctx);
+    }
+    this.renderScreen(ctx);
+    // A purchase or a refusal is answered where it was asked.
+    // 502 is just above the dialog's buttons; upright they stand lower.
+    if (this.bannerOverDialog && this.dialogOpen()) {
+      this.paintBanner(ctx, false, this.hits.tall ? this.hits.height - TALL_FOOTER - 8 : 502);
+    }
+  }
+
+  private paintBanner(ctx: CanvasRenderingContext2D, underBossBar: boolean, bottom?: number): void {
+    if (this.bannerTimer <= 0) return;
+    const still = getPlayerSettings().reducedMotion;
+    const tallTop = this.hits.tall ? this.view().top : undefined;
+    this.hud.renderBanner(ctx, this.bannerText, this.bannerSub, this.bannerTimer, underBossBar, still, this.hits.touch, bottom, tallTop);
+  }
+
+  /** The HUD and everything that floats over the live world. */
+  private renderPlayChrome(ctx: CanvasRenderingContext2D): void {
+    const inTown = this.inTownWorld();
     const readiedSpell = this.activeSpell();
-    this.hud.renderHud(ctx, {
+    const comfort = getPlayerSettings();
+    const view = this.view();
+    this.hud.renderHud(ctx, this.hits, {
       score: this.score,
       // In Lastlight the ledger shows the hero's banked treasury.
-      goldBalance: this.inTownWorld()
-        ? this.progression.character()?.gold ?? 0
-        : this.goldBalance,
+      goldBalance: inTown ? this.progression.character()?.gold ?? 0 : this.goldBalance,
       floor: this.floor,
+      inTown,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
       daggers: this.player.daggers,
@@ -1664,146 +1755,62 @@ export class DungeonCrawlGame extends BaseGame {
       itemCount: this.inventory.satchel.length,
       hurtFlash: this.player.hitFlash,
       gameTime: this.gameTime,
+      steady: !comfort.flashes,
+      world: {
+        camX: this.camX,
+        camY: this.camY,
+        zoom: view.zoom,
+        ...(view.tall ? { top: view.top, bottom: view.height, slotsAt: view.height - SLOTS } : {}),
+        hero: this.player,
+        enemies: this.enemies,
+        boss: this.boss,
+        projectiles: this.projectiles,
+        things: [...this.pickupItems, ...this.chests, ...this.urns, ...this.hazards],
+      },
     });
-    this.minimap.render(
-      ctx,
-      this.map,
-      VIEW.WIDTH,
-      this.player.x,
-      this.player.y,
-      this.boss?.alive ? { x: this.boss.x, y: this.boss.y } : null,
-    );
-    if (this.boss?.alive) {
-      this.hud.renderBossBar(
-        ctx,
-        this.boss.kit.name,
-        this.boss.hp,
-        this.boss.maxHp,
-        this.boss.enraged,
-        this.boss.flash,
-        this.boss.enrageFlash,
-      );
-    }
+    renderChartAndBoss(ctx, view, {
+      minimap: this.minimap,
+      hud: this.hud,
+      map: this.map,
+      biome: this.biome,
+      player: this.player,
+      boss: this.boss,
+    });
     // Interact prompts (playing only), in E-priority order: shop pedestal >
     // chest/trap (Wave M) > stairs camp (Wave N). Each falls through to the next.
-    if (this.state === 'playing' && !this.merchantShop.renderPrompt(ctx, this.hud)) {
+    if (this.state === 'playing' && !this.merchantShop.renderPrompt(ctx, this.hits, this.hud)) {
       const prompt = this.thiefSkills.prompt();
       if (prompt) {
-        this.hud.renderShopPrompt(ctx, prompt.text, prompt.ok, this.thiefSkills.denied(), 'NO KEY TO TURN');
+        this.hud.renderShopPrompt(ctx, this.hits, prompt.text, prompt.ok, this.thiefSkills.denied(), 'NO KEY TO TURN');
       } else {
         const camp = this.rest.prompt();
-        if (camp) this.hud.renderShopPrompt(ctx, camp.text, camp.ok, 0);
+        if (camp) this.hud.renderShopPrompt(ctx, this.hits, camp.text, camp.ok, 0);
       }
     }
-    // v4 Wave B — town prompts + overlays (the town routes its own overlay).
     if (this.state === 'town') {
       const prompt = this.town.promptText();
-      if (prompt) this.hud.renderShopPrompt(ctx, prompt, true, 0);
-      this.town.renderOverlay(ctx, this.hud, this.progression.character());
+      if (prompt) this.hud.renderShopPrompt(ctx, this.hits, prompt, true, 0);
     }
-    if (this.state === 'victory' && this.quests.activeQuest && this.quests.victoryLedger) {
-      this.hud.renderVictory(
-        ctx,
-        this.quests.activeQuest.name,
-        this.quests.victoryLedger,
-        this.quests.victoryTimer,
-      );
-    }
-    if (this.state === 'interlude' && this.quests.pendingInterlude) {
-      this.hud.renderInterlude(ctx, this.quests.pendingInterlude, this.quests.interludeTimer);
-    }
-    if (this.state === 'sheet') {
-      const hero = this.progression.character();
-      if (hero) {
-        this.hud.renderCharacterSheet(
-          ctx,
-          hero,
-          this.activeSpell(),
-          this.progression.xpFrac(),
-          this.player.hp,
-          this.player.maxHp,
-          // Wave M — the thief's trade-skills, live percentages (level + DEX).
-          hero.classId === 'thief'
-            ? {
-                locks: openLocksChance(hero.level, this.player.statMods.dex),
-                traps: removeTrapsChance(hero.level, this.player.statMods.dex),
-              }
-            : null,
-          // Wave O — the LIVE curse (mid-run seizures show at once).
-          this.player.curse,
-        );
-      }
-    }
-    if (this.state === 'inventory') {
-      this.hud.renderInventory(ctx, {
-        equipped: this.inventory.wornMap(),
-        list: this.inventory.browseList(),
-        index: this.inventory.index,
-        inTown: this.inTownWorld(),
-        satchelCount: this.inventory.satchel.length,
-      });
-    }
-    // The banner is a WORLD notification — it announces a floor or an arrival
-    // OVER THE SCENE, so it belongs to the two states that draw the world. It
-    // must never paint across a full-screen overlay: before this guard,
-    // arriving in town and opening the sheet within the banner's life wrote
-    // "WELCOME TO LASTLIGHT" straight across the hero's record.
-    // NOTE the town clause: the six station overlays (board, smith, alchemist,
-    // inn, temple, waydoor) are SUB-MODES of state 'town', tracked on
-    // town.overlay — so checking the state alone still painted the banner
-    // across every one of them.
-    if (this.bannerTimer > 0 && (this.state === 'playing' || (this.state === 'town' && this.town.overlay === 'none'))) this.hud.renderBanner(ctx, this.bannerText, this.bannerSub, this.bannerTimer);
-    if (this.state === 'title') {
-      this.hud.renderTitle(ctx, this.gameTime);
-    }
-    if (this.state === 'classSelect') {
-      this.hud.renderClassSelect(
-        ctx,
-        ALL_CLASS_IDS,
-        this.draftFlow.classIndex,
-        'CHOOSE YOUR HERO',
-        'your heroes persist and grow · ← → · SPACE · 1-4',
-        id => {
-          const hero = this.progression.heroFor(id);
-          return hero
-            ? { name: hero.name, level: hero.level, lineage: LINEAGES[hero.lineage].name }
-            : null;
-        },
-      );
-    }
-    if (this.state === 'lineageSelect' && this.draftFlow.pendingClass) {
-      this.hud.renderLineageSelect(
-        ctx,
-        ALL_LINEAGE_IDS,
-        this.draftFlow.lineageIndex,
-        CLASSES[this.draftFlow.pendingClass].name,
-      );
-    }
-    if (this.state === 'relic') {
-      // Wave O — the draft's owned-count only admits to NAMED stacks.
-      this.hud.renderRelicDraft(ctx, this.draftFlow.relicChoices, this.draftFlow.relicIndex, id =>
-        this.player.identifiedRelicCount(id),
-      );
-    }
-    if (this.state === 'levelUp') {
-      this.hud.renderBoonDraft(
-        ctx,
-        this.draftFlow.choices,
-        this.draftFlow.index,
-        id => this.player.boonCount(id),
-        (this.progression.character()?.level ?? 1) + 1,
-      );
-    }
-    if (this.state === 'recap' && this.recap.stats) {
-      this.hud.renderRecap(ctx, {
-        stats: this.recap.stats,
-        sessionXp: this.progression.sessionXp,
-        score: this.score,
-        timer: this.recap.timer,
-        retired: this.recap.retired,
-        hasHero: this.progression.hasCharacter(),
-        retireHold: this.recap.retireHold,
-      });
-    }
+    this.paintBanner(ctx, !!this.boss?.alive);
+  }
+
+  /** The full-page view for the state, if it has one. */
+  private renderScreen(ctx: CanvasRenderingContext2D): void {
+    renderStateScreen(ctx, this.hits, {
+      state: this.state,
+      town: this.town,
+      quests: this.quests,
+      drafts: this.draftFlow,
+      recap: this.recap,
+      progression: this.progression,
+      player: this.player,
+      inventory: this.inventory,
+      inTown: this.inTownWorld(),
+      sheetPage: this.sheetPage,
+      activeSpell: this.activeSpell(),
+      score: this.score,
+      gameTime: this.gameTime,
+      over: this.isGameOver(),
+    });
   }
 }

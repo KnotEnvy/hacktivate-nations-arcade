@@ -6,6 +6,7 @@
 // shockwave. Everything is dt-driven; nothing here reads a clock.
 
 import { UI } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { FIELD } from './palette';
 
 type Kind = 'flake' | 'tick' | 'spark' | 'soot' | 'ribbon';
@@ -103,6 +104,8 @@ export class ParticleSystem {
   }
 
   render(ctx: CanvasRenderingContext2D): void {
+    // Reduce motion: no chips, sparks, ribbons or shockwaves.
+    if (getPlayerSettings().reducedMotion) return;
     for (const r of this.rings) {
       const k = r.r / r.max;
       ctx.save();

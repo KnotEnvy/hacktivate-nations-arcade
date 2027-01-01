@@ -17,18 +17,22 @@
 // reveals (peeked), so a peek or hint can never undo a flip the player made.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import { dimScenery } from '@/games/shared/fx/comfort';
 import { PressTracker } from '@/games/shared/input/PressTracker';
-import type { GameManifest, GameScore } from '@/lib/types';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
-  BOTTOM_BAND,
+  bottomBand,
   Card,
   cardAt,
   computeLayout,
   faceTarget,
   GridLayout,
+  isTall,
   makeCard,
   placeCard,
-  TOP_BAND,
+  topBand,
 } from './entities/Card';
 import {
   Bests,
@@ -71,6 +75,8 @@ import {
   timeBonus,
 } from './systems/rules';
 import { TableRenderer } from './systems/TableRenderer';
+import { SFX } from './systems/sfx';
+import { isSmallScreen, isTouchScreen } from './systems/device';
 
 type Phase = 'mode' | 'deal' | 'ready' | 'play' | 'clear' | 'finale';
 
@@ -126,8 +132,10 @@ export class MemoryMatchGame extends BaseGame {
   private phaseT = 0;
   private mode: Mode = 'classic';
   private modeHover: Mode | null = null;
-  /** The mode card's confirm key must be seen released first (see updateMode). */
+  /** The Start button must be let go before the mode card listens. */
   private modeArmed = false;
+  /** A finger, not a mouse: touch wording from the first frame. */
+  private touchScreen = false;
   private modeBestText = { classic: '', timed: '' };
 
   private tableIndex = 0;
@@ -149,6 +157,7 @@ export class MemoryMatchGame extends BaseGame {
   private results: TableResult[] = [];
   private finale: { reason: 'cleared' | 'time' } | null = null;
   private bests: Bests = { leastMoves: null, bestTime: null };
+  private readonly bestStore = new OwnedBests('memory');
 
   private cursor = { row: 0, col: 0 };
   private cursorOn = false;
@@ -169,7 +178,12 @@ export class MemoryMatchGame extends BaseGame {
   // ============================================================ lifecycle ==
 
   protected onInit(): void {
+    this.touchScreen = isTouchScreen();
+    this.hud.compact = isSmallScreen();
+    this.fitSlips();
     this.hud.resize(this.canvas.width, this.canvas.height);
+    // The end is sounded from onGameEnd, in the parlour's own voice.
+    this.endGameSound = null;
     this.resetRun();
   }
 
@@ -179,10 +193,38 @@ export class MemoryMatchGame extends BaseGame {
 
   protected onResize(width: number, height: number): void {
     this.hud.resize(width, height);
+    this.fitSlips();
     if (!this.layout) return;
     const def = TABLES[this.tableIndex];
-    this.layout = computeLayout(def.rows, def.cols, width, height);
+    this.layout = this.layoutFor(def, width, height);
     for (const c of this.cards) placeCard(c, this.layout);
+  }
+
+  private band(): number {
+    return bottomBand(this.hud.compact, this.canvas.height);
+  }
+
+  /** Score slips large enough to read, however small the canvas is shown. */
+  private fitSlips(): void {
+    this.fx.slipScale = isTall(this.canvas.height)
+      ? 2.8
+      : this.hud.compact
+        ? 1.9
+        : 1;
+  }
+
+  private layoutFor(
+    def: { rows: number; cols: number },
+    width = this.canvas.width,
+    height = this.canvas.height
+  ): GridLayout {
+    return computeLayout(
+      def.rows,
+      def.cols,
+      width,
+      height,
+      bottomBand(this.hud.compact, height)
+    );
   }
 
   /** Everything back to the mode card: timers, systems, entities. */
@@ -195,12 +237,7 @@ export class MemoryMatchGame extends BaseGame {
     this.modeBestText = this.modeBests();
     this.tableIndex = 0;
     const first = TABLES[0];
-    this.layout = computeLayout(
-      first.rows,
-      first.cols,
-      this.canvas.width,
-      this.canvas.height
-    );
+    this.layout = this.layoutFor(first);
     this.cards = [];
     this.picks = [];
     this.compare = null;
@@ -216,7 +253,7 @@ export class MemoryMatchGame extends BaseGame {
     this.matchesMade = 0;
     this.results = [];
     this.finale = null;
-    this.bests = loadBests(first.rows, first.cols, this.mode);
+    this.bests = loadBests(this.bestStore, first.rows, first.cols, this.mode);
     this.cursor = { row: 0, col: 0 };
     this.cursorOn = false;
     this.hovered = null;
@@ -228,7 +265,6 @@ export class MemoryMatchGame extends BaseGame {
     this.score = 0;
     this.pickups = 0;
     this.extendedGameData = null;
-    this.endGameSound = 'game_over';
     this.endGameOutcome = 'died';
     this.fx.clear();
     this.tracker.reset();
@@ -237,6 +273,10 @@ export class MemoryMatchGame extends BaseGame {
   protected onGameEnd(finalScore: GameScore): void {
     void finalScore;
     this.buildStats();
+    // Leaving the cabinet (destroy) is not a defeat: no sting.
+    if (this.endGameOutcome !== 'abandoned') {
+      this.sound(this.finale?.reason === 'cleared' ? 'fanfare' : 'over');
+    }
     const track = this.services?.analytics?.trackGameSpecificStat?.bind(
       this.services.analytics
     );
@@ -265,7 +305,22 @@ export class MemoryMatchGame extends BaseGame {
     };
   }
 
+  getClockMs(): number {
+    const finished = this.results.reduce(
+      (sum, table) => sum + table.seconds,
+      0
+    );
+    const current =
+      this.results.length <= this.tableIndex ? this.tableSeconds : 0;
+    return Math.round((finished + current) * 1000);
+  }
+
   // =============================================================== update ==
+
+  protected runPhase(): RunPhase {
+    if (this.phase === 'finale') return 'decided';
+    return this.phase === 'play' || this.phase === 'clear' ? 'play' : 'menu';
+  }
 
   protected onUpdate(dt: number): void {
     this.tracker.update(this.services.input, KEYS, dt);
@@ -302,12 +357,15 @@ export class MemoryMatchGame extends BaseGame {
     if (t.anyJustPressed(RIGHT) || t.anyJustPressed(DOWN)) this.mode = 'timed';
     if (this.mode !== was) {
       const first = TABLES[0];
-      this.bests = loadBests(first.rows, first.cols, this.mode);
+      this.bests = loadBests(this.bestStore, first.rows, first.cols, this.mode);
     }
     // The shell's Start button answers Enter on key-down, so the key can
-    // still be held on this card's first frame. Only a fresh press counts.
-    if (!FLIP.some(k => t.isDown(k))) this.modeArmed = true;
-    if (this.modeArmed && t.anyJustPressed(FLIP)) {
+    // still be held on this card's first frame. Only a press or tap made
+    // after everything has been let go counts.
+    const armed = this.modeArmed;
+    if (!t.pointerDown() && !FLIP.some(k => t.isDown(k))) this.modeArmed = true;
+    if (!armed) return;
+    if (t.anyJustPressed(FLIP)) {
       this.beginRun(this.mode, true);
       return;
     }
@@ -328,12 +386,7 @@ export class MemoryMatchGame extends BaseGame {
   private startTable(index: number): void {
     const def = TABLES[index];
     this.tableIndex = index;
-    this.layout = computeLayout(
-      def.rows,
-      def.cols,
-      this.canvas.width,
-      this.canvas.height
-    );
+    this.layout = this.layoutFor(def);
 
     const icons = shuffle(ICONS.map((_, i) => i)).slice(0, def.pairs);
     const deck = shuffle([...icons, ...icons]);
@@ -355,7 +408,7 @@ export class MemoryMatchGame extends BaseGame {
     this.tableSeconds = 0;
     this.timeLeft = def.clock;
     this.lastTick = -1;
-    this.bests = loadBests(def.rows, def.cols, this.mode);
+    this.bests = loadBests(this.bestStore, def.rows, def.cols, this.mode);
     this.cursor = {
       row: Math.min(this.cursor.row, def.rows - 1),
       col: Math.min(this.cursor.col, def.cols - 1),
@@ -385,7 +438,7 @@ export class MemoryMatchGame extends BaseGame {
     if (left > this.dealt) {
       this.dealt = left;
       if (this.dealSoundGap <= 0) {
-        this.services.audio?.playSound?.('click');
+        this.sound('deal');
         this.dealSoundGap = 0.07;
       }
     }
@@ -445,7 +498,7 @@ export class MemoryMatchGame extends BaseGame {
       const whole = Math.ceil(this.timeLeft);
       if (whole <= 5 && whole > 0 && whole !== this.lastTick) {
         this.lastTick = whole;
-        this.services.audio?.playSound?.('click');
+        this.sound('tick');
       }
       if (this.timeLeft <= 0) {
         this.startFinale('time');
@@ -477,12 +530,15 @@ export class MemoryMatchGame extends BaseGame {
     if (this.phaseT >= FINALE_TIME) {
       this.buildStats();
       if (this.finale?.reason === 'cleared') {
-        // A won run ends on the win, not on the game-over sting.
-        this.endGameSound = 'win';
+        // A won run is not reported as a death.
         this.endGameOutcome = 'completed';
       }
       this.endGame();
     }
+  }
+
+  private sound(name: keyof typeof SFX): void {
+    this.services?.audio?.playSfx?.(SFX[name]);
   }
 
   // ================================================================ input ==
@@ -549,7 +605,7 @@ export class MemoryMatchGame extends BaseGame {
     card.faceUp = true;
     if (card.seen) card.ghost = GHOST_TIME;
     card.seen = true;
-    this.services.audio?.playSound?.('click');
+    this.sound('flip');
     this.picks.push(card);
     if (this.picks.length === 2) {
       this.tableMoves++;
@@ -566,12 +622,14 @@ export class MemoryMatchGame extends BaseGame {
     cmp.judged = true;
     const { a, b } = cmp;
     if (!cmp.match) {
+      // Reduce motion turns the shake down to nothing as well.
+      const still = getPlayerSettings().screenShake === 0;
       for (const c of [a, b]) {
-        c.shake = SHAKE_TIME;
+        c.shake = still ? 0 : SHAKE_TIME;
         c.miss = MISMATCH_HOLD;
       }
       this.streak = 0;
-      this.services.audio?.playSound?.('error');
+      this.sound('miss');
       this.hintLine = 'Not a pair. Remember them.';
       return;
     }
@@ -600,16 +658,21 @@ export class MemoryMatchGame extends BaseGame {
     this.fx.sparksAt(ax, ay, 8);
     this.fx.sparksAt(bx, by, 8);
     const midX = (ax + bx) / 2;
-    const midY = Math.max(TOP_BAND + 44, Math.min(ay, by) - a.h * 0.35);
+    // Low enough that a slip never rises behind the top rail.
+    const floor = Math.max(44, 28 + 14 * this.fx.slipScale);
+    const midY = Math.max(
+      topBand(this.canvas.height) + floor,
+      Math.min(ay, by) - a.h * 0.35
+    );
     this.fx.slip(
       midX,
       midY,
       `+${points}`,
       this.streak >= 2 ? `STREAK ${this.streak}` : ''
     );
-    if (this.streak >= 3)
+    if (this.streak >= 3 && !getPlayerSettings().reducedMotion)
       this.fx.confetti(midX, midY, 18 + Math.min(4, this.streak - 3) * 4);
-    this.services.audio?.playSound?.('success');
+    this.sound('match');
     this.hintLine =
       this.streak >= 2 ? `A pair. ${this.streak} in a row.` : 'A pair.';
 
@@ -625,7 +688,8 @@ export class MemoryMatchGame extends BaseGame {
     const hidden = this.cards.filter(c => !c.matched && !c.faceUp);
     if (hidden.length === 0) return false;
     this.peekUsed = true;
-    this.score = Math.max(0, this.score - PEEK_COST);
+    const paid = Math.min(PEEK_COST, this.score);
+    this.score -= paid;
     for (const c of hidden) {
       c.peeked = true;
       c.seen = true;
@@ -637,8 +701,10 @@ export class MemoryMatchGame extends BaseGame {
       hold: PEEK_HOLD,
       released: false,
     };
-    this.services.audio?.playSound?.('whoosh');
-    this.hintLine = 'Peek. Take it all in.';
+    this.sound('peek');
+    this.hintLine = paid
+      ? `Peek, for ${paid}. Take it all in.`
+      : 'A free peek. Take it all in.';
     return true;
   }
 
@@ -679,7 +745,7 @@ export class MemoryMatchGame extends BaseGame {
       hold: HINT_HOLD,
       released: false,
     };
-    this.services.audio?.playSound?.('powerup');
+    this.sound('hint');
     this.hintLine =
       show.length === 1 ? 'There is its partner.' : 'There is a pair.';
     return true;
@@ -691,6 +757,7 @@ export class MemoryMatchGame extends BaseGame {
     const tb = timeBonus(def.clock, this.tableSeconds);
     this.score += pb + tb;
     const saved = saveBests(
+      this.bestStore,
       def.rows,
       def.cols,
       this.mode,
@@ -708,12 +775,21 @@ export class MemoryMatchGame extends BaseGame {
       timeBonus: tb,
       newBest: saved.improved,
     });
-    this.services.audio?.playSound?.('win');
+    this.sound('clear');
     if (this.tableIndex === TABLES.length - 1) {
       this.startFinale('cleared');
     } else {
       this.hintLine = 'Table cleared. On to the next.';
       this.setPhase('clear');
+      this.liftSlipsOver(this.placard());
+    }
+  }
+
+  /** The last pair's score must not end up under the results card. */
+  private liftSlipsOver(card: Placard | null): void {
+    // A slip is about 14 units tall from its anchor, more on a phone.
+    if (card) {
+      this.fx.liftSlips(this.hud.placardTop(card) - 18 * this.fx.slipScale);
     }
   }
 
@@ -724,12 +800,12 @@ export class MemoryMatchGame extends BaseGame {
     this.picks = [];
     this.hovered = null;
     if (reason === 'time') {
-      this.services.audio?.playSound?.('error');
+      this.sound('timeUp');
       this.hintLine = 'The sand ran out.';
     } else {
       this.hintLine = 'Every table cleared.';
       const l = this.layout;
-      if (l) {
+      if (l && !getPlayerSettings().reducedMotion) {
         for (const fx of [0.2, 0.5, 0.8]) {
           this.fx.confetti(
             l.originX + l.width * fx,
@@ -741,6 +817,7 @@ export class MemoryMatchGame extends BaseGame {
     }
     this.buildStats();
     this.setPhase('finale');
+    this.liftSlipsOver(this.finalePlacard(1));
   }
 
   // ===================================================== hover & animation ==
@@ -800,14 +877,17 @@ export class MemoryMatchGame extends BaseGame {
       ctx,
       this.canvas.width,
       this.canvas.height,
-      this.phase === 'mode' ? null : this.layout
+      this.phase === 'mode' ? null : this.layout,
+      this.band()
     );
+    dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
     this.cardRenderer.render(ctx, this.tableView());
+    const top = topBand(this.canvas.height);
     this.fx.render(ctx, {
       x: 0,
-      y: TOP_BAND,
+      y: top,
       w: this.canvas.width,
-      h: this.canvas.height - TOP_BAND - BOTTOM_BAND,
+      h: this.canvas.height - top - this.band(),
     });
   }
 
@@ -818,7 +898,7 @@ export class MemoryMatchGame extends BaseGame {
         ctx,
         this.mode,
         this.modeHover,
-        this.tracker.isTouch(),
+        this.touchScreen || this.tracker.isTouch(),
         this.modeBestText
       );
       return;
@@ -830,13 +910,26 @@ export class MemoryMatchGame extends BaseGame {
 
   /** The finished run: the table as it was left, dimmed, with its banner. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
-    this.table.draw(ctx, this.canvas.width, this.canvas.height, this.layout);
+    this.table.draw(
+      ctx,
+      this.canvas.width,
+      this.canvas.height,
+      this.layout,
+      this.band()
+    );
+    dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
     this.cardRenderer.render(ctx, { ...this.tableView(), cursor: null });
-    this.hud.renderRails(ctx, this.hudState());
+    // Upright, the shell shrinks this picture: the small readouts and the
+    // dead plates go, and one large card says how the night went.
+    const tall = isTall(this.canvas.height);
+    if (!tall) this.hud.renderRails(ctx, this.hudState());
     ctx.fillStyle = 'rgba(8, 3, 7, 0.55)';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const placard = this.finalePlacard(1);
-    if (placard) this.hud.renderPlacard(ctx, placard);
+    const placard = this.finalePlacard(1, tall);
+    if (placard) {
+      const middle = tall ? this.canvas.height / 2 : undefined;
+      this.hud.renderPlacard(ctx, placard, middle);
+    }
   }
 
   private tableView(): TableView {
@@ -885,16 +978,17 @@ export class MemoryMatchGame extends BaseGame {
         running && !this.isLocked()
           ? 'The sand is running low.'
           : this.hintLine,
-      touch: this.tracker.isTouch(),
+      touch: this.touchScreen || this.tracker.isTouch(),
       hover: this.plateHover,
       time: this.gameTime,
+      flashes: getPlayerSettings().flashes,
     };
   }
 
   private modeBests(): { classic: string; timed: string } {
     const first = TABLES[0];
-    const c = loadBests(first.rows, first.cols, 'classic');
-    const t = loadBests(first.rows, first.cols, 'timed');
+    const c = loadBests(this.bestStore, first.rows, first.cols, 'classic');
+    const t = loadBests(this.bestStore, first.rows, first.cols, 'timed');
     const grid = `${first.rows}x${first.cols}`;
     return {
       classic:
@@ -946,10 +1040,14 @@ export class MemoryMatchGame extends BaseGame {
     return null;
   }
 
-  private finalePlacard(alpha: number): Placard | null {
+  private finalePlacard(alpha: number, big = false): Placard | null {
     if (!this.finale) return null;
     const def = TABLES[this.tableIndex];
     const totalTime = this.results.reduce((s, r) => s + r.seconds, 0);
+    // Upright, the type is larger, so the same facts take more lines.
+    const tall = isTall(this.canvas.height);
+    const rows = (...parts: string[][]): string[] =>
+      tall ? parts.map(p => p.join('  ·  ')) : [parts.flat().join('  ·  ')];
     if (this.finale.reason === 'cleared') {
       const atPar = perfectCount(this.results);
       const perfect = atPar === TABLES.length;
@@ -958,21 +1056,42 @@ export class MemoryMatchGame extends BaseGame {
         title: perfect ? 'PERFECT RUN' : 'EVERY PAIR FOUND',
         lines: [
           `Final score ${this.score.toLocaleString('en-US')}`,
-          `${this.totalMoves} moves  ·  ${atPar} of ${TABLES.length} at par  ·  best streak ${this.maxStreak}  ·  ${clockText(totalTime)}`,
+          ...rows(
+            [`${this.totalMoves} moves`, `${atPar} of ${TABLES.length} at par`],
+            [`best streak ${this.maxStreak}`, clockText(totalTime)]
+          ),
         ],
         tag: perfect ? 'EVERY TABLE AT PAR' : undefined,
+        big,
         alpha,
       };
     }
     const found = this.cards.filter(c => c.matched).length / 2;
+    // At the large size the table's number moves off the title to fit.
     return {
       eyebrow: 'OUT OF TIME',
-      title: `TABLE ${def.number}  ·  ${def.name.toUpperCase()}`,
+      title: big
+        ? def.name.toUpperCase()
+        : `TABLE ${def.number}  ·  ${def.name.toUpperCase()}`,
       lines: [
-        `${found} of ${def.pairs} pairs found  ·  final score ${this.score.toLocaleString('en-US')}`,
-        `${this.results.length} ${this.results.length === 1 ? 'table' : 'tables'} cleared  ·  ${this.totalMoves} moves  ·  best streak ${this.maxStreak}`,
+        ...rows(
+          [
+            big
+              ? `table ${def.number}  ·  ${found} of ${def.pairs} pairs`
+              : `${found} of ${def.pairs} pairs found`,
+          ],
+          [`final score ${this.score.toLocaleString('en-US')}`]
+        ),
+        ...rows(
+          [
+            `${this.results.length} ${this.results.length === 1 ? 'table' : 'tables'} cleared`,
+            `${this.totalMoves} ${this.totalMoves === 1 ? 'move' : 'moves'}`,
+          ],
+          [`best streak ${this.maxStreak}`]
+        ),
       ],
       problem: true,
+      big,
       alpha,
     };
   }

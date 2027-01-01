@@ -15,7 +15,8 @@ import {
   sansFont,
   tracked,
 } from '@/games/shared/hud/canvasUi';
-import type { Difficulty } from './Board';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import type { Board, Difficulty } from './Board';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from './Board';
 import type { FieldLayout, Rect } from './Layout';
 import { FIELD, NUMBER_COLORS } from './palette';
@@ -34,8 +35,49 @@ export interface BannerView {
   t: number;
 }
 
+/** Break at the last space that keeps the first line inside `width`. */
+function wrapTwo(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  width: number
+): string[] {
+  if (ctx.measureText(text).width <= width) return [text];
+  const words = text.split(' ');
+  let cut = words.length - 1;
+  while (
+    cut > 1 &&
+    ctx.measureText(words.slice(0, cut).join(' ')).width > width
+  ) {
+    cut--;
+  }
+  return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];
+}
+
+/** A readout's type: label and digit sizes, and their drop from its middle. */
+interface ReadoutType {
+  label: number;
+  digits: number;
+  labelDrop: number;
+  digitDrop: number;
+}
+const READOUT: Record<'desk' | 'compact' | 'tall' | 'over', ReadoutType> = {
+  desk: { label: 9, digits: 20, labelDrop: 3.5, digitDrop: 7 },
+  compact: { label: 20, digits: 30, labelDrop: 7, digitDrop: 10.5 },
+  tall: { label: 28, digits: 56, labelDrop: 10, digitDrop: 20 },
+  // The shrunk picture behind the results.
+  over: { label: 42, digits: 48, labelDrop: 15, digitDrop: 17 },
+};
+
 export interface HudView {
   layout: FieldLayout;
+  /** For the little map of a field that scrolls. */
+  board: Board;
+  /** The map has taken the size keys' row. */
+  mapShown: boolean;
+  /** The square a hint has proven, as row * cols + col. */
+  safe: number | null;
+  /** A finger, not a mouse: no key legends, taps and holds in the card. */
+  touch: boolean;
   now: number;
   difficulty: Difficulty;
   minesLeft: number;
@@ -52,6 +94,11 @@ export interface HudView {
   switchPressed: boolean;
   best: number | null;
   hint: string;
+  /** A proof is on the field: the HINT key stays down. */
+  hintOn: boolean;
+  hintPressed: boolean;
+  /** The HINT key's answer, for screens too small for the hint line. */
+  proof: string | null;
   /** 0..1 fade of the READY card. */
   readyCard: number;
   banner: BannerView | null;
@@ -68,10 +115,22 @@ const KEY_LEGEND: Record<Difficulty, string> = {
   hard: '3',
 };
 
+/** How far a refused key is off its seat: not at all with shaking off. */
+const nudgeOffset = (nudge: number, reach: number): number =>
+  nudge > 0
+    ? Math.sin(nudge * 28) * reach * nudge * getPlayerSettings().screenShake
+    : 0;
+
+/** With shaking off a locked key says no with a red edge instead. */
+const refused = (nudge: number): boolean =>
+  nudge > 0 && getPlayerSettings().screenShake === 0;
+
 export class HudRenderer {
   /** The readout strip. Drawn inside the instrument's shake. */
   renderHeader(ctx: CanvasRenderingContext2D, v: HudView): void {
     const L = v.layout;
+    const size = L.tall ? 'tall' : L.compact ? 'compact' : 'desk';
+    const type = READOUT[L.done ? 'over' : size];
     ctx.save();
     ctx.textBaseline = 'alphabetic';
     this.readout(
@@ -80,7 +139,8 @@ export class HudRenderer {
       'MINES',
       v.minesLeft,
       v.minesLeft < 0 ? UI.bad : UI.ink,
-      v.minesPulse
+      v.minesPulse,
+      type
     );
     this.readout(
       ctx,
@@ -88,7 +148,8 @@ export class HudRenderer {
       'TIME',
       Math.min(999, Math.floor(v.time)),
       UI.ink,
-      0
+      0,
+      type
     );
     drawFace(ctx, L.face.x, L.face.y, L.face.r, v.mood, v.facePressed);
     ctx.restore();
@@ -100,13 +161,14 @@ export class HudRenderer {
     label: string,
     value: number,
     color: string,
-    pulse: number
+    pulse: number,
+    type: ReadoutType
   ): void {
     const mid = r.y + r.h / 2;
-    ctx.font = sansFont(9, 700);
-    ctx.fillStyle = UI.inkFaint;
+    ctx.font = sansFont(type.label, 700);
+    ctx.fillStyle = type === READOUT.desk ? UI.inkFaint : UI.inkMuted;
     ctx.textAlign = 'left';
-    tracked(ctx, label, r.x + 10, mid + 3.5, 1.6);
+    tracked(ctx, label, r.x + 10, mid + type.labelDrop, 1.6);
 
     // Three places, like the dial it replaces; unused leading zeros are
     // printed faint so the value reads at a glance. Over-flagging shows a
@@ -116,7 +178,7 @@ export class HudRenderer {
     const shown = negative ? `-${abs.padStart(2, '0')}` : abs.padStart(3, '0');
     const leadCount = negative ? 0 : Math.max(0, 3 - abs.length);
 
-    ctx.font = monoFont(20, 700);
+    ctx.font = monoFont(type.digits, 700);
     ctx.textAlign = 'left';
     const cw = ctx.measureText('0').width || 12;
     let x = r.x + r.w - 10 - cw * shown.length;
@@ -127,7 +189,7 @@ export class HudRenderer {
         ctx.fillStyle = FIELD.lit;
         ctx.globalAlpha = 0.55 + 0.45 * pulse;
       }
-      ctx.fillText(shown[i], x, mid + 7);
+      ctx.fillText(shown[i], x, mid + type.digitDrop);
       ctx.globalAlpha = 1;
       x += cw;
     }
@@ -136,10 +198,13 @@ export class HudRenderer {
   /** The desk strip: keys, switch, best time, hint. Never shakes. */
   renderFooter(ctx: CanvasRenderingContext2D, v: HudView): void {
     const L = v.layout;
+    if (L.tall) {
+      this.tallFooter(ctx, v);
+      return;
+    }
     ctx.save();
     ctx.textBaseline = 'alphabetic';
-    const wobble =
-      v.keyNudge > 0 ? Math.sin(v.keyNudge * 28) * 3 * v.keyNudge : 0;
+    const wobble = nudgeOffset(v.keyNudge, 3);
     for (const id of DIFFICULTY_ORDER) {
       const spec = DIFFICULTIES[id];
       const r = L.keys[id];
@@ -153,16 +218,223 @@ export class HudRenderer {
           latched: id === v.difficulty,
           pressed: id === v.keyPressed && !v.keysLocked,
           locked: v.keysLocked && id !== v.difficulty,
+          compact: L.compact,
+          touch: v.touch,
         }
       );
     }
-    this.flagSwitch(ctx, L.flagSwitch, v.flagMode, v.switchPressed);
-    this.best(ctx, L.best, v.best);
+    this.flagSwitch(ctx, L, v);
+    this.hintKey(ctx, L, v);
+    this.best(ctx, L.best, v.best, L.compact);
+    // A hint line cannot be read at phone size; the card and switch say it.
+    if (L.compact) {
+      ctx.restore();
+      return;
+    }
 
     ctx.font = sansFont(11, 500);
     ctx.fillStyle = UI.inkMuted;
     ctx.textAlign = 'center';
     ctx.fillText(v.hint, L.footer.x + L.footer.w / 2, L.hintY);
+    ctx.restore();
+  }
+
+  // ------------------------------------------------- the upright desk ----
+
+  /**
+   * Upright: the flag switch, HINT and BEST in one thumb row, and under it
+   * the size keys, which a scrolling field swaps for its map once under way.
+   */
+  private tallFooter(ctx: CanvasRenderingContext2D, v: HudView): void {
+    const L = v.layout;
+    ctx.save();
+    ctx.textBaseline = 'alphabetic';
+    this.tallSwitch(ctx, L.flagSwitch, v.flagMode, v.switchPressed);
+
+    const h = L.hintKey;
+    const top = this.slab(ctx, h, v.hintOn || v.hintPressed);
+    ctx.strokeStyle = v.hintOn ? FIELD.lit : FIELD.housingEdge;
+    ctx.lineWidth = v.hintOn ? 4 : 2;
+    roundRectPath(ctx, h.x + 1, top + 1, h.w - 2, h.h - 8, 12);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.font = sansFont(40, 700);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText('HINT', h.x + h.w / 2, top + (h.h - 6) / 2 + 14);
+
+    this.tallBest(ctx, L.best, v.best);
+
+    if (v.mapShown && L.map) {
+      this.miniMap(ctx, v);
+    } else {
+      const wobble = nudgeOffset(v.keyNudge, 6);
+      for (const id of DIFFICULTY_ORDER) {
+        const spec = DIFFICULTIES[id];
+        const r = L.keys[id];
+        const latched = id === v.difficulty;
+        const locked = v.keysLocked && !latched;
+        ctx.save();
+        ctx.globalAlpha = locked ? 0.38 : 1;
+        const y = this.slab(
+          ctx,
+          { ...r, x: r.x + wobble },
+          latched || (id === v.keyPressed && !v.keysLocked)
+        );
+        ctx.strokeStyle = latched ? FIELD.lit : FIELD.housingEdge;
+        if (locked && refused(v.keyNudge)) ctx.strokeStyle = UI.bad;
+        ctx.lineWidth = latched ? 4 : 2;
+        roundRectPath(ctx, r.x + wobble + 1, y + 1, r.w - 2, r.h - 8, 12);
+        ctx.stroke();
+        const mid = y + (r.h - 6) / 2;
+        ctx.textAlign = 'center';
+        ctx.font = sansFont(34, 700);
+        ctx.fillStyle = latched ? UI.ink : UI.inkMuted;
+        ctx.fillText(KEY_LABEL[id], r.x + wobble + r.w / 2, mid - 3);
+        ctx.font = monoFont(28, 600);
+        ctx.fillStyle = latched ? FIELD.lit : UI.inkMuted;
+        ctx.fillText(
+          `${spec.cols}×${spec.rows}`,
+          r.x + wobble + r.w / 2,
+          mid + 34
+        );
+        ctx.restore();
+      }
+    }
+
+    if (L.noteY !== null && v.hint) {
+      ctx.font = sansFont(v.proof ? 29 : 28, 600);
+      ctx.fillStyle = v.proof ? UI.ink : UI.inkMuted;
+      ctx.textAlign = 'center';
+      wrapTwo(ctx, v.hint, L.footer.w - 48).forEach((line, i) => {
+        ctx.fillText(line, L.footer.w / 2, L.noteY! + i * 36);
+      });
+    }
+    ctx.restore();
+  }
+
+  /** A raised slab; returns the top of its face, lower when held down. */
+  private slab(
+    ctx: CanvasRenderingContext2D,
+    r: Rect,
+    down: boolean,
+    face = '#2b343b'
+  ): number {
+    const top = r.y + (down ? 4 : 0);
+    ctx.fillStyle = '#0a0e10';
+    roundRectPath(ctx, r.x, r.y + 6, r.w, r.h - 6, 12);
+    ctx.fill();
+    ctx.fillStyle = face;
+    roundRectPath(ctx, r.x, top, r.w, r.h - 6, 12);
+    ctx.fill();
+    return top;
+  }
+
+  /** The flag switch: the whole key turns pink while a tap plants flags. */
+  private tallSwitch(
+    ctx: CanvasRenderingContext2D,
+    r: Rect,
+    on: boolean,
+    pressed: boolean
+  ): void {
+    const top = this.slab(ctx, r, pressed, on ? '#5a1f3c' : '#2b343b');
+    ctx.save();
+    ctx.strokeStyle = on ? FIELD.tape : FIELD.housingEdge;
+    ctx.lineWidth = on ? 6 : 2;
+    roundRectPath(ctx, r.x + 2, top + 2, r.w - 4, r.h - 10, 11);
+    ctx.stroke();
+    const mid = top + (r.h - 6) / 2;
+    const tx = r.x + 22;
+    const tw = 92;
+    const th = 50;
+    ctx.fillStyle = on ? FIELD.tape : '#0b1013';
+    roundRectPath(ctx, tx, mid - th / 2, tw, th, th / 2);
+    ctx.fill();
+    ctx.fillStyle = FIELD.bone;
+    ctx.beginPath();
+    const kx = on ? tx + tw - th / 2 : tx + th / 2;
+    ctx.arc(kx, mid, th / 2 - 4, 0, Math.PI * 2);
+    ctx.fill();
+    pennantIcon(ctx, kx, mid, 30);
+
+    ctx.textAlign = 'left';
+    ctx.font = sansFont(34, 700);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText('FLAG MODE', tx + tw + 20, mid - 6);
+    ctx.font = sansFont(28, 700);
+    ctx.fillStyle = on ? '#ffc2da' : UI.inkMuted;
+    ctx.fillText(
+      on ? 'ON · tap flags' : 'OFF · tap opens',
+      tx + tw + 20,
+      mid + 34
+    );
+    ctx.restore();
+  }
+
+  private tallBest(
+    ctx: CanvasRenderingContext2D,
+    r: Rect,
+    best: number | null
+  ): void {
+    ctx.save();
+    ctx.fillStyle = FIELD.readout;
+    roundRectPath(ctx, r.x, r.y, r.w, r.h - 6, 12);
+    ctx.fill();
+    const mid = r.y + (r.h - 6) / 2;
+    ctx.textAlign = 'center';
+    ctx.font = sansFont(28, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.fillText('BEST', r.x + r.w / 2, mid - 10);
+    ctx.font = monoFont(34, 700);
+    ctx.fillStyle = best === null ? 'rgba(237, 239, 245, 0.2)' : UI.ink;
+    ctx.fillText(
+      best === null ? '--.-' : `${best.toFixed(1)}s`,
+      r.x + r.w / 2,
+      mid + 34
+    );
+    ctx.restore();
+  }
+
+  /** The whole field at a few units a square, and the window on it. */
+  private miniMap(ctx: CanvasRenderingContext2D, v: HudView): void {
+    const L = v.layout;
+    const { hit, board: m } = L.map!;
+    const s = m.w / L.cols;
+    ctx.save();
+    ctx.fillStyle = FIELD.readout;
+    roundRectPath(ctx, L.footer.x + 8, hit.y, L.footer.w - 16, hit.h, 12);
+    ctx.fill();
+    for (let r = 0; r < L.rows; r++) {
+      for (let c = 0; c < L.cols; c++) {
+        const cell = v.board.cells[r][c];
+        ctx.fillStyle =
+          v.safe === r * L.cols + c
+            ? '#9dff6b'
+            : cell.flagged
+              ? FIELD.tape
+              : cell.revealed
+                ? cell.mine
+                  ? UI.bad
+                  : '#4a443d'
+                : FIELD.tile;
+        ctx.fillRect(m.x + c * s, m.y + r * s, s - 1, s - 1);
+      }
+    }
+    ctx.strokeStyle = FIELD.bone;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(
+      m.x + ((L.window.x - L.board.x) / L.cell) * s,
+      m.y + ((L.window.y - L.board.y) / L.cell) * s,
+      (L.window.w / L.cell) * s,
+      (L.window.h / L.cell) * s
+    );
+    const tx = m.x + m.w + 40;
+    ctx.textAlign = 'left';
+    ctx.font = sansFont(34, 700);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText('DRAG THE FIELD', tx, hit.y + hit.h / 2 - 8);
+    ctx.font = sansFont(28, 600);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.fillText('or tap the map to jump', tx, hit.y + hit.h / 2 + 34);
     ctx.restore();
   }
 
@@ -176,6 +448,8 @@ export class HudRenderer {
       latched: boolean;
       pressed: boolean;
       locked: boolean;
+      compact: boolean;
+      touch: boolean;
     }
   ): void {
     const down = o.latched || o.pressed ? 2 : 0;
@@ -201,7 +475,19 @@ export class HudRenderer {
     ctx.stroke();
 
     const mid = top + faceH / 2;
-    this.miniCap(ctx, r.x + 7, mid - 7, o.legend, o.latched);
+    if (o.compact) {
+      // Name over size; no shortcut legend on a screen this small.
+      ctx.textAlign = 'center';
+      ctx.font = sansFont(20, 700);
+      ctx.fillStyle = o.latched ? UI.ink : UI.inkMuted;
+      ctx.fillText(o.label, r.x + r.w / 2, mid - 3);
+      ctx.font = monoFont(19, 600);
+      ctx.fillStyle = o.latched ? FIELD.lit : UI.inkMuted;
+      ctx.fillText(o.sub, r.x + r.w / 2, mid + 20);
+      ctx.restore();
+      return;
+    }
+    if (!o.touch) this.miniCap(ctx, r.x + 7, mid - 7, o.legend, o.latched);
     ctx.textAlign = 'left';
     ctx.font = sansFont(10.5, 700);
     ctx.fillStyle = o.latched ? UI.ink : UI.inkMuted;
@@ -236,12 +522,13 @@ export class HudRenderer {
 
   private flagSwitch(
     ctx: CanvasRenderingContext2D,
-    r: Rect,
-    on: boolean,
-    pressed: boolean
+    L: FieldLayout,
+    v: HudView
   ): void {
+    const r = L.flagSwitch;
+    const on = v.flagMode;
     const faceH = r.h - 3;
-    const top = r.y + (pressed ? 2 : 0);
+    const top = r.y + (v.switchPressed ? 2 : 0);
     ctx.save();
     ctx.fillStyle = '#0a0e10';
     roundRectPath(ctx, r.x, r.y + 3, r.w, faceH, 6);
@@ -255,12 +542,14 @@ export class HudRenderer {
     ctx.stroke();
 
     const mid = top + faceH / 2;
-    this.miniCap(ctx, r.x + 7, mid - 7, 'F', false);
+    if (!L.compact && !v.touch) {
+      this.miniCap(ctx, r.x + 7, mid - 7, 'F', false);
+    }
 
     // The switch: a track with a bone knob that throws left or right.
-    const tx = r.x + 27;
-    const tw = 26;
-    const th = 14;
+    const tx = r.x + (L.compact ? 14 : 27);
+    const tw = L.compact ? 52 : 26;
+    const th = L.compact ? 28 : 14;
     ctx.fillStyle = on ? FIELD.tape : '#0b1013';
     roundRectPath(ctx, tx, mid - th / 2, tw, th, th / 2);
     ctx.fill();
@@ -274,9 +563,82 @@ export class HudRenderer {
     ctx.fill();
 
     ctx.textAlign = 'left';
-    ctx.font = sansFont(10.5, 700);
     ctx.fillStyle = on ? UI.ink : UI.inkMuted;
-    tracked(ctx, 'FLAG MODE', tx + tw + 9, mid + 4, 1.1);
+    if (L.compact) {
+      ctx.font = sansFont(21, 700);
+      ctx.fillText('FLAG', tx + tw + 12, mid - 3);
+      ctx.fillStyle = on ? FIELD.tape : UI.inkMuted;
+      ctx.fillText(on ? 'ON' : 'OFF', tx + tw + 12, mid + 21);
+    } else {
+      ctx.font = sansFont(10.5, 700);
+      tracked(ctx, 'FLAG MODE', tx + tw + 9, mid + 4, 1.1);
+    }
+    ctx.restore();
+  }
+
+  private hintKey(
+    ctx: CanvasRenderingContext2D,
+    L: FieldLayout,
+    v: HudView
+  ): void {
+    const r = L.hintKey;
+    const faceH = r.h - 3;
+    const top = r.y + (v.hintOn || v.hintPressed ? 2 : 0);
+    ctx.save();
+    ctx.fillStyle = '#0a0e10';
+    roundRectPath(ctx, r.x, r.y + 3, r.w, faceH, 6);
+    ctx.fill();
+    ctx.fillStyle = '#2b343b';
+    roundRectPath(ctx, r.x, top, r.w, faceH, 6);
+    ctx.fill();
+    ctx.strokeStyle = v.hintOn ? FIELD.lit : FIELD.housingEdge;
+    ctx.lineWidth = 1;
+    roundRectPath(ctx, r.x + 0.5, top + 0.5, r.w - 1, faceH - 1, 6);
+    ctx.stroke();
+
+    const mid = top + faceH / 2;
+    const legend = !L.compact && !v.touch;
+    if (legend) this.miniCap(ctx, r.x + 7, mid - 7, 'H', false);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = v.hintOn ? UI.ink : UI.inkMuted;
+    ctx.font = sansFont(L.compact ? 21 : 10.5, 700);
+    ctx.fillText(
+      'HINT',
+      r.x + r.w / 2 + (legend ? 9 : 0),
+      mid + (L.compact ? 7 : 4)
+    );
+    ctx.restore();
+  }
+
+  /**
+   * On a phone the hint line is not drawn, so the answer takes the readout
+   * strip until the next move.
+   */
+  renderProof(ctx: CanvasRenderingContext2D, v: HudView): void {
+    const L = v.layout;
+    if (!L.compact || v.proof === null) return;
+    // Upright with room under the field, the answer is written there.
+    if (L.noteY !== null) return;
+    const r = L.header;
+    const size = L.tall ? 29 : 20;
+    const step = L.tall ? 36 : 23;
+    ctx.save();
+    ctx.fillStyle = FIELD.readout;
+    roundRectPath(ctx, r.x + 4, r.y + 2, r.w - 8, r.h - 2, 8);
+    ctx.fill();
+    ctx.strokeStyle = FIELD.lit;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.font = sansFont(size, 600);
+    ctx.fillStyle = UI.ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    const lines = wrapTwo(ctx, v.proof, r.w - 28);
+    const mid = r.y + 2 + (r.h - 2) / 2;
+    const first = mid + size * 0.35 - ((lines.length - 1) * step) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, r.x + r.w / 2, first + i * step);
+    });
     ctx.restore();
   }
 
@@ -284,7 +646,8 @@ export class HudRenderer {
   private best(
     ctx: CanvasRenderingContext2D,
     r: Rect,
-    best: number | null
+    best: number | null,
+    compact: boolean
   ): void {
     const h = r.h - 3;
     const mid = r.y + 1 + h / 2;
@@ -298,17 +661,17 @@ export class HudRenderer {
     ctx.moveTo(r.x + 6, r.y + 1 + h + 0.5);
     ctx.lineTo(r.x + r.w - 6, r.y + 1 + h + 0.5);
     ctx.stroke();
-    ctx.font = sansFont(9, 700);
-    ctx.fillStyle = UI.inkFaint;
+    ctx.font = sansFont(compact ? 20 : 9, 700);
+    ctx.fillStyle = compact ? UI.inkMuted : UI.inkFaint;
     ctx.textAlign = 'left';
-    tracked(ctx, 'BEST', r.x + 9, mid + 3.5, 1.6);
+    tracked(ctx, 'BEST', r.x + 9, mid + (compact ? 7 : 3.5), 1.6);
     ctx.textAlign = 'right';
-    ctx.font = monoFont(14, 700);
+    ctx.font = monoFont(compact ? 24 : 14, 700);
     ctx.fillStyle = best === null ? 'rgba(237, 239, 245, 0.2)' : UI.ink;
     ctx.fillText(
       best === null ? '--.-' : `${best.toFixed(1)}s`,
       r.x + r.w - 9,
-      mid + 5
+      mid + (compact ? 9 : 5)
     );
     ctx.restore();
   }
@@ -317,10 +680,37 @@ export class HudRenderer {
 
   renderReadyCard(ctx: CanvasRenderingContext2D, v: HudView): void {
     if (v.readyCard <= 0) return;
+    if (v.layout.tall) {
+      this.tallReadyCard(ctx, v);
+      return;
+    }
     const L = v.layout;
     const spec = DIFFICULTIES[v.difficulty];
-    const w = 348;
-    const h = 196;
+    const c = L.compact;
+    const rows: Array<{
+      icon: 'tap' | 'flag' | 'number' | 'keys';
+      lead: string;
+      rest: string;
+    }> = v.touch
+      ? [
+          { icon: 'tap', lead: 'Tap', rest: 'open a tile' },
+          { icon: 'flag', lead: 'Hold', rest: 'plant a flag' },
+          { icon: 'number', lead: 'Tap a number', rest: 'open around it' },
+        ]
+      : [
+          { icon: 'tap', lead: 'Click', rest: 'open a tile' },
+          { icon: 'flag', lead: 'Hold or right-click', rest: 'plant a flag' },
+          {
+            icon: 'number',
+            lead: 'Click a number',
+            rest: 'open around it once flagged',
+          },
+          { icon: 'keys', lead: 'Arrows, Space, F', rest: 'play by keyboard' },
+        ];
+    const w = c ? 500 : 348;
+    const rowStep = c ? 42 : 27;
+    const head = c ? 92 : 64;
+    const h = head + rows.length * rowStep + (c ? 40 : 24);
     const cx = L.board.x + L.board.w / 2;
     const cy = L.board.y + L.board.h / 2;
     const x = Math.round(cx - w / 2);
@@ -349,55 +739,140 @@ export class HudRenderer {
     ctx.fillRect(-26, -7, 52, 14);
     ctx.restore();
 
+    const size = `${spec.mines} MINES · ${spec.cols}×${spec.rows}`;
     ctx.textAlign = 'left';
-    ctx.font = displayFont(15, 800);
+    ctx.font = displayFont(c ? 28 : 15, 800);
     ctx.fillStyle = UI.ink;
-    ctx.fillText('SURVEY THE FIELD', x + 24, y + 34);
-    ctx.textAlign = 'right';
-    ctx.font = monoFont(11, 600);
+    ctx.fillText('SURVEY THE FIELD', x + 24, y + (c ? 44 : 34));
+    ctx.font = monoFont(c ? 20 : 11, 600);
+    ctx.fillStyle = UI.inkMuted;
+    if (c) {
+      ctx.fillText(size, x + 24, y + 72);
+    } else {
+      ctx.textAlign = 'right';
+      ctx.fillText(size, x + w - 20, y + 34);
+    }
+
+    let ry = y + head + (c ? 24 : 0);
+    const textX = x + (c ? 76 : 56);
+    const textSize = c ? 24 : 12;
+    for (const row of rows) {
+      ctx.save();
+      ctx.translate(x + (c ? 44 : 34), ry - (c ? 8 : 4));
+      if (c) ctx.scale(1.8, 1.8);
+      this.cardIcon(ctx, row.icon, 0, 0);
+      ctx.restore();
+      ctx.textAlign = 'left';
+      ctx.font = sansFont(textSize, 700);
+      ctx.fillStyle = UI.ink;
+      ctx.fillText(row.lead, textX, ry);
+      const lw = ctx.measureText(row.lead).width;
+      ctx.font = sansFont(textSize, 500);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.fillText(`  ${row.rest}`, textX + lw, ry);
+      ry += rowStep;
+    }
+    const rule = c ? 46 : 32.5;
+    ctx.strokeStyle = FIELD.housingEdge;
+    ctx.beginPath();
+    ctx.moveTo(x + 20, y + h - rule);
+    ctx.lineTo(x + w - 20, y + h - rule);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.font = sansFont(c ? 22 : 12, 700);
+    ctx.fillStyle = FIELD.lit;
+    ctx.fillText(
+      `First ${v.touch ? 'tap' : 'click'} is safe · never a forced guess`,
+      x + w / 2,
+      y + h - (c ? 16 : 12)
+    );
+    ctx.restore();
+  }
+
+  /** The same card for an upright phone: nothing under 28 units. */
+  private tallReadyCard(ctx: CanvasRenderingContext2D, v: HudView): void {
+    const L = v.layout;
+    const spec = DIFFICULTIES[v.difficulty];
+    const rows: Array<['tap' | 'flag' | 'number' | 'drag', string, string]> = [
+      ['tap', 'Tap', 'open a tile'],
+      ['flag', 'Hold', 'plant a flag'],
+      ['number', 'Tap a number', 'open around it'],
+    ];
+    if (L.scroll) rows.push(['drag', 'Drag', 'look around the field']);
+    const w = 680;
+    const rowStep = 64;
+    const head = 148;
+    const h = head + rows.length * rowStep + 70;
+    const x = Math.round(L.window.x + L.window.w / 2 - w / 2);
+    const y = Math.round(L.window.y + L.window.h / 2 - h / 2);
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, v.readyCard);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    roundRectPath(ctx, x, y + 8, w, h, 16);
+    ctx.fill();
+    ctx.fillStyle = '#1a2126';
+    roundRectPath(ctx, x, y, w, h, 16);
+    ctx.fill();
+    ctx.strokeStyle = FIELD.housingEdge;
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, x + 1, y + 1, w - 2, h - 2, 16);
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = displayFont(42, 800);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText('SURVEY THE FIELD', x + 36, y + 68);
+    ctx.font = monoFont(30, 600);
     ctx.fillStyle = UI.inkMuted;
     ctx.fillText(
       `${spec.mines} MINES · ${spec.cols}×${spec.rows}`,
-      x + w - 20,
-      y + 34
+      x + 36,
+      y + 112
     );
 
-    const rows: Array<{
-      icon: 'tap' | 'flag' | 'number' | 'keys';
-      lead: string;
-      rest: string;
-    }> = [
-      { icon: 'tap', lead: 'Tap or click', rest: 'open a tile' },
-      { icon: 'flag', lead: 'Hold or right-click', rest: 'plant a flag' },
-      {
-        icon: 'number',
-        lead: 'Tap a number',
-        rest: 'open around it once flagged',
-      },
-      { icon: 'keys', lead: 'Arrows, Space, F', rest: 'play by keyboard' },
-    ];
-    let ry = y + 64;
-    for (const row of rows) {
-      this.cardIcon(ctx, row.icon, x + 34, ry - 4);
+    let ry = y + head + 36;
+    for (const [icon, lead, rest] of rows) {
+      ctx.save();
+      ctx.translate(x + 64, ry - 11);
+      ctx.scale(2.6, 2.6);
+      if (icon === 'drag') {
+        ctx.strokeStyle = UI.ink;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(8, 0);
+        ctx.moveTo(-4, -4);
+        ctx.lineTo(-8, 0);
+        ctx.lineTo(-4, 4);
+        ctx.moveTo(4, -4);
+        ctx.lineTo(8, 0);
+        ctx.lineTo(4, 4);
+        ctx.stroke();
+      } else {
+        this.cardIcon(ctx, icon, 0, 0);
+      }
+      ctx.restore();
       ctx.textAlign = 'left';
-      ctx.font = sansFont(12, 700);
+      ctx.font = sansFont(34, 700);
       ctx.fillStyle = UI.ink;
-      ctx.fillText(row.lead, x + 56, ry);
-      const lw = ctx.measureText(row.lead).width;
-      ctx.font = sansFont(12, 500);
+      ctx.fillText(lead, x + 118, ry);
+      const lw = ctx.measureText(lead).width;
+      ctx.font = sansFont(34, 500);
       ctx.fillStyle = UI.inkMuted;
-      ctx.fillText(`  ${row.rest}`, x + 56 + lw, ry);
-      ry += 27;
+      ctx.fillText(`  ${rest}`, x + 118 + lw, ry);
+      ry += rowStep;
     }
-    ctx.strokeStyle = FIELD.housingEdge;
-    ctx.beginPath();
-    ctx.moveTo(x + 20, y + h - 32.5);
-    ctx.lineTo(x + w - 20, y + h - 32.5);
-    ctx.stroke();
     ctx.textAlign = 'center';
-    ctx.font = sansFont(12, 700);
+    ctx.font = sansFont(30, 700);
     ctx.fillStyle = FIELD.lit;
-    ctx.fillText('First tap is always safe', x + w / 2, y + h - 12);
+    ctx.fillText(
+      'First tap is safe · never a forced guess',
+      x + w / 2,
+      y + h - 30
+    );
     ctx.restore();
   }
 
@@ -455,20 +930,24 @@ export class HudRenderer {
     const L = v.layout;
     const clear = b.kind === 'clear';
     const k = Math.min(1, b.t);
-    const drop = (1 - k) * -14;
+    const drop = getPlayerSettings().reducedMotion ? 0 : (1 - k) * -14;
 
     ctx.save();
     ctx.globalAlpha = k;
     ctx.textBaseline = 'alphabetic';
-    ctx.font = displayFont(30, 800);
+    // Upright, the finished picture is shown shrunk: nothing under 42.
+    const titleSize = L.tall ? 80 : L.compact ? 46 : 30;
+    const subSize = L.tall ? 42 : L.compact ? 24 : 13;
+    ctx.font = displayFont(titleSize, 800);
     const tw = ctx.measureText(b.title).width;
-    ctx.font = monoFont(13, 600);
+    ctx.font = monoFont(subSize, 600);
     let sw = 0;
     for (const seg of b.sub) sw += ctx.measureText(seg.text).width;
-    const w = Math.max(250, Math.max(tw, sw) + 120);
-    const h = 90;
-    const cx = L.board.x + L.board.w / 2;
-    const cy = L.board.y + L.board.h / 2 + drop;
+    const min = L.tall ? 600 : L.compact ? 380 : 250;
+    const w = Math.max(min, Math.max(tw, sw) + 120);
+    const h = L.tall ? 224 : L.compact ? 136 : 90;
+    const cx = L.window.x + L.window.w / 2;
+    const cy = L.window.y + L.window.h / 2 + drop;
     const x = cx - w / 2;
     const y = cy - h / 2;
 
@@ -522,18 +1001,18 @@ export class HudRenderer {
 
     const tx = cx + 12;
     ctx.textAlign = 'center';
-    ctx.font = displayFont(30, 800);
+    ctx.font = displayFont(titleSize, 800);
     ctx.fillStyle = clear ? '#1d1a16' : UI.bad;
-    ctx.fillText(b.title, tx, y + 44);
+    ctx.fillText(b.title, tx, y + (L.tall ? 112 : L.compact ? 66 : 44));
 
-    ctx.font = monoFont(13, 600);
+    ctx.font = monoFont(subSize, 600);
     let total = 0;
     for (const seg of b.sub) total += ctx.measureText(seg.text).width;
     let sx = tx - total / 2;
     ctx.textAlign = 'left';
     for (const seg of b.sub) {
       ctx.fillStyle = seg.color ?? (clear ? '#4a453d' : UI.inkMuted);
-      ctx.fillText(seg.text, sx, y + 70);
+      ctx.fillText(seg.text, sx, y + (L.tall ? 180 : L.compact ? 106 : 70));
       sx += ctx.measureText(seg.text).width;
     }
     ctx.restore();

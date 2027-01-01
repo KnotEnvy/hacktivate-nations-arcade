@@ -1,7 +1,9 @@
 // ===== src/components/arcade/HubNotifications.tsx =====
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import { cn } from '@/lib/utils';
 
 export type HubNotificationType = 'achievement' | 'challenge' | 'levelup';
 
@@ -31,49 +33,120 @@ const STYLES: Record<
 };
 
 interface HubNotificationsProps {
+  /** Oldest first. The ones that do not fit wait their turn. */
   notifications: HubNotification[];
   onDismiss: (id: string) => void;
+  /** `page` sits at the foot of the hub. `bar` takes the place of a running
+   *  game's title, so that it covers neither the screen nor a button. */
+  place?: 'page' | 'bar';
 }
 
-export function HubNotifications({ notifications, onDismiss }: HubNotificationsProps) {
+/** One notice. Its time starts when it comes on screen, not when it was raised. */
+function Notice({
+  notification,
+  waiting,
+  bar,
+  onDismiss,
+}: {
+  notification: HubNotification;
+  waiting: number;
+  bar: boolean;
+  onDismiss: (id: string) => void;
+}) {
+  const style = STYLES[notification.type];
+  const [life] = useState(bar && waiting > 0 ? 3000 : 5000);
+  const dismiss = useRef(onDismiss);
+  useEffect(() => {
+    dismiss.current = onDismiss;
+  }, [onDismiss]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => dismiss.current(notification.id), life);
+    return () => window.clearTimeout(timer);
+  }, [life, notification.id]);
+
+  return (
+    <div
+      className={cn(
+        'animate-slide-in-right pointer-events-auto flex w-full items-center border bg-surface-2',
+        style.ring,
+        bar ? 'gap-2 rounded-lg px-2 py-0.5' : 'gap-3 rounded-card p-3 shadow-pop'
+      )}
+    >
+      <span
+        className={cn(
+          'flex shrink-0 items-center justify-center rounded-lg',
+          style.accent,
+          bar ? 'h-6 w-6 max-sm:hidden' : 'h-8 w-8'
+        )}
+      >
+        <Icon name={style.icon} size={bar ? 13 : 16} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'font-bold leading-tight text-ink',
+            bar ? 'truncate text-xs' : 'text-sm'
+          )}
+        >
+          {notification.title}
+        </div>
+        <div
+          className={cn(
+            'text-ink-muted',
+            bar ? 'truncate text-[11px] leading-tight' : 'mt-0.5 text-xs leading-relaxed'
+          )}
+        >
+          {notification.message}
+        </div>
+      </div>
+      {bar && waiting > 0 && (
+        <span className="shrink-0 text-[10px] font-bold text-ink-muted">+{waiting}</span>
+      )}
+      <button
+        type="button"
+        aria-label="Dismiss notification"
+        onClick={() => onDismiss(notification.id)}
+        className={cn(
+          '-mr-1 shrink-0 self-start rounded-lg p-1 text-ink-faint transition-colors hover:text-ink',
+          // In a phone's title bar the words need the room; it leaves by itself.
+          bar && 'max-sm:sr-only'
+        )}
+      >
+        <Icon name="close" size={bar ? 12 : 14} />
+      </button>
+    </div>
+  );
+}
+
+export function HubNotifications({
+  notifications,
+  onDismiss,
+  place = 'page',
+}: HubNotificationsProps) {
   if (notifications.length === 0) return null;
+
+  const bar = place === 'bar';
+  const shown = notifications.slice(0, bar ? 1 : 2);
 
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed right-4 top-20 z-50 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2"
+      className={cn(
+        'pointer-events-none flex flex-col gap-2',
+        bar
+          ? 'w-full min-w-0'
+          : 'fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 sm:left-auto sm:right-4 sm:w-80'
+      )}
     >
-      {notifications.map(notification => {
-        const style = STYLES[notification.type];
-        return (
-          <div
-            key={notification.id}
-            className={`animate-slide-in-right pointer-events-auto flex items-start gap-3 rounded-card border ${style.ring} bg-surface-2 p-3 shadow-pop`}
-          >
-            <span
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${style.accent}`}
-            >
-              <Icon name={style.icon} size={16} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-bold leading-tight text-ink">
-                {notification.title}
-              </div>
-              <div className="mt-0.5 text-xs leading-relaxed text-ink-muted">
-                {notification.message}
-              </div>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss notification"
-              onClick={() => onDismiss(notification.id)}
-              className="-mr-1 -mt-1 rounded-lg p-1 text-ink-faint transition-colors hover:text-ink"
-            >
-              <Icon name="close" size={14} />
-            </button>
-          </div>
-        );
-      })}
+      {shown.map(notification => (
+        <Notice
+          key={notification.id}
+          notification={notification}
+          waiting={notifications.length - shown.length}
+          bar={bar}
+          onDismiss={onDismiss}
+        />
+      ))}
     </div>
   );
 }

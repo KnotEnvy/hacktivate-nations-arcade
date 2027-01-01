@@ -1,10 +1,13 @@
 // ===== src/services/ChallengeService.ts =====
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import {
-  DAILY_CHALLENGE_TEMPLATES,
   type ChallengeRequirement,
   applyChallengeProgress,
   createDailyChallengeId,
   getChallengeTemplate,
+  getDailyChallengeExpiresAt,
+  getDayKey,
+  pickDailyChallenges,
 } from '@/lib/challenges';
 
 export interface Challenge {
@@ -39,6 +42,36 @@ export class ChallengeService {
   private challenges: Challenge[] = [];
   private listeners: Array<(challenges: Challenge[]) => void> = [];
   private completionListeners: Array<(challenge: Challenge) => void> = [];
+  private seed = 'guest';
+  /** Until the account is known, the stand-in names no game. */
+  private ownedGameIds: readonly string[] = [];
+  /** Whose seed made the local stand-in now held; unset once a set is given. */
+  private standInFor: string | undefined;
+
+  /** Whose day this is, so an offline set matches the one the server would store. */
+  setPlayer(userId: string, ownedGameIds: readonly string[]): void {
+    this.seed = userId;
+    this.ownedGameIds = ownedGameIds;
+    // Made before the player was known: redo it while nothing is earned on it.
+    if (this.standInFor && this.standInFor !== userId && this.challenges.every(c => !c.progress)) {
+      this.challenges = [];
+      this.generateDailyChallenges();
+    }
+  }
+
+  /**
+   * Swap a finished day's set for today's. Call it at midnight and when a tab
+   * wakes; listeners hear of the new set, its expiry and its bonus at once.
+   * Returns whether the day had turned.
+   */
+  rollOver(now: Date = new Date()): boolean {
+    const stale = this.challenges.every(c => c.expiresAt <= now);
+    if (stale) {
+      this.cleanupExpiredChallenges();
+      this.generateDailyChallenges();
+    }
+    return stale;
+  }
 
   init(): void {
     this.loadChallenges();
@@ -46,7 +79,8 @@ export class ChallengeService {
   }
 
   private loadChallenges(): void {
-    const saved = localStorage.getItem('hacktivate-challenges');
+    this.challenges = [];
+    const saved = readDevice('hacktivate-challenges');
     if (saved) {
       try {
         const data = JSON.parse(saved) as StoredChallenge[];
@@ -65,7 +99,7 @@ export class ChallengeService {
   }
 
   private saveChallenges(): void {
-    localStorage.setItem('hacktivate-challenges', JSON.stringify(this.challenges));
+    writeDevice('hacktivate-challenges', JSON.stringify(this.challenges));
   }
 
   private cleanupExpiredChallenges(): void {
@@ -74,38 +108,21 @@ export class ChallengeService {
   }
 
   generateDailyChallenges(): void {
-    const now = new Date();
-    const tomorrowUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
-    const todayKey = now.toISOString().slice(0, 10);
-    
-    // Check if we already have today's challenges
-    const hasTodaysChallenges = this.challenges.some(c => 
-      c.type === 'daily' && c.expiresAt.toISOString().slice(0, 10) === tomorrowUtc.toISOString().slice(0, 10)
+    const dayKey = getDayKey();
+    const expiresAt = new Date(
+      getDailyChallengeExpiresAt(createDailyChallengeId(dayKey, 'any'))!
     );
-
+    const hasTodaysChallenges = this.challenges.some(
+      c => c.type === 'daily' && getDayKey(c.expiresAt) === getDayKey(expiresAt)
+    );
     if (hasTodaysChallenges) return;
 
-    // Clear old daily challenges
+    // A stand-in until the server's set arrives: the same choice it would make.
     this.challenges = this.challenges.filter(c => c.type !== 'daily');
-
-    // Randomly select 3 challenges
-    const selectedChallenges: Challenge[] = [];
-    const usedTemplates = new Set();
-    
-    while (
-      selectedChallenges.length < 3 &&
-      usedTemplates.size < DAILY_CHALLENGE_TEMPLATES.length
-    ) {
-      const template =
-        DAILY_CHALLENGE_TEMPLATES[
-          Math.floor(Math.random() * DAILY_CHALLENGE_TEMPLATES.length)
-        ];
-      const templateId = template.templateId;
-      
-      if (!usedTemplates.has(templateId)) {
-        usedTemplates.add(templateId);
-        selectedChallenges.push({
-          id: createDailyChallengeId(todayKey, templateId),
+    this.challenges.push(
+      ...pickDailyChallenges({ seed: this.seed, dayKey, ownedGameIds: this.ownedGameIds }).map(
+        template => ({
+          id: createDailyChallengeId(dayKey, template.templateId),
           title: template.title,
           description: template.description,
           type: template.type,
@@ -114,18 +131,18 @@ export class ChallengeService {
           progress: 0,
           reward: template.reward,
           completed: false,
-          expiresAt: tomorrowUtc,
+          expiresAt,
           requirement: template.requirement,
-        });
-      }
-    }
-
-    this.challenges.push(...selectedChallenges);
+        })
+      )
+    );
+    this.standInFor = this.seed;
     this.saveChallenges();
     this.notifyListeners();
   }
 
   setChallenges(challenges: Challenge[]): void {
+    this.standInFor = undefined;
     this.challenges = challenges.map(challenge => this.normalizeChallenge(challenge));
     this.saveChallenges();
     this.notifyListeners();

@@ -1,29 +1,74 @@
 import {
-  DEFAULT_UNLOCKED_GAME_IDS,
   getNextGameUnlockCost,
   getPaidUnlockedCountInTier,
   getTierGameIncrement,
   getTierUnlockCost,
-  isDefaultUnlockedGame,
   isGameUnlocked,
   isTierUnlocked,
+  ownedGameIds,
+  STARTER_GAMES,
+  starterGameOf,
 } from '@/lib/unlocks';
 import { TIER_GAME_COST_INCREMENTS, TIER_UNLOCK_COSTS } from '@/lib/constants';
 
 describe('unlocks', () => {
-  describe('isDefaultUnlockedGame', () => {
-    test('true for the default unlocked games', () => {
-      DEFAULT_UNLOCKED_GAME_IDS.forEach(id => {
-        expect(isDefaultUnlockedGame(id)).toBe(true);
-      });
-      expect(isDefaultUnlockedGame('runner')).toBe(true);
+  describe('the free game', () => {
+    // What the server writes for an account it has only just made.
+    const fresh = {
+      unlocked_games: [] as string[],
+      unlocked_tiers: [0],
+      games_played: 0,
+      total_play_time: 0,
+      experience: 0,
+      level: 1,
+      settings: {},
+    };
+    const empty = { balance: 0, lifetime_earned: 0 };
+
+    test('is chosen from the six free-tier games', () => {
+      expect(STARTER_GAMES.map(game => game.id).sort()).toEqual([
+        'breakout',
+        'memory',
+        'minesweeper',
+        'runner',
+        'snake',
+        'tapdodge',
+      ]);
     });
 
-    test('false for non-default games', () => {
-      expect(isDefaultUnlockedGame('snake')).toBe(false);
-      expect(isDefaultUnlockedGame('space')).toBe(false);
-      expect(isDefaultUnlockedGame('')).toBe(false);
-      expect(isDefaultUnlockedGame('unknown')).toBe(false);
+    test('is still to be chosen on an untouched account only', () => {
+      expect(starterGameOf(fresh, empty)).toBeNull();
+    });
+
+    test.each([
+      ['Runner already listed', { unlocked_games: ['runner'] }, empty],
+      ['another game owned', { unlocked_games: ['snake'] }, empty],
+      ['a run played', { games_played: 1 }, empty],
+      ['play time', { total_play_time: 30 }, empty],
+      ['experience', { experience: 10 }, empty],
+      ['a level', { level: 2 }, empty],
+      ['an open tier', { unlocked_tiers: [0, 1] }, empty],
+      ['coins', {}, { balance: 5, lifetime_earned: 5 }],
+      ['coins once earned', {}, { balance: 0, lifetime_earned: 5 }],
+    ])('stays Runner for an account with %s', (_what, player, wallet) => {
+      expect(starterGameOf({ ...fresh, ...player }, wallet)).toBe('runner');
+    });
+
+    test('is the recorded choice once one is made', () => {
+      const chosen = { ...fresh, unlocked_games: ['memory'], settings: { firstGame: 'memory' } };
+      expect(starterGameOf(chosen, empty)).toBe('memory');
+    });
+
+    test('ignores a recorded choice that is not a free game', () => {
+      const wrong = { ...fresh, unlocked_games: ['space'], settings: { firstGame: 'space' } };
+      expect(starterGameOf(wrong, empty)).toBe('runner');
+    });
+
+    test('is part of what the account owns', () => {
+      expect(ownedGameIds('runner', [])).toEqual(['runner']);
+      expect(ownedGameIds('snake', ['snake', 'memory', 'bogus'])).toEqual(['snake', 'memory']);
+      expect(ownedGameIds(null, [])).toEqual([]);
+      expect(ownedGameIds(undefined, undefined)).toEqual([]);
     });
   });
 
@@ -81,38 +126,37 @@ describe('unlocks', () => {
 
   describe('getPaidUnlockedCountInTier', () => {
     test('counts only paid, implemented, unlocked games in the tier', () => {
-      // snake is tier 0, implemented, not default-unlocked
-      const count = getPaidUnlockedCountInTier(0, ['runner', 'snake']);
-      // runner is default-unlocked so excluded; snake counts
-      expect(count).toBe(1);
+      expect(getPaidUnlockedCountInTier(0, ['runner', 'snake'], 'runner')).toBe(1);
     });
 
-    test('excludes the default unlocked game even if present', () => {
-      expect(getPaidUnlockedCountInTier(0, ['runner'])).toBe(0);
+    test('excludes whichever game was free', () => {
+      expect(getPaidUnlockedCountInTier(0, ['runner'], 'runner')).toBe(0);
+      expect(getPaidUnlockedCountInTier(0, ['snake'], 'snake')).toBe(0);
+      expect(getPaidUnlockedCountInTier(0, ['snake', 'runner'], 'snake')).toBe(1);
     });
 
     test('excludes games from other tiers', () => {
       // space is tier 2; should not count toward tier 0
-      const count = getPaidUnlockedCountInTier(0, ['space']);
+      const count = getPaidUnlockedCountInTier(0, ['space'], 'runner');
       expect(count).toBe(0);
     });
 
     test('counts games for their own tier', () => {
       // space is tier 2, implemented, paid
-      expect(getPaidUnlockedCountInTier(2, ['space'])).toBe(1);
+      expect(getPaidUnlockedCountInTier(2, ['space'], 'runner')).toBe(1);
     });
 
     test('ignores unimplemented / unknown ids', () => {
-      expect(getPaidUnlockedCountInTier(3, ['target-shooter', 'bogus'])).toBe(0);
+      expect(getPaidUnlockedCountInTier(3, ['unreleased-game', 'bogus'], 'runner')).toBe(0);
     });
 
     test('returns 0 for empty unlocked list', () => {
-      expect(getPaidUnlockedCountInTier(0, [])).toBe(0);
+      expect(getPaidUnlockedCountInTier(0, [], 'runner')).toBe(0);
     });
 
     test('deduplicates ids via set membership', () => {
       // Duplicates should not double-count
-      expect(getPaidUnlockedCountInTier(0, ['snake', 'snake'])).toBe(1);
+      expect(getPaidUnlockedCountInTier(0, ['snake', 'snake'], 'runner')).toBe(1);
     });
   });
 
@@ -125,18 +169,20 @@ describe('unlocks', () => {
       expect(isTierUnlocked(3, [0, 1])).toBe(false);
     });
 
-    test('false for empty unlocked tiers', () => {
-      expect(isTierUnlocked(0, [])).toBe(false);
+    test('the free tier is always open', () => {
+      expect(isTierUnlocked(0, [])).toBe(true);
+      expect(isTierUnlocked(1, [])).toBe(false);
     });
   });
 
   describe('isGameUnlocked', () => {
-    test('default game is always unlocked regardless of tiers/ids', () => {
-      expect(isGameUnlocked('runner', [], [])).toBe(true);
+    test('Runner is no longer owned by everyone', () => {
+      expect(isGameUnlocked('runner', [0], [])).toBe(false);
+      expect(isGameUnlocked('runner', [0], ['runner'])).toBe(true);
     });
 
     test('false for unimplemented games even if listed as unlocked', () => {
-      expect(isGameUnlocked('target-shooter', [0, 1, 2, 3], ['target-shooter'])).toBe(false);
+      expect(isGameUnlocked('unreleased-game', [0, 1, 2, 3], ['unreleased-game'])).toBe(false);
     });
 
     test('false for unknown game ids', () => {
@@ -146,8 +192,6 @@ describe('unlocks', () => {
     test('requires both tier unlocked and id in unlocked list', () => {
       // snake is tier 0, implemented, paid
       expect(isGameUnlocked('snake', [0], ['snake'])).toBe(true);
-      // tier not unlocked
-      expect(isGameUnlocked('snake', [], ['snake'])).toBe(false);
       // id not in unlocked list
       expect(isGameUnlocked('snake', [0], [])).toBe(false);
     });

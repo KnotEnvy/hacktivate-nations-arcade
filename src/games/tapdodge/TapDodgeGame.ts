@@ -6,6 +6,8 @@
 //
 // The run: READY card (first input or 2s) -> play -> a 1.4s death beat ->
 // the in-canvas run report (any input after 0.5s, or 4s) -> endGame().
+// Sounds are the game's own recipes (systems/sfx); a phone screen gets the
+// big-type HUD and cards, and touch wording.
 //
 // This file owns the lifecycle, input routing, the collision pass and the
 // score. Rows come from systems/PatternSpawner, difficulty from
@@ -13,8 +15,9 @@
 
 import { BaseGame } from '@/games/shared/BaseGame';
 import { UI, edgeVignette, withAlpha } from '@/games/shared/hud/canvasUi';
-import type { GameManifest, GameScore } from '@/lib/types';
-import type { SoundName } from '@/services/AudioManager';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { Coin } from './entities/Coin';
 import { Gem } from './entities/Gem';
 import { NEAR_MISS_PX, Obstacle } from './entities/Obstacle';
@@ -22,7 +25,11 @@ import { DodgeKind, Player } from './entities/Player';
 import { POWERUP_CONFIG, PowerUp, PowerUpType } from './entities/PowerUp';
 import { Backdrop, rgba } from './systems/Backdrop';
 import { ComboSystem } from './systems/ComboSystem';
+import { renderCompactPopups, renderTallBands } from './systems/CompactHud';
+import { renderTallRecap } from './systems/CompactRecap';
 import { Controls, Intents } from './systems/Controls';
+import { isSmallScreen, isTouchScreen } from './systems/device';
+import { Lesson } from './systems/Lesson';
 import { FEVER_LEVELS, FeverSystem } from './systems/FeverSystem';
 import { HudRenderer, HudState, Popup } from './systems/HudRenderer';
 import { icon } from './systems/icons';
@@ -50,8 +57,23 @@ import {
   Progression,
   RUSH_LENGTH,
 } from './systems/Progression';
-import { RecapRenderer, RunStats, gradeRun } from './systems/RecapRenderer';
+import {
+  RecapRenderer,
+  RunStats,
+  gradeRun,
+  tipFor,
+} from './systems/RecapRenderer';
 import { ScreenShake } from './systems/ScreenShake';
+import { SFX, SfxName } from './systems/sfx';
+import {
+  SCALE,
+  Upright,
+  fade,
+  lift,
+  toRoadX,
+  toScreen,
+  uprightFor,
+} from './systems/upright';
 
 export type Phase = 'ready' | 'play' | 'dying' | 'recap' | 'done';
 
@@ -72,6 +94,11 @@ export const NEAR_MISS_SCALE = 0.7;
 export const SLOW_POWER_SCALE = 0.6;
 export const MAX_LIVES = 3;
 export const HOP_BUFFER = 3;
+/**
+ * Coins and gems count only this long after the last hop, jump or duck, so a
+ * parked ship earns next to nothing.
+ */
+export const IDLE_PAYS_FOR = 10;
 
 /** Economy: points per world second (times fever), and per event. */
 export const SURVIVAL_POINTS = 20;
@@ -115,6 +142,8 @@ export class TapDodgeGame extends BaseGame {
   protected renderBaseHud = false;
 
   private gameState: Phase = 'ready';
+  /** Only a replay starts itself: a cabinet just opened waits to be asked. */
+  private countIn = false;
   private phaseTime = 0;
 
   private player = new Player();
@@ -127,6 +156,8 @@ export class TapDodgeGame extends BaseGame {
   private activePowerUps: ActivePower[] = [];
 
   private controls = new Controls();
+  /** The taller road, while the canvas is taller than 4:3. */
+  private upright: Upright | null = null;
   private progression = new Progression();
   private spawner = new PatternSpawner();
   private backdrop = new Backdrop();
@@ -136,14 +167,17 @@ export class TapDodgeGame extends BaseGame {
   private shake = new ScreenShake();
   private hud = new HudRenderer();
   private recap = new RecapRenderer();
+  private lesson = new Lesson();
+  /** Run time of the last hop, jump or duck. */
+  private lastActed = -Infinity;
 
   private lives = MAX_LIVES;
   /** Seconds of live play: never the READY card, a pause or the recap. */
   private runTime = 0;
   private scoreAcc = 0;
-  private coinsTaken = 0;
   private gemsTaken = 0;
   private best = 0;
+  private readonly bests = new OwnedBests('tapdodge');
   private bestAtStart = 0;
   private hopQueue: number[] = [];
   private steer: number | null = null;
@@ -154,21 +188,37 @@ export class TapDodgeGame extends BaseGame {
   private zoneFlip = 1;
   private droneTimer = 0;
   private stats: RunStats | null = null;
-  private soundAt = new Map<SoundName, number>();
+  private jumps = 0;
+  private powersTaken = 0;
+  private powerKinds = new Set<PowerUpType>();
+  private soundAt = new Map<SfxName, number>();
 
   // ============================================================ lifecycle
 
   protected onInit(): void {
-    try {
-      const saved = localStorage.getItem(BEST_KEY);
-      this.best = saved ? parseInt(saved, 10) || 0 : 0;
-    } catch {
-      this.best = 0;
-    }
+    // The game plays its own ending in onGameEnd.
+    this.endGameSound = null;
+    this.best = parseInt(this.bests.read(BEST_KEY) ?? '', 10) || 0;
     this.resetRun();
+    this.fitScreen();
+  }
+
+  protected onResize(): void {
+    this.fitScreen();
+  }
+
+  /** Draw and read the finger for the canvas as it is; no rule changes. */
+  private fitScreen(): void {
+    const height = this.canvas.height;
+    if ((this.upright?.height ?? VIEW_H) === Math.max(height, VIEW_H)) return;
+    const upright = uprightFor(height);
+    this.upright = upright;
+    this.backdrop.upright = upright;
+    this.controls.roadX = upright ? x => toRoadX(upright, x) : x => x;
   }
 
   protected onRestart(): void {
+    this.countIn = true;
     this.resetRun();
   }
 
@@ -196,7 +246,6 @@ export class TapDodgeGame extends BaseGame {
     this.scoreAcc = 0;
     this.score = 0;
     this.pickups = 0;
-    this.coinsTaken = 0;
     this.gemsTaken = 0;
     this.bestAtStart = this.best;
     this.hopQueue = [];
@@ -208,11 +257,25 @@ export class TapDodgeGame extends BaseGame {
     this.zoneFlip = 1;
     this.droneTimer = 0;
     this.stats = null;
+    this.lesson.reset();
+    this.lastActed = -Infinity;
+    this.jumps = 0;
+    this.powersTaken = 0;
+    this.powerKinds.clear();
     this.extendedGameData = null;
     this.soundAt.clear();
   }
+  getClockMs(): number {
+    return Math.round(this.runTime * 1000);
+  }
+
+  protected runPhase(): RunPhase {
+    if (this.gameState === 'ready') return 'menu';
+    return this.gameState === 'play' ? 'play' : 'decided';
+  }
 
   protected onUpdate(dt: number): void {
+    this.fitScreen();
     const intents = this.controls.update(this.services.input, dt);
     this.phaseTime += dt;
     switch (this.gameState) {
@@ -238,7 +301,8 @@ export class TapDodgeGame extends BaseGame {
     this.backdrop.update(dt, dy);
     this.player.update(dt, dt, dy);
     const pressed = intents.anyPress && this.phaseTime >= READY_MIN_INPUT;
-    if (pressed || this.phaseTime >= READY_SECONDS) this.startPlay(pressed);
+    const counted = this.countIn && this.phaseTime >= READY_SECONDS;
+    if (pressed || counted) this.startPlay(pressed);
   }
 
   private startPlay(fromPress: boolean): void {
@@ -247,8 +311,15 @@ export class TapDodgeGame extends BaseGame {
     // The press that started the run is spent: it does not also hop.
     if (fromPress) this.controls.consumePress();
     this.zoneFlip = 0;
-    this.backdrop.paint(ZONES[0].name, ZONES[0].accent, 'ZONE 1');
-    this.sound('click');
+    // Painted behind the lesson's crate, not under it.
+    this.backdrop.paint(ZONES[0].name, ZONES[0].accent, 'ZONE 1', false, 170);
+    this.openLesson();
+    this.sound('start');
+  }
+
+  private openLesson(): void {
+    this.placeRow(this.spawner.open(this.player.lane), SPAWN_Y);
+    this.lesson.start(this.obstacles[this.obstacles.length - 1]);
   }
 
   // ================================================================= play
@@ -284,7 +355,7 @@ export class TapDodgeGame extends BaseGame {
     }
 
     this.runTime += dt;
-    if (this.fever.update(dt)) this.sound('success', 0.2, 0.6);
+    if (this.fever.update(dt)) this.sound('level', 0.2);
     this.combo.update(dt);
     this.slowMo = Math.max(0, this.slowMo - dt);
     this.updateActivePowerUps(dt);
@@ -299,11 +370,16 @@ export class TapDodgeGame extends BaseGame {
 
     if (this.gameState === 'play') {
       this.addPoints(SURVIVAL_POINTS * this.fever.multiplier() * wdt);
+      this.lesson.update(dt);
+      const next = this.lesson.settle();
+      if (next === 'again') this.openLesson();
+      else if (next === 'done') this.spawner.resume();
     }
   }
 
   private applyControls(): void {
     let hopped = 0;
+    const lane = this.player.lane;
     if (this.steer !== null) {
       const from = this.player.lane;
       if (this.player.steerTo(this.steer)) hopped = this.player.lane - from;
@@ -313,6 +389,11 @@ export class TapDodgeGame extends BaseGame {
       const dir = this.hopQueue.shift() ?? 0;
       if (this.player.hop(dir)) hopped = dir;
     }
+    if (this.player.lane !== lane) {
+      this.lastActed = this.runTime;
+      const escaped = this.lesson.claim(lane, this.player.lane);
+      if (escaped) this.nearMiss(escaped, this.player.hitbox());
+    }
     if (hopped !== 0) {
       this.particles.puff(
         this.player.x,
@@ -320,10 +401,13 @@ export class TapDodgeGame extends BaseGame {
         Math.sign(hopped),
         SHIP.flame
       );
-      this.sound('click', 0.06, 0.45);
+      this.sound('hop', 0.06);
     }
     if (this.pendingDodge && this.player.startDodge(this.pendingDodge.kind)) {
-      this.sound(this.pendingDodge.kind === 'jump' ? 'whoosh' : 'land');
+      const jumped = this.pendingDodge.kind === 'jump';
+      if (jumped) this.jumps++;
+      this.lastActed = this.runTime;
+      this.sound(jumped ? 'jump' : 'duck');
       this.pendingDodge = null;
     }
   }
@@ -422,7 +506,8 @@ export class TapDodgeGame extends BaseGame {
       } else if (intersects(ship, box)) {
         if (!o.touched) {
           o.touched = true;
-          if (!ghost) this.takeHit();
+          if (o === this.lesson.crate) this.lessonBump(o);
+          else if (!ghost) this.takeHit();
         }
       } else if (!o.touched) {
         o.closest = Math.min(o.closest, rectGap(ship, box));
@@ -473,6 +558,16 @@ export class TapDodgeGame extends BaseGame {
     }
   }
 
+  /** Flying into the lesson's crate breaks the crate, not the hull. */
+  private lessonBump(o: Obstacle): void {
+    o.destroyed = true;
+    this.lesson.bumped();
+    this.player.setInvulnerable(0.6);
+    this.particles.sparks(this.player.x, this.player.y, HAZARD.signal, 8);
+    this.shake.shake(5, 0.2);
+    this.sound('shield');
+  }
+
   private takeHit(): void {
     if (this.player.isInvulnerable()) return;
     const shield = this.activePowerUps.find(p => p.type === 'shield');
@@ -493,7 +588,7 @@ export class TapDodgeGame extends BaseGame {
         'HELD',
         POWERUP_CONFIG.shield.color
       );
-      this.sound('hit');
+      this.sound('shield');
       return;
     }
     this.lives--;
@@ -504,11 +599,13 @@ export class TapDodgeGame extends BaseGame {
     this.fever.onDamage();
     this.combo.breakChain();
     this.particles.sparks(this.player.x, this.player.y, HAZARD.signal, 10);
-    this.sound('collision');
+    this.sound('hit');
     if (this.lives <= 0) {
       this.die();
     } else {
-      this.popup(this.player.x, this.player.y - 40, 'HULL', '-1', UI.bad);
+      // A popup that will not rise starts clear of the ring round the ship.
+      const lift = getPlayerSettings().reducedMotion ? 66 : 40;
+      this.popup(this.player.x, this.player.y - lift, 'HULL', '-1', UI.bad);
     }
   }
 
@@ -530,7 +627,7 @@ export class TapDodgeGame extends BaseGame {
       `+${pts}`,
       this.accentHex()
     );
-    this.sound('success');
+    this.sound('close');
     this.services?.analytics?.trackFeatureUsage?.('tapdodge_near_miss');
   }
 
@@ -544,14 +641,18 @@ export class TapDodgeGame extends BaseGame {
       `+${pts}`,
       this.accentHex()
     );
-    this.sound('success');
+    this.sound('close');
   }
 
   private collectPickups(ship: Rect): void {
+    const banks = this.runTime - this.lastActed <= IDLE_PAYS_FOR;
     for (const c of this.coins) {
       if (c.collected || !intersects(ship, c.hitbox())) continue;
       c.collected = true;
-      this.coinsTaken++;
+      if (!banks) {
+        this.unbanked(c.x, c.y);
+        continue;
+      }
       this.pickups++;
       this.combo.addCoin();
       this.addPoints(COIN_POINTS);
@@ -562,26 +663,37 @@ export class TapDodgeGame extends BaseGame {
     for (const g of this.gems) {
       if (g.collected || !intersects(ship, g.hitbox())) continue;
       g.collected = true;
+      if (!banks) {
+        this.unbanked(g.x, g.y);
+        continue;
+      }
       this.gemsTaken++;
       this.pickups++;
       this.addPoints(GEM_POINTS);
       this.particles.burst(g.x, g.y, GEM.light);
       this.popup(g.x, g.y - 18, 'GEM', `+${GEM_POINTS}`, GEM.light);
-      this.sound('powerup');
+      this.sound('gem');
       this.services?.analytics?.trackFeatureUsage?.('tapdodge_gem_collected');
     }
     for (const p of this.powerUps) {
       if (p.collected || !intersects(ship, p.hitbox())) continue;
       p.collected = true;
+      this.powersTaken++;
+      this.powerKinds.add(p.type);
       this.activatePowerUp(p.type);
       const style = POWERUP_CONFIG[p.type];
       this.particles.ring(p.x, p.y, style.color, 26);
       this.popup(p.x, p.y - 22, style.label, '', style.color);
-      this.sound('powerup');
+      this.sound('power');
       this.services?.analytics?.trackFeatureUsage?.('tapdodge_power', {
         type: p.type,
       });
     }
+  }
+
+  /** A pickup that drifted into a parked ship. */
+  private unbanked(x: number, y: number): void {
+    this.popup(x, y - 16, 'MOVE TO EARN', '', UI.inkMuted);
   }
 
   private collideBolts(): void {
@@ -598,8 +710,11 @@ export class TapDodgeGame extends BaseGame {
           o.destroyed = true;
           b.y = -100;
           this.addPoints(DRONE_KILL_POINTS);
-          this.particles.sparks(o.x + o.w / 2, o.y + o.h / 2, HAZARD.signal, 8);
-          this.sound('bounce');
+          // Sparks far up the road go where the hazard is drawn.
+          const up = this.upright;
+          const sparkY = o.y + o.h / 2 + (up ? lift(up, o.y + o.h) : 0);
+          this.particles.sparks(o.x + o.w / 2, sparkY, HAZARD.signal, 8);
+          this.sound('zap');
           break;
         }
       }
@@ -649,16 +764,16 @@ export class TapDodgeGame extends BaseGame {
         this.backdrop.setZone(ev.zone);
         this.zoneFlip = 0;
         this.backdrop.paint(zone.name, zone.accent, `ZONE ${ev.zone + 1}`);
-        this.sound('success');
+        this.sound('zone');
         break;
       }
       case 'rush-warning':
         this.backdrop.paint('RUSH', RUSH_HOT, '', true);
-        this.sound('laser');
+        this.sound('warn');
         break;
       case 'rush-start':
         this.shake.shake(5, 0.3);
-        this.sound('whoosh');
+        this.sound('rush');
         break;
       case 'rush-clear':
         this.addPoints(RUSH_POINTS);
@@ -670,7 +785,7 @@ export class TapDodgeGame extends BaseGame {
           `+${RUSH_POINTS}`,
           RUSH_HOT
         );
-        this.sound('unlock');
+        this.sound('clear');
         break;
     }
   }
@@ -685,7 +800,8 @@ export class TapDodgeGame extends BaseGame {
     this.shake.shake(14, 0.6);
     this.hitFlash = 0.9;
     this.progression.abandonRush();
-    this.sound('explosion');
+    this.sound('crash');
+    this.stopRunClock();
     this.stats = this.buildStats();
     this.services?.analytics?.trackFeatureUsage?.('tapdodge_game_over', {
       score: this.score,
@@ -716,7 +832,7 @@ export class TapDodgeGame extends BaseGame {
     this.particles.update(dt);
     const skip = intents.anyPress && this.phaseTime >= RECAP_MIN_INPUT;
     if (skip || this.phaseTime >= RECAP_SECONDS) {
-      if (skip) this.sound('click');
+      if (skip) this.sound('tap');
       this.finish();
     }
   }
@@ -730,7 +846,7 @@ export class TapDodgeGame extends BaseGame {
       survival: this.runTime,
       nearMisses: this.combo.getNearMisses(),
       maxChain: this.combo.getMaxChain(),
-      coins: this.coinsTaken,
+      coins: this.coinsSoFar(),
       gems: this.gemsTaken,
       maxFever: this.fever.maxLevelReached,
       maxFeverName: FEVER_LEVELS[this.fever.maxLevelReached].name,
@@ -742,8 +858,15 @@ export class TapDodgeGame extends BaseGame {
 
   private finish(): void {
     this.gameState = 'done';
-    // Set before endGame(): getScore() inside it merges these in.
-    this.extendedGameData = {
+    this.endGame();
+  }
+
+  /**
+   * Built on demand, so a run ended from the pause menu or by leaving
+   * reports the same numbers as one that ran out of hull.
+   */
+  private runData() {
+    return {
       survival_time: this.runTime,
       near_misses: this.combo.getNearMisses(),
       max_near_chain: this.combo.getMaxChain(),
@@ -753,20 +876,25 @@ export class TapDodgeGame extends BaseGame {
       zone_reached: this.progression.zoneIndex,
       max_fever_level: this.fever.maxLevelReached,
       rushes_cleared: this.progression.rushesCleared,
+      jumps: this.jumps,
+      powerupsUsed: this.powersTaken,
+      powerupTypesUsed: this.powerKinds.size,
+      powerup_types: this.powerKinds.size,
     };
-    this.endGame();
+  }
+
+  getScore(): GameScore {
+    return { ...super.getScore(), ...this.runData() };
   }
 
   protected onGameEnd(finalScore: GameScore): void {
-    try {
-      const prev = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
-      if (finalScore.score > prev) {
-        localStorage.setItem(BEST_KEY, String(finalScore.score));
-      }
-    } catch {
-      // Private mode or storage full: the best just is not remembered.
+    const prev = parseInt(this.bests.read(BEST_KEY) ?? '', 10) || 0;
+    if (finalScore.score > prev) {
+      this.bests.write(BEST_KEY, String(finalScore.score));
     }
     this.best = Math.max(this.best, finalScore.score);
+    // Leaving the cabinet is not a defeat: no sting then.
+    if (this.endGameOutcome !== 'abandoned') this.sound('over', 0);
 
     const track = (key: string, value: number) =>
       this.services?.analytics?.trackGameSpecificStat?.('tapdodge', key, value);
@@ -802,14 +930,11 @@ export class TapDodgeGame extends BaseGame {
   }
 
   /** Play a sound at most once per `gap` seconds of game time. */
-  private sound(name: SoundName, gap = 0.05, volume?: number): void {
+  private sound(name: SfxName, gap = 0.05): void {
     const last = this.soundAt.get(name);
     if (last !== undefined && this.gameTime - last < gap) return;
     this.soundAt.set(name, this.gameTime);
-    this.services?.audio?.playSound?.(
-      name,
-      volume === undefined ? undefined : { volume }
-    );
+    this.services?.audio?.playSfx?.(SFX[name]);
   }
 
   private accentHex(): string {
@@ -822,10 +947,41 @@ export class TapDodgeGame extends BaseGame {
     this.renderWorld(ctx);
   }
 
-  private renderWorld(ctx: CanvasRenderingContext2D): void {
-    const offset = this.shake.getOffset();
+  /**
+   * Draw something whose front edge is at `front` on the road: where it is on
+   * the 4:3 highway, or its place on the taller one.
+   */
+  private onRoad(
+    ctx: CanvasRenderingContext2D,
+    front: number,
+    y: number,
+    draw: () => void
+  ): void {
+    const up = this.upright;
+    if (!up) {
+      draw();
+      return;
+    }
+    const alpha = fade(y);
+    if (alpha <= 0) return;
     ctx.save();
-    ctx.translate(offset.x, offset.y);
+    ctx.translate(0, lift(up, front));
+    ctx.globalAlpha = alpha;
+    draw();
+    ctx.restore();
+  }
+
+  private renderWorld(ctx: CanvasRenderingContext2D): void {
+    this.fitScreen();
+    const offset = this.shake.getOffset();
+    const { screenShake, flashes } = getPlayerSettings();
+    const compact = isSmallScreen();
+    const up = this.upright;
+    const height = up?.height ?? VIEW_H;
+    this.backdrop.bigType = compact;
+    this.backdrop.steady = !flashes;
+    ctx.save();
+    ctx.translate(offset.x * screenShake, offset.y * screenShake);
     this.backdrop.render(ctx, this.gameTime, this.progression.rushBlend);
 
     if (this.fever.level > 0) {
@@ -834,19 +990,40 @@ export class TapDodgeGame extends BaseGame {
         this.fever.info().color,
         0.01 * this.fever.level
       );
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.fillRect(0, 0, VIEW_W, height);
     }
 
-    for (const c of this.coins) c.render(ctx);
-    for (const g of this.gems) g.render(ctx);
-    for (const p of this.powerUps) p.render(ctx);
+    if (up) {
+      ctx.translate(up.dx, up.dy);
+      ctx.scale(SCALE, SCALE);
+    }
+    for (const c of this.coins) {
+      this.onRoad(ctx, c.y + c.hitbox().h / 2, c.y, () => c.render(ctx));
+    }
+    for (const g of this.gems) {
+      this.onRoad(ctx, g.y + g.hitbox().h / 2, g.y, () => g.render(ctx));
+    }
+    for (const p of this.powerUps) {
+      this.onRoad(ctx, p.y + p.hitbox().h / 2, p.y, () => p.render(ctx));
+    }
+    const hazard = (o: Obstacle) => {
+      const box = o.hitbox();
+      this.onRoad(ctx, box.y + box.h, o.y, () =>
+        o.render(ctx, compact, up !== null)
+      );
+    };
     // HIGH beams hang above the road, so they draw over the ship (a duck
     // reads as passing under); everything else sits on the road beneath it.
-    for (const o of this.obstacles) if (o.band !== 'high') o.render(ctx);
+    for (const o of this.obstacles) {
+      if (o.band !== 'high') hazard(o);
+    }
 
     if (this.bolts.length > 0) {
       ctx.fillStyle = POWERUP_CONFIG.drone.color;
-      for (const b of this.bolts) ctx.fillRect(b.x - 1.5, b.y - 8, 3, 12);
+      for (const b of this.bolts) {
+        const y = b.y + (up ? lift(up, b.y) : 0);
+        ctx.fillRect(b.x - 1.5, y - 8, 3, 12);
+      }
     }
 
     const alive = this.gameState === 'ready' || this.gameState === 'play';
@@ -868,18 +1045,30 @@ export class TapDodgeGame extends BaseGame {
         time: this.gameTime,
       });
     }
-    for (const o of this.obstacles) if (o.band === 'high') o.render(ctx);
+    for (const o of this.obstacles) {
+      if (o.band === 'high') hazard(o);
+    }
     this.particles.render(ctx);
+    // With flashes off a hit is a ring round the ship, not a red screen.
+    if (this.hitFlash > 0 && !flashes) {
+      ctx.strokeStyle = UI.bad;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(this.player.x, this.player.y, 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
 
-    const slow = this.hasPower('slow') ? 0.6 : this.slowMo / NEAR_MISS_SLOWMO;
+    // A near miss tints the edges; with flashes off only the power-up does.
+    const nearMiss = flashes ? this.slowMo / NEAR_MISS_SLOWMO : 0;
+    const slow = this.hasPower('slow') ? 0.6 : nearMiss;
     if (slow > 0)
-      edgeVignette(ctx, VIEW_W, VIEW_H, this.accentHex(), slow * 0.5);
-    if (this.hitFlash > 0) {
+      edgeVignette(ctx, VIEW_W, height, this.accentHex(), slow * 0.5);
+    if (this.hitFlash > 0 && flashes) {
       edgeVignette(
         ctx,
         VIEW_W,
-        VIEW_H,
+        height,
         UI.bad,
         Math.min(1, this.hitFlash * 1.8)
       );
@@ -888,58 +1077,133 @@ export class TapDodgeGame extends BaseGame {
       edgeVignette(
         ctx,
         VIEW_W,
-        VIEW_H,
+        height,
         UI.bad,
-        0.3 + 0.12 * Math.sin(this.gameTime * 5)
+        0.3 + (flashes ? 0.12 * Math.sin(this.gameTime * 5) : 0)
       );
     }
   }
 
+  private renderBands(ctx: CanvasRenderingContext2D): void {
+    if (this.upright) {
+      renderTallBands(ctx, this.hudState(), this.upright.height);
+    } else this.hud.renderBands(ctx, this.hudState());
+  }
+
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
-    this.hud.renderPopups(ctx, this.popups);
-    this.hud.renderBands(ctx, this.hudState());
+    const up = this.upright;
+    // With Reduce motion the score words sit where they were earned.
+    const popups = getPlayerSettings().reducedMotion
+      ? this.popups.map(p => ({ ...p, life: p.max }))
+      : this.popups;
+    if (up) {
+      const placed = popups.map(p => ({
+        ...p,
+        ...toScreen(up, p.x, p.y),
+      }));
+      renderCompactPopups(ctx, placed, 30);
+    } else this.hud.renderPopups(ctx, popups, isSmallScreen());
+    this.renderBands(ctx);
+    if (this.gameState === 'play') {
+      if (up) {
+        ctx.save();
+        ctx.translate(up.dx, up.dy);
+        ctx.scale(SCALE, SCALE);
+        this.lesson.render(ctx, this.player, this.view(), [
+          toRoadX(up, 4),
+          toRoadX(up, VIEW_W - 4),
+        ]);
+        ctx.restore();
+      } else this.lesson.render(ctx, this.player, this.view());
+    }
     if (this.gameState === 'ready') {
+      ctx.save();
+      if (up) {
+        // The same card, larger, in the open road above the ship.
+        ctx.translate(VIEW_W / 2, up.height * 0.4);
+        ctx.scale(1.2, 1.2);
+        ctx.translate(-VIEW_W / 2, -287);
+      }
       this.hud.renderReady(
         ctx,
         this.accentHex(),
-        this.phaseTime / READY_SECONDS
+        // While waiting, the card fades in and its bar then stays put.
+        Math.min(this.countIn ? 1 : 0.125, this.phaseTime / READY_SECONDS),
+        this.view()
       );
+      ctx.restore();
     } else if (this.gameState === 'recap' && this.stats) {
       this.dimPlayfield(ctx, Math.min(0.5, this.phaseTime * 2));
-      this.recap.render(
+      this.renderRecap(
         ctx,
         this.stats,
-        gradeRun(this.stats),
-        this.accentHex(),
         this.phaseTime,
-        this.phaseTime / RECAP_SECONDS
+        this.phaseTime / RECAP_SECONDS,
+        false
       );
     }
+  }
+
+  private renderRecap(
+    ctx: CanvasRenderingContext2D,
+    stats: RunStats,
+    time: number,
+    hold: number,
+    settled: boolean
+  ): void {
+    const grade = gradeRun(stats);
+    const accent = this.accentHex();
+    if (this.upright) {
+      renderTallRecap(
+        ctx,
+        stats,
+        grade,
+        tipFor(stats),
+        accent,
+        settled ? 10 : time,
+        hold,
+        this.view(),
+        settled,
+        this.upright.height
+      );
+      return;
+    }
+    this.recap.render(
+      ctx,
+      stats,
+      grade,
+      accent,
+      time,
+      hold,
+      this.view(),
+      settled
+    );
   }
 
   /** The finished run, still and dimmed, under the shell's summary. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
     this.renderWorld(ctx);
-    this.hud.renderBands(ctx, this.hudState());
+    this.renderBands(ctx);
     if (this.stats) {
       this.dimPlayfield(ctx, 0.5);
-      this.recap.render(
-        ctx,
-        this.stats,
-        gradeRun(this.stats),
-        this.accentHex(),
-        0,
-        1,
-        true
-      );
+      this.renderRecap(ctx, this.stats, 0, 1, true);
     }
-    ctx.fillStyle = 'rgba(4, 6, 12, 0.55)';
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    // A light wash only: the run shell dims behind its summary too.
+    ctx.fillStyle = 'rgba(4, 6, 12, 0.2)';
+    ctx.fillRect(0, 0, VIEW_W, this.upright?.height ?? VIEW_H);
+  }
+
+  private view() {
+    return {
+      compact: isSmallScreen(),
+      touch: isTouchScreen(),
+      still: getPlayerSettings().reducedMotion,
+    };
   }
 
   private dimPlayfield(ctx: CanvasRenderingContext2D, alpha: number): void {
     ctx.fillStyle = `rgba(4, 6, 12, ${alpha.toFixed(3)})`;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(0, 0, VIEW_W, this.upright?.height ?? VIEW_H);
   }
 
   private hudState(): HudState {
@@ -967,8 +1231,10 @@ export class TapDodgeGame extends BaseGame {
       lives: Math.max(0, this.lives),
       maxLives: MAX_LIVES,
       powerUps: this.activePowerUps,
-      zoneFlip: this.zoneFlip,
+      zoneFlip: getPlayerSettings().reducedMotion ? 1 : this.zoneFlip,
       time: this.gameTime,
+      compact: isSmallScreen(),
+      flashes: getPlayerSettings().flashes,
     };
   }
 }

@@ -2,10 +2,10 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { GameLibrary } from '@/components/arcade/GameLibrary';
 import type { GameManifest } from '@/lib/types';
 
-// `runner` (tier 0, default-unlocked) and `space` (tier 2) are real,
+// `runner` (tier 0, this player's free game) and `space` (tier 2) are real,
 // implemented/registered game IDs in the game registry, so the library's
-// `isGameImplemented` checks resolve deterministically. `ice-hockey` is a real
-// catalog-only entry, so it always resolves as coming soon.
+// `isGameImplemented` checks resolve deterministically. `unreleased-game` is a
+// never-registered entry, so it always resolves as coming soon.
 const RUNNER: GameManifest = {
   id: 'runner',
   title: 'Endless Runner',
@@ -31,9 +31,9 @@ const SPACE: GameManifest = {
 };
 
 const ICE_HOCKEY: GameManifest = {
-  id: 'ice-hockey',
-  title: 'Ice Hockey',
-  thumbnail: '/games/coming-soon-thumb.svg',
+  id: 'unreleased-game',
+  title: 'Unreleased Game',
+  thumbnail: '/games/runner/runner-thumb.svg',
   inputSchema: ['keyboard'],
   assetBudgetKB: 200,
   tier: 3,
@@ -48,7 +48,8 @@ function renderLibrary(
   const props: React.ComponentProps<typeof GameLibrary> = {
     games: [RUNNER, SPACE, ICE_HOCKEY],
     unlockedTiers: [0],
-    unlockedGames: [],
+    unlockedGames: ['runner'],
+    starterGame: 'runner',
     currentCoins: 0,
     onGameSelect: jest.fn(),
     onTierUnlock: jest.fn(),
@@ -65,7 +66,19 @@ describe('GameLibrary', () => {
     expect(screen.getByTestId('game-library')).toBeInTheDocument();
     expect(screen.getByTestId('game-card-runner')).toBeInTheDocument();
     expect(screen.getByTestId('game-card-space')).toBeInTheDocument();
-    expect(screen.getByTestId('game-card-ice-hockey')).toBeInTheDocument();
+    expect(screen.getByTestId('game-card-unreleased-game')).toBeInTheDocument();
+  });
+
+  it('offers the In development filter only when something is in it', () => {
+    const tab = () => screen.queryByRole('button', { name: /In development/ });
+
+    const { unmount } = renderLibrary();
+    expect(tab()).toBeInTheDocument();
+    unmount();
+
+    renderLibrary({ games: [RUNNER, SPACE] });
+    expect(tab()).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ready to play/ })).toBeInTheDocument();
   });
 
   it('marks each card with the status the player can act on', () => {
@@ -78,7 +91,7 @@ describe('GameLibrary', () => {
       'data-status',
       'tier-locked'
     );
-    expect(screen.getByTestId('game-card-ice-hockey')).toHaveAttribute(
+    expect(screen.getByTestId('game-card-unreleased-game')).toHaveAttribute(
       'data-status',
       'coming-soon'
     );
@@ -117,7 +130,6 @@ describe('GameLibrary', () => {
   it('shows a game unlock button inside an unlocked tier and fires onGameUnlock', () => {
     const { props } = renderLibrary({
       unlockedTiers: [0, 2],
-      unlockedGames: [],
       currentCoins: 5000,
     });
 
@@ -130,7 +142,7 @@ describe('GameLibrary', () => {
   it('shows a Play button for an already-unlocked paid game', () => {
     const { props } = renderLibrary({
       unlockedTiers: [0, 2],
-      unlockedGames: ['space'],
+      unlockedGames: ['runner', 'space'],
       currentCoins: 0,
     });
 
@@ -139,7 +151,7 @@ describe('GameLibrary', () => {
   });
 
   it('filters the grid by search term', () => {
-    renderLibrary({ unlockedTiers: [0, 2], unlockedGames: ['space'] });
+    renderLibrary({ unlockedTiers: [0, 2], unlockedGames: ['runner', 'space'] });
 
     fireEvent.change(screen.getByTestId('library-search'), {
       target: { value: 'space' },
@@ -156,7 +168,7 @@ describe('GameLibrary', () => {
 
     expect(screen.getByTestId('game-card-runner')).toBeInTheDocument();
     expect(screen.queryByTestId('game-card-space')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('game-card-ice-hockey')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('game-card-unreleased-game')).not.toBeInTheDocument();
   });
 
   it('offers a way back when a filter matches nothing', () => {
@@ -174,7 +186,7 @@ describe('GameLibrary', () => {
   it('features the most recently played game when there is play history', () => {
     renderLibrary({
       unlockedTiers: [0, 2],
-      unlockedGames: ['space'],
+      unlockedGames: ['runner', 'space'],
       activity: {
         runner: { plays: 3, lastPlayed: Date.now() - 86_400_000 * 4 },
         space: { plays: 1, lastPlayed: Date.now() - 1000 },
@@ -183,6 +195,52 @@ describe('GameLibrary', () => {
 
     const featured = screen.getByTestId('library-featured');
     expect(within(featured).getByText('Space Shooter')).toBeInTheDocument();
-    expect(within(featured).getByRole('button', { name: /Continue/i })).toBeInTheDocument();
+    expect(within(featured).getByRole('button', { name: 'Play again' })).toBeInTheDocument();
+  });
+
+  it('leads with where a save left off', () => {
+    const { props } = renderLibrary({
+      resumes: { runner: { where: 'Spring, year 2', savedAt: 1 } },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue: Spring, year 2' }));
+    expect(props.onGameSelect).toHaveBeenCalledWith('runner');
+  });
+
+  it('leads with a score to beat when there is no save', () => {
+    renderLibrary({ bests: { runner: 1420 } });
+    expect(screen.getByRole('button', { name: 'Play again · beat 1,420' })).toBeInTheDocument();
+  });
+
+  it('puts whatever the hub passes between the featured game and the shelves', () => {
+    renderLibrary({ belowFeatured: <p>Your balance</p> });
+    const order = screen.getByTestId('library-featured').compareDocumentPosition(
+      screen.getByText('Your balance')
+    );
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('offers a game in a shut tier for one total, tier included', () => {
+    const onUnlockBoth = jest.fn();
+    renderLibrary({ currentCoins: 10_000, onUnlockBoth });
+    const card = screen.getByTestId('game-card-space');
+    expect(within(card).getByText('Tier 5,000 + game 5,000')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('game-unlock-both-space'));
+    expect(onUnlockBoth).toHaveBeenCalledWith(
+      expect.objectContaining({ tierCost: 5000, unlockCost: 5000 })
+    );
+  });
+
+  it('does not offer it when the coins fall short of the total', () => {
+    renderLibrary({ currentCoins: 9999, onUnlockBoth: jest.fn() });
+    expect(screen.getByTestId('game-unlock-both-space')).toBeDisabled();
+  });
+
+  it('fetches ahead only for the game it leads with', () => {
+    jest.useFakeTimers();
+    const onWarm = jest.fn();
+    renderLibrary({ unlockedGames: ['runner', 'space'], unlockedTiers: [0, 2], onWarm });
+    jest.advanceTimersByTime(3000);
+    expect(onWarm.mock.calls).toEqual([['runner']]);
+    jest.useRealTimers();
   });
 });

@@ -28,11 +28,12 @@ describe('trustedProgression helpers', () => {
       timePlayedMs: 4321.8,
       clientMutationId: 'session-1',
       metrics: {
-        distance: 2400.4,
+        distance: 1400.4,
         combo: 8.9,
         powerup_types: 3.1,
       },
     };
+    payload.metrics.powerupsUsed = 4;
 
     expect(validateTrustedGameSession(payload)).toEqual({
       gameId: 'runner',
@@ -41,27 +42,39 @@ describe('trustedProgression helpers', () => {
       timePlayedMs: 4321,
       clientMutationId: 'session-1',
       metrics: {
-        distance: 2400.4,
+        distance: 1400.4,
         combo: 8.9,
         powerup_types: 3.1,
+        powerupsUsed: 4,
       },
     });
   });
 
-  test('validateTrustedGameSession rejects over-limit sessions with the typed validation error', () => {
-    const overLimit = () =>
+  test('validateTrustedGameSession counts a very long session up to the time cap', () => {
+    const long = validateTrustedGameSession({
+      gameId: 'runner',
+      score: 100,
+      pickups: 1,
+      timePlayedMs: MAX_TRUSTED_TIME_PLAYED_MS * 3,
+    });
+
+    expect(long.timePlayedMs).toBe(MAX_TRUSTED_TIME_PLAYED_MS);
+    expect(long.score).toBe(100);
+  });
+
+  test('validateTrustedGameSession rejects bad fields with the typed validation error', () => {
+    const negative = () =>
       validateTrustedGameSession({
         gameId: 'runner',
         score: 100,
         pickups: 1,
-        timePlayedMs: MAX_TRUSTED_TIME_PLAYED_MS + 1,
-        clientMutationId: 'over-limit',
+        timePlayedMs: -1,
       });
 
     // The typed error is what lets the API route answer 400 (permanent
     // rejection) instead of 500 — a 500 would poison the client sync outbox.
-    expect(overLimit).toThrow(TrustedProgressionValidationError);
-    expect(overLimit).toThrow('timePlayedMs exceeds the supported limit.');
+    expect(negative).toThrow(TrustedProgressionValidationError);
+    expect(negative).toThrow('timePlayedMs must be a non-negative number.');
   });
 
   test('validateTrustedGameSession rejects malformed numeric values', () => {
@@ -98,6 +111,8 @@ describe('trustedProgression helpers', () => {
     expect(
       calculateTrustedGameReward({
         level: 100,
+        gameId: 'speed-racer',
+        timePlayedMs: MAX_TRUSTED_TIME_PLAYED_MS,
         score: 100_000_000,
         pickups: 1_000_000,
         dailyChallengeMultiplierActive: true,
@@ -119,12 +134,16 @@ describe('trustedProgression helpers', () => {
 
     const withoutDaily = calculateTrustedGameReward({
       level,
+      gameId: 'speed-racer',
+      timePlayedMs: 120_000,
       score,
       pickups,
       dailyChallengeMultiplierActive: false,
     });
     const withDaily = calculateTrustedGameReward({
       level,
+      gameId: 'speed-racer',
+      timePlayedMs: 120_000,
       score,
       pickups,
       dailyChallengeMultiplierActive: true,
@@ -231,15 +250,15 @@ describe('trustedProgression helpers', () => {
       },
       currentSettings: {
         processedSessionMutationIds: ['session-1'],
-        playedGameIds: ['runner'],
-        bestScoresByGame: { runner: 500 },
+        playedGameIds: ['snake'],
+        bestScoresByGame: { snake: 500 },
       },
       currentGamesPlayed: 4,
       currentTotalPlayTime: 120,
       session: validateTrustedGameSession({
-        gameId: 'snake',
+        gameId: 'runner',
         score: 1500,
-        pickups: 8,
+        pickups: 12,
         timePlayedMs: 32_000,
         clientMutationId: 'session-progression-state',
         metrics: {
@@ -269,8 +288,8 @@ describe('trustedProgression helpers', () => {
       },
       settings: {
         processedSessionMutationIds: ['session-1'],
-        playedGameIds: ['runner', 'snake'],
-        bestScoresByGame: { runner: 500, snake: 1500 },
+        playedGameIds: ['snake', 'runner'],
+        bestScoresByGame: { snake: 500, runner: 1500 },
       },
     });
   });

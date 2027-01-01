@@ -25,11 +25,11 @@ export function CurrencyDisplay({ currencyService }: CurrencyDisplayProps) {
     previousRef.current = initial;
     setCoins(initial);
 
-    const unsubscribe = service.onCoinsChanged(newCoins => {
+    const unsubscribe = service.onCoinsChanged((newCoins, loaded) => {
       const change = newCoins - previousRef.current;
       previousRef.current = newCoins;
       setCoins(newCoins);
-      if (change !== 0) {
+      if (change !== 0 && !loaded) {
         setDelta(change);
         window.setTimeout(() => setDelta(null), 1400);
       }

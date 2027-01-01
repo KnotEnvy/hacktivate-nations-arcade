@@ -6,10 +6,33 @@
 // orchestrator's onRender — the Wave C "view assembly lives with the views"
 // precedent.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { BiomePalette, TILE, VIEW } from '../data/constants';
 import { Boss } from '../entities/Boss';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
-import { Lighting, LightSource } from '../systems/Lighting';
+import { Lighting, LightSource, Tint } from '../systems/Lighting';
+import { ParticleSystem } from '../systems/ParticleSystem';
+import { ContrastView, renderContrastMarks } from './contrast';
+import { TOWN_LIGHTS } from './townscape';
+
+/** Sparks drift off the wall torches near the hero. */
+export function emitTorchEmbers(
+  torches: LightGatherView['torches'],
+  player: { x: number; y: number },
+  biome: BiomePalette,
+  particles: ParticleSystem,
+): void {
+  for (const torch of torches) {
+    const x = torch.tx * TILE + TILE / 2;
+    const y = torch.ty * TILE + TILE / 2;
+    if (Math.abs(x - player.x) > VIEW.WIDTH / 2 + TILE) continue;
+    if (Math.abs(y - player.y) > VIEW.HEIGHT / 2 + TILE) continue;
+    if (Math.random() < 0.02) {
+      particles.ember(x, y - 6, Math.random() < 0.5 ? biome.flameOuter : biome.flameInner);
+    }
+  }
+}
 
 export interface LightGatherView {
   player: Player;
@@ -58,6 +81,7 @@ export function gatherLights(view: LightGatherView): LightSource[] {
     lights.push({ x: view.townSpots.alchemist.x, y: view.townSpots.alchemist.y, radius: 110, flicker: 0.5 });
     lights.push({ x: view.townSpots.inn.x, y: view.townSpots.inn.y, radius: 110, flicker: 0.5 });
     lights.push({ x: view.townSpots.quests.x, y: view.townSpots.quests.y, radius: 95, flicker: 0.4 });
+    lights.push(...TOWN_LIGHTS); // street lamps and lit windows
   }
   if (view.boss?.alive) {
     lights.push({ x: view.boss.x, y: view.boss.y, radius: 130, flicker: 1 });
@@ -75,7 +99,7 @@ export function gatherLights(view: LightGatherView): LightSource[] {
  * it names its own light. Undefined on every dungeon floor, which keeps the
  * floor-derived torchlit dark exactly as it was.
  */
-export interface DarknessView extends LightGatherView {
+export interface DarknessView extends LightGatherView, ContrastView {
   /** Wave K — transient explosion/spell flashes, appended after the gather. */
   flashLights: readonly LightSource[];
   camX: number;
@@ -85,6 +109,7 @@ export interface DarknessView extends LightGatherView {
   floor: number;
   /** The live palette's override; undefined on every dungeon floor. */
   darkness: number | undefined;
+  tint: Tint;
 }
 
 export function renderDarkness(
@@ -92,7 +117,26 @@ export function renderDarkness(
   lighting: Lighting,
   view: DarknessView,
 ): void {
-  const lights = gatherLights(view);
-  lights.push(...view.flashLights);
-  lighting.render(ctx, view.width, view.height, view.camX, view.camY, view.floor, lights, view.darkness);
+  let lights = gatherLights(view);
+  const { flashes, reducedMotion, highContrast } = getPlayerSettings();
+  if (flashes) lights.push(...view.flashLights);
+  // The flames hold still: no edge of the dark breathes or crackles.
+  if (!flashes || reducedMotion) lights = lights.map((light) => ({ ...light, flicker: 0 }));
+  lighting.render(
+    ctx,
+    view.width,
+    view.height,
+    view.camX,
+    view.camY,
+    view.floor,
+    lights,
+    view.darkness,
+    view.tint,
+  );
+  if (!highContrast) return;
+  // High contrast: outlines over the dark, where the light already reaches.
+  ctx.save();
+  ctx.translate(-view.camX, -view.camY);
+  renderContrastMarks(ctx, view, lights, Lighting.darknessFor(view.floor, view.darkness));
+  ctx.restore();
 }

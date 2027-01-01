@@ -6,7 +6,14 @@
 // respawn countdown and turn hints, the hit flash, the red of a death).
 // It reads a view of the game and never changes it.
 
+import {
+  idleTime,
+  mark,
+  MARK_COLORS,
+  screenFlash,
+} from '@/games/shared/fx/comfort';
 import { UI, roundRectPath, withAlpha } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   BOARD_H,
   BOARD_RADIUS,
@@ -25,6 +32,7 @@ import { drawApple, type Food } from '../entities/Food';
 import { drawPowerUpIcon } from '../entities/icons';
 import { POWERUP_CONFIGS, type PowerUp } from '../entities/PowerUp';
 import { boardVignette, tintBoard } from './BoardRenderer';
+import { standUp } from './Layout';
 import type { Cell } from './Respawn';
 import { drawShed, drawSnake, headPixel } from './SnakeRenderer';
 import { DIRS, DIR_VEC, Dir, OPPOSITE } from './TurnQueue';
@@ -49,12 +57,16 @@ export interface PlayfieldView {
   t: number;
   bulges: readonly number[];
   heading: Dir;
+  /** Turns pressed but not yet taken, in order. */
+  queued: readonly Dir[];
   food: Food;
   coins: readonly Coin[];
   powerUps: readonly PowerUp[];
   morsels: readonly MorselView[];
   hunger: number;
   flash: boolean;
+  /** Just hatched and unharmable, where a blink is not wanted. */
+  shielded?: boolean;
   rainbow: number;
   squash: number;
   hatch: number;
@@ -67,20 +79,24 @@ export interface PlayfieldView {
   powers: readonly PowerUp['type'][];
   /** The run is over: draw the body as a shed skin under a dim. */
   ended: boolean;
+  /** Drawn on the upright board, a quarter turn round. */
+  turned?: boolean;
 }
 
 export function drawPlayfield(
   ctx: CanvasRenderingContext2D,
   v: PlayfieldView
 ): void {
-  tintBoard(ctx, PAL.tide, v.boardFlash * 0.16);
+  tintBoard(ctx, PAL.tide, screenFlash(v.boardFlash) * 0.16);
   if (!v.ended) drawModeTells(ctx, v);
+  if (!v.ended && !v.powers.includes('wrap')) drawDeadlyWalls(ctx);
 
   const time = v.time;
-  v.food.render(ctx, BOARD_X, BOARD_Y, time, v.hunger);
-  for (const c of v.coins) c.render(ctx, BOARD_X, BOARD_Y, time);
-  for (const p of v.powerUps) p.render(ctx, BOARD_X, BOARD_Y, time);
-  for (const m of v.morsels) drawMorsel(ctx, m, time);
+  const turned = v.turned === true;
+  v.food.render(ctx, BOARD_X, BOARD_Y, time, v.hunger, turned);
+  for (const c of v.coins) c.render(ctx, BOARD_X, BOARD_Y, time, turned);
+  for (const p of v.powerUps) p.render(ctx, BOARD_X, BOARD_Y, time, turned);
+  for (const m of v.morsels) drawMorsel(ctx, m, time, turned);
 
   if (v.ended) {
     drawShed(ctx, v.snake, 1);
@@ -99,7 +115,10 @@ export function drawPlayfield(
     y: BOARD_Y + (v.food.y + 0.5) * CELL,
   };
   const hitK = v.state === 'hit' ? v.stateTime / HIT_STOP : 1;
-  const flashOn = v.state === 'hit' && Math.floor(v.stateTime * 14) % 2 === 0;
+  // With flashes off the struck cell stays lit instead of strobing.
+  const flashOn =
+    v.state === 'hit' &&
+    (!getPlayerSettings().flashes || Math.floor(v.stateTime * 14) % 2 === 0);
   if (flashOn && v.hitCell) drawHitCell(ctx, v.hitCell);
   drawSnake(ctx, {
     cells: v.snake,
@@ -118,19 +137,56 @@ export function drawPlayfield(
       ? POWERUP_CONFIGS.double.color
       : undefined,
     lookAt: v.hunger > 0 && v.food.isPlaced() ? foodPx : null,
-    tongue: v.state === 'hit' || v.state === 'dying' ? 0 : tongue(time),
+    tongue:
+      v.state === 'hit' || v.state === 'dying' ? 0 : tongue(idleTime(time)),
   });
+  if (v.shielded) drawShield(ctx, head);
+  mark(ctx, 'player', head.x, head.y, CELL * 0.68);
 
+  if (moving) drawQueuedTurns(ctx, v.snake[0], v.queued);
   if (v.state === 'respawn') drawRespawnHints(ctx, head, v);
   if (v.state === 'hit' && v.hitCell) {
     drawHitRing(ctx, v.hitCell, v.stateTime, flashOn);
   }
-  if (v.state === 'hit') boardVignette(ctx, UI.bad, 1 - hitK * 0.7);
+  // With flashes off the ring and the lit cell say it; the bed stays as it is.
+  if (v.state === 'hit') {
+    boardVignette(ctx, UI.bad, screenFlash(1 - hitK * 0.7));
+  }
   if (v.state === 'dying') {
-    const k = Math.min(1, v.stateTime / DEATH_POP_TIME);
+    const k = screenFlash(Math.min(1, v.stateTime / DEATH_POP_TIME));
     tintBoard(ctx, UI.bad, 0.22 * k);
     boardVignette(ctx, UI.bad, 0.6 * k);
+    if (!getPlayerSettings().flashes && v.hitCell) {
+      drawHitCell(ctx, v.hitCell);
+      drawHitRing(ctx, v.hitCell, v.stateTime, true);
+    }
   }
+}
+
+/** High contrast: the glass edge is a wall unless WRAP has opened it. */
+function drawDeadlyWalls(ctx: CanvasRenderingContext2D): void {
+  if (!getPlayerSettings().highContrast) return;
+  ctx.save();
+  ctx.strokeStyle = MARK_COLORS.danger;
+  ctx.lineWidth = 4;
+  roundRectPath(ctx, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RADIUS);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** A steady dashed ring round a hatchling that cannot be hurt yet. */
+function drawShield(
+  ctx: CanvasRenderingContext2D,
+  head: { x: number; y: number }
+): void {
+  ctx.save();
+  ctx.setLineDash([6, 5]);
+  ctx.strokeStyle = PAL.bone;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(head.x, head.y, CELL * 0.95, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 /**
@@ -140,7 +196,8 @@ export function drawPlayfield(
  * DOUBLE show on the snake itself.
  */
 function drawModeTells(ctx: CanvasRenderingContext2D, v: PlayfieldView): void {
-  const pulse = 0.5 + 0.5 * Math.sin(v.time * 4);
+  const time = idleTime(v.time);
+  const pulse = 0.5 + 0.5 * Math.sin(time * 4);
   if (v.powers.includes('slow')) {
     tintBoard(ctx, POWERUP_CONFIGS.slow.color, 0.05 + pulse * 0.02);
   }
@@ -164,7 +221,7 @@ function drawModeTells(ctx: CanvasRenderingContext2D, v: PlayfieldView): void {
     ctx.save();
     ctx.lineWidth = 1.5;
     for (let k = 0; k < 2; k++) {
-      const phase = (v.time * 0.7 + k * 0.5) % 1;
+      const phase = (time * 0.7 + k * 0.5) % 1;
       ctx.strokeStyle = withAlpha(c, 0.3 * (1 - phase));
       ctx.beginPath();
       ctx.arc(
@@ -198,7 +255,8 @@ function easeOut(k: number): number {
 function drawMorsel(
   ctx: CanvasRenderingContext2D,
   m: MorselView,
-  time: number
+  time: number,
+  turned: boolean
 ): void {
   const k = Math.max(0, Math.min(1, 1 - m.left / m.total));
   const slide = 1 - Math.pow(1 - k, 2);
@@ -208,14 +266,51 @@ function drawMorsel(
   const cy = BOARD_Y + (gy + 0.5) * CELL;
   const shrink = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
   if (shrink <= 0.02) return;
+  ctx.save();
+  if (turned) standUp(ctx, cx, cy);
   if (m.kind === 'apple') {
     drawApple(ctx, cx, cy, (CELL / 2 - 3) * shrink);
   } else if (m.kind === 'coin') {
-    drawCoin(ctx, cx, cy, (CELL / 2 - 4) * shrink, time * 4);
+    drawCoin(ctx, cx, cy, (CELL / 2 - 4) * shrink, idleTime(time) * 4);
   } else if (m.type) {
     const color = POWERUP_CONFIGS[m.type].color;
     drawPowerUpIcon(ctx, m.type, cx, cy, (CELL / 2 - 3) * shrink, color);
   }
+  ctx.restore();
+}
+
+/**
+ * A chevron in each cell the queued turns will lead to, so a quick corner can
+ * be seen to have registered. The next to happen is the brightest.
+ */
+export function drawQueuedTurns(
+  ctx: CanvasRenderingContext2D,
+  from: Cell,
+  queued: readonly Dir[]
+): void {
+  let x = from.x;
+  let y = from.y;
+  queued.forEach((dir, i) => {
+    const v = DIR_VEC[dir];
+    x += v.x;
+    y += v.y;
+    ctx.save();
+    ctx.translate(BOARD_X + (x + 0.5) * CELL, BOARD_Y + (y + 0.5) * CELL);
+    ctx.rotate(Math.atan2(v.y, v.x));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, -7);
+    ctx.lineTo(4, 0);
+    ctx.lineTo(-4, 7);
+    ctx.strokeStyle = withAlpha(PAL.case, 0.8);
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = withAlpha(PAL.bone, i === 0 ? 0.95 : 0.6);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  });
 }
 
 /** The wait after hatching: a draining ring and the three ways out. */
@@ -239,13 +334,14 @@ function drawRespawnHints(
   );
   ctx.stroke();
 
-  const pulse = 0.45 + 0.4 * Math.sin(v.time * 7);
+  const beat = Math.sin(idleTime(v.time) * 7);
+  const pulse = getPlayerSettings().reducedMotion ? 0.85 : 0.45 + 0.4 * beat;
   ctx.strokeStyle = withAlpha(PAL.bone, pulse);
   ctx.lineWidth = 2.2;
   for (const d of DIRS) {
     if (d === OPPOSITE[v.heading]) continue;
     const dv = DIR_VEC[d];
-    const reach = CELL * (1.45 + 0.12 * Math.sin(v.time * 7));
+    const reach = CELL * (1.45 + 0.12 * beat);
     const px = head.x + dv.x * reach;
     const py = head.y + dv.y * reach;
     const a = Math.atan2(dv.y, dv.x);
@@ -283,7 +379,8 @@ function drawHitRing(
   ctx.strokeStyle = withAlpha(UI.bad, on ? 0.95 : 0.4);
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.arc(cx, cy, CELL * (0.7 + stateTime * 0.6), 0, Math.PI * 2);
+  const spread = getPlayerSettings().reducedMotion ? 0.2 : stateTime;
+  ctx.arc(cx, cy, CELL * (0.7 + spread * 0.6), 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }

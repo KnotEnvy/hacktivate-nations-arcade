@@ -3,6 +3,7 @@
 // Wave K — kick() adds a directional camera punch that decays fast and rides
 // on top of the random jitter (melee follow-through, hurts, boss slams).
 
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { JUICE } from '../data/constants';
 
 export class ScreenShake {
@@ -28,11 +29,13 @@ export class ScreenShake {
     this.kickY *= damp;
   }
 
+  /** Scaled by the player's shake setting (0 under reduced motion). */
   getOffset(): { x: number; y: number } {
+    const scale = getPlayerSettings().screenShake;
     const magnitude = this.trauma > 0 ? this.trauma * this.trauma * 12 : 0;
     return {
-      x: this.kickX + (Math.random() * 2 - 1) * magnitude,
-      y: this.kickY + (Math.random() * 2 - 1) * magnitude,
+      x: (this.kickX + (Math.random() * 2 - 1) * magnitude) * scale,
+      y: (this.kickY + (Math.random() * 2 - 1) * magnitude) * scale,
     };
   }
 

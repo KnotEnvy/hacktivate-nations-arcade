@@ -1,9 +1,10 @@
 'use client';
 
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AchievementService } from '@/services/AchievementService';
-import { PLAYABLE_GAME_CATALOG, sanitizeUnlockedGameIds } from '@/lib/gameCatalog';
-import { DEFAULT_UNLOCKED_GAME_IDS, isDefaultUnlockedGame } from '@/lib/unlocks';
+import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
+import { LEGACY_STARTER_GAME_ID, ownedGameIds, type Starter } from '@/lib/unlocks';
 
 const UNLOCKS_STORAGE_KEY = 'hacktivate-unlocks-v2';
 const LEGACY_UNLOCKED_TIERS_KEY = 'hacktivate-unlocked-tiers';
@@ -18,22 +19,28 @@ interface UseArcadeUnlockStateOptions {
   schedulePlayerSync: (overrides?: UnlockSyncOverrides) => void;
 }
 
-interface UnlockState {
+export interface UnlockState {
   tiers: number[];
+  /** Everything the account may play, its free game included. */
   games: string[];
+  starter: Starter;
+}
+
+export interface SaveUnlockOptions {
+  sync?: boolean;
+  /** Left out, the free game already known stays. */
+  starter?: Starter;
 }
 
 const normalizeUnlockedTiers = (tiers: number[]): number[] =>
   Array.from(new Set(tiers.includes(0) ? tiers : [0, ...tiers])).sort((a, b) => a - b);
 
-const normalizeUnlockedGames = (games: string[]): string[] =>
-  Array.from(new Set([...DEFAULT_UNLOCKED_GAME_IDS, ...sanitizeUnlockedGameIds(games)]));
-
 const syncAchievementProgress = (
   achievementService: AchievementService,
-  games: string[]
+  { games, starter }: UnlockState
 ): void => {
-  const paidUnlocked = games.filter(id => !isDefaultUnlockedGame(id)).length;
+  if (starter === undefined) return;
+  const paidUnlocked = games.filter(id => id !== starter).length;
   if (paidUnlocked > 0) {
     achievementService.checkAchievement('games_unlocked', paidUnlocked);
   }
@@ -46,39 +53,38 @@ export function useArcadeUnlockState({
   achievementService,
   schedulePlayerSync,
 }: UseArcadeUnlockStateOptions) {
-  const [unlockedTiers, setUnlockedTiers] = useState<number[]>([0]);
-  const [unlockedGames, setUnlockedGames] = useState<string[]>(
-    Array.from(DEFAULT_UNLOCKED_GAME_IDS)
-  );
-  const schedulePlayerSyncRef = useRef(schedulePlayerSync);
-  const unlocksRef = useRef<UnlockState>({
+  const [unlocks, setUnlocks] = useState<UnlockState>({
     tiers: [0],
-    games: Array.from(DEFAULT_UNLOCKED_GAME_IDS),
+    games: [],
+    starter: undefined,
   });
+  const schedulePlayerSyncRef = useRef(schedulePlayerSync);
+  const unlocksRef = useRef<UnlockState>(unlocks);
 
   useEffect(() => {
     schedulePlayerSyncRef.current = schedulePlayerSync;
   }, [schedulePlayerSync]);
 
   useEffect(() => {
-    unlocksRef.current = { tiers: unlockedTiers, games: unlockedGames };
-  }, [unlockedGames, unlockedTiers]);
+    unlocksRef.current = unlocks;
+  }, [unlocks]);
 
   const saveUnlockState = useCallback(
-    (tiers: number[], games: string[], options?: { sync?: boolean }) => {
-      const normalizedTiers = normalizeUnlockedTiers(tiers);
-      const normalizedGames = normalizeUnlockedGames(games);
-      unlocksRef.current = { tiers: normalizedTiers, games: normalizedGames };
-      setUnlockedTiers(normalizedTiers);
-      setUnlockedGames(normalizedGames);
-      localStorage.setItem(
-        UNLOCKS_STORAGE_KEY,
-        JSON.stringify({ tiers: normalizedTiers, games: normalizedGames })
-      );
+    (tiers: number[], games: string[], options?: SaveUnlockOptions) => {
+      const starter =
+        options && 'starter' in options ? options.starter : unlocksRef.current.starter;
+      const next: UnlockState = {
+        tiers: normalizeUnlockedTiers(tiers),
+        games: ownedGameIds(starter, games),
+        starter,
+      };
+      unlocksRef.current = next;
+      setUnlocks(next);
+      writeDevice(UNLOCKS_STORAGE_KEY, JSON.stringify(next));
       if (options?.sync !== false) {
         schedulePlayerSyncRef.current({
-          unlockedTiers: normalizedTiers,
-          unlockedGames: normalizedGames,
+          unlockedTiers: next.tiers,
+          unlockedGames: next.games,
         });
       }
     },
@@ -86,26 +92,28 @@ export function useArcadeUnlockState({
   );
 
   useEffect(() => {
-    const savedUnlocks = localStorage.getItem(UNLOCKS_STORAGE_KEY);
+    const savedUnlocks = readDevice(UNLOCKS_STORAGE_KEY);
     if (savedUnlocks) {
       try {
-        const parsed = JSON.parse(savedUnlocks) as {
-          tiers?: number[];
-          games?: string[];
-        };
+        const parsed = JSON.parse(savedUnlocks) as Partial<UnlockState>;
         const tiers = Array.isArray(parsed.tiers) ? parsed.tiers : [0];
         const games = Array.isArray(parsed.games) ? parsed.games : [];
-        const normalizedTiers = normalizeUnlockedTiers(tiers);
-        const normalizedGames = normalizeUnlockedGames(games);
-        saveUnlockState(normalizedTiers, normalizedGames);
-        syncAchievementProgress(achievementService, normalizedGames);
+        // A copy from before players chose always listed Runner.
+        const starter =
+          'starter' in parsed
+            ? parsed.starter
+            : games.includes(LEGACY_STARTER_GAME_ID)
+              ? LEGACY_STARTER_GAME_ID
+              : undefined;
+        saveUnlockState(tiers, games, { starter });
+        syncAchievementProgress(achievementService, unlocksRef.current);
       } catch (error) {
         console.warn('Failed to load unlock state:', error);
       }
       return;
     }
 
-    const legacyTiersRaw = localStorage.getItem(LEGACY_UNLOCKED_TIERS_KEY);
+    const legacyTiersRaw = readDevice(LEGACY_UNLOCKED_TIERS_KEY);
     if (!legacyTiersRaw) return;
 
     try {
@@ -114,17 +122,17 @@ export function useArcadeUnlockState({
       const legacyGames = PLAYABLE_GAME_CATALOG.filter(game =>
         normalizedTiers.includes(game.tier)
       ).map(game => game.id);
-      const normalizedGames = normalizeUnlockedGames(legacyGames);
-      saveUnlockState(normalizedTiers, normalizedGames);
-      syncAchievementProgress(achievementService, normalizedGames);
+      saveUnlockState(normalizedTiers, legacyGames, { starter: LEGACY_STARTER_GAME_ID });
+      syncAchievementProgress(achievementService, unlocksRef.current);
     } catch (error) {
       console.warn('Failed to migrate unlock tiers:', error);
     }
   }, [achievementService, saveUnlockState]);
 
   return {
-    unlockedTiers,
-    unlockedGames,
+    unlockedTiers: unlocks.tiers,
+    unlockedGames: unlocks.games,
+    starterGame: unlocks.starter,
     unlocksRef,
     saveUnlockState,
   };

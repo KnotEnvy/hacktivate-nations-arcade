@@ -16,11 +16,6 @@ describe('gameCatalog', () => {
       expect(isGameImplemented('speed-racer')).toBe(true);
     });
 
-    test('returns false for catalog games that are not registered (coming soon)', () => {
-      expect(isGameImplemented('target-shooter')).toBe(false);
-      expect(isGameImplemented('rhythm-challenge')).toBe(false);
-    });
-
     test('returns false for completely unknown ids', () => {
       expect(isGameImplemented('not-a-real-game')).toBe(false);
       expect(isGameImplemented('')).toBe(false);
@@ -71,11 +66,6 @@ describe('gameCatalog', () => {
       expect(tier0.some(g => g.id === 'runner')).toBe(true);
     });
 
-    test('returns empty array for a tier with no implemented games', () => {
-      // Tier 4 is all coming-soon per the registry (tier 3 shipped dungeon-crawl)
-      expect(getImplementedGamesInTier(4)).toEqual([]);
-    });
-
     test('returns empty array for a non-existent tier', () => {
       expect(getImplementedGamesInTier(99)).toEqual([]);
     });
@@ -94,17 +84,17 @@ describe('gameCatalog', () => {
       expect(hasImplementedGamesInTier(1)).toBe(true);
       expect(hasImplementedGamesInTier(2)).toBe(true);
       expect(hasImplementedGamesInTier(3)).toBe(true);
+      expect(hasImplementedGamesInTier(4)).toBe(true);
     });
 
     test('false for tiers without implemented games', () => {
-      expect(hasImplementedGamesInTier(4)).toBe(false);
       expect(hasImplementedGamesInTier(99)).toBe(false);
     });
   });
 
   describe('sanitizeUnlockedGameIds', () => {
     test('removes unimplemented ids', () => {
-      const result = sanitizeUnlockedGameIds(['runner', 'target-shooter', 'snake']);
+      const result = sanitizeUnlockedGameIds(['runner', 'unreleased-game', 'snake']);
       expect(result).toEqual(['runner', 'snake']);
     });
 
@@ -124,7 +114,7 @@ describe('gameCatalog', () => {
     });
 
     test('returns empty array when nothing is implemented', () => {
-      expect(sanitizeUnlockedGameIds(['target-shooter', 'bogus'])).toEqual([]);
+      expect(sanitizeUnlockedGameIds(['unreleased-game', 'bogus'])).toEqual([]);
     });
 
     test('only returns implemented ids', () => {

@@ -1,0 +1,136 @@
+// The frog: round, big-eyed and never still. Drawn facing up, then turned.
+
+import type { Direction } from '../sim/types';
+import { ellipse, type Ctx } from './draw';
+
+export interface FrogPose {
+  facing: Direction;
+  /** 0 sitting, 1 fully stretched mid-leap. */
+  stretch: number;
+  /** 0..1 squash just after landing. */
+  squash: number;
+  time: number;
+  /** Where the eyes wander to, -1..1. */
+  lookX: number;
+  lookY: number;
+  happy?: boolean;
+  dizzy?: boolean;
+  bow?: boolean;
+}
+
+const TURN: Record<Direction, number> = {
+  up: 0,
+  right: Math.PI / 2,
+  down: Math.PI,
+  left: -Math.PI / 2,
+};
+
+const SKIN = '#8fe043';
+const SKIN_DARK = '#3f8f23';
+const SKIN_LINE = '#1f4a14';
+const BELLY = '#e8f7a4';
+
+function leg(g: Ctx, side: number, stretch: number): void {
+  const hipX = side * 10;
+  const kneeX = side * (19 - stretch * 7);
+  const kneeY = 5 + stretch * 10;
+  const footX = side * (16 - stretch * 6);
+  const footY = 16 + stretch * 15;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const [color, width] of [[SKIN_LINE, 10], [SKIN_DARK, 7]] as const) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(hipX, 6);
+    g.lineTo(kneeX, kneeY);
+    g.lineTo(footX, footY);
+    g.stroke();
+  }
+  // Three webbed toes.
+  for (let i = -1; i <= 1; i++) {
+    ellipse(g, footX + side * (4 - Math.abs(i)) + i * 4 * side, footY + 3 + (i === 0 ? 2 : 0), 2.6, 2.6, SKIN_LINE);
+    ellipse(g, footX + side * (4 - Math.abs(i)) + i * 4 * side, footY + 3 + (i === 0 ? 2 : 0), 1.6, 1.6, SKIN);
+  }
+}
+
+function arm(g: Ctx, side: number, stretch: number): void {
+  const handX = side * (16 - stretch * 4);
+  const handY = -8 - stretch * 9;
+  g.lineCap = 'round';
+  for (const [color, width] of [[SKIN_LINE, 8], [SKIN, 5]] as const) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(side * 9, -2);
+    g.lineTo(handX, handY);
+    g.stroke();
+  }
+  ellipse(g, handX + side, handY - 2, 3.4, 3, SKIN_LINE);
+  ellipse(g, handX + side, handY - 2, 2.3, 2, BELLY);
+}
+
+export function drawFrog(g: Ctx, x: number, y: number, pose: FrogPose, scale = 1): void {
+  const breathe = Math.sin(pose.time * 3.4) * 0.035 * (1 - pose.stretch);
+  const sx = 1 + pose.squash * 0.24 - pose.stretch * 0.12 + breathe;
+  const sy = 1 - pose.squash * 0.2 + pose.stretch * 0.2 - breathe;
+  g.save();
+  g.translate(x, y);
+  g.rotate(TURN[pose.facing]);
+  g.scale(scale * sx, scale * sy);
+  leg(g, -1, pose.stretch);
+  leg(g, 1, pose.stretch);
+  arm(g, -1, pose.stretch);
+  arm(g, 1, pose.stretch);
+
+  ellipse(g, 0, 2, 15, 17, SKIN_LINE);
+  ellipse(g, 0, 2, 13.4, 15.4, SKIN);
+  ellipse(g, 0, 6, 8.5, 9.5, '#a9ea55');
+  ellipse(g, -6, 8, 3, 4, SKIN_DARK, 0.4);
+  ellipse(g, 7, 5, 2.4, 3, SKIN_DARK, -0.3);
+  ellipse(g, 1, 13, 2, 2.4, SKIN_DARK);
+
+  // Head and eyes.
+  ellipse(g, 0, -9, 14, 10.5, SKIN_LINE);
+  ellipse(g, 0, -9, 12.6, 9.2, SKIN);
+  const blink = pose.time % 3.7 < 0.13 && !pose.happy;
+  for (const side of [-1, 1]) {
+    const ex = side * 8.2;
+    ellipse(g, ex, -13, 7, 7, SKIN_LINE);
+    ellipse(g, ex, -13, 5.8, 5.8, SKIN);
+    if (pose.dizzy) {
+      g.strokeStyle = SKIN_LINE;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(ex - 3, -16);
+      g.lineTo(ex + 3, -10);
+      g.moveTo(ex + 3, -16);
+      g.lineTo(ex - 3, -10);
+      g.stroke();
+    } else if (blink || pose.happy) {
+      g.strokeStyle = SKIN_LINE;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(ex, pose.happy ? -12 : -14, 3.4, pose.happy ? Math.PI : 0, pose.happy ? Math.PI * 2 : Math.PI);
+      g.stroke();
+    } else {
+      ellipse(g, ex, -13.5, 4.6, 4.8, '#ffffff');
+      ellipse(g, ex + pose.lookX * 1.8, -14 + pose.lookY * 1.8, 2.5, 2.8, '#14220f');
+      ellipse(g, ex + pose.lookX * 1.8 - 1, -15.2 + pose.lookY * 1.8, 0.9, 0.9, '#ffffff');
+    }
+  }
+  // Cheeks and a small grin.
+  ellipse(g, -9, -5, 2.6, 1.7, 'rgba(255,120,120,0.65)');
+  ellipse(g, 9, -5, 2.6, 1.7, 'rgba(255,120,120,0.65)');
+  g.strokeStyle = SKIN_LINE;
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.arc(0, -10, 6.5, Math.PI * 0.22, Math.PI * 0.78);
+  g.stroke();
+  if (pose.bow) {
+    ellipse(g, -4, -1, 4.5, 3, '#ff6fa5', 0.5);
+    ellipse(g, 4, -1, 4.5, 3, '#ff6fa5', -0.5);
+    ellipse(g, 0, -1, 2.2, 2.2, '#c93f76');
+  }
+  g.restore();
+}

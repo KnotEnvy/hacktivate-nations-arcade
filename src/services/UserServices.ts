@@ -1,4 +1,7 @@
+import { readDevice, removeDevice, writeDevice } from '@/lib/deviceStorage';
 // ===== src/services/UserService.ts =====
+import { ECONOMY } from '@/lib/constants';
+
 export interface UserProfile {
   username: string;
   level: number;
@@ -25,6 +28,8 @@ export interface UserStats {
 
 export const MAX_LEVEL = 35;
 const WARRIOR_XP_STEP = 250000;
+/** Keeps an average player at about the pace the old score-based XP gave. */
+const XP_PER_ACTIVE_MINUTE = 240;
 
 export interface PerkModifiers {
   coinMultiplier: number;
@@ -104,7 +109,7 @@ const PERKS: PlayerPerk[] = [
     id: 'high-score-dividend',
     level: 25,
     name: 'High Score Dividend',
-    description: 'Earn +1 bonus coin per 1,000 score.',
+    description: 'Earn a 10% bonus on the coins from your score.',
     modifiers: { bonusCoinsPerScore: 1 },
   },
 ];
@@ -134,7 +139,7 @@ export class UserService {
     this.loadUserData();
 
     if (typeof window !== 'undefined') {
-      const savedProfile = localStorage.getItem('hacktivate-user-profile');
+      const savedProfile = readDevice('hacktivate-user-profile');
       if (!savedProfile) {
         this.profile.joinedAt = new Date();
         this.profile.lastActiveAt = new Date();
@@ -178,9 +183,13 @@ export class UserService {
   }
 
   private loadUserData(): void {
+    // Start clean: another account's values must not survive a re-init.
+    this.profile = UserService.createDefaultProfile();
+    this.stats = UserService.createDefaultStats();
+
     // Load profile
     const savedProfile = typeof window !== 'undefined'
-      ? localStorage.getItem('hacktivate-user-profile')
+      ? readDevice('hacktivate-user-profile')
       : null;
     if (savedProfile) {
       try {
@@ -198,7 +207,7 @@ export class UserService {
 
     // Load stats
     const savedStats = typeof window !== 'undefined'
-      ? localStorage.getItem('hacktivate-user-stats')
+      ? readDevice('hacktivate-user-stats')
       : null;
     if (savedStats) {
       try {
@@ -224,8 +233,8 @@ export class UserService {
 
   private saveUserData(): void {
     if (typeof window === 'undefined') return;
-    localStorage.setItem('hacktivate-user-profile', JSON.stringify(this.profile));
-    localStorage.setItem('hacktivate-user-stats', JSON.stringify(this.stats));
+    writeDevice('hacktivate-user-profile', JSON.stringify(this.profile));
+    writeDevice('hacktivate-user-stats', JSON.stringify(this.stats));
   }
 
   resetToDefaults(options?: { persist?: boolean; clearPersistedData?: boolean }): void {
@@ -234,8 +243,8 @@ export class UserService {
 
     if (typeof window !== 'undefined') {
       if (options?.clearPersistedData !== false) {
-        localStorage.removeItem('hacktivate-user-profile');
-        localStorage.removeItem('hacktivate-user-stats');
+        removeDevice('hacktivate-user-profile');
+        removeDevice('hacktivate-user-stats');
       } else if (options?.persist) {
         this.saveUserData();
       }
@@ -278,36 +287,58 @@ export class UserService {
     return WARRIOR_XP_TABLE[clampedLevel] ?? WARRIOR_XP_TABLE[MAX_LEVEL];
   }
 
-  addExperience(amount: number): { leveledUp: boolean; newLevel: number } {
-    const maxExperience = UserService.experienceForLevel(MAX_LEVEL);
+  /**
+   * XP one finished run is worth: the coins it earned plus the minutes spent
+   * playing. Game scores are not used, as their scales differ a hundredfold.
+   * The server and the browser both use this.
+   */
+  public static experienceForRun(coins: number, timePlayedMs: number, level: number): number {
+    const earned = Math.max(0, coins);
+    const minutes = Math.min(Math.max(0, timePlayedMs), ECONOMY.MAX_RUN_TIME_MS) / 60_000;
+    // The time part never passes twice the coins, so idling earns nothing.
+    const time = Math.min(Math.floor(XP_PER_ACTIVE_MINUTE * minutes), 2 * earned);
+    return Math.floor((earned + time) * UserService.getPerkModifiersForLevel(level).xpMultiplier);
+  }
 
-    if (this.profile.level >= MAX_LEVEL) {
-      this.profile.experience = Math.min(this.profile.experience + amount, maxExperience);
-      this.saveUserData();
-      this.notifyListeners();
-      return { leveledUp: false, newLevel: MAX_LEVEL };
+  /** Add XP to a level and XP total. Neither ever goes down. */
+  public static applyExperience(
+    level: number,
+    experience: number,
+    amount: number
+  ): { level: number; experience: number } {
+    let nextLevel = Math.min(Math.max(1, level), MAX_LEVEL);
+    const nextExperience = Math.min(
+      Math.max(experience, UserService.experienceForLevel(nextLevel)) + Math.max(0, amount),
+      UserService.experienceForLevel(MAX_LEVEL)
+    );
+
+    while (
+      nextLevel < MAX_LEVEL &&
+      nextExperience >= UserService.experienceForLevel(nextLevel + 1)
+    ) {
+      nextLevel += 1;
     }
 
-    this.profile.experience = Math.min(this.profile.experience + amount, maxExperience);
-    let newLevel = this.profile.level;
-    let leveledUp = false;
+    return { level: nextLevel, experience: nextExperience };
+  }
 
-    while (this.profile.level < MAX_LEVEL) {
-      const nextLevelExp = UserService.experienceForLevel(this.profile.level + 1);
-      if (this.profile.experience < nextLevelExp) {
-        break;
-      }
+  addExperience(amount: number): { leveledUp: boolean; newLevel: number } {
+    const previousLevel = this.profile.level;
+    const next = UserService.applyExperience(
+      previousLevel,
+      this.profile.experience,
+      amount
+    );
+    this.profile = { ...this.profile, ...next };
 
-      leveledUp = true;
-      this.profile.level += 1;
-      newLevel = this.profile.level;
-      this.notifyLevelUp(this.profile.level);
+    for (let level = previousLevel + 1; level <= next.level; level += 1) {
+      this.notifyLevelUp(level);
     }
 
     this.saveUserData();
     this.notifyListeners();
 
-    return { leveledUp, newLevel };
+    return { leveledUp: next.level > previousLevel, newLevel: next.level };
   }
 
   public static getUnlockedPerksForLevel(level: number): PlayerPerk[] {

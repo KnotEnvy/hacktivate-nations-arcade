@@ -1,5 +1,7 @@
 // ===== src/games/runner/entities/Coin.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { idleTime } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 
 interface Sparkle {
   x: number;
@@ -77,7 +79,7 @@ export class Coin {
     ctx.save();
 
     // Halo.
-    const pulse = (Math.sin(this.glowPhase) + 1) * 0.5;
+    const pulse = (Math.sin(idleTime(this.glowPhase)) + 1) * 0.5;
     const glowRadius = this.size + 6 + pulse * 6;
     const glow = ctx.createRadialGradient(cx, cy, r * 0.5, cx, cy, glowRadius);
     glow.addColorStop(0, `rgba(253, 224, 138, ${0.4 + pulse * 0.2})`);
@@ -88,7 +90,7 @@ export class Coin {
     ctx.fill();
 
     // Sparkles.
-    for (const s of this.sparkles) {
+    for (const s of getPlayerSettings().reducedMotion ? [] : this.sparkles) {
       ctx.save();
       ctx.globalAlpha = s.life / 0.4;
       ctx.fillStyle = '#FFFFFF';

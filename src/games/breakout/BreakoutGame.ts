@@ -15,9 +15,12 @@
 // for scoring, streaks, power-ups and beats.
 
 import { BaseGame } from '@/games/shared/BaseGame';
+import { dimScenery, screenFlash } from '@/games/shared/fx/comfort';
 import { PressTracker } from '@/games/shared/input/PressTracker';
-import { UI } from '@/games/shared/hud/canvasUi';
-import type { GameManifest, GameScore } from '@/lib/types';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { roundRectPath, UI } from '@/games/shared/hud/canvasUi';
+import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
   ARENA,
   BALL_FLASH_TIME,
@@ -53,6 +56,7 @@ import {
   RETURN_ENGLISH,
   SERVE_ENGLISH,
   SERVE_TIMEOUT,
+  IDLE_PAYS_FOR,
   SLOWMO_SCALE,
   SLOWMO_TIME,
   SLOW_SCALE,
@@ -60,7 +64,11 @@ import {
   SQUASH_TIME,
   START_LIVES,
   STREAK_COLORS,
+  TAP_HOLD,
+  TAP_SLOP,
   VIEW_H,
+  VIEW_W,
+  HUD_BAND,
   WIDEN_TIME,
 } from './constants';
 import {
@@ -101,6 +109,14 @@ import {
   HudRenderer,
   type HudState,
 } from './systems/HudRenderer';
+import { isSmallScreen, isTouchScreen } from './systems/device';
+import { COURT_H, isTall, tallCourt } from './systems/upright';
+import {
+  drawTallBand,
+  drawTallEnd,
+  drawThumbPad,
+  tallCoinTarget,
+} from './systems/TallHud';
 
 export type BreakoutState = 'ready' | 'playing' | 'lost' | 'clear' | 'gameover';
 
@@ -124,7 +140,7 @@ function fmt(n: number): string {
 export class BreakoutGame extends BaseGame {
   manifest: GameManifest = {
     id: 'breakout',
-    title: 'Mini Breakout',
+    title: 'Neon Bricks',
     thumbnail: '/games/breakout/breakout-thumb.svg',
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 60,
@@ -147,9 +163,15 @@ export class BreakoutGame extends BaseGame {
   private lastDrop: PowerType | null = null;
   private streak = new Streak();
   private highScore = 0;
+  private readonly bests = new OwnedBests('breakout');
 
   // Beats and washes.
   private serveWait = 0;
+  /** The next serve waits for the player: the first of every set. */
+  private manualServe = true;
+  /** When the paddle last actually moved, on the game clock. */
+  private movedAt = -Infinity;
+  private stillWarned = false;
   /** Which way a dead-centre serve leans (±1), rolled per serve. */
   private serveLean = 1;
   private cardOpen = false;
@@ -171,6 +193,12 @@ export class BreakoutGame extends BaseGame {
   private levelsCompletedThisGame = 0;
   private powerupsCollectedThisGame = 0;
 
+  /** False until whatever started the run has been let go. */
+  private armed = false;
+  /** Whether input counts on this frame (see `armed`). */
+  private live = false;
+  private touchScreen = false;
+  private compact = false;
   private tracker = new PressTracker();
   private controller = new PaddleController();
   private particles = new ParticleSystem();
@@ -181,6 +209,11 @@ export class BreakoutGame extends BaseGame {
   private art = new EntityRenderer();
   private hud = new HudRenderer();
 
+  /** An upright phone's tall canvas. Changes only where things are drawn. */
+  private get tall(): boolean {
+    return isTall(this.canvas.height);
+  }
+
   private handlers: CollisionHandlers = {
     wall: (side, x, y) => this.onRail(side, x, y),
     paddle: ball => this.onPaddle(ball),
@@ -190,19 +223,25 @@ export class BreakoutGame extends BaseGame {
   // ======================================================= lifecycle ====
 
   protected onInit(): void {
-    try {
-      const s = localStorage.getItem(HIGH_SCORE_KEY);
-      this.highScore = s ? parseInt(s, 10) || 0 : 0;
-    } catch {
-      this.highScore = 0;
-    }
+    this.highScore = parseInt(this.bests.read(HIGH_SCORE_KEY) ?? '', 10) || 0;
+    this.touchScreen = isTouchScreen();
+    this.compact = isSmallScreen();
+    // Popups are read at half size on a phone.
+    this.particles.textScale = this.compact ? 1.8 : 1;
+    // The end is sounded from onGameEnd, in this court's own voice.
+    this.endGameSound = null;
     this.arena.build();
-    this.hud.build();
+    this.hud.build(this.compact);
     this.resetRun();
   }
 
   protected onRestart(): void {
     this.resetRun();
+  }
+
+  protected onResume(): void {
+    // The key that resumed must be let go before it can serve.
+    this.armed = false;
   }
 
   /** Everything back to the first serve of a fresh run. */
@@ -217,6 +256,7 @@ export class BreakoutGame extends BaseGame {
     this.shake.stop();
     this.sfx.reset();
     this.tracker.reset();
+    this.armed = false;
     this.paddle = makePaddle();
     this.controller.reset(this.paddle);
     this.slowmo = 0;
@@ -229,6 +269,9 @@ export class BreakoutGame extends BaseGame {
     this.nextLayoutBuilt = false;
     this.railFlashes = [];
     this.shuttleClock = 0;
+    this.manualServe = true;
+    this.movedAt = -Infinity;
+    this.stillWarned = false;
     this.bricksDestroyedThisGame = 0;
     this.levelsCompletedThisGame = 0;
     this.powerupsCollectedThisGame = 0;
@@ -242,6 +285,7 @@ export class BreakoutGame extends BaseGame {
     this.gameState = 'ready';
     this.stateTime = 0;
     this.serveWait = 0;
+    this.stillWarned = false;
     this.serveLean = Math.random() < 0.5 ? -1 : 1;
     this.streak.reset();
     this.balls = [this.ballOnPaddle(0, levelSpeed(this.level))];
@@ -260,8 +304,19 @@ export class BreakoutGame extends BaseGame {
 
   // ========================================================== update ====
 
+  protected runPhase(): RunPhase {
+    return this.gameState === 'gameover' ? 'decided' : 'play';
+  }
+
   protected onUpdate(dt: number): void {
+    // Upright, the canvas shows smaller still, and the phone can turn mid-run.
+    this.particles.textScale = this.tall ? 2.6 : this.compact ? 1.8 : 1;
+    this.particles.coinScale = this.tall ? 2.4 : 1;
     this.tracker.update(this.services.input, KEYS, dt);
+    // A key or finger still down from the Start button is not an input, and
+    // neither is letting it go.
+    this.live = this.armed;
+    this.armed ||= !this.anythingHeld();
     const sim = this.slowmo > 0 ? dt * SLOWMO_SCALE : dt;
 
     if (this.gameState !== 'gameover') {
@@ -278,7 +333,11 @@ export class BreakoutGame extends BaseGame {
         break;
       case 'lost':
         this.stateTime += dt;
-        if (this.stateTime >= LOST_BEAT) this.enterReady();
+        if (this.stateTime >= LOST_BEAT) {
+          // Mid-set the court keeps moving: this serve counts itself down.
+          this.manualServe = false;
+          this.enterReady();
+        }
         break;
       case 'clear':
         this.updateClear(dt, sim);
@@ -293,12 +352,23 @@ export class BreakoutGame extends BaseGame {
     this.updateEffects(dt, sim);
   }
 
+  private anythingHeld(): boolean {
+    const input = this.services.input;
+    return (
+      KEYS.some(code => input.isKeyPressed(code)) ||
+      input.isMousePressed(0) ||
+      input.getTouches().length > 0
+    );
+  }
+
   private launchPressed(): boolean {
+    if (!this.live) return false;
     const t = this.tracker;
     return (
       t.anyJustPressed(LAUNCH_KEYS) ||
       (t.pointerJustPressed() && !t.isTouch()) ||
-      (t.isTouch() && t.tapped())
+      // A tap serves; a finger that dragged the paddle does not.
+      (t.isTouch() && t.tapped(TAP_HOLD, TAP_SLOP) && !this.controller.dragged)
     );
   }
 
@@ -307,14 +377,18 @@ export class BreakoutGame extends BaseGame {
     const target = this.powers.widen > 0 ? PADDLE_WIDE_W : PADDLE_W;
     p.targetW = target;
     p.w += (target - p.w) * Math.min(1, dt * 10);
-    this.controller.update(
-      p,
-      this.services.input,
-      this.tracker,
-      dt,
-      ARENA.left,
-      ARENA.right
-    );
+    if (this.live) {
+      const from = p.cx;
+      this.controller.update(
+        p,
+        this.services.input,
+        this.tracker,
+        dt,
+        ARENA.left,
+        ARENA.right
+      );
+      if (Math.abs(p.cx - from) > 0.5) this.movedAt = this.gameTime;
+    }
     for (const b of this.balls) {
       if (!b.stuck) continue;
       b.x = p.cx + (b.stuckOffset * p.w) / 2;
@@ -338,7 +412,11 @@ export class BreakoutGame extends BaseGame {
 
   private updateReady(dt: number): void {
     this.stateTime += dt;
-    this.serveWait += dt;
+    // A finger or button on the court is still aiming: the count starts again
+    // when it lifts, so letting go of a drag never serves by itself.
+    const input = this.services.input;
+    const aiming = input.isMousePressed(0) || input.getTouches().length > 0;
+    this.serveWait = aiming ? 0 : this.serveWait + dt;
     const launch = this.launchPressed();
     if (
       this.cardOpen &&
@@ -346,7 +424,7 @@ export class BreakoutGame extends BaseGame {
     ) {
       this.cardOpen = false;
     }
-    if (launch || this.serveWait >= SERVE_TIMEOUT) {
+    if (launch || (!this.manualServe && this.serveWait >= SERVE_TIMEOUT)) {
       this.releaseStuck();
       this.gameState = 'playing';
       this.stateTime = 0;
@@ -371,7 +449,7 @@ export class BreakoutGame extends BaseGame {
       b.trail = [];
       this.particles.ring(b.x, b.y, 4, 26, COURT.mint, 0.25);
     }
-    if (any) this.sfx.play('whoosh', this.gameTime, 0.1);
+    if (any) this.sfx.play('serve', this.gameTime, 0.1);
   }
 
   private updatePlaying(dt: number, sim: number): void {
@@ -411,7 +489,7 @@ export class BreakoutGame extends BaseGame {
       return;
     }
     if (this.balls.length < before) {
-      this.sfx.play('collision', this.gameTime, 0.1, 0.5);
+      this.sfx.play('drain', this.gameTime, 0.1, 0.7);
     }
 
     this.updateCapsules(sim);
@@ -429,7 +507,7 @@ export class BreakoutGame extends BaseGame {
     const dx = side === 'left' ? 1 : side === 'right' ? -1 : 0;
     const dy = side === 'top' ? 1 : 0;
     this.particles.sparks(x, y, COURT.mintBright, 3, dx, dy);
-    this.sfx.play('bounce', this.gameTime, 0.06, 0.45);
+    this.sfx.play('bounce', this.gameTime, 0.06, 0.55);
   }
 
   private rallyCeiling(): number {
@@ -445,7 +523,7 @@ export class BreakoutGame extends BaseGame {
     this.streak.reset();
     p.squash = SQUASH_TIME;
     ball.flash = BALL_FLASH_TIME;
-    this.shake.shake(1 + (2.5 * speed) / MAX_BALL_SPEED, 0.08);
+    this.quake(1 + (2.5 * speed) / MAX_BALL_SPEED, 0.08);
     this.particles.sparks(ball.x, p.y, COURT.mint, 4, 0, -1);
     this.sfx.play('bounce', this.gameTime, 0.04);
 
@@ -493,7 +571,7 @@ export class BreakoutGame extends BaseGame {
     if (b.armored && this.streak.mult < 3) {
       // Steel shrugs off anything below a x3 streak.
       this.particles.sparks(ball.x, ball.y, '#e3e8f3', 7);
-      this.sfx.play('collision', this.gameTime, 0.05);
+      this.sfx.play('steel', this.gameTime, 0.05);
       return;
     }
     b.hp -= 1;
@@ -507,7 +585,7 @@ export class BreakoutGame extends BaseGame {
         UI.inkMuted,
         11
       );
-      this.sfx.play('hit', this.gameTime, 0.04);
+      this.sfx.play('crack', this.gameTime, 0.04);
       return;
     }
     this.breakBrick(b);
@@ -523,8 +601,22 @@ export class BreakoutGame extends BaseGame {
     const points = BREAK_POINTS * mult;
     this.score += points;
     if (this.bricksDestroyedThisGame % BRICKS_PER_PICKUP === 0) {
-      this.pickups += 1;
-      this.particles.coin(cx, cy, COIN_TARGET.x, COIN_TARGET.y);
+      // Standing still earns nothing: a parked paddle would otherwise bank
+      // whatever the ball happens to do on its own.
+      if (this.gameTime - this.movedAt <= IDLE_PAYS_FOR) {
+        this.pickups += 1;
+        const to = this.coinTarget();
+        this.particles.coin(cx, cy, to.x, to.y);
+      } else if (!this.stillWarned) {
+        this.stillWarned = true;
+        this.particles.popup(
+          this.paddle.cx,
+          this.paddle.y - 24,
+          'MOVE TO EARN COINS',
+          UI.inkMuted,
+          this.compact && !this.tall ? 22 : 13
+        );
+      }
     }
     this.particles.shards(cx, cy, b.w, b.h, b.color);
     this.particles.popup(
@@ -534,12 +626,20 @@ export class BreakoutGame extends BaseGame {
       mult > 1 ? STREAK_COLORS[mult - 1] : '#ffffff',
       mult > 1 ? 14 : 12
     );
-    this.sfx.play('success', this.gameTime, 0.05);
-    this.shake.shake(3, 0.12);
+    this.sfx.play('brick', this.gameTime, 0.05);
+    this.quake(3, 0.12);
     this.maybeDrop(b);
     this.services?.analytics?.trackFeatureUsage?.('breakout_brick_break', {
       level: this.level,
     });
+  }
+
+  /** The coin readout, in the court's own coordinates. */
+  private coinTarget(): { x: number; y: number } {
+    if (!this.tall) return COIN_TARGET;
+    const court = tallCourt(this.canvas.height);
+    const at = tallCoinTarget(court);
+    return { x: at.x, y: at.y - court.dy };
   }
 
   /** BLAST: the brick that was hit and everything touching it goes. */
@@ -549,8 +649,8 @@ export class BreakoutGame extends BaseGame {
     this.particles.ring(cx, cy, 8, 120, COURT.pink, 0.45);
     this.particles.ring(cx, cy, 4, 70, '#ffffff', 0.3);
     this.particles.sparks(cx, cy, COURT.pink, 16);
-    this.sfx.play('explosion', this.gameTime, 0.05);
-    this.shake.shake(6, 0.22);
+    this.sfx.play('blast', this.gameTime, 0.05);
+    this.quake(6, 0.22);
     for (const b of this.bricks) {
       if (!b.alive) continue;
       const dx = Math.abs(b.x + b.w / 2 - cx);
@@ -647,17 +747,21 @@ export class BreakoutGame extends BaseGame {
     this.powers = noPowers();
     this.capsules = [];
     this.hurt = 1;
-    this.shake.shake(8, 0.35);
+    this.quake(8, 0.35);
     const x = last ? last.x : this.paddle.cx;
     this.particles.sparks(x, VIEW_H - 6, UI.bad, 14, 0, -1);
     this.particles.ring(x, VIEW_H - 6, 6, 70, UI.bad, 0.4);
-    this.sfx.play('explosion', this.gameTime, 0);
+    this.sfx.play('lost', this.gameTime, 0);
     this.stateTime = 0;
     if (this.lives > 0) {
       this.gameState = 'lost';
       this.banner = {
         title: 'BALL OUT',
-        sub: this.lives === 1 ? 'LAST SERVE' : `${this.lives} SERVES LEFT`,
+        // The next ball comes out of the spares.
+        sub:
+          this.lives === 1
+            ? 'LAST BALL'
+            : `${this.lives - 1} SPARE${this.lives === 2 ? '' : 'S'} LEFT`,
         accent: UI.bad,
         t: 0,
         dur: LOST_BEAT,
@@ -717,7 +821,10 @@ export class BreakoutGame extends BaseGame {
       this.streak.newLevel();
       this.nextLayoutBuilt = true;
     }
-    if (beat >= CLEAR_BEAT) this.enterReady();
+    if (beat >= CLEAR_BEAT) {
+      this.manualServe = true;
+      this.enterReady();
+    }
   }
 
   private beginClearBeat(): void {
@@ -738,13 +845,21 @@ export class BreakoutGame extends BaseGame {
       t: 0,
       dur: CLEAR_BEAT,
     };
-    this.particles.confetti(
-      [...BRICK_RAMP, COURT.mint, '#ffffff'],
-      ARENA.left + 20,
-      ARENA.right - 20,
-      140
-    );
-    this.sfx.play('win', this.gameTime, 0);
+    if (!getPlayerSettings().reducedMotion) {
+      this.particles.confetti(
+        [...BRICK_RAMP, COURT.mint, '#ffffff'],
+        ARENA.left + 20,
+        ARENA.right - 20,
+        140
+      );
+    }
+    this.sfx.play('clear', this.gameTime, 0);
+  }
+
+  /** Screen shake at the player's chosen strength. */
+  private quake(intensity: number, duration: number): void {
+    const scale = getPlayerSettings().screenShake;
+    if (scale > 0) this.shake.shake(intensity * scale, duration);
   }
 
   /** Timers, animations and washes: all of it advances here, never in render. */
@@ -805,6 +920,8 @@ export class BreakoutGame extends BaseGame {
 
   private hudState(): HudState {
     return {
+      compact: this.compact,
+      blink: getPlayerSettings().flashes,
       score: this.score,
       best: Math.max(this.highScore, this.score),
       coins: this.getScore().coinsEarned,
@@ -822,10 +939,23 @@ export class BreakoutGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const o = this.shake.getOffset();
+    const court = this.tall ? tallCourt(this.canvas.height) : null;
+    if (court) {
+      ctx.fillStyle = COURT.void;
+      ctx.fillRect(0, 0, VIEW_W, court.height);
+    }
     ctx.save();
-    ctx.translate(o.x, o.y);
+    ctx.translate(o.x, o.y + (court?.dy ?? 0));
+    if (court) {
+      ctx.beginPath();
+      ctx.rect(0, HUD_BAND, VIEW_W, COURT_H);
+      ctx.clip();
+    }
     this.arena.drawFloor(ctx);
-    this.arena.drawFlashes(ctx, this.railFlashes);
+    dimScenery(ctx, 0, 0, VIEW_W, VIEW_H, 0.5);
+    if (getPlayerSettings().flashes) {
+      this.arena.drawFlashes(ctx, this.railFlashes);
+    }
     // Clip to the court so a set dropping in comes from behind the far rail
     // and never crosses into the band.
     ctx.save();
@@ -840,6 +970,7 @@ export class BreakoutGame extends BaseGame {
     this.particles.render(ctx);
     for (const c of this.capsules) this.art.capsule(ctx, c);
     this.art.paddle(ctx, this.paddle, this.powers.catch > 0, this.gameTime);
+    this.drawHurtOutline(ctx);
 
     const look = {
       color: STREAK_COLORS[this.streak.mult - 1],
@@ -849,7 +980,13 @@ export class BreakoutGame extends BaseGame {
     for (const b of this.balls) this.art.ball(ctx, b, look);
     for (const b of this.balls) {
       if (!b.stuck) continue;
-      const waited = this.gameState === 'ready' ? this.serveWait : b.stuckTime;
+      // No countdown ring on a serve that waits for the player.
+      const waited =
+        this.gameState !== 'ready'
+          ? b.stuckTime
+          : this.manualServe
+            ? null
+            : this.serveWait;
       const angle = launchAngle(
         b.stuckOffset,
         this.paddle.vx,
@@ -861,19 +998,63 @@ export class BreakoutGame extends BaseGame {
     ctx.restore();
   }
 
+  /** With flashes off a lost ball is a red box round the paddle, not a wash. */
+  private drawHurtOutline(ctx: CanvasRenderingContext2D): void {
+    if (this.hurt <= 0 || getPlayerSettings().flashes) return;
+    const p = this.paddle;
+    ctx.save();
+    ctx.strokeStyle = UI.bad;
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, p.cx - p.w / 2 - 8, p.y - 8, p.w + 16, p.h + 16, 10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
+    const words = { compact: this.compact, touch: this.touchScreen };
+    const court = this.tall ? tallCourt(this.canvas.height) : null;
+    // Upright, the washes and banner belong to the court, further down.
+    ctx.save();
+    ctx.translate(0, court?.dy ?? 0);
     this.hud.overlays(ctx, {
-      hurt: this.hurt,
-      flash: this.flash,
-      slowmo: this.slowmo / SLOWMO_TIME,
+      hurt: screenFlash(this.hurt),
+      flash: screenFlash(this.flash),
+      slowmo: screenFlash(this.slowmo / SLOWMO_TIME),
       dim: this.dim,
     });
-    if (this.banner) this.hud.banner(ctx, this.banner);
+    if (this.banner) {
+      this.hud.banner(ctx, this.banner, this.compact, this.tall);
+    }
+    ctx.restore();
+    if (court) {
+      const stuck = this.balls.some(b => b.stuck);
+      drawTallBand(ctx, this.hudState(), court);
+      drawThumbPad(ctx, court, {
+        paddleX: this.paddle.cx,
+        paddleW: this.paddle.w,
+        verb: stuck ? (this.gameState === 'ready' ? 'SERVE' : 'RELEASE') : null,
+        card: this.cardAlpha,
+        level: this.level,
+        touch: this.touchScreen,
+      });
+      ctx.save();
+      ctx.translate(0, court.dy);
+      this.particles.renderOverlay(ctx);
+      ctx.restore();
+      return;
+    }
     if (this.cardAlpha > 0) {
-      this.hud.serveCard(ctx, this.cardAlpha, this.level);
+      this.hud.serveCard(ctx, this.cardAlpha, this.level, words);
     } else if (this.balls.some(b => b.stuck)) {
       const verb = this.gameState === 'ready' ? 'SERVE' : 'RELEASE';
-      this.hud.servePrompt(ctx, this.paddle.cx, this.paddle.y + 36, 1, verb);
+      this.hud.servePrompt(
+        ctx,
+        this.paddle.cx,
+        this.paddle.y + 36,
+        1,
+        verb,
+        words
+      );
     }
     this.hud.band(ctx, this.hudState());
     this.particles.renderOverlay(ctx);
@@ -881,24 +1062,40 @@ export class BreakoutGame extends BaseGame {
 
   /** The court as it stood at the final whistle, dimmed under the summary. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    // Upright, the court sits in the middle behind one large card.
+    const tall = this.tall;
+    const middle = this.canvas.height / 2;
+    ctx.save();
+    if (tall) {
+      ctx.fillStyle = COURT.void;
+      ctx.fillRect(0, 0, VIEW_W, this.canvas.height);
+      ctx.translate(0, Math.round(middle - COURT_H / 2) - HUD_BAND);
+      ctx.beginPath();
+      ctx.rect(0, HUD_BAND, VIEW_W, COURT_H);
+      ctx.clip();
+    }
     this.arena.drawFloor(ctx);
     this.brickArt.draw(ctx, this.bricks, false);
     this.art.paddle(ctx, this.paddle, false, this.gameTime);
     this.hud.overlays(ctx, { hurt: 0, flash: 0, slowmo: 0, dim: 1 });
-    this.hud.band(ctx, this.hudState());
+    ctx.restore();
+    if (tall) {
+      drawTallEnd(ctx, middle, this.level, this.bricksDestroyedThisGame);
+    } else {
+      this.hud.band(ctx, this.hudState());
+    }
   }
 
   // ============================================================= end ====
 
   protected onGameEnd(finalScore: GameScore): void {
-    try {
-      const prev =
-        parseInt(localStorage.getItem(HIGH_SCORE_KEY) || '0', 10) || 0;
-      if (finalScore.score > prev) {
-        localStorage.setItem(HIGH_SCORE_KEY, String(finalScore.score));
-      }
-    } catch {
-      // Private mode: the best just does not persist.
+    // Leaving the cabinet (destroy) is not a defeat: no sting.
+    if (this.endGameOutcome !== 'abandoned') {
+      this.sfx.play('over', this.gameTime, 0);
+    }
+    const prev = parseInt(this.bests.read(HIGH_SCORE_KEY) ?? '', 10) || 0;
+    if (finalScore.score > prev) {
+      this.bests.write(HIGH_SCORE_KEY, String(finalScore.score));
     }
     this.highScore = Math.max(this.highScore, finalScore.score);
 

@@ -36,9 +36,18 @@ export const TIER_LABELS: Record<number, string> = {
 };
 
 export const ECONOMY = {
+  // The payout for a game whose definition sets none; see lib/payout.ts.
   SCORE_TO_COINS_RATIO: 100, // floor(score/100)
   PICKUP_COIN_VALUE: 10,
   DAILY_CHALLENGE_MULTIPLIER: 1.5,
+  /** The most one run can pay, whatever the game and perks. */
+  MAX_COINS_PER_RUN: 5000,
+  /** Play time beyond this is not counted. */
+  MAX_RUN_TIME_MS: 4 * 60 * 60 * 1000,
+  /** A run shorter than this is held to part of its game's ceiling. */
+  FULL_CEILING_AFTER_MS: 15_000,
+  /** A run shorter than this earns no guaranteed minimum. */
+  MIN_RUN_MS_FOR_MINIMUM: 30_000,
 } as const;
 
 export const PERFORMANCE = {

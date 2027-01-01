@@ -34,6 +34,7 @@ import {
   TOP_BAND,
 } from '../constants';
 import { TurnQueue, Dir, DIR_VEC } from '../systems/TurnQueue';
+import { SFX } from '../systems/sfx';
 import {
   MAX_STEP_RATE,
   PACE_TIERS,
@@ -52,6 +53,7 @@ import type { Coin } from '../entities/Coin';
 import type { Food } from '../entities/Food';
 import type { PowerUp, SnakePowerUpType } from '../entities/PowerUp';
 import type { ComboSystem } from '../systems/ComboSystem';
+import { OwnedBests } from '@/games/shared/save/ownedBests';
 
 /** The private surface these tests reach through. */
 interface SnakeInternals {
@@ -376,10 +378,9 @@ describe('pace', () => {
     const need = PACE_TIERS[1].food;
     for (let i = 0; i < need; i++) r.g.eatFood();
     expect(r.g.paceTier).toBe(1);
-    expect(r.h.services.audio.playSound).toHaveBeenCalledWith(
-      'whoosh',
-      undefined
-    );
+    expect(r.h.services.audio.playSfx).toHaveBeenCalledWith(SFX.tier, {
+      volume: 1,
+    });
   });
 });
 
@@ -622,11 +623,29 @@ describe('WRAP running out', () => {
     place(r, { x: 2, y: 1 }, 'right');
     power(r.g, 'wrap', 2.2);
     power(r.g, 'ghost', 1e6);
-    const play = r.h.services.audio.playSound as jest.Mock;
+    const play = r.h.services.audio.playSfx as jest.Mock;
     play.mockClear();
     step(r.h, 150);
-    const ticks = play.mock.calls.filter(([name]) => name === 'click');
+    const ticks = play.mock.calls.filter(([recipe]) => recipe === SFX.tick);
     expect(ticks).toHaveLength(4);
+  });
+});
+
+describe('the end sting', () => {
+  it('plays when a run is ended, not when the player just leaves', () => {
+    const stings = (r: Rig): number =>
+      (r.h.services.audio.playSfx as jest.Mock).mock.calls.filter(
+        ([recipe]) => recipe === SFX.over
+      ).length;
+
+    const left = rig();
+    left.h.game.destroy?.();
+    expect(left.h.game.isGameOver?.()).toBe(true);
+    expect(stings(left)).toBe(0);
+
+    const ended = rig();
+    ended.h.game.finishRun?.();
+    expect(stings(ended)).toBe(1);
   });
 });
 
@@ -685,22 +704,43 @@ describe('growth and the tail', () => {
 // -------------------------------------------------------- lifecycle ----
 
 describe('run lifecycle', () => {
-  it('opens on READY and starts on the first turn, a tap, or after 2s', () => {
+  it('opens on READY and starts on the first turn or a tap', () => {
     const a = rig();
     expect(a.g.gameState).toBe('ready');
+    step(a.h, 1);
     tap(a, 'ArrowDown');
     expect(a.g.gameState).toBe('playing');
 
     const b = rig();
+    step(b.h, 1);
     b.touches.push({ id: 1, x: 300, y: 300 });
     step(b.h, 1);
     expect(b.g.gameState).toBe('playing');
 
     const c = rig();
+    step(c.h, 600);
+    expect(c.g.gameState).toBe('ready');
+  });
+
+  it('counts a replay in by itself after 2s', () => {
+    const c = rig();
+    c.h.game.restart?.();
     step(c.h, 110);
     expect(c.g.gameState).toBe('ready');
     step(c.h, 15);
     expect(c.g.gameState).toBe('playing');
+  });
+
+  it('ignores a key or finger still held from the Start button', () => {
+    const r = rig();
+    r.touches.push({ id: 1, x: 300, y: 300 });
+    step(r.h, 30);
+    expect(r.g.gameState).toBe('ready');
+    r.touches.length = 0;
+    step(r.h, 1);
+    r.touches.push({ id: 2, x: 300, y: 300 });
+    step(r.h, 1);
+    expect(r.g.gameState).toBe('playing');
   });
 
   it('does not call endGame until the death beat has run', () => {
@@ -741,7 +781,9 @@ describe('run lifecycle', () => {
       'max_combo',
       'snake_length',
     ]);
-    expect(localStorage.getItem('snake_best')).toBe('50');
+    expect(new OwnedBests('snake').read('snake_best')).toBe('50');
+    // Kept for whoever played, not under one name for the whole browser.
+    expect(localStorage.getItem('snake_best')).toBeNull();
   });
 
   it('restart returns to READY with three lives and a fresh board', () => {

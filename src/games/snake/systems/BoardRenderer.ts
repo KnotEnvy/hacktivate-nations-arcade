@@ -23,6 +23,33 @@ import {
   ROWS,
   TOP_BAND,
 } from '../constants';
+import { pickSurfaceScale } from '@/games/shared/render/surface';
+import { TALL_FRAME, type Tall } from './Layout';
+
+/** The bed as it is painted: where, how big, how many squares. */
+interface Bed {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cell: number;
+  cols: number;
+  rows: number;
+  frame: number;
+  radius: number;
+}
+
+const WIDE_BED: Bed = {
+  x: BOARD_X,
+  y: BOARD_Y,
+  w: BOARD_W,
+  h: BOARD_H,
+  cell: CELL,
+  cols: COLS,
+  rows: ROWS,
+  frame: FRAME,
+  radius: BOARD_RADIUS,
+};
 
 interface Mote {
   x: number;
@@ -36,17 +63,22 @@ interface Mote {
 
 const MOTE_COUNT = 22;
 
-function makeLayer(): HTMLCanvasElement | null {
+function makeLayer(
+  width: number = CANVAS_W,
+  height: number = CANVAS_H
+): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
-  c.width = CANVAS_W;
-  c.height = CANVAS_H;
+  c.width = width;
+  c.height = height;
   return c.getContext('2d') ? c : null;
 }
 
 export class BoardRenderer {
   private boardLayer: HTMLCanvasElement | null = null;
   private bandLayer: HTMLCanvasElement | null = null;
+  private tallLayer: HTMLCanvasElement | null = null;
+  private tallKey = '';
   private readonly motes: Mote[] = [];
 
   constructor() {
@@ -68,13 +100,51 @@ export class BoardRenderer {
     if (!this.boardLayer) {
       this.boardLayer = makeLayer();
       const lctx = this.boardLayer?.getContext('2d');
-      if (lctx) paintBoard(lctx);
+      if (lctx) paintBoard(lctx, WIDE_BED);
     }
     if (this.boardLayer) {
       ctx.drawImage(this.boardLayer, 0, 0);
     } else {
-      paintBoard(ctx);
+      paintBoard(ctx, WIDE_BED);
     }
+  }
+
+  /**
+   * The upright bed and its frame, painted once at the screen's own
+   * resolution so it is copied dot for dot.
+   */
+  drawTallBoard(ctx: CanvasRenderingContext2D, t: Tall): void {
+    const bed: Bed = {
+      ...t.board,
+      cell: t.cell,
+      cols: ROWS,
+      rows: COLS,
+      frame: TALL_FRAME,
+      radius: BOARD_RADIUS * t.k,
+    };
+    const x = bed.x - bed.frame;
+    const y = bed.y - bed.frame;
+    const w = bed.w + bed.frame * 2;
+    const h = bed.h + bed.frame * 2;
+    const shown = ctx.canvas?.clientWidth || CANVAS_W;
+    const res = pickSurfaceScale(
+      shown,
+      CANVAS_W,
+      typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
+    );
+    const key = `${t.height}:${res}`;
+    if (key !== this.tallKey) {
+      this.tallKey = key;
+      this.tallLayer = makeLayer(Math.ceil(w * res), Math.ceil(h * res));
+      const lctx = this.tallLayer?.getContext('2d');
+      if (lctx) {
+        lctx.scale(res, res);
+        lctx.translate(-x, -y);
+        paintBoard(lctx, bed);
+      }
+    }
+    if (this.tallLayer) ctx.drawImage(this.tallLayer, x, y, w, h);
+    else paintBoard(ctx, bed);
   }
 
   /** The two HUD bands; drawn unshaken, over everything else. */
@@ -161,11 +231,16 @@ function wrap(v: number, size: number): number {
   return ((v % size) + size) % size;
 }
 
-function paintBoard(ctx: CanvasRenderingContext2D): void {
-  const fx = BOARD_X - FRAME;
-  const fy = BOARD_Y - FRAME;
-  const fw = BOARD_W + FRAME * 2;
-  const fh = BOARD_H + FRAME * 2;
+function paintBoard(ctx: CanvasRenderingContext2D, bed: Bed): void {
+  const { x: left, y: top, w: width, h: height, cell, radius, frame } = bed;
+  const clipBed = () => {
+    roundRectPath(ctx, left, top, width, height, radius);
+    ctx.clip();
+  };
+  const fx = left - frame;
+  const fy = top - frame;
+  const fw = width + frame * 2;
+  const fh = height + frame * 2;
 
   ctx.save();
   // The glass case's frame, lit from above.
@@ -174,40 +249,40 @@ function paintBoard(ctx: CanvasRenderingContext2D): void {
   rim.addColorStop(0.08, PAL.frameMid);
   rim.addColorStop(1, PAL.frameDark);
   ctx.fillStyle = rim;
-  roundRectPath(ctx, fx, fy, fw, fh, BOARD_RADIUS + FRAME);
+  roundRectPath(ctx, fx, fy, fw, fh, radius + frame);
   ctx.fill();
   ctx.strokeStyle = 'rgba(239, 233, 214, 0.10)';
   ctx.lineWidth = 1;
-  roundRectPath(ctx, fx + 0.5, fy + 0.5, fw - 1, fh - 1, BOARD_RADIUS + FRAME);
+  roundRectPath(ctx, fx + 0.5, fy + 0.5, fw - 1, fh - 1, radius + frame);
   ctx.stroke();
 
   // The bed and its checker.
   ctx.save();
-  clipToBoard(ctx);
+  clipBed();
   ctx.fillStyle = PAL.bedA;
-  ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
+  ctx.fillRect(left, top, width, height);
   ctx.fillStyle = PAL.bedB;
-  for (let y = 0; y < ROWS; y++) {
-    for (let x = y % 2 ^ 1; x < COLS; x += 2) {
-      ctx.fillRect(BOARD_X + x * CELL, BOARD_Y + y * CELL, CELL, CELL);
+  for (let y = 0; y < bed.rows; y++) {
+    for (let x = y % 2 ^ 1; x < bed.cols; x += 2) {
+      ctx.fillRect(left + x * cell, top + y * cell, cell, cell);
     }
   }
   // Light pooling in the middle, darker toward the glass.
-  const cx = BOARD_X + BOARD_W / 2;
-  const cy = BOARD_Y + BOARD_H / 2;
+  const cx = left + width / 2;
+  const cy = top + height / 2;
   const pool = ctx.createRadialGradient(
     cx,
     cy - 40,
     30,
     cx,
     cy,
-    BOARD_W * 0.62
+    Math.max(width, height) * 0.62
   );
   pool.addColorStop(0, 'rgba(120, 220, 170, 0.07)');
   pool.addColorStop(0.6, 'rgba(0, 0, 0, 0)');
   pool.addColorStop(1, 'rgba(0, 8, 8, 0.32)');
   ctx.fillStyle = pool;
-  ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
+  ctx.fillRect(left, top, width, height);
   // Faint inner glow along the glass.
   for (const [w, a] of [
     [10, 0.03],
@@ -216,7 +291,7 @@ function paintBoard(ctx: CanvasRenderingContext2D): void {
   ] as const) {
     ctx.strokeStyle = withAlpha(PAL.bedGlow, a);
     ctx.lineWidth = w;
-    roundRectPath(ctx, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RADIUS);
+    roundRectPath(ctx, left, top, width, height, radius);
     ctx.stroke();
   }
   ctx.restore();
@@ -224,14 +299,7 @@ function paintBoard(ctx: CanvasRenderingContext2D): void {
   // A dark seam where the bed meets the frame.
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.lineWidth = 1.5;
-  roundRectPath(
-    ctx,
-    BOARD_X - 0.5,
-    BOARD_Y - 0.5,
-    BOARD_W + 1,
-    BOARD_H + 1,
-    BOARD_RADIUS
-  );
+  roundRectPath(ctx, left - 0.5, top - 0.5, width + 1, height + 1, radius);
   ctx.stroke();
 
   // Corner brackets.
@@ -241,10 +309,10 @@ function paintBoard(ctx: CanvasRenderingContext2D): void {
   const inset = 7;
   const arm = 12;
   const corners: Array<[number, number, number, number]> = [
-    [BOARD_X + inset, BOARD_Y + inset, 1, 1],
-    [BOARD_X + BOARD_W - inset, BOARD_Y + inset, -1, 1],
-    [BOARD_X + inset, BOARD_Y + BOARD_H - inset, 1, -1],
-    [BOARD_X + BOARD_W - inset, BOARD_Y + BOARD_H - inset, -1, -1],
+    [left + inset, top + inset, 1, 1],
+    [left + width - inset, top + inset, -1, 1],
+    [left + inset, top + height - inset, 1, -1],
+    [left + width - inset, top + height - inset, -1, -1],
   ];
   for (const [x, y, sx, sy] of corners) {
     ctx.beginPath();

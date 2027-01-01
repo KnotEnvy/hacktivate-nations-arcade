@@ -12,6 +12,8 @@ import { Panel, PanelHeader } from '@/components/ui/Panel';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Icon } from '@/components/ui/Icon';
 import { cn, formatCoins } from '@/lib/utils';
+import type { RenameOutcome } from '@/hooks/useArcadeSupabaseSync';
+import { UsernameForm } from './UsernameForm';
 
 interface UserProfileProps {
   userService: UserService;
@@ -127,7 +129,13 @@ export function CompactPlayerBadge({
   );
 }
 
-export function UserProfile({ userService }: UserProfileProps) {
+export function UserProfile({
+  userService,
+  onRename,
+}: UserProfileProps & {
+  /** Given when the name is an account's, and so can be changed. */
+  onRename?: (name: string) => Promise<RenameOutcome>;
+}) {
   const { profile, stats } = useUserProfileSnapshot(userService);
   const [showAvatarSelect, setShowAvatarSelect] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -148,7 +156,7 @@ export function UserProfile({ userService }: UserProfileProps) {
     <Panel>
       <PanelHeader
         eyebrow="Player profile"
-        title={profile.username}
+        title={<span className="break-words">{profile.username}</span>}
         actions={
           <button
             onClick={() => setShowAvatarSelect(!showAvatarSelect)}
@@ -160,6 +168,8 @@ export function UserProfile({ userService }: UserProfileProps) {
           </button>
         }
       />
+
+      {onRename && <UsernameForm current={profile.username} onRename={onRename} />}
 
       {showAvatarSelect && (
         <div className="animate-rise-in mt-4 rounded-card border border-line bg-surface-2 p-3">

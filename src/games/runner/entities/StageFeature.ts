@@ -1,5 +1,6 @@
 // ===== src/games/runner/entities/StageFeature.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { blink } from '@/games/shared/fx/comfort';
 import { EnvironmentTheme } from '../systems/EnvironmentSystem';
 
 /**
@@ -194,7 +195,7 @@ export class StageFeature {
       // The tell. A bright, fast flicker and a rising spark column, for the
       // three tenths of a second before it fires.
       const urgency = (t - this.warnAt) / (this.eruptAt - this.warnAt);
-      ctx.globalAlpha = 0.5 + Math.abs(Math.sin(this.time * 28)) * 0.5;
+      ctx.globalAlpha = blink(0.5 + Math.abs(Math.sin(this.time * 28)) * 0.5);
       ctx.fillStyle = '#FFD37A';
       ctx.beginPath();
       ctx.ellipse(cx, base - 5, this.size.x / 2 - 4, 6, 0, 0, Math.PI * 2);
@@ -419,3 +420,14 @@ export class StageFeature {
     ctx.restore();
   }
 }
+
+/**
+ * Said once, the first time a run meets each stage feature. After that the
+ * shape of the thing is the instruction.
+ */
+export const FEATURE_HINTS: Record<StageFeatureKind, { title: string; body: string }> = {
+  geyser: { title: 'EMBER VENT', body: 'It flares on a cycle. Cross it while it sleeps.' },
+  updraft: { title: 'UPDRAFT', body: 'Ride the column to the high route.' },
+  gust: { title: 'SAND GUST', body: 'Hold RIGHT to keep your ground.' },
+  bounce: { title: 'SPORE PAD', body: 'Land on it for a launch no jump can match.' },
+};

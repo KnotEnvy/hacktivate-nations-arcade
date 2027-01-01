@@ -159,6 +159,9 @@ describe('the ball never tunnels at the loop dt clamp (0.05s) and top speed', ()
       b.vx *= k;
       b.vy *= k;
 
+      // Offending frames are collected and asserted once: an expect() per ball
+      // per brick per frame was almost all of this test's run time.
+      const broken: string[] = [];
       for (let frame = 0; frame < 1500; frame++) {
         const lead = g.balls[0];
         if (lead) g.paddle.cx = lead.x;
@@ -168,17 +171,22 @@ describe('the ball never tunnels at the loop dt clamp (0.05s) and top speed', ()
           g.gameState = 'playing';
         }
         for (const ball of g.balls) {
-          expect(ball.y - ball.r).toBeGreaterThanOrEqual(ARENA.top - 1e-6);
+          if (!(ball.y - ball.r >= ARENA.top - 1e-6)) {
+            broken.push(`frame ${frame}: ball in the band`);
+          }
           for (const brick of g.bricks) {
-            if (brick.alive) expect(overlaps(ball, brick)).toBe(false);
+            if (brick.alive && overlaps(ball, brick)) {
+              broken.push(`frame ${frame}: ball inside a brick`);
+            }
           }
         }
         const tracked = g.balls[0];
-        if (tracked && !tracked.stuck) {
-          expect(tracked.y).toBeLessThanOrEqual(g.paddle.y + g.paddle.h);
+        if (tracked && !tracked.stuck && !(tracked.y <= g.paddle.y + g.paddle.h)) {
+          broken.push(`frame ${frame}: tracked ball past the paddle`);
         }
-        expect(g.lives).toBe(START_LIVES);
+        if (g.lives !== START_LIVES) broken.push(`frame ${frame}: life lost`);
       }
+      expect(broken).toEqual([]);
       expect(g.bricksDestroyedThisGame).toBeGreaterThan(10);
     }
   );
@@ -186,9 +194,40 @@ describe('the ball never tunnels at the loop dt clamp (0.05s) and top speed', ()
 
 // ------------------------------------------------------------------ 4 ----
 describe('the serve waits for the player and aims from the paddle', () => {
+  it('waits as long as the player likes for the first serve', () => {
+    const r = boot();
+    run(r, SERVE_TIMEOUT * 4);
+    expect(r.g.gameState).toBe('ready');
+    expect(r.g.balls[0].stuck).toBe(true);
+  });
+
+  it('counts a serve down after a lost ball, but not under a dragging finger', () => {
+    const r = boot();
+    serve(r);
+    run(r, 0.2);
+    for (const b of r.g.balls) b.y = 700;
+    r.h.game.update(1 / 60);
+    run(r, LOST_BEAT + 0.05);
+    r.touches.push({ id: 1, x: 400, y: 500 });
+    run(r, SERVE_TIMEOUT + 1);
+    r.touches[0].x = 200;
+    run(r, 0.5);
+    r.touches.length = 0;
+    // Lifting starts the count again rather than firing the ball.
+    run(r, SERVE_TIMEOUT - 0.2);
+    expect(r.g.gameState).toBe('ready');
+    run(r, 0.4);
+    expect(r.g.gameState).toBe('playing');
+  });
+
   it('rides the paddle until the serve timeout (not the old 1.2s), then serves', () => {
     const r = boot();
     const { g } = r;
+    serve(r);
+    run(r, 0.2);
+    for (const b of g.balls) b.y = 700;
+    r.h.game.update(1 / 60);
+    run(r, LOST_BEAT + 0.02);
     run(r, 1.3);
     expect(g.gameState).toBe('ready');
     run(r, SERVE_TIMEOUT - 1.3 - 0.1);
@@ -300,6 +339,7 @@ describe('reflection angles are bounded', () => {
   it('no wall or brick contact leaves the ball flatter than the minimum', () => {
     seedRandom(3);
     const bricks = makeBricks(1, false);
+    let flattest = Infinity;
     for (let i = 0; i < 400; i++) {
       const a = (Math.random() - 0.5) * 2 * MAX_BOUNCE_ANGLE;
       const b = makeBall(60 + Math.random() * 680, 320);
@@ -308,11 +348,11 @@ describe('reflection angles are bounded', () => {
       for (let s = 0; s < 40; s++) {
         moveBall(b, 1 / 60, ARENA, null, bricks, quiet());
         const speed = Math.hypot(b.vx, b.vy);
-        expect(Math.abs(b.vy) / speed).toBeGreaterThanOrEqual(
-          MIN_VY_FRACTION - 1e-9
-        );
+        // Math.min keeps a NaN, so a broken velocity still fails below.
+        flattest = Math.min(flattest, Math.abs(b.vy) / speed);
       }
     }
+    expect(flattest).toBeGreaterThanOrEqual(MIN_VY_FRACTION - 1e-9);
   });
 });
 
@@ -411,7 +451,8 @@ describe('beats run before the game moves on', () => {
     r.h.game.update(1 / 60);
     expect(g.gameState).toBe('lost');
     expect(g.lives).toBe(START_LIVES - 1);
-    expect(g.banner?.sub).toContain('2');
+    // Two balls left: this next one, and one spare behind it.
+    expect(g.banner?.sub).toBe('1 SPARE LEFT');
 
     run(r, LOST_BEAT - 0.1);
     expect(g.gameState).toBe('lost');
@@ -434,11 +475,13 @@ describe('beats run before the game moves on', () => {
     run(r, GAMEOVER_BEAT - 0.1);
     expect(h.game.isGameOver?.()).toBe(false);
     expect(h.services.currency.addCoins).not.toHaveBeenCalled();
-    expect(r.sounds).not.toContain('game_over');
+    expect(r.sounds).not.toContain('over');
 
     run(r, 0.15);
     expect(h.game.isGameOver?.()).toBe(true);
-    expect(r.sounds.filter(s => s === 'game_over')).toHaveLength(1);
+    expect(r.sounds.filter(s => s === 'over')).toHaveLength(1);
+    // Only this court's own recipes, never the shared generic sounds.
+    expect(h.services.audio.playSound).not.toHaveBeenCalled();
     expect(h.services.currency.addCoins).toHaveBeenCalledTimes(1);
   });
 });
@@ -543,7 +586,7 @@ describe('damage shows', () => {
     expect(tough.alive).toBe(true);
     expect(tough.hp).toBe(tough.maxHp - 1);
     expect(r.g.score - score).toBe(10);
-    expect(r.sounds).toContain('hit');
+    expect(r.sounds).toContain('crack');
 
     // One crack stroke pair per point of damage, none on a fresh tile.
     const art = new BrickRenderer();
@@ -573,11 +616,38 @@ describe('the paddle answers keys, mouse and finger', () => {
     expect(g.paddle.cx).toBeLessThan(560);
   });
 
-  it('follows a dragging finger', () => {
+  it('follows a dragging finger, and letting go does not serve', () => {
+    const r = boot();
+    r.touches.push({ id: 1, x: 400, y: 500 });
+    run(r, 3 / 60);
+    r.touches[0].x = 180;
+    run(r, 0.25);
+    expect(r.g.paddle.cx).toBeCloseTo(180, 0);
+    r.touches.length = 0;
+    run(r, 0.1);
+    expect(r.g.gameState).toBe('ready');
+  });
+
+  it('serves on a tap without moving the paddle towards the finger', () => {
+    const r = boot();
+    const home = r.g.paddle.cx;
+    r.touches.push({ id: 1, x: 120, y: 500 });
+    run(r, 0.2);
+    expect(r.g.paddle.cx).toBe(home);
+    r.touches.length = 0;
+    run(r, 2 / 60);
+    expect(r.g.gameState).toBe('playing');
+    expect(r.g.paddle.cx).toBe(home);
+  });
+
+  it('brings the paddle to a finger held past tap time, without serving', () => {
     const r = boot();
     r.touches.push({ id: 1, x: 180, y: 500 });
-    run(r, 0.4);
+    run(r, 0.7);
     expect(r.g.paddle.cx).toBeCloseTo(180, 0);
+    r.touches.length = 0;
+    run(r, 0.1);
+    expect(r.g.gameState).toBe('ready');
   });
 
   it('accelerates and decelerates on the keyboard instead of snapping', () => {
@@ -614,9 +684,78 @@ describe('pause belongs to the run shell', () => {
   });
 });
 
+describe('the Start button, leaving early and the phone', () => {
+  it('ignores a key or finger still held from the Start button', () => {
+    for (const held of ['Space', 'finger'] as const) {
+      const r = boot();
+      r.h.game.restart?.();
+      if (held === 'finger') r.touches.push({ id: 1, x: 200, y: 500 });
+      else r.held.add('Space');
+      const home = r.g.paddle.cx;
+      run(r, 0.2);
+      r.held.clear();
+      r.touches.length = 0;
+      run(r, 0.1);
+      expect(r.g.gameState).toBe('ready');
+      expect(r.g.paddle.cx).toBe(home);
+      press(r, 'Space');
+      expect(r.g.gameState).toBe('playing');
+    }
+  });
+
+  it('reports the tiles broken when the run is ended early', () => {
+    const r = boot();
+    serve(r);
+    r.g.onBrick(r.g.balls[0], testBrick(300, 300, 1));
+    r.h.game.finishRun?.();
+    expect(r.h.game.getScore?.()).toMatchObject({
+      bricks_broken: 1,
+      total_bricks_broken: 1,
+      levels_cleared: 0,
+      powerups_collected: 0,
+    });
+  });
+
+  it('leaving the cabinet plays no sting', () => {
+    const r = boot();
+    serve(r);
+    r.sounds.length = 0;
+    r.h.game.destroy?.();
+    expect(r.sounds).toEqual([]);
+  });
+
+  it('words every prompt for fingers on a touch screen', () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('coarse'),
+      addEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const r = boot();
+      const fillText = r.h.ctx.fillText as unknown as jest.Mock;
+      const texts = (): string => {
+        fillText.mockClear();
+        r.h.game.render(r.h.ctx);
+        return fillText.mock.calls.map(c => String(c[0])).join(' | ');
+      };
+      run(r, 0.3);
+      const card = texts();
+      expect(card).toContain('Tap to serve');
+      expect(card).not.toMatch(/space|click|mouse/i);
+      // Past the card's fade, short of the automatic serve.
+      run(r, 2.4);
+      const prompt = texts();
+      expect(prompt).toContain('TAP');
+      expect(prompt).not.toMatch(/space|click|mouse/i);
+    } finally {
+      window.matchMedia = before;
+    }
+  });
+});
+
 // ------------------------------------------------------------------ 8 ----
 describe('sound cues', () => {
-  it('rings the paddle and rails with bounce, cracks with hit, breaks with success', () => {
+  it('rings the paddle and rails with bounce and a broken tile with brick', () => {
     const r = boot();
     serve(r);
     const { g } = r;
@@ -633,31 +772,31 @@ describe('sound cues', () => {
 
     r.sounds.length = 0;
     g.onBrick(g.balls[0], testBrick(300, 300, 1));
-    expect(r.sounds).toContain('success');
+    expect(r.sounds).toContain('brick');
   });
 
-  it('plays explosion for a lost ball and powerup for an extra serve', () => {
+  it('plays lost for a lost ball and powerup for an extra serve', () => {
     const r = boot();
     serve(r);
     const { g } = r;
     g.collect({ x: 400, y: 552, vy: 0, type: 'life', age: 0 });
     expect(r.sounds).toContain('powerup');
-    expect(r.sounds).not.toContain('success');
+    expect(r.sounds).not.toContain('brick');
     expect(g.lives).toBe(START_LIVES + 1);
 
     for (const b of g.balls) b.y = 700;
     r.h.game.update(1 / 60);
-    expect(r.sounds).toContain('explosion');
-    expect(r.sounds).not.toContain('game_over');
+    expect(r.sounds).toContain('lost');
+    expect(r.sounds).not.toContain('over');
   });
 
-  it('plays win for a cleared set', () => {
+  it('plays clear for a cleared set', () => {
     const r = boot();
     serve(r);
     const { g } = r;
     for (const b of g.bricks) b.alive = false;
     run(r, SLOWMO_TIME + 0.05);
-    expect(r.sounds).toContain('win');
+    expect(r.sounds).toContain('clear');
   });
 });
 
@@ -750,11 +889,32 @@ describe('the run', () => {
   it('pays one pickup for every second brick broken', () => {
     const r = boot();
     serve(r);
+    // Coins need a paddle that has moved lately.
+    r.held.add('ArrowRight');
+    run(r, 0.1);
+    r.held.clear();
     for (let i = 0; i < 10; i++) {
       r.g.onBrick(r.g.balls[0], r.g.bricks.find(b => b.alive && b.hp === 1)!);
     }
     expect(r.g.bricksDestroyedThisGame).toBe(10);
     expect(r.g.pickups).toBe(5);
+  });
+
+  it('pays no pickups while the paddle stands parked', () => {
+    const r = boot();
+    serve(r);
+    const hit = () =>
+      r.g.onBrick(r.g.balls[0], r.g.bricks.find(b => b.alive && b.hp === 1)!);
+    for (let i = 0; i < 10; i++) hit();
+    expect(r.g.pickups).toBe(0);
+    expect(r.g.score).toBeGreaterThan(0);
+
+    // Moving pays again, and keeps paying for a few seconds after.
+    r.held.add('ArrowLeft');
+    run(r, 0.1);
+    r.held.clear();
+    for (let i = 0; i < 4; i++) hit();
+    expect(r.g.pickups).toBeGreaterThan(0);
   });
 
   it('opens on the serve card, which closes on the first input or after 2s', () => {

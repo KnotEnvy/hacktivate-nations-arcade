@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { signUpName } from '@/lib/signUpName';
 import type { Database } from '@/lib/supabase.types';
 import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
 
@@ -13,6 +14,10 @@ type AuthRuntime = {
   supabase: BrowserClient;
   service: SupabaseArcadeService;
 };
+
+const USERNAME_REFUSED =
+  'That username can’t be used here. Please pick another one, or leave it empty.';
+const PROFILE_PROBLEM = 'Your profile could not be loaded. Your progress is not affected.';
 
 interface UseSupabaseAuthState {
   session: Session | null;
@@ -30,6 +35,13 @@ interface UseSupabaseAuthState {
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
+
+/** supabase-js keeps the sign-in under this name. */
+const forgetStoredSession = () => {
+  Object.keys(window.localStorage)
+    .filter(key => /^sb-.+-auth-token/.test(key))
+    .forEach(key => window.localStorage.removeItem(key));
+};
 
 export function useSupabaseAuth(): UseSupabaseAuthState {
   const [session, setSession] = useState<Session | null>(null);
@@ -90,7 +102,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
 
       // If not found, create a profile with basic defaults
       if (fetchError && fetchError.code !== 'PGRST116') {
-        setError(fetchError.message);
+        console.warn('Profile load failed:', fetchError);
+        setError(PROFILE_PROBLEM);
         return;
       }
 
@@ -102,7 +115,7 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
       const username = fallbackName || 'Player';
 
       try {
-        const created = await service.upsertProfile({
+        const created = await service.createProfile({
           id: userId,
           username,
         }, accessToken ? { accessToken } : undefined);
@@ -110,7 +123,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         setProfile(created);
       } catch (err) {
         if (!isActiveUser()) return;
-        setError(err instanceof Error ? err.message : 'Failed to create profile');
+        console.warn('Profile creation failed:', err);
+        setError(PROFILE_PROBLEM);
       }
     },
     []
@@ -128,10 +142,7 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         const syncProfile = (nextSession: Session) => {
           const user = nextSession.user;
           activeUserIdRef.current = user.id;
-          const fallback =
-            user.user_metadata?.preferred_username ||
-            `Player-${user.id.slice(0, 6)}`;
-          void loadProfile(user.id, fallback, nextSession.access_token);
+          void loadProfile(user.id, signUpName(user), nextSession.access_token);
         };
 
         const { data, error: sessionError } = await supabase.auth.getSession();
@@ -246,10 +257,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         setSession(data.session);
         if (data.session?.user) {
           activeUserIdRef.current = data.session.user.id;
-          const fallback =
-            data.session.user.user_metadata?.preferred_username ||
-            `Player-${data.session.user.id.slice(0, 6)}`;
-          await loadProfile(data.session.user.id, fallback, data.session.access_token);
+          const { user } = data.session;
+          await loadProfile(user.id, signUpName(user), data.session.access_token);
         }
       }
       setLoading(false);
@@ -276,6 +285,13 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
       setPendingEmail(email);
       setLoading(true);
       setError(null);
+      // Asked first, so the player can pick again before there is an account.
+      if (username && !(await arcadeServiceRef.current?.usernameAllowed(username) ?? true)) {
+        setError(USERNAME_REFUSED);
+        setPendingEmail(null);
+        setLoading(false);
+        return;
+      }
       const { data, error: signUpError } = await supabase.auth.signUp({
         email,
         password,
@@ -297,10 +313,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         }
         if (data.session?.user) {
           activeUserIdRef.current = data.session.user.id;
-          const fallback =
-            data.session.user.user_metadata?.preferred_username ||
-            `Player-${data.session.user.id.slice(0, 6)}`;
-          await loadProfile(data.session.user.id, fallback, data.session.access_token);
+          const { user } = data.session;
+          await loadProfile(user.id, signUpName(user), data.session.access_token);
         }
       }
       setLoading(false);
@@ -380,7 +394,14 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
       }
     }
     setError(null);
-    const { error: signOutError } = await supabase.auth.signOut();
+    let { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      // The server could not be told. This device forgets the sign-in anyway, so
+      // whoever uses it next does not find it. With nothing stored, signOut no
+      // longer calls the server. Runs not yet sent stay, under their owner.
+      forgetStoredSession();
+      ({ error: signOutError } = await supabase.auth.signOut());
+    }
     if (signOutError) {
       setError(signOutError.message);
       return;

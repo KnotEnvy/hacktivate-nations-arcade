@@ -231,6 +231,7 @@ describe('a competent player gets a real run', () => {
     expect(g.lives).toBe(3);
     expect(g.distance).toBe(0);
     expect(g.themeLevel).toBe(0);
-    expect(g.gameState).toBe('menu');
+    // Straight back to running, not the menu.
+    expect(g.gameState).toBe('playing');
   });
 });

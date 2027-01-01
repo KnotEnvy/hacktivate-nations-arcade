@@ -30,8 +30,16 @@ export default function InstructionsPage() {
           <h2 className="text-lg font-bold text-ink">Getting started</h2>
           <p className="text-sm leading-relaxed text-ink-muted">
             Play games to earn <span className="font-semibold text-coin">coins</span>.
-            Coins unlock tiers, then the games inside them. Endless Runner is free from
-            the start, so you always have somewhere to begin.
+            Coins unlock tiers, then the games inside them. A new player picks one of
+            the six games on the first shelf and gets it free, so you always have
+            somewhere to begin.
+          </p>
+          <p className="text-sm leading-relaxed text-ink-muted">
+            You can play as a guest with no email. A guest has the first shelf, and
+            coins, best scores and saves are kept in this browser: another browser,
+            even on the same phone or computer, will not have them. A free account
+            opens the other shelves. Sign up in the same browser and you are asked
+            whether to bring your guest progress with you.
           </p>
         </section>
 
@@ -75,16 +83,16 @@ export default function InstructionsPage() {
         <section className="mt-8 space-y-3">
           <h2 className="text-lg font-bold text-ink">Daily challenges</h2>
           <p className="text-sm leading-relaxed text-ink-muted">
-            Three challenges refresh every day. Each pays bonus coins, and clearing all
-            three applies a 1.5× coin multiplier.
+            With a free account, three challenges refresh every day. Each pays bonus
+            coins, and clearing all three applies a 1.5× coin multiplier.
           </p>
         </section>
 
         <section className="mt-8 space-y-3">
           <h2 className="text-lg font-bold text-ink">Achievements</h2>
           <p className="text-sm leading-relaxed text-ink-muted">
-            One-time milestones across every game in the arcade. Each pays out once,
-            and they are the fastest route to the higher tiers.
+            One-time milestones across every game in the arcade, for accounts. Each
+            pays out once, and they are the fastest route to the higher tiers.
           </p>
         </section>
 
@@ -99,7 +107,7 @@ export default function InstructionsPage() {
         <div className="mt-12">
           <Link
             href="/"
-            className="inline-flex h-11 items-center rounded-control bg-brand px-5 font-semibold text-white transition-colors hover:bg-brand-bright"
+            className="inline-flex h-11 items-center rounded-control bg-brand px-5 font-semibold text-white transition-colors hover:bg-brand-deep"
           >
             Start playing
           </Link>

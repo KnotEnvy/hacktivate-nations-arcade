@@ -5,8 +5,11 @@
 // bright rim at the edge-on point so they flash rather than vanish, and
 // they slide a cell at a time when the magnet pulls them.
 
+import { mark } from '@/games/shared/fx/comfort';
 import { UI, withAlpha } from '@/games/shared/hud/canvasUi';
-import { CELL } from '../constants';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { CELL, PAL } from '../constants';
+import { standUp } from '../systems/Layout';
 
 export class Coin {
   /** Lifetime on the board; frozen while the run is frozen. */
@@ -58,20 +61,51 @@ export class Coin {
     ctx: CanvasRenderingContext2D,
     ox: number,
     oy: number,
-    time: number
+    time: number,
+    turned = false
   ): void {
     if (this.isExpired()) return;
     const left = this.lifetime - this.age;
-    if (left < this.blinkTime && Math.floor(time * 10) % 2 === 1) return;
+    const leaving = left < this.blinkTime;
+    // About to go: it blinks, or with flashes off wears a ring that runs out.
+    const { flashes } = getPlayerSettings();
+    if (leaving && flashes && Math.floor(time * 10) % 2 === 1) return;
 
     const k = 1 - Math.pow(1 - this.slide, 3);
     const gx = this.fromX + (this.x - this.fromX) * k;
     const gy = this.fromY + (this.y - this.fromY) * k;
     const pop = Math.min(1, this.anim / 0.25);
-    const cx = ox + gx * CELL + CELL / 2;
-    const cy = oy + gy * CELL + CELL / 2 + Math.sin(time * 3 + this.phase);
-    drawCoin(ctx, cx, cy, (CELL / 2 - 4) * pop, time * 4 + this.phase);
+    // The bob is up and down the screen, whichever way the board is.
+    const calm = getPlayerSettings().reducedMotion;
+    const bob = calm ? 0 : Math.sin(time * 3 + this.phase);
+    const cx = ox + gx * CELL + CELL / 2 + (turned ? -bob : 0);
+    const cy = oy + gy * CELL + CELL / 2 + (turned ? 0 : bob);
+    ctx.save();
+    if (turned) standUp(ctx, cx, cy);
+    // Held face on with Reduce motion: edge on, a still coin is a sliver.
+    const spin = calm ? 0 : time * 4 + this.phase;
+    drawCoin(ctx, cx, cy, (CELL / 2 - 4) * (calm ? 1 : pop), spin);
+    ctx.restore();
+    mark(ctx, 'pickup', cx, cy, CELL * 0.5);
+    if (leaving && !flashes) drawRunningOut(ctx, cx, cy, left / this.blinkTime);
   }
+}
+
+/** With flashes off, a pickup about to go: an arc that empties round it. */
+export function drawRunningOut(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  share: number
+): void {
+  ctx.save();
+  ctx.strokeStyle = PAL.bone;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  const from = -Math.PI / 2;
+  ctx.arc(cx, cy, CELL * 0.62, from, from + Math.PI * 2 * Math.max(0, share));
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** A spinning coin of radius `r`; `spin` is its rotation phase. */

@@ -1,16 +1,15 @@
 // ===== src/games/runner/systems/HudRenderer.ts =====
 //
 // Every pixel of chrome the runner draws. It lives apart from RunnerGame for
-// two reasons: the game file was already the largest in the folder, and the
-// HUD is the one part of a game that has to obey the arcade's design system
-// rather than the game's own art direction.
+// size: the game file was already the largest in the folder.
 //
-// Palette and type are taken from the @theme block in src/app/globals.css
-// (see DOCS/UI-DESIGN-SYSTEM-HANDOFF.md): a dark neutral ramp, amber ALWAYS
+// This game's own HUD choice is a dark neutral ramp close to the arcade shell,
+// with platform type from src/app/globals.css, amber ALWAYS
 // meaning currency, emerald meaning earned, red meaning a problem, and the
 // stage accent used only to tint the frame the run is currently in.
 
 import { PowerUpType, powerUpStyle } from '../entities/PowerUp';
+import { blink } from '@/games/shared/fx/comfort';
 
 /** Design tokens, mirrored from globals.css so canvas can use them. */
 export const UI = {
@@ -132,6 +131,10 @@ export interface HudState {
   stageProgress: number;
   /** Metres run since the last hit, for the clean-run readout. */
   cleanDistance: number;
+  /** HOW TO PLAY: nothing is scored and no life can be lost. */
+  practice: boolean;
+  /** The run's first crate is coming; `now` when it is time to press. */
+  lesson: { now: boolean } | null;
   /** A first-encounter card for a stage feature, or null. */
   hint: { title: string; body: string; alpha: number } | null;
   stageName: string;
@@ -146,6 +149,10 @@ export class HudRenderer {
   private width: number;
   private height: number;
   private time = 0;
+  /** Phone-sized screen: a layout with larger type. Set by the game. */
+  compact = false;
+  /** Prompts name taps and buttons rather than keys. Set by the game. */
+  touch = false;
 
   constructor(width: number, height: number) {
     this.width = width;
@@ -166,6 +173,11 @@ export class HudRenderer {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
 
+    if (this.compact) {
+      this.renderPlayingCompact(ctx, s, showEventStrip);
+      ctx.restore();
+      return;
+    }
     this.renderStageTrack(ctx, s);
     this.renderScoreCluster(ctx, s);
     this.renderRunStats(ctx, s);
@@ -179,7 +191,42 @@ export class HudRenderer {
     this.renderStageChip(ctx, s);
     if (s.stageBanner > 0) this.renderStageBanner(ctx, s);
     if (s.hint) this.renderFeatureHint(ctx, s);
+    if (s.lesson) this.renderLesson(ctx, s.lesson.now);
 
+    ctx.restore();
+  }
+
+  /** The first jump, said once, big, between the runner and the crate. */
+  private renderLesson(ctx: CanvasRenderingContext2D, now: boolean): void {
+    const big = this.compact;
+    const title = now ? 'JUMP!' : this.touch ? 'TAP TO JUMP' : 'PRESS SPACE TO JUMP';
+    const body = 'Hold to jump higher';
+    const titleFont = displayFont(big ? 36 : 22);
+    const bodyFont = sansFont(big ? 24 : 14, 600);
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = titleFont;
+    let w = ctx.measureText(title).width;
+    ctx.font = bodyFont;
+    w = Math.max(w, ctx.measureText(body).width) + (big ? 56 : 40);
+    const h = big ? 100 : 66;
+    const cx = this.width / 2;
+    const y = big ? 300 : 250;
+
+    this.panel(ctx, cx - w / 2, y, w, h, 12, 0.88);
+    if (now) {
+      ctx.strokeStyle = UI.warn;
+      ctx.lineWidth = 3;
+      this.roundRectPath(ctx, cx - w / 2, y, w, h, 12);
+      ctx.stroke();
+    }
+    ctx.fillStyle = now ? UI.warn : UI.ink;
+    ctx.font = titleFont;
+    ctx.fillText(title, cx, y + (big ? 46 : 31));
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = bodyFont;
+    ctx.fillText(body, cx, y + (big ? 82 : 53));
     ctx.restore();
   }
 
@@ -198,7 +245,7 @@ export class HudRenderer {
       // In the fight: the whole track burns, so the bar reads as "this is the
       // end of the stage" rather than as stalled progress.
       const pulse = 0.55 + Math.abs(Math.sin(this.time * 6)) * 0.45;
-      ctx.globalAlpha = pulse;
+      ctx.globalAlpha = blink(pulse);
       ctx.fillStyle = UI.bad;
       ctx.fillRect(0, 0, this.width, h);
       ctx.globalAlpha = 1;
@@ -255,6 +302,16 @@ export class HudRenderer {
     ctx.textAlign = 'left';
     ctx.fillStyle = UI.inkFaint;
     ctx.font = sansFont(9, 700);
+    if (s.practice) {
+      this.tracked(ctx, 'HOW TO PLAY', x + 12, y + 19, 1.4);
+      ctx.fillStyle = UI.ink;
+      ctx.font = displayFont(22);
+      ctx.fillText('PRACTICE', x + 12, y + 52);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(11, 600);
+      ctx.fillText('Nothing counts yet.', x + 12, y + 76);
+      return;
+    }
     this.tracked(ctx, 'SCORE', x + 12, y + 19, 1.4);
 
     ctx.fillStyle = UI.ink;
@@ -295,7 +352,7 @@ export class HudRenderer {
       // The last life pulses, and the whole row flashes while invulnerable.
       const pulse =
         alive && i === s.lives - 1 && s.lives === 1
-          ? 0.55 + Math.abs(Math.sin(this.time * 6)) * 0.45
+          ? blink(0.55 + Math.abs(Math.sin(this.time * 6)) * 0.45)
           : 1;
 
       ctx.save();
@@ -412,7 +469,7 @@ export class HudRenderer {
 
       ctx.textAlign = 'right';
       // Blink the clock once it is nearly out.
-      ctx.fillStyle = p.duration < 2 && Math.sin(this.time * 12) < 0 ? UI.bad : UI.inkMuted;
+      ctx.fillStyle = p.duration < 2 && blink(Math.sin(this.time * 12), -1) < 0 ? UI.bad : UI.inkMuted;
       ctx.font = monoFont(11, 700);
       ctx.fillText(`${Math.ceil(p.duration)}s`, x + w - 10, y + 17);
 
@@ -438,10 +495,18 @@ export class HudRenderer {
 
     if (s.activeEvent === 'none') {
       const t = Math.max(0, Math.min(1, s.eventMeter / s.eventThreshold));
+      // One label at a time: a live near-miss chain is the more urgent news
+      // (grazing is the other way to charge), then an event about to fire.
       ctx.textAlign = 'left';
-      ctx.fillStyle = UI.inkFaint;
       ctx.font = sansFont(9, 700);
-      this.tracked(ctx, 'EVENT CHARGE', x, y, 1.3);
+      const [label, colour] =
+        s.grazeStreak > 1
+          ? [`NEAR MISS x${s.grazeStreak}`, '#7dd3fc']
+          : t > 0.75
+            ? ['EVENT READY SOON', UI.coin]
+            : ['EVENT CHARGE', UI.inkFaint];
+      ctx.fillStyle = colour;
+      this.tracked(ctx, label, x, y, 1.3);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
       ctx.fillRect(x, y + 6, barW, 5);
@@ -450,21 +515,6 @@ export class HudRenderer {
       fill.addColorStop(1, UI.coin);
       ctx.fillStyle = fill;
       ctx.fillRect(x, y + 6, barW * t, 5);
-
-      // A live near-miss chain shares this panel, because grazing is the
-      // other way to charge it. When one is running it is the more urgent
-      // number, so it takes the slot.
-      ctx.textAlign = 'right';
-      if (s.grazeStreak > 1) {
-        ctx.fillStyle = '#7dd3fc';
-        ctx.font = monoFont(10, 700);
-        ctx.fillText(`NEAR MISS x${s.grazeStreak}`, x + barW, y);
-      } else if (t > 0.75) {
-        // Nearly full: the player's cue to keep the chain going.
-        ctx.fillStyle = UI.coin;
-        ctx.font = monoFont(10, 700);
-        ctx.fillText('READY SOON', x + barW, y);
-      }
       return;
     }
 
@@ -474,7 +524,7 @@ export class HudRenderer {
     const t = Math.max(0, Math.min(1, s.eventTimeLeft / s.eventDuration));
 
     // The banner pulses so it cannot be missed during a busy screen.
-    const pulse = 0.72 + Math.abs(Math.sin(this.time * 5)) * 0.28;
+    const pulse = blink(0.72 + Math.abs(Math.sin(this.time * 5)) * 0.28);
     ctx.save();
     ctx.globalAlpha = pulse;
     ctx.fillStyle = color;
@@ -521,8 +571,9 @@ export class HudRenderer {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
+    this.bannerPlate(ctx, s.stageName, displayFont(30), y - 46, 76);
 
-    ctx.fillStyle = UI.inkFaint;
+    ctx.fillStyle = UI.ink;
     ctx.font = sansFont(11, 700);
     this.trackedCenter(ctx, `STAGE ${s.stageNumber}`, cx, y - 26, 3);
 
@@ -536,6 +587,19 @@ export class HudRenderer {
     ctx.globalAlpha = alpha * 0.6;
     ctx.fillRect(cx - ruleW / 2, y + 18, ruleW, 2);
     ctx.restore();
+  }
+
+  /** A dark plate as wide as the stage name, behind the banner. */
+  private bannerPlate(
+    ctx: CanvasRenderingContext2D,
+    name: string,
+    font: string,
+    y: number,
+    h: number
+  ): void {
+    ctx.font = font;
+    const w = Math.max(220, ctx.measureText(name.toUpperCase()).width + 56);
+    this.panel(ctx, this.width / 2 - w / 2, y, w, h, 12, 0.8);
   }
 
   // ------------------------------------------------------------- the boss --
@@ -570,7 +634,7 @@ export class HudRenderer {
     // Fill.
     const fill = ctx.createLinearGradient(x, 0, x + barW, 0);
     if (raging) {
-      const pulse = 0.6 + Math.abs(Math.sin(this.time * 9)) * 0.4;
+      const pulse = blink(0.6 + Math.abs(Math.sin(this.time * 9)) * 0.4);
       fill.addColorStop(0, `rgba(248, 113, 113, ${pulse})`);
       fill.addColorStop(1, '#dc2626');
     } else {
@@ -603,7 +667,7 @@ export class HudRenderer {
 
     if (boss.exposed) {
       // The opening is the most urgent thing on screen while it lasts.
-      const pulse = 0.6 + Math.abs(Math.sin(this.time * 10)) * 0.4;
+      const pulse = blink(0.6 + Math.abs(Math.sin(this.time * 10)) * 0.4);
       ctx.globalAlpha = pulse;
       ctx.fillStyle = UI.good;
       ctx.font = displayFont(12);
@@ -628,7 +692,7 @@ export class HudRenderer {
   private renderBossWarning(ctx: CanvasRenderingContext2D, s: HudState): void {
     if (s.bossIn === null) return;
     const cx = this.width / 2;
-    const pulse = 0.65 + Math.abs(Math.sin(this.time * 6)) * 0.35;
+    const pulse = blink(0.65 + Math.abs(Math.sin(this.time * 6)) * 0.35);
 
     ctx.save();
     ctx.globalAlpha = pulse;
@@ -661,11 +725,25 @@ export class HudRenderer {
     ctx.fillRect(0, 0, this.width, this.height);
   }
 
+  /** Where the two menu buttons are, for taps and clicks. */
+  menuRects(): { id: 'play' | 'tutorial'; x: number; y: number; w: number; h: number }[] {
+    const cx = this.width / 2;
+    return (['play', 'tutorial'] as const).map((id, i) =>
+      this.compact
+        ? { id, x: cx - 300, y: 250 + i * 112, w: 600, h: 96 }
+        : { id, x: cx - 150, y: 262 + i * 76, w: 300, h: 56 }
+    );
+  }
+
   renderMenu(
     ctx: CanvasRenderingContext2D,
     selection: 'play' | 'tutorial',
     best: number | null
   ): void {
+    if (this.compact) {
+      this.renderMenuCompact(ctx, selection, best);
+      return;
+    }
     ctx.save();
     this.scrim(ctx, 0.78);
     const cx = this.width / 2;
@@ -711,7 +789,7 @@ export class HudRenderer {
 
       if (active) {
         // The selected row gets the brand; nothing else in the menu does.
-        const pulse = 0.85 + Math.abs(Math.sin(this.time * 3)) * 0.15;
+        const pulse = blink(0.85 + Math.abs(Math.sin(this.time * 3)) * 0.15);
         ctx.globalAlpha = pulse;
         ctx.fillStyle = UI.brand;
         ctx.fillRect(x, y - 26, w, 56);
@@ -788,6 +866,10 @@ export class HudRenderer {
       { title: 'READY', body: 'That is everything. Good luck out there.', unit: '' },
     ];
     const current = steps[Math.min(step, steps.length - 1)];
+    if (this.compact) {
+      this.renderTutorialCompact(ctx, step, done, needed, current);
+      return;
+    }
     const cx = this.width / 2;
     const w = 420;
     const x = cx - w / 2;
@@ -842,6 +924,17 @@ export class HudRenderer {
     secondsLeft: number,
     totalSeconds: number
   ): void {
+    if (this.compact) {
+      this.renderBossVictoryCompact(
+        ctx,
+        bossesDefeated,
+        bonusCoins,
+        nextStage,
+        accent,
+        secondsLeft / totalSeconds
+      );
+      return;
+    }
     ctx.save();
     this.scrim(ctx, 0.8);
     const cx = this.width / 2;
@@ -899,6 +992,10 @@ export class HudRenderer {
     grade: { letter: string; color: string; caption: string },
     isNewBest: boolean
   ): void {
+    if (this.compact) {
+      this.renderRecapCompact(ctx, stats, score, grade, isNewBest);
+      return;
+    }
     ctx.save();
     this.scrim(ctx, 0.88);
     const cx = this.width / 2;
@@ -968,8 +1065,414 @@ export class HudRenderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = UI.inkFaint;
     ctx.font = sansFont(12, 500);
-    ctx.fillText('Press SPACE to continue', cx, this.height - 30);
+    ctx.fillText(
+      this.touch ? 'Tap to continue' : 'Press SPACE to continue',
+      cx,
+      this.height - 30
+    );
 
+    ctx.restore();
+  }
+
+  // ====================================================== phone layout ====
+  //
+  // The same palette and pieces at a size that survives a 390px-wide screen:
+  // nothing the player has to read is under 20 logical px.
+
+  private renderPlayingCompact(
+    ctx: CanvasRenderingContext2D,
+    s: HudState,
+    showEventStrip: boolean
+  ): void {
+    this.renderStageTrack(ctx, s);
+    const right = this.width - 10;
+
+    // Score, lives and coins.
+    this.panel(ctx, 10, 12, 250, 108);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = UI.ink;
+    ctx.font = displayFont(36);
+    if (s.practice) {
+      ctx.fillText('PRACTICE', 24, 58);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(22, 600);
+      ctx.fillText('Nothing counts yet.', 24, 100);
+    } else {
+      ctx.fillText(String(s.score).padStart(5, '0'), 24, 58);
+      ctx.save();
+      ctx.translate(36, 94);
+      ctx.scale(1.7, 1.7);
+      this.renderLives(ctx, 0, 0, s);
+      ctx.restore();
+      ctx.textAlign = 'right';
+      ctx.fillStyle = UI.coin;
+      ctx.font = monoFont(28, 700);
+      ctx.fillText(String(s.coins), 248, 102);
+      this.coinGlyph(ctx, 232 - ctx.measureText(String(s.coins)).width, 93, 11);
+    }
+
+    // Distance and speed.
+    this.panel(ctx, right - 210, 12, 210, 80);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = UI.ink;
+    ctx.font = monoFont(32, 700);
+    ctx.fillText(`${Math.floor(s.distance)}m`, right - 14, 52);
+    const heat = Math.min(1, Math.max(0, (s.speed - 1) / 2.1));
+    ctx.fillStyle = this.mix(UI.inkMuted, UI.warn, heat);
+    ctx.font = monoFont(22, 700);
+    ctx.fillText(`${s.speed.toFixed(1)}x SPEED`, right - 14, 80);
+
+    let y = 100;
+    if (s.combo > 1) {
+      this.panel(ctx, right - 210, y, 210, 70);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = UI.warn;
+      ctx.font = displayFont(30);
+      ctx.fillText(`${s.combo}x`, right - 14, y + 34);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(20, 700);
+      ctx.fillText('COMBO', right - 196, y + 30);
+      if (s.comboMultiplier > 1) {
+        ctx.fillStyle = UI.coin;
+        ctx.font = monoFont(20, 700);
+        ctx.fillText(`COINS x${s.comboMultiplier}`, right - 196, y + 58);
+      }
+      const t = Math.max(0, Math.min(1, s.comboTimeLeft / s.comboTimeLimit));
+      ctx.fillStyle = t < 0.3 ? UI.bad : UI.warn;
+      ctx.fillRect(right - 209, y + 65, 208 * t, 4);
+      y += 78;
+    }
+
+    for (const p of s.powerUps) {
+      const style = powerUpStyle(p.type);
+      this.panel(ctx, right - 210, y, 210, 38, 6);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = style.core;
+      ctx.font = sansFont(20, 700);
+      ctx.fillText(style.label, right - 198, y + 27);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = p.duration < 2 && blink(Math.sin(this.time * 12), -1) < 0 ? UI.bad : UI.ink;
+      ctx.font = monoFont(20, 700);
+      ctx.fillText(`${Math.ceil(p.duration)}s`, right - 12, y + 27);
+      const t = Math.max(0, Math.min(1, p.duration / p.maxDuration));
+      ctx.fillStyle = style.core;
+      ctx.fillRect(right - 209, y + 34, 208 * t, 3);
+      y += 44;
+    }
+
+    if (showEventStrip) this.renderEventStripCompact(ctx, s);
+    if (s.boss) this.renderBossBarCompact(ctx, s.boss);
+    else if (s.bossIn !== null) this.renderBossWarningCompact(ctx, s);
+
+    // Stage, bottom right.
+    ctx.textAlign = 'right';
+    ctx.font = sansFont(20, 700);
+    const label = `STAGE ${s.stageNumber}`;
+    const w = ctx.measureText(label).width + 24;
+    this.panel(ctx, right - w, this.height - 40, w, 30, 6, 0.6);
+    ctx.fillStyle = s.accent;
+    ctx.fillText(label, right - 12, this.height - 18);
+
+    if (s.stageBanner > 0) {
+      const cx = this.width / 2;
+      ctx.save();
+      ctx.globalAlpha = s.stageBanner;
+      ctx.textAlign = 'center';
+      this.bannerPlate(ctx, s.stageName, displayFont(44), 192, 100);
+      ctx.fillStyle = UI.ink;
+      ctx.font = sansFont(24, 700);
+      ctx.fillText(`STAGE ${s.stageNumber}`, cx, 222);
+      ctx.fillStyle = s.accent;
+      ctx.font = displayFont(44);
+      ctx.fillText(s.stageName.toUpperCase(), cx, 272);
+      ctx.restore();
+    }
+
+    if (s.lesson) this.renderLesson(ctx, s.lesson.now);
+
+    if (s.hint) {
+      const cx = this.width / 2;
+      ctx.save();
+      ctx.globalAlpha = s.hint.alpha;
+      this.panel(ctx, 30, 196, this.width - 60, 92, 10, 0.92);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = s.accent;
+      ctx.font = displayFont(26);
+      ctx.fillText(s.hint.title, cx, 232);
+      ctx.fillStyle = UI.ink;
+      ctx.font = sansFont(22, 600);
+      ctx.fillText(this.touchWords(s.hint.body), cx, 268);
+      ctx.restore();
+    }
+  }
+
+  /** The stage hints are written for keys; on a touch screen, name the stick. */
+  private touchWords(body: string): string {
+    return this.touch ? body.replace('Hold RIGHT', 'Push the stick right') : body;
+  }
+
+  private renderEventStripCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
+    const y = 128;
+    if (s.activeEvent !== 'none') {
+      const isShower = s.activeEvent === 'coin-shower';
+      const color = isShower ? UI.coin : UI.brandBright;
+      this.panel(ctx, 10, y, 250, 58, 8);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = color;
+      ctx.font = displayFont(22);
+      ctx.fillText(isShower ? 'COIN SHOWER' : 'SPEED ZONE', 22, y + 33);
+      const t = Math.max(0, Math.min(1, s.eventTimeLeft / s.eventDuration));
+      ctx.fillRect(22, y + 44, 226 * t, 5);
+      return;
+    }
+    const t = Math.max(0, Math.min(1, s.eventMeter / s.eventThreshold));
+    const near = s.grazeStreak > 1;
+    this.panel(ctx, 10, y, 250, near ? 48 : 20, 8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.fillRect(22, y + 7, 226, 6);
+    ctx.fillStyle = UI.brandBright;
+    ctx.fillRect(22, y + 7, 226 * t, 6);
+    if (near) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = monoFont(20, 700);
+      ctx.fillText(`NEAR MISS x${s.grazeStreak}`, 22, y + 38);
+    }
+  }
+
+  private renderBossBarCompact(ctx: CanvasRenderingContext2D, boss: BossHudState): void {
+    const cx = this.width / 2;
+    const barW = 280;
+    const x = cx - barW / 2;
+    const y = 188;
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = boss.glowColor;
+    ctx.font = displayFont(24);
+    ctx.fillText(boss.name.toUpperCase(), cx, y - 10);
+
+    ctx.fillStyle = 'rgba(6, 7, 10, 0.85)';
+    ctx.fillRect(x - 3, y - 3, barW + 6, 24);
+    ctx.fillStyle = boss.phase === 'rage' ? '#dc2626' : boss.primaryColor;
+    ctx.fillRect(x, y, barW * Math.max(0, boss.health / boss.maxHealth), 18);
+    ctx.strokeStyle = boss.phase === 'rage' ? UI.bad : boss.glowColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, barW, 18);
+
+    const [text, color] = boss.exposed
+      ? ['STRIKE NOW', UI.good]
+      : boss.phase === 'intro'
+        ? ['INCOMING', UI.warn]
+        : ['Dodge, then stomp it', UI.ink];
+    ctx.font = displayFont(22);
+    const w = ctx.measureText(text).width + 28;
+    this.panel(ctx, cx - w / 2, y + 28, w, 34, 6, 0.85);
+    ctx.fillStyle = color;
+    ctx.fillText(text, cx, y + 53);
+  }
+
+  private renderBossWarningCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
+    const cx = this.width / 2;
+    const label = `BOSS IN ${Math.max(0, Math.floor(s.bossIn ?? 0))}M`;
+    ctx.textAlign = 'center';
+    ctx.font = displayFont(24);
+    const w = ctx.measureText(label).width + 28;
+    ctx.fillStyle = 'rgba(120, 20, 20, 0.9)';
+    ctx.fillRect(cx - w / 2, 14, w, 40);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(label, cx, 42);
+  }
+
+  private renderMenuCompact(
+    ctx: CanvasRenderingContext2D,
+    selection: 'play' | 'tutorial',
+    best: number | null
+  ): void {
+    ctx.save();
+    this.scrim(ctx, 0.78);
+    const cx = this.width / 2;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = UI.ink;
+    ctx.font = displayFont(62);
+    ctx.fillText('ENDLESS', cx, 100);
+    ctx.fillStyle = UI.brandBright;
+    ctx.fillText('RUNNER', cx, 168);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(24, 600);
+    ctx.fillText('Five stages. Five bosses.', cx, 218);
+
+    for (const r of this.menuRects()) {
+      const active = selection === r.id;
+      if (active) {
+        ctx.fillStyle = UI.brand;
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+      } else {
+        this.panel(ctx, r.x, r.y, r.w, r.h, 10, 0.9);
+      }
+      ctx.fillStyle = active ? '#FFFFFF' : UI.ink;
+      ctx.font = displayFont(32);
+      ctx.fillText(r.id === 'play' ? 'START RUN' : 'HOW TO PLAY', cx, r.y + 46);
+      ctx.fillStyle = active ? '#FFFFFF' : UI.inkMuted;
+      ctx.font = sansFont(22, 600);
+      ctx.fillText(
+        r.id === 'play' ? 'Jump straight in' : 'Learn the three moves',
+        cx,
+        r.y + 78
+      );
+    }
+
+    if (best !== null && best > 0) {
+      ctx.fillStyle = UI.coin;
+      ctx.font = monoFont(26, 700);
+      ctx.fillText(`BEST ${best}`, cx, 512);
+    }
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(22, 600);
+    ctx.fillText(
+      this.touch ? 'Tap a button to begin' : 'UP / DOWN, then SPACE',
+      cx,
+      this.height - 30
+    );
+    ctx.restore();
+  }
+
+  private renderTutorialCompact(
+    ctx: CanvasRenderingContext2D,
+    step: number,
+    done: number,
+    needed: number,
+    current: { title: string; body: string; unit: string }
+  ): void {
+    const touchLines = [
+      ['Tap the screen or JUMP.', 'Hold it to jump higher.'],
+      ['Hold SLIDE to get under', 'the hanging barriers.'],
+      ['Grab coins without a break', 'to build a combo.'],
+    ];
+    const keyLines = [
+      ['Tap SPACE to jump.', 'Hold it to jump higher.'],
+      ['Hold DOWN to get under', 'the hanging barriers.'],
+      ['Grab coins without a break', 'to build a combo.'],
+    ];
+    const lines = (this.touch ? touchLines : keyLines)[step] ?? [
+      'That is everything.',
+      'Good luck out there.',
+    ];
+    const y = 196;
+    ctx.save();
+    this.panel(ctx, 40, y, this.width - 80, 150, 10, 0.93);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = step >= 3 ? UI.good : UI.brandBright;
+    ctx.font = displayFont(30);
+    ctx.fillText(current.title, 64, y + 46);
+    ctx.fillStyle = UI.ink;
+    ctx.font = sansFont(26, 600);
+    ctx.fillText(lines[0], 64, y + 92);
+    ctx.fillText(lines[1], 64, y + 128);
+    if (current.unit) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = UI.good;
+      ctx.font = monoFont(26, 700);
+      ctx.fillText(`${done} / ${needed}`, this.width - 64, y + 46);
+    }
+    ctx.restore();
+  }
+
+  private renderBossVictoryCompact(
+    ctx: CanvasRenderingContext2D,
+    bossesDefeated: number,
+    bonusCoins: number,
+    nextStage: string,
+    accent: string,
+    left: number
+  ): void {
+    ctx.save();
+    this.scrim(ctx, 0.82);
+    const cx = this.width / 2;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = UI.good;
+    ctx.font = sansFont(28, 700);
+    ctx.fillText('BOSS DOWN', cx, 140);
+    ctx.fillStyle = UI.ink;
+    ctx.font = displayFont(60);
+    ctx.fillText('STAGE CLEAR', cx, 214);
+    const tiles: [string, string, string][] = [
+      ['BOSSES BEATEN', String(bossesDefeated), UI.ink],
+      ['BONUS COINS', `+${bonusCoins}`, UI.coin],
+    ];
+    tiles.forEach(([label, value, color], i) => {
+      const x = cx - 310 + i * 320;
+      this.panel(ctx, x, 252, 300, 108, 10);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(22, 700);
+      ctx.fillText(label, x + 150, 288);
+      ctx.fillStyle = color;
+      ctx.font = displayFont(42);
+      ctx.fillText(value, x + 150, 340);
+    });
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(22, 700);
+    ctx.fillText('NEXT STAGE', cx, 414);
+    ctx.fillStyle = accent;
+    ctx.font = displayFont(36);
+    ctx.fillText(nextStage.toUpperCase(), cx, 458);
+    ctx.fillRect(cx - 150, 482, 300 * Math.max(0, Math.min(1, left)), 6);
+    ctx.restore();
+  }
+
+  private renderRecapCompact(
+    ctx: CanvasRenderingContext2D,
+    stats: { label: string; value: string; highlight?: boolean }[],
+    score: number,
+    grade: { letter: string; color: string; caption: string },
+    isNewBest: boolean
+  ): void {
+    ctx.save();
+    this.scrim(ctx, 0.9);
+    const cx = this.width / 2;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = UI.bad;
+    ctx.font = sansFont(26, 700);
+    ctx.fillText('RUN OVER', cx, 44);
+    ctx.fillStyle = UI.ink;
+    ctx.font = displayFont(68);
+    ctx.fillText(String(score), cx - 70, 122);
+    const gx = cx + 180;
+    ctx.beginPath();
+    ctx.arc(gx, 92, 44, 0, Math.PI * 2);
+    ctx.strokeStyle = grade.color;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = grade.color;
+    ctx.font = displayFont(44);
+    ctx.fillText(grade.letter, gx, 108);
+    ctx.fillStyle = isNewBest ? UI.coin : UI.inkMuted;
+    ctx.font = sansFont(24, 700);
+    ctx.fillText(isNewBest ? 'NEW SESSION BEST' : grade.caption, cx, 170);
+
+    stats.forEach((stat, i) => {
+      const x = 20 + (i % 2) * 388;
+      const y = 196 + Math.floor(i / 2) * 76;
+      this.panel(ctx, x, y, 372, 66, 8);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(22, 700);
+      ctx.fillText(stat.label, x + 16, y + 42);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = stat.highlight ? UI.coin : UI.ink;
+      ctx.font = monoFont(28, 700);
+      ctx.fillText(stat.value, x + 356, y + 43);
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = UI.ink;
+    ctx.font = sansFont(28, 700);
+    ctx.fillText(
+      this.touch ? 'Tap to continue' : 'Press SPACE to continue',
+      cx,
+      this.height - 36
+    );
     ctx.restore();
   }
 

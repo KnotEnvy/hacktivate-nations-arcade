@@ -99,7 +99,7 @@ describe('useSupabaseAuth', () => {
     expect(result.current.profile).toBeNull();
   });
 
-  it('keeps the local session when Supabase sign out fails', async () => {
+  it('keeps the session when this device cannot even forget it', async () => {
     const session = createSession();
     const profileRow = {
       id: session.user.id,
@@ -137,5 +137,89 @@ describe('useSupabaseAuth', () => {
     expect(result.current.session?.user.id).toBe(session.user.id);
     expect(result.current.profile?.username).toBe('ServerPlayer');
     expect(result.current.error).toBe('Network request failed');
+  });
+
+  it('forgets the sign-in on this device when the server cannot be told', async () => {
+    const session = createSession();
+    localStorage.setItem('sb-project-auth-token', JSON.stringify(session));
+    localStorage.setItem('hacktivate-sync-op-v2:user-1:kept', '{}');
+    const profileQuery = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({ data: null, error: null }),
+      upsert: jest.fn().mockReturnThis(),
+    };
+    const supabase = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({ data: { session }, error: null }),
+        onAuthStateChange: jest.fn(() => ({
+          data: { subscription: { unsubscribe: jest.fn() } },
+        })),
+        // As supabase-js does: offline it gives up, unless nothing is stored.
+        signOut: jest.fn(async () => ({
+          error: localStorage.getItem('sb-project-auth-token')
+            ? { message: 'Failed to fetch' }
+            : null,
+        })),
+      },
+      from: jest.fn(() => profileQuery),
+    };
+
+    mockedGetSupabaseBrowserClient.mockReturnValue(supabase as never);
+    const { result } = renderHook(() => useSupabaseAuth());
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      await result.current.signOut();
+    });
+
+    expect(result.current.session).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(localStorage.getItem('sb-project-auth-token')).toBeNull();
+    // What was earned and not yet sent stays for the next sign-in.
+    expect(localStorage.getItem('hacktivate-sync-op-v2:user-1:kept')).toBe('{}');
+  });
+
+  describe('the name asked for at sign-up', () => {
+    const setup = async (allowed: unknown) => {
+      const signUp = jest.fn().mockResolvedValue({ data: { session: null }, error: null });
+      const rpc = jest.fn().mockResolvedValue(allowed);
+      mockedGetSupabaseBrowserClient.mockReturnValue({
+        auth: {
+          getSession: jest.fn().mockResolvedValue({ data: { session: null }, error: null }),
+          onAuthStateChange: jest.fn(() => ({
+            data: { subscription: { unsubscribe: jest.fn() } },
+          })),
+          signUp,
+        },
+        rpc,
+      } as never);
+      const { result } = renderHook(() => useSupabaseAuth());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      return { result, signUp, rpc };
+    };
+
+    it('makes no account with a refused name, says so kindly, and lets the player try again', async () => {
+      const { result, signUp, rpc } = await setup({ data: false, error: null });
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret', 'rude word'));
+      expect(signUp).not.toHaveBeenCalled();
+      expect(result.current.error).toMatch(/can’t be used here/);
+      expect(result.current.error).not.toContain('rude');
+      expect(result.current.loading).toBe(false);
+
+      rpc.mockResolvedValue({ data: true, error: null });
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret', 'Ada'));
+      expect(signUp).toHaveBeenCalledTimes(1);
+      expect(result.current.error).toBeNull();
+      expect(result.current.emailSentMode).toBe('signup');
+    });
+
+    it('signs up as before when the name cannot be checked, and asks nothing without one', async () => {
+      const { result, signUp, rpc } = await setup({ data: null, error: { code: 'PGRST202' } });
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret', 'Ada'));
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret'));
+      expect(signUp).toHaveBeenCalledTimes(2);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
   });
 });

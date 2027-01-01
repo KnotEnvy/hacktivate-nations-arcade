@@ -23,8 +23,11 @@ import {
   tracked,
   trackedWidth,
 } from '@/games/shared/hud/canvasUi';
+import { idleTime, markBox } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Board, CellRef } from './Board';
 import type { FieldLayout, Rect } from './Layout';
+import type { Hint } from './Solver';
 import { FIELD } from './palette';
 import {
   KeyState,
@@ -95,6 +98,8 @@ export interface BoardView {
   dim: number;
 }
 
+const HINT_GREEN = '#9dff6b';
+
 const SIG_KEY = 0;
 const SIG_FLAG = 1;
 const SIG_WRONG = 2;
@@ -108,17 +113,35 @@ interface Layer {
   ctx: CanvasRenderingContext2D;
 }
 
-function makeLayer(w: number, h: number): Layer | null {
+/** An offscreen layer `w` by `h`, holding `scale` pixels to the unit. */
+function makeLayer(w: number, h: number, scale: number): Layer | null {
   try {
     if (typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.ceil(w));
-    canvas.height = Math.max(1, Math.ceil(h));
+    canvas.width = Math.max(1, Math.ceil(w * scale));
+    canvas.height = Math.max(1, Math.ceil(h * scale));
     const ctx = canvas.getContext('2d');
-    return ctx ? { canvas, ctx } : null;
+    if (!ctx) return null;
+    if (scale !== 1) ctx.scale(scale, scale);
+    return { canvas, ctx };
   } catch {
     return null;
   }
+}
+
+function blit(
+  ctx: CanvasRenderingContext2D,
+  layer: Layer,
+  x: number,
+  y: number,
+  scale: number
+): void {
+  if (scale === 1) {
+    ctx.drawImage(layer.canvas, x, y);
+    return;
+  }
+  const { width, height } = layer.canvas;
+  ctx.drawImage(layer.canvas, x, y, width / scale, height / scale);
 }
 
 export class BoardRenderer {
@@ -133,10 +156,23 @@ export class BoardRenderer {
   /** Cells redrawn into the tile cache on the last frame (for tests). */
   lastRedraws = 0;
 
+  private scale = 1;
+
   constructor(
-    private readonly width: number,
-    private readonly height: number
+    private width: number,
+    private height: number
   ) {}
+
+  /** A new canvas shape: every layer is rebuilt at it. */
+  resize(width: number, height: number, scale: number): void {
+    this.width = width;
+    this.height = height;
+    this.scale = scale;
+    this.desk = null;
+    this.housing = null;
+    this.tiles = null;
+    this.invalidate();
+  }
 
   /** Forget every cache (new board, new layout). */
   invalidate(): void {
@@ -148,11 +184,11 @@ export class BoardRenderer {
 
   renderDesk(ctx: CanvasRenderingContext2D): void {
     if (this.cacheEnabled && !this.desk) {
-      this.desk = makeLayer(this.width, this.height);
+      this.desk = makeLayer(this.width, this.height, this.scale);
       if (this.desk) this.paintDesk(this.desk.ctx);
     }
     if (this.cacheEnabled && this.desk) {
-      ctx.drawImage(this.desk.canvas, 0, 0);
+      blit(ctx, this.desk, 0, 0, this.scale);
     } else {
       this.paintDesk(ctx);
     }
@@ -212,14 +248,16 @@ export class BoardRenderer {
   // ------------------------------------------------------- the housing ----
 
   renderHousing(ctx: CanvasRenderingContext2D, layout: FieldLayout): void {
-    const key = `${layout.cols}x${layout.rows}@${layout.cell}`;
+    // Not the board's position, which changes with every drag.
+    const { header, window } = layout;
+    const key = `${layout.cols}x${layout.rows}@${layout.cell}:${header.h},${header.y}:${window.w}x${window.h}`;
     if (this.cacheEnabled && (this.housingKey !== key || !this.housing)) {
-      this.housing = makeLayer(this.width, this.height);
+      this.housing = makeLayer(this.width, this.height, this.scale);
       this.housingKey = key;
       if (this.housing) this.paintHousing(this.housing.ctx, layout);
     }
     if (this.cacheEnabled && this.housing) {
-      ctx.drawImage(this.housing.canvas, 0, 0);
+      blit(ctx, this.housing, 0, 0, this.scale);
     } else {
       this.paintHousing(ctx, layout);
     }
@@ -271,12 +309,18 @@ export class BoardRenderer {
 
     this.recess(ctx, L.minesReadout, 7);
     this.recess(ctx, L.timeReadout, 7);
-    this.makersMark(ctx, L);
+    // The maker's mark is too small to read upright.
+    if (!L.tall) this.makersMark(ctx, L);
     this.recess(ctx, L.well, 8);
 
     // The plate the keys sit on.
     ctx.fillStyle = FIELD.plate;
-    ctx.fillRect(L.board.x, L.board.y, L.board.w, L.board.h);
+    ctx.fillRect(L.window.x, L.window.y, L.window.w, L.window.h);
+    if (L.scroll) {
+      // A ruler cannot follow a field that moves.
+      ctx.restore();
+      return;
+    }
 
     // Ruler ticks along the top and left of the well, a long one every five.
     ctx.fillStyle = FIELD.tick;
@@ -342,9 +386,16 @@ export class BoardRenderer {
   renderField(ctx: CanvasRenderingContext2D, v: BoardView): void {
     const L = v.layout;
     const s = L.cell;
+    if (L.scroll) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(L.window.x, L.window.y, L.window.w, L.window.h);
+      ctx.clip();
+    }
     const live = this.syncTiles(ctx, v);
 
     for (const cell of live) this.drawLive(ctx, v, cell.row, cell.col);
+    this.marks(ctx, v);
 
     for (const p of v.pressed) {
       const c = v.board.at(p.row, p.col);
@@ -374,11 +425,47 @@ export class BoardRenderer {
     }
     if (v.longPress) this.ring(ctx, L, v.longPress.cell, v.longPress.t);
     if (v.cursor) this.reticle(ctx, L, v.cursor, v.now);
-    if (v.sheen !== null) this.sheen(ctx, L.board, v.sheen);
+    if (v.sheen !== null) this.sheen(ctx, L.window, v.sheen);
+    if (L.scroll) {
+      ctx.restore();
+      this.moreField(ctx, L);
+    }
     if (v.dim > 0) {
       ctx.save();
       ctx.fillStyle = `rgba(6, 8, 9, ${Math.min(0.85, v.dim)})`;
       ctx.fillRect(L.well.x, L.well.y, L.well.w, L.well.h);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * High contrast: brackets round every flag and every mine that has shown,
+   * since pink on teal is all hue. The mine that ended the run is boxed in red
+   * when it may not strobe.
+   */
+  private marks(ctx: CanvasRenderingContext2D, v: BoardView): void {
+    const { highContrast, flashes } = getPlayerSettings();
+    const L = v.layout;
+    const s = L.cell;
+    if (highContrast) {
+      for (let r = 0; r < L.rows; r++) {
+        for (let c = 0; c < L.cols; c++) {
+          const cell = v.board.cells[r][c];
+          const shown = cell.mine && v.fx[r][c].detonateT <= v.now;
+          if (!cell.flagged && !shown) continue;
+          const x = L.board.x + c * s;
+          const y = L.board.y + r * s;
+          markBox(ctx, 'danger', x, y, s, s, -s * 0.08, L.tall ? 4 : 2);
+        }
+      }
+    }
+    if (v.hit && (highContrast || !flashes)) {
+      ctx.save();
+      ctx.strokeStyle = UI.bad;
+      ctx.lineWidth = L.tall ? 7 : 4;
+      const x = L.board.x + v.hit.col * s;
+      const y = L.board.y + v.hit.row * s;
+      ctx.strokeRect(x - 2, y - 2, s + 4, s + 4);
       ctx.restore();
     }
   }
@@ -392,7 +479,7 @@ export class BoardRenderer {
     const s = L.cell;
     const key = `${L.cols}x${L.rows}@${s}`;
     if (this.cacheEnabled && (this.tilesKey !== key || !this.tiles)) {
-      this.tiles = makeLayer(L.board.w, L.board.h);
+      this.tiles = makeLayer(L.board.w, L.board.h, this.scale);
       this.tilesKey = key;
       this.sigs = [];
       for (let r = 0; r < L.rows; r++)
@@ -426,7 +513,7 @@ export class BoardRenderer {
       }
     }
     this.lastRedraws = redraws;
-    if (cached) ctx.drawImage(this.tiles!.canvas, L.board.x, L.board.y);
+    if (cached) blit(ctx, this.tiles!, L.board.x, L.board.y, this.scale);
     return live;
   }
 
@@ -513,6 +600,8 @@ export class BoardRenderer {
     const cell = v.board.cells[r][c];
     const fx = v.fx[r][c];
     const now = v.now;
+    // Reduce motion: tiles fade; nothing lifts, pops or springs.
+    const { reducedMotion: calm, flashes } = getPlayerSettings();
 
     if (cell.revealed && !cell.mine && now < fx.revealT + POP_TIME) {
       const k = (now - fx.revealT) / POP_TIME;
@@ -521,15 +610,15 @@ export class BoardRenderer {
         const q = k / 0.55;
         ctx.save();
         ctx.globalAlpha = 1 - q;
-        const sc = 1 - 0.3 * q;
-        ctx.translate(x + s / 2, y + s / 2 - q * s * 0.12);
+        const sc = calm ? 1 : 1 - 0.3 * q;
+        ctx.translate(x + s / 2, y + s / 2 - (calm ? 0 : q * s * 0.12));
         ctx.scale(sc, sc);
         drawKey(ctx, -s / 2, -s / 2, s, 'idle', r * 97 + c);
         ctx.restore();
       }
       // ...and the number underneath pops up to size.
       if (cell.neighbors > 0) {
-        const sc = 0.85 + 0.15 * ease.outBack(k);
+        const sc = calm ? 1 : 0.85 + 0.15 * ease.outBack(k);
         ctx.save();
         ctx.globalAlpha = Math.min(1, k * 2.2);
         ctx.translate(x + s / 2, y + s / 2);
@@ -543,6 +632,16 @@ export class BoardRenderer {
       // A red bloom with a white-hot core that burns out first.
       const k = (now - fx.detonateT) / FLASH_TIME;
       ctx.save();
+      if (!flashes) {
+        // No bloom: a red ring round the mine that just went.
+        ctx.strokeStyle = UI.bad;
+        ctx.lineWidth = L.tall ? 5 : 3;
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2, s * 0.42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
       ctx.globalAlpha = (1 - k) * 0.85;
       ctx.fillStyle = UI.bad;
       ctx.beginPath();
@@ -560,12 +659,12 @@ export class BoardRenderer {
     }
     if (cell.flagged && now < fx.flagT + PLANT_TIME) {
       const k = (now - fx.flagT) / PLANT_TIME;
-      drawFlag(ctx, x, y, s, ease.outBack(k), Math.min(1, k * 3));
+      drawFlag(ctx, x, y, s, calm ? 1 : ease.outBack(k), Math.min(1, k * 3));
       return;
     }
     if (!cell.flagged && now < fx.unflagT + UNPLANT_TIME) {
       const k = (now - fx.unflagT) / UNPLANT_TIME;
-      drawFlag(ctx, x, y, s, 1 - k, 1 - k);
+      drawFlag(ctx, x, y, s, calm ? 1 : 1 - k, 1 - k);
       return;
     }
     if (now >= fx.wrongT && now < fx.wrongT + CROSS_TIME) {
@@ -602,19 +701,116 @@ export class BoardRenderer {
   ): void {
     const cx = L.board.x + (cell.col + 0.5) * L.cell;
     const cy = L.board.y + (cell.row + 0.5) * L.cell;
-    const r = L.cell * 0.62 + 4 * (1 - t);
+    // Upright, the ring has to show round a thumb.
+    const r = L.cell * (L.tall ? 0.95 : 0.62) + 4 * (1 - t);
+    const thick = L.tall ? 3 : 1;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(6, 8, 9, 0.55)';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 5 * thick;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = FIELD.tape;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3 * thick;
     ctx.beginPath();
     ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /** A shade and a chevron on each edge the field runs on past. */
+  private moreField(ctx: CanvasRenderingContext2D, L: FieldLayout): void {
+    const w = L.window;
+    const b = L.board;
+    const mx = w.x + w.w / 2;
+    const my = w.y + w.h / 2;
+    const depth = 34;
+    const edges: Array<[boolean, number, number, number, number]> = [
+      [b.x < w.x, w.x, my, -1, 0],
+      [b.x + b.w > w.x + w.w, w.x + w.w, my, 1, 0],
+      [b.y < w.y, mx, w.y, 0, -1],
+      [b.y + b.h > w.y + w.h, mx, w.y + w.h, 0, 1],
+    ];
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const [more, x, y, dx, dy] of edges) {
+      if (!more) continue;
+      const g = ctx.createLinearGradient(x, y, x - dx * depth, y - dy * depth);
+      g.addColorStop(0, 'rgba(6, 8, 9, 0.75)');
+      g.addColorStop(1, 'rgba(6, 8, 9, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(
+        dx === 0 ? w.x : dx < 0 ? x : x - depth,
+        dy === 0 ? w.y : dy < 0 ? y : y - depth,
+        dx === 0 ? w.w : depth,
+        dy === 0 ? w.h : depth
+      );
+      // The chevron points off the edge.
+      const tipX = x - dx * 8;
+      const tipY = y - dy * 8;
+      ctx.beginPath();
+      ctx.moveTo(tipX - dx * 12 - dy * 14, tipY - dy * 12 - dx * 14);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(tipX - dx * 12 + dy * 14, tipY - dy * 12 + dx * 14);
+      ctx.strokeStyle = FIELD.bone;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * A proof drawn on the field: the safe square in green, the numbers it is
+   * read from ringed, and the mines it leans on crossed in red.
+   */
+  renderHint(
+    ctx: CanvasRenderingContext2D,
+    L: FieldLayout,
+    hint: Hint,
+    now: number
+  ): void {
+    const s = L.cell;
+    const corner = (i: number) => ({
+      x: L.board.x + (i % L.cols) * s,
+      y: L.board.y + Math.floor(i / L.cols) * s,
+    });
+    const box = (i: number, color: string, width: number, inset: number) => {
+      const { x, y } = corner(i);
+      ctx.strokeStyle = 'rgba(6, 8, 9, 0.7)';
+      ctx.lineWidth = width + 2;
+      ctx.strokeRect(x + inset, y + inset, s - inset * 2, s - inset * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.strokeRect(x + inset, y + inset, s - inset * 2, s - inset * 2);
+    };
+    ctx.save();
+    if (L.scroll) {
+      ctx.beginPath();
+      ctx.rect(L.window.x, L.window.y, L.window.w, L.window.h);
+      ctx.clip();
+    }
+    for (const at of hint.support) box(at, FIELD.boneShade, 1.5, 3);
+    for (const at of hint.clues) box(at, FIELD.bone, 3, 1.5);
+    for (const at of hint.mines) {
+      const { x, y } = corner(at);
+      box(at, UI.bad, 2, 2);
+      ctx.beginPath();
+      ctx.moveTo(x + s * 0.3, y + s * 0.3);
+      ctx.lineTo(x + s * 0.7, y + s * 0.7);
+      ctx.moveTo(x + s * 0.7, y + s * 0.3);
+      ctx.lineTo(x + s * 0.3, y + s * 0.7);
+      ctx.strokeStyle = UI.bad;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    const { x, y } = corner(hint.safe);
+    ctx.fillStyle = HINT_GREEN;
+    ctx.globalAlpha = 0.45 + 0.2 * Math.sin(idleTime(now) * 6);
+    ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
+    ctx.globalAlpha = 1;
+    box(hint.safe, HINT_GREEN, 3, 1);
     ctx.restore();
   }
 
@@ -628,11 +824,12 @@ export class BoardRenderer {
     const s = L.cell;
     const x = L.board.x + cell.col * s;
     const y = L.board.y + cell.row * s;
-    const pad = 1.5 + Math.sin(now * 6) * 1;
+    const pad = 1.5 + Math.sin(idleTime(now) * 6) * 1;
+    const sharp = getPlayerSettings().highContrast;
     const arm = Math.max(5, s * 0.28);
     ctx.save();
-    ctx.strokeStyle = FIELD.bone;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = sharp ? '#000000' : FIELD.bone;
+    ctx.lineWidth = sharp ? 8 : 2;
     ctx.lineCap = 'square';
     const x0 = x - pad;
     const y0 = y - pad;
@@ -652,6 +849,11 @@ export class BoardRenderer {
     ctx.lineTo(x0, y1);
     ctx.lineTo(x0, y1 - arm);
     ctx.stroke();
+    if (sharp) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

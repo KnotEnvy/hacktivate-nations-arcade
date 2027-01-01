@@ -102,6 +102,7 @@ export interface Database {
           achievement_id: string;
           progress: number | null;
           unlocked_at: string | null;
+          reward_awarded: number | null;
           updated_at: string;
         };
         Insert: {
@@ -109,6 +110,7 @@ export interface Database {
           achievement_id: string;
           progress?: number | null;
           unlocked_at?: string | null;
+          reward_awarded?: number | null;
           updated_at?: string;
         };
         Update: {
@@ -116,6 +118,7 @@ export interface Database {
           achievement_id?: string;
           progress?: number | null;
           unlocked_at?: string | null;
+          reward_awarded?: number | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -132,6 +135,7 @@ export interface Database {
           progress: number;
           reward: number;
           completed_at: string | null;
+          claimed_at: string | null;
           expires_at: string;
           updated_at: string;
         };
@@ -146,6 +150,7 @@ export interface Database {
           progress?: number;
           reward?: number;
           completed_at?: string | null;
+          claimed_at?: string | null;
           expires_at: string;
           updated_at?: string;
         };
@@ -160,6 +165,7 @@ export interface Database {
           progress?: number;
           reward?: number;
           completed_at?: string | null;
+          claimed_at?: string | null;
           expires_at?: string;
           updated_at?: string;
         };
@@ -171,6 +177,9 @@ export interface Database {
           game_id: string;
           payload: Json;
           updated_at: string;
+          /** 006. */
+          revision?: number;
+          write_id?: string | null;
         };
         Insert: {
           user_id: string;
@@ -186,6 +195,52 @@ export interface Database {
         };
         Relationships: [];
       };
+      session_receipts: {
+        Row: {
+          user_id: string;
+          mutation_id: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          mutation_id: string;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          mutation_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      /** 008. What was paid of the earnings that waited in a save. */
+      paid_earnings: {
+        Row: {
+          user_id: string;
+          game_id: string;
+          claim_id: string;
+          score_paid: Json;
+          pickups_paid: Json;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      /** 010. What was paid for achievements from before the server paid. */
+      achievement_back_pay: {
+        Row: {
+          id: number;
+          user_id: string;
+          coins: number;
+          achievements: number;
+          paid_at: string;
+          seen_at: string | null;
+        };
+        Insert: never;
+        Update: { seen_at: string };
+        Relationships: [];
+      };
       leaderboard_scores: {
         Row: {
           id: string;
@@ -194,6 +249,8 @@ export interface Database {
           period_start: string;
           user_id: string;
           score: number;
+          /** 007. 'live', 'late' or null when unknown. */
+          arrival: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -239,6 +296,30 @@ export interface Database {
       };
     };
     Functions: {
+      /** 005. Returns the jsonb described in 005_progression_rewards.sql. */
+      commit_arcade_session: {
+        Args: {
+          _user_id: string;
+          _mutation_id: string;
+          _expected_games_played: number;
+          _game_id: string;
+          _score: number;
+          _reward: number;
+          _bonus_coins: number;
+          _play_seconds: number;
+          _level: number;
+          _experience: number;
+          _stats: Json;
+          _settings: Json;
+          _achievements?: Json;
+          _challenges?: Json;
+        };
+        Returns: Json;
+      };
+      grant_arcade_achievements: {
+        Args: { _user_id: string; _achievements: Json };
+        Returns: Json;
+      };
       commit_trusted_game_session: {
         Args: {
           _user_id: string;
@@ -259,6 +340,41 @@ export interface Database {
           duplicate: boolean;
           achievement_ids: string[];
         }[];
+      };
+      /** 007. commit_arcade_session, labelling its leaderboard rows. */
+      commit_arcade_session_checked: {
+        Args: Database['public']['Functions']['commit_arcade_session']['Args'] & {
+          _arrival: string;
+        };
+        Returns: Database['public']['Functions']['commit_arcade_session']['Returns'];
+      };
+      /** 008. */
+      commit_arcade_session_paid: {
+        Args: Database['public']['Functions']['commit_arcade_session']['Args'] & {
+          _arrival: string | null;
+          _paid: Json;
+        };
+        Returns: Database['public']['Functions']['commit_arcade_session']['Returns'];
+      };
+      /** 010. `_rewards` is the price of every achievement there is. */
+      pay_owed_achievements: {
+        Args: { _user_id: string; _rewards: Json };
+        Returns: Json;
+      };
+      /** 010. False for an offensive name, or one that poses as staff. */
+      username_allowed: {
+        Args: { _name: string };
+        Returns: boolean;
+      };
+      /** 007. Returns how many assignments it added. */
+      assign_daily_challenges: {
+        Args: {
+          _user_id: string;
+          _expires_at: string;
+          _challenges: Json;
+          _retire: string[];
+        };
+        Returns: number;
       };
       claim_trusted_challenge: {
         Args: { _user_id: string; _challenge_id: string; _reward: number };
@@ -283,6 +399,17 @@ export interface Database {
           _payload: Json;
         };
         Returns: string;
+      };
+      /** 006. Returns the jsonb described in 006_save_revisions.sql. */
+      save_game: {
+        Args: {
+          _game_id: string;
+          _payload: Json;
+          _base_revision: number;
+          _write_id: string;
+          _keep_replaced?: boolean;
+        };
+        Returns: Json;
       };
       record_leaderboard_score: {
         Args: {

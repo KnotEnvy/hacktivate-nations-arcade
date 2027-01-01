@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface AccessibleDialogProps {
   children: ReactNode;
@@ -23,9 +23,20 @@ export function AccessibleDialog({
   testId,
 }: AccessibleDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  // Read while rendering: a field with autoFocus takes focus before effects run,
+  // and focus would then be "restored" to something inside the closed dialog.
+  const [previousFocus] = useState(() =>
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  );
+  // Parents pass a new function each render; focus must not jump back for it.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
 
   useEffect(() => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
     const firstFocusable = dialog?.querySelector<HTMLElement>(FOCUSABLE);
     (firstFocusable ?? dialog)?.focus();
@@ -33,7 +44,7 @@ export function AccessibleDialog({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        close.current();
         return;
       }
       if (event.key !== 'Tab' || !dialog) return;
@@ -60,7 +71,7 @@ export function AccessibleDialog({
       document.removeEventListener('keydown', handleKeyDown);
       previousFocus?.focus();
     };
-  }, [onClose]);
+  }, [previousFocus]);
 
   return (
     <div

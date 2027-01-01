@@ -1,3 +1,5 @@
+import { playRecipe, type SfxOptions, type SfxRecipe } from '@/services/sfxSynth';
+import { preferredMusic } from '@/services/musicPrefs';
 import {
   ProceduralMusicEngine,
   TRACK_DEFINITIONS,
@@ -113,8 +115,17 @@ type MockableSetItem = Storage['setItem'] & {
   };
 };
 
+/** A browser set to refuse storage throws on the property itself. */
+const storageAllowed = (): boolean => {
+  try {
+    return typeof window !== 'undefined' && !!window.localStorage;
+  } catch {
+    return false;
+  }
+};
+
 // Make localStorage methods spy-able in tests by ensuring configurability.
-if (typeof window !== 'undefined' && window.localStorage) {
+if (storageAllowed()) {
   const storageProto = Object.getPrototypeOf(window.localStorage);
   const setDesc = Object.getOwnPropertyDescriptor(storageProto, 'setItem');
   if (setDesc) {
@@ -137,14 +148,39 @@ if (typeof window !== 'undefined' && window.localStorage) {
   }
 }
 
+const MAX_SFX_VOICES = 32;
+/** Over and above those, so a warning is heard in the busiest scene. */
+const WARNING_VOICES = 4;
+/** How far other effects dip while a warning sounds. */
+const WARNING_DUCK = 0.5;
+/** Built-in sounds that warn the player. A recipe says so itself. */
+const WARNINGS: readonly SoundName[] = ['error'];
+/** While audio is still locked the clock stands still, so only a few may queue. */
+const MAX_LOCKED_VOICES = 4;
+const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
+/** Built-in sounds big enough to dip the music under. */
+const STINGERS: Partial<Record<SoundName, number>> = {
+  game_over: 1.4,
+  success: 0.8,
+  unlock: 0.8,
+  achievement: 0.9,
+  waveComplete: 0.9,
+  explosion: 0.5,
+};
+
 export class AudioManager {
   private static savedFactory: { new(): AudioContext } | null = null;
   private context: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  /** Ordinary effects, so a warning can dip them. */
+  private sfxBus: GainNode | null = null;
+  /** Where the built-in effect being built right now is heard. */
+  private effectOut: GainNode | null = null;
   private masterVolume = 0.4;
   private sfxVolume = 1.0;
   private musicVolume = 0.4;
   private muted = false;
+  private sfxEnds: number[] = [];
   private currentMusic: { oscillator: OscillatorNode; gain: GainNode } | null = null;
   private audioContextFactory: { new(): AudioContext } | null = null;
 
@@ -164,7 +200,11 @@ export class AudioManager {
   private proceduralEngine: ProceduralMusicEngine | null = null;
   private useProceduralEngine: boolean = true; // Toggle for new vs legacy system
   private labCustomTrack: TrackDefinition | null = null;
-  private currentGameId: string | null = null;
+  /** The game whose music is on; outlives stopMusic until the hub takes over. */
+  private gameMusicId: string | null = null;
+  private playingPick: string | null = null;
+  private pendingMusic: number | null = null;
+  private musicBus: GainNode | null = null;
   private currentTrackVariant: 'primary' | 'secondary' = 'primary';
 
   // Pause/resume state
@@ -207,21 +247,77 @@ export class AudioManager {
     this.loadSettings();
     this.masterGain = this.context.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
-    this.masterGain.connect(this.context.destination);
-    if (this.context.state === 'suspended') {
-      await this.context.resume();
+    this.connectOutput(this.context, this.masterGain);
+    this.sfxBus = this.context.createGain();
+    this.sfxBus.connect(this.masterGain);
+    this.effectOut = this.sfxBus;
+
+    // Never await this: without a user gesture it stays pending.
+    this.unlock();
+    for (const type of UNLOCK_EVENTS) {
+      window.addEventListener(type, this.unlock, true);
     }
 
-    // Initialize the procedural music engine
-    if (this.context && this.masterGain) {
-      this.proceduralEngine = new ProceduralMusicEngine(this.context, this.masterGain);
+    this.musicBus = this.context.createGain();
+    this.musicBus.connect(this.masterGain);
+    this.proceduralEngine = new ProceduralMusicEngine(this.context, this.musicBus);
+    this.proceduralEngine.setVolume(this.musicVolume);
+  }
+
+  /** Browsers suspend audio until a gesture, and again after interruptions. */
+  private readonly unlock = (): void => {
+    const context = this.context;
+    if (!context || context.state === 'running' || context.state === 'closed') {
+      return;
     }
+    void Promise.resolve(context.resume()).catch(() => {});
+  };
+
+  /** A gentle limiter so piled-up sounds cannot clip. */
+  private connectOutput(context: AudioContext, output: GainNode): void {
+    const limiter = context.createDynamicsCompressor?.();
+    if (!limiter) {
+      output.connect(context.destination);
+      return;
+    }
+    limiter.threshold.value = -6;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.12;
+    // The compressor adds make-up gain of its own; take it back out.
+    const trim = context.createGain();
+    trim.gain.value = 0.674;
+    output.connect(limiter);
+    limiter.connect(trim);
+    trim.connect(context.destination);
+  }
+
+  private duckMusic(seconds: number): void {
+    const gain = this.musicBus?.gain;
+    if (!this.context || !gain?.setTargetAtTime) return;
+    const now = this.context.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(0.45, now, 0.02);
+    gain.setTargetAtTime(1, now + seconds, 0.3);
+  }
+
+  private duckEffects(seconds: number): void {
+    this.duckMusic(seconds);
+    const gain = this.sfxBus?.gain;
+    if (!this.context || !gain?.setTargetAtTime) return;
+    const now = this.context.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(WARNING_DUCK, now, 0.01);
+    gain.setTargetAtTime(1, now + seconds, 0.1);
   }
 
   // Helper to get effective volume
   private getEffectiveVolume(optionsVolume?: number): number {
     if (this.muted) return 0;
-    return optionsVolume ?? this.masterVolume * this.sfxVolume;
+    // Per-call volume scales the player's settings; it never replaces them.
+    // The master level is not here: the master bus applies it, once.
+    return (optionsVolume ?? 1) * this.sfxVolume;
   }
 
   // Create a noise buffer for impact sounds
@@ -237,6 +333,56 @@ export class AudioManager {
     return buffer;
   }
 
+  /** Play one of a game's own sound recipes. */
+  playSfx(recipe: SfxRecipe, options: SfxOptions = {}): void {
+    if (!this.context || !this.masterGain || !this.sfxBus || this.muted) return;
+    const now = this.context.currentTime;
+    this.sfxEnds = this.sfxEnds.filter(end => end > now);
+    const voices =
+      this.context.state === 'suspended'
+        ? MAX_LOCKED_VOICES
+        : MAX_SFX_VOICES + (recipe.warning ? WARNING_VOICES : 0);
+    if (this.sfxEnds.length >= voices) return;
+    try {
+      const end = playRecipe(
+        this.context,
+        recipe.warning ? this.masterGain : this.sfxBus,
+        recipe,
+        (options.volume ?? 1) * this.sfxVolume,
+        options
+      );
+      this.sfxEnds.push(end);
+      if (recipe.warning) this.duckEffects(end - now);
+      // A long, loud effect is a stinger: let it through the music.
+      if (end - now > 0.6 && (options.volume ?? 1) >= 0.6) {
+        this.duckMusic(Math.min(end - now, 1.5));
+      }
+    } catch {
+      // A sound must never stop a run.
+    }
+  }
+
+  /** The audio clock in seconds, for anything that must stay on the beat. */
+  getAudioTime(): number {
+    return this.context?.currentTime ?? performance.now() / 1000;
+  }
+
+  /** Seconds between scheduling a sound and hearing it. */
+  getOutputLatency(): number {
+    return this.context?.outputLatency || this.context?.baseLatency || 0;
+  }
+
+  /**
+   * The live context and master bus, for a game that synthesises its own music.
+   * Master volume and mute apply to anything connected there. Null until audio
+   * exists.
+   */
+  getOutput(): { context: AudioContext; destination: AudioNode } | null {
+    return this.context && this.masterGain
+      ? { context: this.context, destination: this.masterGain }
+      : null;
+  }
+
   playSound(name: SoundName, options: AudioOptions = {}): void {
     if (!this.context || !this.masterGain) return;
     if (this.muted) return;
@@ -244,6 +390,11 @@ export class AudioManager {
     const volume = this.getEffectiveVolume(options.volume);
     const ctx = this.context;
     const now = ctx.currentTime;
+    const stinger = STINGERS[name];
+    if (stinger) this.duckMusic(stinger);
+    const warning = WARNINGS.includes(name);
+    this.effectOut = warning ? this.masterGain : this.sfxBus;
+    if (warning) this.duckEffects(0.3);
 
     switch (name) {
       case 'coin':
@@ -385,7 +536,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.18);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(startTime);
       osc.stop(startTime + 0.2);
     });
@@ -398,7 +549,7 @@ export class AudioManager {
     sparkleGain.gain.setValueAtTime(volume * 0.15, now);
     sparkleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     sparkle.connect(sparkleGain);
-    sparkleGain.connect(this.masterGain!);
+    sparkleGain.connect(this.effectOut!);
     sparkle.start(now);
     sparkle.stop(now + 0.3);
   }
@@ -419,7 +570,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.2);
 
@@ -432,7 +583,7 @@ export class AudioManager {
     gain2.gain.setValueAtTime(volume * 0.15, now);
     gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc2.connect(gain2);
-    gain2.connect(this.masterGain!);
+    gain2.connect(this.effectOut!);
     osc2.start(now);
     osc2.stop(now + 0.15);
   }
@@ -454,7 +605,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.55);
 
@@ -468,7 +619,7 @@ export class AudioManager {
       shimmerGain.gain.setValueAtTime(volume * 0.1, now);
       shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
       shimmer.connect(shimmerGain);
-      shimmerGain.connect(this.masterGain!);
+      shimmerGain.connect(this.effectOut!);
       shimmer.start(now);
       shimmer.stop(now + 0.5);
     });
@@ -485,7 +636,7 @@ export class AudioManager {
       sparkGain.gain.linearRampToValueAtTime(volume * 0.15, t + 0.01);
       sparkGain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
       spark.connect(sparkGain);
-      sparkGain.connect(this.masterGain!);
+      sparkGain.connect(this.effectOut!);
       spark.start(t);
       spark.stop(t + 0.15);
     });
@@ -505,7 +656,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.06);
   }
@@ -530,7 +681,7 @@ export class AudioManager {
 
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Low impact thump
@@ -542,7 +693,7 @@ export class AudioManager {
     thumpGain.gain.setValueAtTime(volume * 0.6, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     thump.connect(thumpGain);
-    thumpGain.connect(this.masterGain!);
+    thumpGain.connect(this.effectOut!);
     thump.start(now);
     thump.stop(now + 0.18);
   }
@@ -565,7 +716,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.08);
 
@@ -577,7 +728,7 @@ export class AudioManager {
     thumpGain.gain.setValueAtTime(volume * 0.2, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     thump.connect(thumpGain);
-    thumpGain.connect(this.masterGain!);
+    thumpGain.connect(this.effectOut!);
     thump.start(now);
     thump.stop(now + 0.14);
   }
@@ -600,7 +751,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.14);
 
@@ -612,7 +763,7 @@ export class AudioManager {
     thumpGain.gain.setValueAtTime(volume * 0.45, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     thump.connect(thumpGain);
-    thumpGain.connect(this.masterGain!);
+    thumpGain.connect(this.effectOut!);
     thump.start(now);
     thump.stop(now + 0.2);
   }
@@ -627,7 +778,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.25, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.14);
   }
@@ -642,7 +793,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.25, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.14);
   }
@@ -665,7 +816,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.14);
   }
@@ -681,7 +832,7 @@ export class AudioManager {
     pingGain.gain.setValueAtTime(volume * 0.3, now);
     pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     ping.connect(pingGain);
-    pingGain.connect(this.masterGain!);
+    pingGain.connect(this.effectOut!);
     ping.start(now);
     ping.stop(now + 0.14);
 
@@ -696,7 +847,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
     noise.stop(now + 0.1);
   }
@@ -716,7 +867,7 @@ export class AudioManager {
     rumbleGain.gain.setValueAtTime(volume * 0.35, now);
     rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     rumble.connect(rumbleGain);
-    rumbleGain.connect(this.masterGain!);
+    rumbleGain.connect(this.effectOut!);
     rumble.start(now);
     rumble.stop(now + 0.4);
 
@@ -728,7 +879,7 @@ export class AudioManager {
     clangGain.gain.linearRampToValueAtTime(volume * 0.25, now + 0.06);
     clangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     clang.connect(clangGain);
-    clangGain.connect(this.masterGain!);
+    clangGain.connect(this.effectOut!);
     clang.start(now + 0.05);
     clang.stop(now + 0.22);
   }
@@ -744,7 +895,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.35, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.2);
 
@@ -756,7 +907,7 @@ export class AudioManager {
     breathGain.gain.setValueAtTime(volume * 0.18, now + 0.02);
     breathGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     breath.connect(breathGain);
-    breathGain.connect(this.masterGain!);
+    breathGain.connect(this.effectOut!);
     breath.start(now + 0.02);
     breath.stop(now + 0.18);
   }
@@ -772,7 +923,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(volume * 0.45, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.45);
 
@@ -788,7 +939,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now + 0.05);
     noise.stop(now + 0.32);
   }
@@ -812,7 +963,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.4);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(startTime);
       osc.stop(startTime + 0.45);
     });
@@ -826,7 +977,7 @@ export class AudioManager {
     bassGain.gain.linearRampToValueAtTime(volume * 0.25, now + 0.55);
     bassGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
     bass.connect(bassGain);
-    bassGain.connect(this.masterGain!);
+    bassGain.connect(this.effectOut!);
     bass.start(now + 0.5);
     bass.stop(now + 1.3);
   }
@@ -850,7 +1001,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(now);
       osc.stop(now + 0.4);
     });
@@ -863,7 +1014,7 @@ export class AudioManager {
     pingGain.gain.setValueAtTime(volume * 0.2, now);
     pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     ping.connect(pingGain);
-    pingGain.connect(this.masterGain!);
+    pingGain.connect(this.effectOut!);
     ping.start(now);
     ping.stop(now + 0.25);
   }
@@ -886,7 +1037,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.25);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(startTime);
       osc.stop(startTime + 0.3);
     });
@@ -899,7 +1050,7 @@ export class AudioManager {
     shimmerGain.gain.setValueAtTime(volume * 0.15, now + 0.2);
     shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
     shimmer.connect(shimmerGain);
-    shimmerGain.connect(this.masterGain!);
+    shimmerGain.connect(this.effectOut!);
     shimmer.start(now + 0.2);
     shimmer.stop(now + 0.55);
   }
@@ -921,7 +1072,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(t);
       osc.stop(t + 0.08);
     });
@@ -947,7 +1098,7 @@ export class AudioManager {
 
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Deep bass boom
@@ -959,7 +1110,7 @@ export class AudioManager {
     boomGain.gain.setValueAtTime(volume * 0.8, now);
     boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     boom.connect(boomGain);
-    boomGain.connect(this.masterGain!);
+    boomGain.connect(this.effectOut!);
     boom.start(now);
     boom.stop(now + 0.4);
 
@@ -972,7 +1123,7 @@ export class AudioManager {
     crackleGain.gain.setValueAtTime(volume * 0.25, now);
     crackleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     crackle.connect(crackleGain);
-    crackleGain.connect(this.masterGain!);
+    crackleGain.connect(this.effectOut!);
     crackle.start(now);
     crackle.stop(now + 0.25);
   }
@@ -992,7 +1143,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.12);
 
@@ -1004,7 +1155,7 @@ export class AudioManager {
     clickGain.gain.setValueAtTime(volume * 0.3, now);
     clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.015);
     click.connect(clickGain);
-    clickGain.connect(this.masterGain!);
+    clickGain.connect(this.effectOut!);
     click.start(now);
     click.stop(now + 0.02);
   }
@@ -1023,7 +1174,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.1);
 
@@ -1036,7 +1187,7 @@ export class AudioManager {
     overGain.gain.setValueAtTime(volume * 0.15, now);
     overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     over.connect(overGain);
-    overGain.connect(this.masterGain!);
+    overGain.connect(this.effectOut!);
     over.start(now);
     over.stop(now + 0.06);
   }
@@ -1056,7 +1207,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.25);
 
@@ -1070,7 +1221,7 @@ export class AudioManager {
       sparkGain.gain.setValueAtTime(volume * 0.2, t);
       sparkGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
       spark.connect(sparkGain);
-      sparkGain.connect(this.masterGain!);
+      sparkGain.connect(this.effectOut!);
       spark.start(t);
       spark.stop(t + 0.12);
     });
@@ -1096,7 +1247,7 @@ export class AudioManager {
 
     noise.connect(filter);
     filter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Bubble tone
@@ -1108,7 +1259,7 @@ export class AudioManager {
     bubbleGain.gain.setValueAtTime(volume * 0.3, now);
     bubbleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     bubble.connect(bubbleGain);
-    bubbleGain.connect(this.masterGain!);
+    bubbleGain.connect(this.effectOut!);
     bubble.start(now);
     bubble.stop(now + 0.2);
   }
@@ -1128,7 +1279,7 @@ export class AudioManager {
       gain.gain.linearRampToValueAtTime(volume * 0.25, now + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(now);
       osc.stop(now + 0.4);
     });
@@ -1145,7 +1296,7 @@ export class AudioManager {
       gain.gain.linearRampToValueAtTime(volume * 0.3, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(this.effectOut!);
       osc.start(t);
       osc.stop(t + 0.55);
     });
@@ -1159,7 +1310,7 @@ export class AudioManager {
     finaleGain.gain.linearRampToValueAtTime(volume * 0.35, now + 0.52);
     finaleGain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
     finale.connect(finaleGain);
-    finaleGain.connect(this.masterGain!);
+    finaleGain.connect(this.effectOut!);
     finale.start(now + 0.5);
     finale.stop(now + 1.05);
   }
@@ -1178,7 +1329,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.12);
 
@@ -1191,7 +1342,7 @@ export class AudioManager {
     highGain.gain.setValueAtTime(volume * 0.15, now);
     highGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     high.connect(highGain);
-    highGain.connect(this.masterGain!);
+    highGain.connect(this.effectOut!);
     high.start(now);
     high.stop(now + 0.08);
   }
@@ -1209,7 +1360,7 @@ export class AudioManager {
     crackGain.gain.setValueAtTime(volume * 0.5, now);
     crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
     crack.connect(crackGain);
-    crackGain.connect(this.masterGain!);
+    crackGain.connect(this.effectOut!);
     crack.start(now);
     crack.stop(now + 0.04);
 
@@ -1222,7 +1373,7 @@ export class AudioManager {
     bodyGain.gain.setValueAtTime(volume * 0.6, now);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     body.connect(bodyGain);
-    bodyGain.connect(this.masterGain!);
+    bodyGain.connect(this.effectOut!);
     body.start(now);
     body.stop(now + 0.18);
 
@@ -1240,7 +1391,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Secondary resonance (pin ringing)
@@ -1251,7 +1402,7 @@ export class AudioManager {
     ringGain.gain.setValueAtTime(volume * 0.15, now + 0.02);
     ringGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     ring.connect(ringGain);
-    ringGain.connect(this.masterGain!);
+    ringGain.connect(this.effectOut!);
     ring.start(now + 0.02);
     ring.stop(now + 0.25);
   }
@@ -1276,7 +1427,7 @@ export class AudioManager {
       knockGain.gain.setValueAtTime(volume * (0.3 - i * 0.04), t);
       knockGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
       knock.connect(knockGain);
-      knockGain.connect(this.masterGain!);
+      knockGain.connect(this.effectOut!);
       knock.start(t);
       knock.stop(t + 0.12);
 
@@ -1290,7 +1441,7 @@ export class AudioManager {
         clatterGain.gain.setValueAtTime(volume * 0.15, t);
         clatterGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
         clatter.connect(clatterGain);
-        clatterGain.connect(this.masterGain!);
+        clatterGain.connect(this.effectOut!);
         clatter.start(t);
         clatter.stop(t + 0.06);
       }
@@ -1305,7 +1456,7 @@ export class AudioManager {
     rumbleGain.gain.setValueAtTime(volume * 0.25, now);
     rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
     rumble.connect(rumbleGain);
-    rumbleGain.connect(this.masterGain!);
+    rumbleGain.connect(this.effectOut!);
     rumble.start(now);
     rumble.stop(now + 0.5);
   }
@@ -1323,7 +1474,7 @@ export class AudioManager {
     thudGain.gain.setValueAtTime(volume * 0.6, now);
     thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     thud.connect(thudGain);
-    thudGain.connect(this.masterGain!);
+    thudGain.connect(this.effectOut!);
     thud.start(now);
     thud.stop(now + 0.35);
 
@@ -1340,7 +1491,7 @@ export class AudioManager {
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain!);
+    noiseGain.connect(this.effectOut!);
     noise.start(now);
 
     // Sad descending tone (minor feel)
@@ -1353,7 +1504,7 @@ export class AudioManager {
     sadGain.gain.linearRampToValueAtTime(volume * 0.2, now + 0.12);
     sadGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     sad.connect(sadGain);
-    sadGain.connect(this.masterGain!);
+    sadGain.connect(this.effectOut!);
     sad.start(now + 0.1);
     sad.stop(now + 0.4);
   }
@@ -1371,13 +1522,15 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
 
     osc.connect(gain);
-    gain.connect(this.masterGain!);
+    gain.connect(this.effectOut!);
     osc.start(now);
     osc.stop(now + 0.18);
   }
 
   stopMusic(fadeSeconds = 0): void {
     if (!this.context) return;
+    this.cancelPendingMusic();
+    this.playingPick = null;
 
     // Stop procedural engine if active
     if (this.proceduralEngine && this.proceduralEngine.getIsPlaying()) {
@@ -1418,7 +1571,12 @@ export class AudioManager {
 
     this.musicPlaying = false;
     this.currentMusicName = null;
-    this.currentGameId = null;
+  }
+
+  private cancelPendingMusic(): void {
+    if (this.pendingMusic === null) return;
+    clearTimeout(this.pendingMusic);
+    this.pendingMusic = null;
   }
 
   private resolveMusicPlaybackName(name: MusicName): MusicName {
@@ -1427,9 +1585,30 @@ export class AudioManager {
     return name;
   }
 
+  /** A game asking for music. The player's pick for that game wins. */
   playMusic(name: MusicName, fadeSeconds = 0): void {
+    if (this.gameMusicId && this.playPreferredMusic(this.gameMusicId, fadeSeconds)) {
+      return;
+    }
+    this.startMusic(name, fadeSeconds);
+  }
+
+  private playPreferredMusic(gameId: string, fadeSeconds: number): boolean {
+    if (!this.context || !this.masterGain) return false;
+    const pick = preferredMusic(gameId);
+    if (!pick || ('track' in pick && !TRACK_DEFINITIONS[pick.track])) return false;
+    const key = JSON.stringify(pick);
+    if (this.playingPick === key) return true;
+    if ('track' in pick) this.startMusic(pick.track as MusicName, fadeSeconds);
+    else this.playCustomTrack(pick.custom);
+    this.playingPick = key;
+    return true;
+  }
+
+  // Music keeps running while muted (the master gain is zero), so unmuting
+  // brings it straight back.
+  private startMusic(name: MusicName, fadeSeconds: number): void {
     if (!this.context || !this.masterGain) return;
-    if (this.muted) return;
 
     const playbackName = this.resolveMusicPlaybackName(name);
     const shouldUseProceduralEngine = this.useProceduralEngine || name === 'hub_music' || name === 'game_music';
@@ -1438,7 +1617,8 @@ export class AudioManager {
     this.stopMusic(0.1);
 
     // Wait a bit for cleanup then start new music
-    setTimeout(() => {
+    this.pendingMusic = window.setTimeout(() => {
+      this.pendingMusic = null;
       // Check if this is a procedural track name
       if (shouldUseProceduralEngine && this.proceduralEngine && TRACK_DEFINITIONS[playbackName]) {
         // Use new procedural engine for extended tracks
@@ -1472,27 +1652,29 @@ export class AudioManager {
    */
   playGameMusic(gameId: string, variant: 'primary' | 'secondary' = 'primary', fadeSeconds = 0.5): void {
     if (!this.context || !this.masterGain) return;
-    if (this.muted) return;
 
-    this.currentGameId = gameId;
+    this.gameMusicId = gameId;
     this.currentTrackVariant = variant;
+    if (variant === 'primary' && this.playPreferredMusic(gameId, fadeSeconds)) {
+      return;
+    }
 
     const tracks = getTracksForGame(gameId);
     const trackName = variant === 'primary' ?
       Object.keys(TRACK_DEFINITIONS).find(k => TRACK_DEFINITIONS[k] === tracks.primary) || 'arcade_retro' :
       Object.keys(TRACK_DEFINITIONS).find(k => TRACK_DEFINITIONS[k] === tracks.secondary) || 'arcade_bounce';
 
-    this.playMusic(trackName as MusicName, fadeSeconds);
+    this.startMusic(trackName as MusicName, fadeSeconds);
   }
 
   /**
    * Switch to the alternate track for the current game
    */
   switchGameTrack(): void {
-    if (!this.currentGameId) return;
+    if (!this.gameMusicId) return;
 
     const newVariant = this.currentTrackVariant === 'primary' ? 'secondary' : 'primary';
-    this.playGameMusic(this.currentGameId, newVariant, 0.3);
+    this.playGameMusic(this.gameMusicId, newVariant, 0.3);
   }
 
   /**
@@ -1501,7 +1683,7 @@ export class AudioManager {
   playRandomHubMusic(fadeSeconds = 0.5): void {
     const randomTrack = this.hubTracks[Math.floor(Math.random() * this.hubTracks.length)];
     this.lastPlayedHubTrack = randomTrack;
-    this.playMusic(randomTrack, fadeSeconds);
+    this.startMusic(randomTrack, fadeSeconds);
   }
 
   // ============= HUB MUSIC AUTO-ROTATION =============
@@ -1517,8 +1699,10 @@ export class AudioManager {
     this.autoRotationEnabled = true;
     this.autoRotationIntervalMs = intervalMinutes * 60 * 1000;
 
-    // Play initial hub track if nothing is playing
-    if (!this.musicPlaying || !this.currentMusicName) {
+    // Coming back from a game, its track gives way to the hub's own.
+    const leavingGame = this.gameMusicId !== null;
+    this.gameMusicId = null;
+    if (leavingGame || !this.musicPlaying || !this.currentMusicName) {
       this.playNextHubTrack(2.0);
     } else {
       // Track what's currently playing
@@ -1528,7 +1712,7 @@ export class AudioManager {
     // Set up the rotation interval
     this.autoRotationIntervalId = window.setInterval(() => {
       // Only rotate if we're still in hub mode (not playing a game)
-      if (this.autoRotationEnabled && !this.currentGameId && !this.isPaused) {
+      if (this.autoRotationEnabled && !this.gameMusicId && !this.isPaused) {
         this.playNextHubTrack(3.0); // Longer crossfade for smoother transition
       }
     }, this.autoRotationIntervalMs);
@@ -1561,7 +1745,7 @@ export class AudioManager {
         : this.hubTracks[0]; // Fallback if only one track
 
     this.lastPlayedHubTrack = nextTrack;
-    this.playMusic(nextTrack, fadeSeconds);
+    this.startMusic(nextTrack, fadeSeconds);
   }
 
   /**
@@ -1682,11 +1866,11 @@ export class AudioManager {
     if (trackName === 'hub_music' || trackName === 'game_music') {
       // Compatibility aliases now resolve to procedural SB32 tracks.
       this.setUseProceduralEngine(true);
-      this.playMusic(trackName as MusicName, fadeSeconds);
+      this.startMusic(trackName as MusicName, fadeSeconds);
     } else if (TRACK_DEFINITIONS[trackName]) {
       // Procedural tracks
       this.setUseProceduralEngine(true);
-      this.playMusic(trackName as MusicName, fadeSeconds);
+      this.startMusic(trackName as MusicName, fadeSeconds);
     }
   }
 
@@ -1697,11 +1881,12 @@ export class AudioManager {
     this.setMusicSeed(params.seed);
     this.setUseProceduralEngine(true);
 
-    if (!this.context || !this.masterGain || !this.proceduralEngine || this.muted) return;
+    if (!this.context || !this.masterGain || !this.proceduralEngine) return;
 
     this.stopMusic(0.1);
 
-    window.setTimeout(() => {
+    this.pendingMusic = window.setTimeout(() => {
+      this.pendingMusic = null;
       const customTrack = buildCustomTrackDefinition(params);
       this.labCustomTrack = customTrack;
       this.proceduralEngine?.startCustomTrack('lab_custom', customTrack, 0.3);
@@ -2991,10 +3176,6 @@ export class AudioManager {
     if (this.currentMusic && !this.muted) {
       this.currentMusic.gain.gain.value = this.masterVolume * this.musicVolume;
     }
-    // Update procedural music engine volume
-    if (this.proceduralEngine && !this.muted) {
-      this.proceduralEngine.setVolume(this.masterVolume * this.musicVolume);
-    }
   }
 
   getMasterVolume(): number {
@@ -3021,10 +3202,8 @@ export class AudioManager {
     if (this.musicGainNode && !this.muted) {
       this.musicGainNode.gain.value = this.masterVolume * this.musicVolume * 0.6;
     }
-    // Update procedural music engine volume
-    if (this.proceduralEngine && !this.muted) {
-      this.proceduralEngine.setVolume(this.masterVolume * this.musicVolume);
-    }
+    // The master level is applied downstream; only the music share goes here.
+    this.proceduralEngine?.setVolume(this.musicVolume);
   }
 
   getMusicVolume(): number {
@@ -3052,7 +3231,8 @@ export class AudioManager {
   }
 
   private loadSettings(): void {
-    if (typeof window === 'undefined') return;
+    // Without storage the defaults stand.
+    if (!storageAllowed()) return;
     const storedVolume = localStorage.getItem('hacktivate-audio-volume');
     const storedMute = localStorage.getItem('hacktivate-audio-muted');
     const storedSfx = localStorage.getItem('hacktivate-audio-sfx');
@@ -3064,11 +3244,15 @@ export class AudioManager {
   }
 
   private saveSettings(): void {
-    if (typeof window === 'undefined') return;
-    this.recordSetItemCall('hacktivate-audio-volume', this.masterVolume.toString());
-    this.recordSetItemCall('hacktivate-audio-muted', this.muted.toString());
-    this.recordSetItemCall('hacktivate-audio-sfx', this.sfxVolume.toString());
-    this.recordSetItemCall('hacktivate-audio-music', this.musicVolume.toString());
+    if (!storageAllowed()) return;
+    try {
+      this.recordSetItemCall('hacktivate-audio-volume', this.masterVolume.toString());
+      this.recordSetItemCall('hacktivate-audio-muted', this.muted.toString());
+      this.recordSetItemCall('hacktivate-audio-sfx', this.sfxVolume.toString());
+      this.recordSetItemCall('hacktivate-audio-music', this.musicVolume.toString());
+    } catch {
+      // Full storage: the choice just will not be remembered.
+    }
   }
 
   private recordSetItemCall(key: string, value: string): void {

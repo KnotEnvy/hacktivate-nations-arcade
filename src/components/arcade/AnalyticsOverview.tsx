@@ -60,7 +60,7 @@ export function AnalyticsOverview({ analyticsOwnerId }: AnalyticsOverviewProps) 
   return (
     <Panel>
       <PanelHeader
-        eyebrow="This device"
+        eyebrow="This browser"
         title="Play insights"
         actions={<Tag tone="brand">{insights.skillLevel}</Tag>}
       />

@@ -51,19 +51,24 @@ function generate(
 describe('every pattern row', () => {
   const rows = [1, 2, 3, 4, 5].flatMap(seed => generate(seed, 1200));
 
+  // Six thousand rows: offenders are collected and asserted once, because an
+  // expect() per check was most of the run time.
   it('leaves at least one safe lane, and a blocked lane is never "safe"', () => {
-    for (const { row } of rows) {
-      expect(row.safe.length).toBeGreaterThan(0);
-      for (const lane of row.safe) expect(row.blocked).not.toContain(lane);
-      for (const h of row.hazards) {
-        if (h.kind === 'laser') expect(h.lane).toBe(-1);
-        else expect(row.blocked).toContain(h.lane);
-      }
-      expect(row.blocked.length).toBeLessThan(5);
-    }
+    const bad = rows.filter(
+      ({ row }) =>
+        row.safe.length === 0 ||
+        row.safe.some(lane => row.blocked.includes(lane)) ||
+        row.hazards.some(h =>
+          h.kind === 'laser' ? h.lane !== -1 : !row.blocked.includes(h.lane)
+        ) ||
+        row.blocked.length >= 5
+    );
+    expect(rows).toHaveLength(6000);
+    expect(bad).toEqual([]);
   });
 
   it('keeps consecutive safe lanes within two hops of each other', () => {
+    const tooFar: string[] = [];
     for (const seed of [11, 12, 13]) {
       const seq = generate(seed, 2000).map(r => r.row);
       for (let i = 1; i < seq.length; i++) {
@@ -71,10 +76,11 @@ describe('every pattern row', () => {
         const free = ALL.filter(l => !seq[i].blocked.includes(l));
         for (const s of prev) {
           const step = Math.min(...free.map(t => Math.abs(s - t)));
-          expect(step).toBeLessThanOrEqual(MAX_SAFE_STEP);
+          if (!(step <= MAX_SAFE_STEP)) tooFar.push(`seed ${seed} row ${i}`);
         }
       }
     }
+    expect(tooFar).toEqual([]);
   });
 
   it('never stacks a laser with anything else', () => {
@@ -91,15 +97,15 @@ describe('every pattern row', () => {
     // The floor is stated in seconds at the fastest the road can ever go,
     // so it holds at every speed at or under that.
     expect(MIN_ROW_GAP / MAX_SPEED).toBeCloseTo(ROW_FLOOR_SECONDS, 6);
-    for (const { row, ctx } of rows) {
-      expect(row.gapAfter).toBeGreaterThanOrEqual(MIN_ROW_GAP);
-      expect(row.gapAfter / ctx.speed).toBeGreaterThanOrEqual(
-        ROW_FLOOR_SECONDS
-      );
-      expect(row.gapAfter / MAX_SPEED).toBeGreaterThanOrEqual(
-        ROW_FLOOR_SECONDS
-      );
-    }
+    const tight = rows.filter(
+      ({ row, ctx }) =>
+        !(
+          row.gapAfter >= MIN_ROW_GAP &&
+          row.gapAfter / ctx.speed >= ROW_FLOOR_SECONDS &&
+          row.gapAfter / MAX_SPEED >= ROW_FLOOR_SECONDS
+        )
+    );
+    expect(tight).toEqual([]);
   });
 
   it('gives a laser a full dodge-and-cooldown of road on either side', () => {
@@ -143,13 +149,17 @@ interface Live {
 
 describe('on the live road', () => {
   it('rows share one speed and keep their scheduled spacing', () => {
-    const spy = jest.spyOn(Math, 'random').mockImplementation(mulberry32(5));
+    // Assigned, not spied: a jest spy keeps every call of a two-minute run.
+    const realRandom = Math.random;
+    Math.random = mulberry32(5);
     const h = initGame(new TapDodgeGame());
     const g = h.game as unknown as Live;
     g.gameState = 'play';
     g.progression.worldTime = 100;
 
     let checkedPairs = 0;
+    const unevenFrames: number[] = [];
+    const crowded: number[] = [];
     for (let i = 0; i < 60 * 120; i++) {
       // Keep the ship alive and out of the way: this test watches the road.
       g.lives = 3;
@@ -163,7 +173,9 @@ describe('on the live road', () => {
       const moves = g.obstacles
         .filter(o => before.has(o))
         .map(o => o.y - (before.get(o) ?? 0));
-      for (const m of moves) expect(m).toBeCloseTo(moves[0], 6);
+      if (moves.some(m => !(Math.abs(m - moves[0]) < 5e-7))) {
+        unevenFrames.push(i);
+      }
 
       // Spacing: clear road between each row's back edge and the next
       // row's front edge never drops under the floor distance.
@@ -179,14 +191,14 @@ describe('on the live road', () => {
         if (ids[k] !== ids[k - 1] + 1) continue; // a coin line sat between
         const ahead = rows.get(ids[k - 1])!;
         const behind = rows.get(ids[k])!;
-        expect(ahead.top - behind.bottom).toBeGreaterThanOrEqual(
-          MIN_ROW_GAP - 0.5
-        );
+        if (!(ahead.top - behind.bottom >= MIN_ROW_GAP - 0.5)) crowded.push(i);
         checkedPairs++;
       }
     }
+    expect(unevenFrames).toEqual([]);
+    expect(crowded).toEqual([]);
     expect(checkedPairs).toBeGreaterThan(500);
-    spy.mockRestore();
+    Math.random = realRandom;
   });
 
   it('a new row is born behind the gantry and slides in from under it', () => {
@@ -201,14 +213,18 @@ describe('the drifter', () => {
       const d = new Obstacle('drifter', lane, 1, 100, null, lane * 1.3);
       const left = ROAD_X + lane * LANE_W;
       const right = left + LANE_W;
+      const outside: number[] = [];
       for (let i = 0; i < 600; i++) {
         d.update(0, 1 / 60);
         const b = d.hitbox();
-        expect(b.x).toBeGreaterThanOrEqual(left);
-        expect(b.x + b.w).toBeLessThanOrEqual(right);
-        expect(d.x).toBeGreaterThanOrEqual(left);
-        expect(d.x + HAZARD_SIZE.drifter.w).toBeLessThanOrEqual(right);
+        const inside =
+          b.x >= left &&
+          b.x + b.w <= right &&
+          d.x >= left &&
+          d.x + HAZARD_SIZE.drifter.w <= right;
+        if (!inside) outside.push(i);
       }
+      expect(outside).toEqual([]);
     }
   });
 });

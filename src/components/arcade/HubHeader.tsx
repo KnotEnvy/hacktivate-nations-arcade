@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/Menu';
 import { cn } from '@/lib/utils';
+import { useMotionPreference } from './useMotionPreference';
 
 export type ArcadeTab =
   | 'games'
@@ -16,7 +17,7 @@ export type ArcadeTab =
 
 export const ARCADE_TABS: Array<{ id: ArcadeTab; label: string; icon: IconName }> = [
   { id: 'games', label: 'Games', icon: 'games' },
-  { id: 'leaderboards', label: 'Leaderboards', icon: 'trophy' },
+  { id: 'leaderboards', label: 'Scores', icon: 'trophy' },
   { id: 'challenges', label: 'Challenges', icon: 'target' },
   { id: 'achievements', label: 'Achievements', icon: 'medal' },
   { id: 'profile', label: 'Profile', icon: 'user' },
@@ -31,6 +32,8 @@ interface HubHeaderProps {
   onBackToHub: () => void;
   signedIn: boolean;
   authDisabled: boolean;
+  /** The page below has its own sign-in button. */
+  hideSignIn?: boolean;
   playerName: string;
   onOpenAuth: () => void;
   onSignOut: () => void;
@@ -42,6 +45,8 @@ interface HubHeaderProps {
   syncSlot?: ReactNode;
   /** Development-only actions, appended to the overflow menu. */
   devMenuItems?: ReactNode;
+  /** More entries for the overflow menu; given its close function. */
+  menuItems?: (close: () => void) => ReactNode;
 }
 
 function TabList({
@@ -88,6 +93,7 @@ export function HubHeader({
   onBackToHub,
   signedIn,
   authDisabled,
+  hideSignIn,
   playerName,
   onOpenAuth,
   onSignOut,
@@ -97,7 +103,9 @@ export function HubHeader({
   playerSlot,
   syncSlot,
   devMenuItems,
+  menuItems,
 }: HubHeaderProps) {
+  useMotionPreference();
   return (
     <header className="sticky top-0 z-40 -mx-4 mb-6 border-b border-line bg-canvas/85 px-4 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3">
@@ -108,20 +116,22 @@ export function HubHeader({
           </Button>
         )}
 
-        <div className="flex min-w-0 items-center gap-2.5">
+        {/* The name is never cut off: two lines on a narrow screen, one after. */}
+        <div className="flex min-w-0 items-center gap-2.5 md:shrink-0">
           {/* In a run the game's own title bar identifies the screen, so the
               wordmark steps aside and only the back action leads. */}
           {!inGame && (
             <span
               aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white max-[359px]:hidden"
             >
               <Icon name="games" size={18} />
             </span>
           )}
           <h1
             className={cn(
-              'truncate font-display text-sm font-bold tracking-tight text-ink sm:text-base',
+              'font-display text-[13px] font-bold leading-tight tracking-tight text-ink',
+              'md:whitespace-nowrap md:text-base',
               // In a run the wordmark yields to the game's own title bar.
               inGame && 'sr-only'
             )}
@@ -134,7 +144,9 @@ export function HubHeader({
           <TabList
             activeTab={activeTab}
             onTabChange={onTabChange}
-            className="mx-auto hidden lg:flex"
+            // Room for the name: inline only on wide screens, without icons
+            // until there is room for those too.
+            className="mx-auto hidden xl:flex xl:max-2xl:[&_svg]:hidden"
           />
         )}
 
@@ -143,7 +155,7 @@ export function HubHeader({
           {walletSlot}
           {playerSlot}
 
-          {!signedIn && !authDisabled && (
+          {!signedIn && !authDisabled && !hideSignIn && (
             <Button size="sm" onClick={onOpenAuth}>
               Sign in
             </Button>
@@ -176,11 +188,12 @@ export function HubHeader({
                     onOpenAudio();
                   }}
                 >
-                  Audio settings
+                  Sound &amp; comfort
                 </MenuItem>
                 <MenuItem icon={<Icon name="sliders" size={16} />} href="/instructions">
                   Full instructions
                 </MenuItem>
+                {menuItems?.(close)}
                 {devMenuItems && (
                   <>
                     <MenuSeparator />
@@ -210,8 +223,13 @@ export function HubHeader({
       </div>
 
       {showTabs && (
-        <div className="mx-auto max-w-7xl overflow-x-auto pb-3 scrollbar-none lg:hidden">
-          <TabList activeTab={activeTab} onTabChange={onTabChange} className="w-max" />
+        <div className="mx-auto max-w-7xl pb-3 xl:hidden">
+          {/* All five fit a phone: icon over label, stretched edge to edge. */}
+          <TabList
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+            className="max-sm:[&>button]:h-12 max-sm:[&>button]:min-w-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:flex-col max-sm:[&>button]:justify-center max-sm:[&>button]:gap-1 max-sm:[&>button]:px-0 max-sm:[&>button]:text-[clamp(9px,2.6vw,11px)] max-sm:[&>button]:tracking-tight max-sm:gap-0 sm:w-max"
+          />
         </div>
       )}
     </header>

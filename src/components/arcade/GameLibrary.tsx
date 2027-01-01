@@ -1,7 +1,7 @@
 // ===== src/components/arcade/GameLibrary.tsx =====
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/Button';
 import { Chip, Tag } from '@/components/ui/Chip';
@@ -9,8 +9,10 @@ import { Icon } from '@/components/ui/Icon';
 import { EmptyState } from '@/components/ui/Panel';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { GameCard } from './GameCard';
+import { neighbour } from './gridNavigation';
 import { TIER_LABELS } from '@/lib/constants';
-import { getTierUnlockCost } from '@/lib/unlocks';
+import { getTierUnlockCost, type Starter } from '@/lib/unlocks';
+import type { ResumePoint } from '@/lib/resume';
 import type { GameManifest } from '@/lib/types';
 import {
   EMPTY_FILTERS,
@@ -31,12 +33,27 @@ interface GameLibraryProps {
   games: GameManifest[];
   unlockedTiers: number[];
   unlockedGames: string[];
+  starterGame: Starter;
   currentCoins: number;
   /** Play history keyed by game id, used for the featured card. */
   activity?: Record<string, { plays: number; lastPlayed: number }>;
+  /** Saves and scores the featured card can lead with. */
+  resumes?: Record<string, ResumePoint>;
+  bests?: Record<string, number>;
+  /** Held by the hub so they are still set after leaving a game. */
+  filters?: LibraryFilters;
+  onFiltersChange?: (filters: LibraryFilters) => void;
+  /** Sits between the featured card and the shelves. */
+  belowFeatured?: ReactNode;
+  /** A game is likely to be opened next: worth fetching its code. */
+  onWarm?: (gameId: string) => void;
   onGameSelect: (gameId: string) => void;
   onTierUnlock: (tier: number, cost: number) => void;
   onGameUnlock: (gameId: string, cost: number) => void;
+  /** A game whose tier is still shut: both are bought, for one total. */
+  onUnlockBoth?: (entry: GameEntry) => void;
+  /** Set for a guest: games above the free tier say they need an account. */
+  onNeedAccount?: (what: string) => void;
 }
 
 const STATUS_TABS: Array<{ id: StatusFilter; label: string }> = [
@@ -61,19 +78,30 @@ function FeaturedGame({
   entry,
   onPlay,
   onUnlock,
+  onNeedAccount,
 }: {
   entry: GameEntry;
   onPlay: (gameId: string) => void;
   onUnlock: (gameId: string, cost: number) => void;
+  onNeedAccount?: (what: string) => void;
 }) {
-  const { game, status, plays, lastPlayed } = entry;
+  const { game, status, plays, lastPlayed, resume, best } = entry;
   const returning = plays > 0;
   const eyebrow =
     status === 'playable'
-      ? returning
-        ? 'Jump back in'
-        : 'Start here'
+      ? resume
+        ? 'Where you left off'
+        : returning || best > 0
+          ? 'Jump back in'
+          : 'Start here'
       : 'Next unlock';
+  const playLabel = resume
+    ? `Continue: ${resume.where}`
+    : best > 0
+      ? `Play again · beat ${best.toLocaleString('en')}`
+      : returning
+        ? 'Play again'
+        : 'Play now';
 
   return (
     <section
@@ -81,7 +109,7 @@ function FeaturedGame({
       className="overflow-hidden rounded-panel border border-line bg-surface shadow-panel"
     >
       <div className="grid gap-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-        <div className="relative aspect-[16/9] md:aspect-auto md:min-h-[248px]">
+        <div className="relative aspect-[2/1] md:aspect-auto md:min-h-[248px]">
           <Image
             src={game.thumbnail}
             alt=""
@@ -118,9 +146,14 @@ function FeaturedGame({
 
           <div className="flex flex-wrap items-center gap-3">
             {status === 'playable' ? (
-              <Button size="lg" onClick={() => onPlay(game.id)}>
+              <Button size="lg" data-testid="featured-play" onClick={() => onPlay(game.id)}>
                 <Icon name="play" size={16} />
-                {returning ? 'Continue' : 'Play now'}
+                {playLabel}
+              </Button>
+            ) : status === 'tier-locked' && onNeedAccount ? (
+              <Button size="lg" variant="secondary" onClick={() => onNeedAccount(game.title)}>
+                <Icon name="lock" size={16} />
+                Sign up to unlock
               </Button>
             ) : (
               <Button
@@ -151,10 +184,12 @@ function TierHeader({
   group,
   currentCoins,
   onTierUnlock,
+  onNeedAccount,
 }: {
   group: TierGroup;
   currentCoins: number;
   onTierUnlock: (tier: number, cost: number) => void;
+  onNeedAccount?: (what: string) => void;
 }) {
   const {
     tier,
@@ -199,7 +234,18 @@ function TierHeader({
             <span className="font-semibold text-coin">{formatCoins(nextGameCost)}</span>
           </span>
         )}
-        {!unlocked && tier !== 0 && (
+        {!unlocked && tier !== 0 && hasReleasedGames && onNeedAccount && (
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid={`tier-unlock-${tier}`}
+            onClick={() => onNeedAccount(TIER_LABELS[tier] ?? `Tier ${tier}`)}
+          >
+            <Icon name="lock" size={13} />
+            Needs a free account
+          </Button>
+        )}
+        {!unlocked && tier !== 0 && !(hasReleasedGames && onNeedAccount) && (
           <Button
             size="sm"
             variant={canUnlock ? 'coin' : 'secondary'}
@@ -226,31 +272,82 @@ function TierHeader({
 
 /* -------------------------------------------------------------------------- */
 
+/** Arrow keys walk the shelves; Tab still works as usual. */
+const walkShelves = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const from = (event.target as HTMLElement).closest('[data-card]');
+  if (!from) return;
+  const cards = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>('[data-card]')
+  );
+  const next = neighbour(
+    cards.map(card => card.getBoundingClientRect()),
+    cards.indexOf(from as HTMLElement),
+    event.key
+  );
+  if (next === null) return;
+  event.preventDefault();
+  const primary = cards[next].querySelector<HTMLElement>(
+    '[data-primary]:not(:disabled)'
+  );
+  (primary ?? cards[next]).focus();
+};
+
 export function GameLibrary({
   games,
   unlockedTiers,
   unlockedGames,
+  starterGame,
   currentCoins,
   activity,
+  resumes,
+  bests,
+  filters: heldFilters,
+  onFiltersChange,
+  belowFeatured,
+  onWarm,
   onGameSelect,
   onTierUnlock,
   onGameUnlock,
+  onUnlockBoth,
+  onNeedAccount,
 }: GameLibraryProps) {
-  const [filters, setFilters] = useState<LibraryFilters>(EMPTY_FILTERS);
+  const [ownFilters, setOwnFilters] = useState<LibraryFilters>(EMPTY_FILTERS);
+  const filters = heldFilters ?? ownFilters;
+  const setFilters = (update: LibraryFilters | ((prev: LibraryFilters) => LibraryFilters)) => {
+    const next = typeof update === 'function' ? update(filters) : update;
+    setOwnFilters(next);
+    onFiltersChange?.(next);
+  };
 
   const entries = useMemo(
     () =>
       buildGameEntries(games, {
         unlockedTiers,
         unlockedGames,
+        starterGame,
         currentCoins,
         activity,
+        resumes,
+        bests,
       }),
-    [games, unlockedTiers, unlockedGames, currentCoins, activity]
+    [games, unlockedTiers, unlockedGames, starterGame, currentCoins, activity, resumes, bests]
   );
 
   const featured = useMemo(() => pickFeatured(entries), [entries]);
   const counts = useMemo(() => countByStatus(entries), [entries]);
+
+  // Only the game the player will most likely press is fetched ahead of time.
+  const likely = featured?.status === 'playable' ? featured.game.id : null;
+  useEffect(() => {
+    if (!likely || !onWarm) return;
+    if (typeof window.requestIdleCallback !== 'function') {
+      const timer = window.setTimeout(() => onWarm(likely), 1200);
+      return () => window.clearTimeout(timer);
+    }
+    const idle = window.requestIdleCallback(() => onWarm(likely), { timeout: 2500 });
+    return () => window.cancelIdleCallback(idle);
+  }, [likely, onWarm]);
   const categories = useMemo(() => listCategories(entries), [entries]);
 
   const groups = useMemo(
@@ -258,10 +355,10 @@ export function GameLibrary({
       groupByTier(
         filterEntries(entries, filters),
         entries,
-        { unlockedTiers, unlockedGames },
+        { unlockedTiers, unlockedGames, starterGame },
         getTierUnlockCost
       ),
-    [entries, filters, unlockedTiers, unlockedGames]
+    [entries, filters, unlockedTiers, unlockedGames, starterGame]
   );
 
   const matchCount = groups.reduce((total, group) => total + group.entries.length, 0);
@@ -277,8 +374,11 @@ export function GameLibrary({
           entry={featured}
           onPlay={onGameSelect}
           onUnlock={onGameUnlock}
+          onNeedAccount={onNeedAccount}
         />
       )}
+
+      {belowFeatured}
 
       {/* Toolbar */}
       <div className="space-y-3">
@@ -321,7 +421,10 @@ export function GameLibrary({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {STATUS_TABS.map(tab => (
+          {STATUS_TABS.filter(
+            // Nothing in development: no filter that only ever shows nothing.
+            tab => tab.id !== 'coming-soon' || counts['coming-soon'] > 0
+          ).map(tab => (
             <Chip
               key={tab.id}
               selected={filters.status === tab.id}
@@ -356,21 +459,26 @@ export function GameLibrary({
           }
         />
       ) : (
-        <div className="space-y-9">
+        <div className="space-y-9" onKeyDown={walkShelves}>
           {groups.map(group => (
             <section key={group.tier} className="space-y-4">
               <TierHeader
                 group={group}
                 currentCoins={currentCoins}
                 onTierUnlock={onTierUnlock}
+                onNeedAccount={onNeedAccount}
               />
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 {group.entries.map(entry => (
                   <GameCard
                     key={entry.game.id}
                     entry={entry}
+                    coins={currentCoins}
                     onPlay={onGameSelect}
                     onUnlock={onGameUnlock}
+                    onUnlockBoth={onUnlockBoth}
+                    onWarm={onWarm}
+                    onNeedAccount={onNeedAccount}
                   />
                 ))}
               </div>

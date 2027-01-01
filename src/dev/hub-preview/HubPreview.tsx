@@ -18,6 +18,7 @@ import { ThemedGameCanvas } from '@/components/arcade/ThemedGameCanvas';
 import { HubHeader, type ArcadeTab } from '@/components/arcade/HubHeader';
 import { HubNotifications } from '@/components/arcade/HubNotifications';
 import { SignInGate } from '@/components/arcade/HubGate';
+import { FirstGameChooser } from '@/components/arcade/FirstGameChooser';
 import { StatTile } from '@/components/ui/StatTile';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Chip } from '@/components/ui/Chip';
@@ -25,11 +26,11 @@ import { AVAILABLE_GAMES } from '@/data/Games';
 import type { GameModule, GameScore } from '@/lib/types';
 import { CurrencyService } from '@/services/CurrencyService';
 import { AchievementService } from '@/services/AchievementService';
-import type { AudioManager } from '@/services/AudioManager';
+import { AudioManager } from '@/services/AudioManager';
 import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
 import { formatCoins } from '@/lib/utils';
 
-type Scenario = 'fresh' | 'mid' | 'rich' | 'gate' | 'run';
+type Scenario = 'fresh' | 'mid' | 'rich' | 'gate' | 'choose' | 'run';
 
 /**
  * A stand-in GameModule so the run shell (title bar, HUD, ready/paused/ended
@@ -103,9 +104,13 @@ export default function HubPreview() {
   const stubGame = useMemo(createStubGame, []);
   const stubCurrency = useMemo(() => new CurrencyService(), []);
   const stubAchievements = useMemo(() => new AchievementService(), []);
+  // Never initialised, so it stays silent but answers every call.
+  const stubAudio = useMemo(() => new AudioManager(), []);
 
   const state =
-    scenario === 'gate' || scenario === 'run' ? SCENARIOS.mid : SCENARIOS[scenario];
+    scenario === 'gate' || scenario === 'choose' || scenario === 'run'
+      ? SCENARIOS.mid
+      : SCENARIOS[scenario];
   const unlockedCount = state.unlockedGames.length;
   const releasedTiers = Array.from(
     new Set(PLAYABLE_GAME_CATALOG.map(game => game.tier))
@@ -122,7 +127,7 @@ export default function HubPreview() {
       <HubHeader
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        showTabs={scenario !== 'gate' && scenario !== 'run'}
+        showTabs={scenario !== 'gate' && scenario !== 'choose' && scenario !== 'run'}
         inGame={scenario === 'run'}
         onBackToHub={() => {}}
         signedIn={scenario !== 'gate'}
@@ -173,6 +178,9 @@ export default function HubPreview() {
           <Chip selected={scenario === 'gate'} onClick={() => setScenario('gate')}>
             Sign-in gate
           </Chip>
+          <Chip selected={scenario === 'choose'} onClick={() => setScenario('choose')}>
+            First game
+          </Chip>
           <Chip selected={scenario === 'run'} onClick={() => setScenario('run')}>
             Run shell
           </Chip>
@@ -185,12 +193,14 @@ export default function HubPreview() {
           <ThemedGameCanvas
             game={stubGame}
             currencyService={stubCurrency}
-            audioManager={{} as unknown as AudioManager}
+            audioManager={stubAudio}
             achievementService={stubAchievements}
             onExit={() => setScenario('mid')}
           />
         ) : scenario === 'gate' ? (
-          <SignInGate onOpenAuth={() => {}} />
+          <SignInGate onPlayGuest={() => {}} onOpenAuth={() => {}} />
+        ) : scenario === 'choose' ? (
+          <FirstGameChooser onChoose={async () => false} />
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -247,6 +257,7 @@ export default function HubPreview() {
               games={AVAILABLE_GAMES}
               unlockedTiers={state.unlockedTiers}
               unlockedGames={state.unlockedGames}
+              starterGame="runner"
               currentCoins={state.coins}
               activity={ACTIVITY}
               onGameSelect={() => {}}

@@ -15,6 +15,8 @@
 // Everything is critically damped toward a target: the camera never snaps, and
 // it always settles.
 
+import { getPlayerSettings } from '@/lib/playerSettings';
+
 export interface CameraTargetState {
   /** Current run speed multiplier. */
   gameSpeed: number;
@@ -81,8 +83,14 @@ export class GameCamera {
     const anchorX = this.width / 2;
     const anchorY = this.height;
 
-    ctx.translate(anchorX + this.shakeX, anchorY + this.shakeY + this.offsetY);
-    ctx.scale(this.zoom, this.zoom);
+    const settings = getPlayerSettings();
+    const shake = settings.screenShake > 0 ? 1 : 0;
+    const zoom = settings.reducedMotion ? 1 : this.zoom;
+    ctx.translate(
+      anchorX + this.shakeX * shake,
+      anchorY + this.shakeY * shake + this.offsetY
+    );
+    ctx.scale(zoom, zoom);
     ctx.translate(-anchorX, -anchorY);
   }
 

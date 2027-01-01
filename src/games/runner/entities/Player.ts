@@ -5,7 +5,6 @@ interface Afterimage {
   x: number;
   y: number;
   alpha: number;
-  scale: number;
   pose: 'run' | 'air' | 'slide';
   lean: number;
 }
@@ -14,6 +13,15 @@ interface ScarfNode {
   x: number;
   y: number;
 }
+
+/**
+ * The sprite is drawn larger than the 32px body that collides, standing on
+ * the same ground line. A slide is widened but not heightened, so its head
+ * stays under a hanging barrier.
+ */
+const DRAW_SCALE = 1.5;
+const SLIDE_STRETCH = 1.3;
+const OUTLINE = '#F4F7FF';
 
 /**
  * The runner.
@@ -62,6 +70,8 @@ export class Player {
   private readonly jumpBufferWindow = 0.13;
 
   // Animation
+  /** True while the pose is being stroked as the outline under the paint. */
+  private outlining = false;
   private runTime = 0;
   private squashStretch = 1;
   /** Full rotation played on a double jump. */
@@ -227,8 +237,9 @@ export class Player {
 
   /** The scarf chases the body with a lag per node — cheap, reads as cloth. */
   private updateScarf(dt: number): void {
-    const anchorX = this.position.x + 9;
-    const anchorY = this.position.y + (this.isSliding ? 20 : 11);
+    const shoulder = this.shoulder();
+    const anchorX = shoulder.x;
+    const anchorY = shoulder.y;
     const follow = Math.min(1, dt * 22);
 
     let px = anchorX;
@@ -237,7 +248,7 @@ export class Player {
       const node = this.scarf[i];
       // Each node trails the one ahead, pushed back by the run and lifted by
       // upward motion, so the scarf streams behind and flicks on a jump.
-      const targetX = px - (i === 0 ? 4 : 5.5) - (this.isSliding ? 2 : 0);
+      const targetX = px - (i === 0 ? 6 : 8) - (this.isSliding ? 2 : 0);
       // Gravity on the tail plus a travelling wave: the old version pinned
       // every node at shoulder height, which read as a stiff red blade.
       const droop = this.isSliding ? 0.6 : 1.6 + i * 0.5;
@@ -259,7 +270,6 @@ export class Player {
           x: this.position.x,
           y: this.position.y,
           alpha: 0.55,
-          scale: 1,
           pose: this.isSliding ? 'slide' : this.isGrounded ? 'run' : 'air',
           lean: this.lean,
         });
@@ -272,8 +282,7 @@ export class Player {
 
     this.afterimages = this.afterimages.filter(img => {
       img.alpha -= dt * 2.2;
-      img.scale -= dt * 0.25;
-      return img.alpha > 0 && img.scale > 0.5;
+      return img.alpha > 0;
     });
   }
 
@@ -367,24 +376,54 @@ export class Player {
     const bob = this.isGrounded && !this.isSliding ? Math.sin(this.runTime * 2) * 1.2 : 0;
 
     ctx.save();
-    ctx.translate(
-      this.position.x + this.size.x / 2,
-      this.position.y + this.size.y / 2 + bob
-    );
+    const turn = this.flipping
+      ? this.flipAngle
+      : this.lean * (this.isSliding ? 0.25 : 0.55);
+    this.place(ctx, this.position.x, this.position.y + bob, this.isSliding, turn, this.squashStretch);
 
-    if (this.flipping) ctx.rotate(this.flipAngle);
-    else ctx.rotate(this.lean * 0.55);
+    // Outline first, paint over it: only the silhouette's edge is left showing.
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    this.outlining = true;
+    this.drawPose(ctx);
+    this.outlining = false;
+    this.drawPose(ctx);
 
-    if (this.isSliding) ctx.scale(1.22, 0.78);
-    else ctx.scale(this.squashStretch, 2 - this.squashStretch);
+    ctx.restore();
+  }
 
-    ctx.translate(-this.size.x / 2, -this.size.y / 2);
+  /** Map the 32x32 pose box onto the world, standing on its boots. */
+  private place(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    sliding: boolean,
+    turn: number,
+    squash: number
+  ): void {
+    ctx.translate(x + this.size.x / 2, y + this.size.y);
+    // Lean and flip about the middle of the body, not the feet.
+    const middle = sliding ? 10 : 24;
+    ctx.translate(0, -middle);
+    ctx.rotate(turn);
+    ctx.translate(0, middle);
+    if (sliding) ctx.scale(SLIDE_STRETCH, 1);
+    else ctx.scale(DRAW_SCALE * squash, DRAW_SCALE * (2 - squash));
+    ctx.translate(-this.size.x / 2, sliding ? -30 : -35);
+  }
 
+  private drawPose(ctx: CanvasRenderingContext2D): void {
     if (this.isSliding) this.drawSlidePose(ctx);
     else if (this.isGrounded) this.drawRunPose(ctx);
     else this.drawAirPose(ctx);
+  }
 
-    ctx.restore();
+  /** Where the scarf is tied, in world space. */
+  private shoulder(): { x: number; y: number } {
+    return this.isSliding
+      ? { x: this.position.x + 8, y: this.position.y + 20 }
+      : { x: this.position.x + 9, y: this.position.y + 3 };
   }
 
   // --------------------------------------------------------------- poses ---
@@ -533,7 +572,8 @@ export class Player {
     ctx.fillStyle = back ? 'rgba(180, 146, 112, 1)' : this.skin;
     ctx.beginPath();
     ctx.arc(0, 11, 3, 0, Math.PI * 2);
-    ctx.fill();
+    if (this.outlining) ctx.stroke();
+    else ctx.fill();
     ctx.restore();
   }
 
@@ -568,6 +608,7 @@ export class Player {
     w: number,
     h: number
   ): void {
+    if (this.outlining) return;
     ctx.save();
     ctx.globalAlpha = 0.5;
     ctx.strokeStyle = this.accent;
@@ -599,7 +640,8 @@ export class Player {
     ctx.lineTo(x, y + radius);
     ctx.arcTo(x, y, x + radius, y, radius);
     ctx.closePath();
-    ctx.fill();
+    if (this.outlining) ctx.stroke();
+    else ctx.fill();
   }
 
   // ------------------------------------------------------------ trimmings --
@@ -617,8 +659,8 @@ export class Player {
     ctx.ellipse(
       this.position.x + this.size.x / 2,
       this.groundY - 2,
-      13 * (0.55 + fade * 0.45),
-      4 * (0.55 + fade * 0.45),
+      18 * (0.55 + fade * 0.45),
+      5 * (0.55 + fade * 0.45),
       0,
       0,
       Math.PI * 2
@@ -631,23 +673,25 @@ export class Player {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#E8443C';
 
-    // Start at the shoulder so the scarf is attached to the runner rather
-    // than trailing as a separate red streak behind them.
-    let prev = {
-      x: this.position.x + 11,
-      y: this.position.y + (this.isSliding ? 20 : 11),
-    };
-    for (let i = 0; i < this.scarf.length; i++) {
-      const node = this.scarf[i];
-      ctx.globalAlpha = 1 - (i / this.scarf.length) * 0.6;
-      ctx.lineWidth = Math.max(1.5, 7 - i * 1.1);
-      ctx.beginPath();
-      ctx.moveTo(prev.x, prev.y);
-      ctx.lineTo(node.x, node.y);
-      ctx.stroke();
-      prev = node;
+    // A pale edge first, then the red, so the scarf is outlined like the body.
+    for (const [colour, extra] of [
+      [OUTLINE, 2.5],
+      ['#E8443C', 0],
+    ] as const) {
+      ctx.strokeStyle = colour;
+      // Start at the shoulder so the scarf is attached to the runner rather
+      // than trailing as a separate red streak behind them.
+      let prev = this.shoulder();
+      for (let i = 0; i < this.scarf.length; i++) {
+        const node = this.scarf[i];
+        ctx.lineWidth = Math.max(2, 9 - i * 1.4) + extra;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(node.x, node.y);
+        ctx.stroke();
+        prev = node;
+      }
     }
     ctx.restore();
   }
@@ -659,10 +703,7 @@ export class Player {
       const img = this.afterimages[i];
       ctx.save();
       ctx.globalAlpha = img.alpha * 0.45;
-      ctx.translate(img.x + this.size.x / 2, img.y + this.size.y / 2);
-      ctx.rotate(img.lean * 0.55);
-      ctx.scale(img.scale, img.scale);
-      ctx.translate(-this.size.x / 2, -this.size.y / 2);
+      this.place(ctx, img.x, img.y, img.pose === 'slide', img.lean * 0.55, 1);
       // A flat silhouette rather than a full redraw: six ghosts of the whole
       // character every frame is not worth the cost.
       ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';

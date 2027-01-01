@@ -8,12 +8,14 @@
 //   wall     a barrier segment, hazard stripes, lit top blocks its lane
 //   drifter  a rounded drone with a scanning eye; it    blocks its lane
 //            patrols INSIDE its lane and never leaves it
-//   laser    a beam across the whole road, tagged HIGH  duck under / jump
-//            or LOW, with chevrons saying which way     over
+//   laser    a barrier across the whole road: HIGH an   duck under / jump
+//            open frame on tall posts, LOW a spiked     over
+//            fence, each tagged with the move
 //
 // Hazards are dark bodies with one hot-pink signal colour. The game's
 // collision pass reads and writes the bookkeeping fields below.
 
+import { blink, idleTime, markBox } from '@/games/shared/fx/comfort';
 import { roundRectPath, sansFont } from '@/games/shared/hud/canvasUi';
 import { chevronPair, platePath } from '../systems/icons';
 import { HAZARD } from '../systems/palette';
@@ -112,7 +114,11 @@ export class Obstacle {
 
   // ------------------------------------------------------------ render
 
-  render(ctx: CanvasRenderingContext2D): void {
+  /**
+   * `compact`: a phone screen, where the beam's HIGH/LOW must be bigger.
+   * `inside`: a road with no shoulders, so the tags sit on the beam's ends.
+   */
+  render(ctx: CanvasRenderingContext2D, compact = false, inside = false): void {
     if (this.destroyed) return;
     ctx.save();
     switch (this.kind) {
@@ -129,11 +135,13 @@ export class Obstacle {
         this.renderDrifter(ctx);
         break;
       case 'laser':
-        this.renderLaser(ctx);
+        this.renderLaser(ctx, compact, inside);
         break;
     }
     ctx.restore();
     if (this.flash > 0) this.renderFlash(ctx);
+    const box = this.hitbox();
+    markBox(ctx, 'danger', box.x, box.y, box.w, box.h);
   }
 
   private renderCrate(ctx: CanvasRenderingContext2D): void {
@@ -235,7 +243,7 @@ export class Obstacle {
       ctx.beginPath();
       ctx.arc(cx + rx, cy + ry, 6, 0, Math.PI * 2);
       ctx.stroke();
-      const a = this.scan * 5 + rx;
+      const a = idleTime(this.scan) * 5 + rx;
       ctx.beginPath();
       ctx.moveTo(cx + rx - Math.cos(a) * 5, cy + ry - Math.sin(a) * 5);
       ctx.lineTo(cx + rx + Math.cos(a) * 5, cy + ry + Math.sin(a) * 5);
@@ -251,7 +259,7 @@ export class Obstacle {
     roundRectPath(ctx, cx - 13, cy - 3.5, 26, 7, 3.5);
     ctx.fillStyle = '#07060c';
     ctx.fill();
-    const ex = cx + Math.sin(this.scan) * 9;
+    const ex = cx + Math.sin(idleTime(this.scan)) * 9;
     ctx.fillStyle = HAZARD.signal;
     ctx.globalAlpha = 0.35;
     ctx.beginPath();
@@ -263,83 +271,126 @@ export class Obstacle {
     ctx.fill();
   }
 
-  private renderLaser(ctx: CanvasRenderingContext2D): void {
+  // The two beams differ by shape, not colour: LOW is a solid spiked fence
+  // standing on the road, HIGH an open frame held up with air underneath.
+  private renderLaser(
+    ctx: CanvasRenderingContext2D,
+    compact: boolean,
+    inside: boolean
+  ): void {
     const high = this.band === 'high';
     const cy = this.y + this.h / 2;
     const x0 = ROAD_X;
     const x1 = ROAD_X + ROAD_W;
 
-    if (high) {
-      // A beam above the road casts a shadow onto it.
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
-      ctx.lineWidth = 7;
-      ctx.beginPath();
-      ctx.moveTo(x0, cy + 13);
-      ctx.lineTo(x1, cy + 13);
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = HAZARD.signal;
-      ctx.globalAlpha = 0.3;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(x0, cy + 6);
-      ctx.lineTo(x1, cy + 6);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
-    }
-
-    ctx.strokeStyle = HAZARD.signal;
-    ctx.globalAlpha = 0.25;
-    ctx.lineWidth = high ? 16 : 12;
-    ctx.beginPath();
-    ctx.moveTo(x0, cy);
-    ctx.lineTo(x1, cy);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.lineWidth = high ? 6 : 4;
-    ctx.stroke();
-    ctx.strokeStyle = '#ffe3f1';
-    ctx.lineWidth = high ? 2 : 1.5;
-    ctx.stroke();
-
-    // Emitter posts on the rails: tall for HIGH, squat for LOW.
-    const postH = high ? 24 : 12;
-    ctx.fillStyle = HAZARD.steel;
-    ctx.fillRect(x0 - 7, cy - postH / 2, 14, postH);
-    ctx.fillRect(x1 - 7, cy - postH / 2, 14, postH);
-    ctx.fillStyle = HAZARD.signal;
-    ctx.fillRect(x0 - 7, cy - postH / 2, 14, 3);
-    ctx.fillRect(x1 - 7, cy - postH / 2, 14, 3);
+    if (high) this.renderGate(ctx, cy, x0, x1);
+    else this.renderFence(ctx, cy, x0, x1);
 
     // The tell: a chevron pair in every lane, pointing the way to go.
     ctx.strokeStyle = HAZARD.signal;
     const dir = high ? 'down' : 'up';
-    const ty = high ? cy + 24 : cy - 20;
+    const ty = high ? cy + 36 : cy - 28;
     for (let lane = 0; lane < 5; lane++) {
       chevronPair(ctx, laneCenter(lane), ty, 14, dir, 2.5);
     }
 
-    // The band marker, on both shoulders.
-    const label = high ? 'HIGH' : 'LOW';
-    for (const tx of [x0 - 58, x1 + 12]) {
-      platePath(ctx, tx, cy - 10, 46, 20, 5);
-      ctx.fillStyle = HAZARD.body;
+    // The band marker on both shoulders, naming the move. LOW is a filled
+    // plate at road level, HIGH an outlined one raised above its beam.
+    const pw = inside ? 94 : compact ? 82 : 56;
+    const ph = inside ? 56 : compact ? 48 : 32;
+    // Inside the road a LOW tag sits below its beam, clear of the chevrons.
+    const py = high ? cy - ph + 4 : inside ? cy - 6 : cy - ph / 2;
+    const at = inside
+      ? [x0 + 2, x1 - pw - 2]
+      : compact
+        ? [x0 - 91, x1 + 9]
+        : [x0 - 66, x1 + 10];
+    for (const tx of at) {
+      platePath(ctx, tx, py, pw, ph, 5);
+      ctx.fillStyle = high ? HAZARD.body : HAZARD.signal;
       ctx.fill();
       ctx.strokeStyle = HAZARD.signal;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = high ? 2 : 1.5;
       ctx.stroke();
-      ctx.fillStyle = HAZARD.signal;
-      ctx.font = sansFont(10, 800);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, tx + 23, cy + 0.5);
+      ctx.fillStyle = high ? HAZARD.signalSoft : HAZARD.body;
+      ctx.font = sansFont(inside ? 23 : compact ? 16 : 10, 800);
+      ctx.fillText(high ? 'HIGH' : 'LOW', tx + pw / 2, py + ph * 0.28);
+      ctx.fillStyle = high ? '#ffffff' : HAZARD.body;
+      ctx.font = sansFont(inside ? 28 : compact ? 22 : 14, 800);
+      ctx.fillText(high ? 'DUCK' : 'JUMP', tx + pw / 2, py + ph * 0.7);
+    }
+  }
+
+  private renderFence(
+    ctx: CanvasRenderingContext2D,
+    cy: number,
+    x0: number,
+    x1: number
+  ): void {
+    // A tight shadow: it is sitting on the road.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(x0, cy + 7, x1 - x0, 4);
+    ctx.fillStyle = HAZARD.signal;
+    ctx.fillRect(x0, cy - 1, x1 - x0, 8);
+    ctx.beginPath();
+    for (let x = x0 + 8; x + 14 <= x1; x += 20) {
+      ctx.moveTo(x, cy - 1);
+      ctx.lineTo(x + 7, cy - 14);
+      ctx.lineTo(x + 14, cy - 1);
+    }
+    ctx.fill();
+    ctx.fillStyle = '#ffe3f1';
+    ctx.fillRect(x0, cy - 1, x1 - x0, 2);
+    ctx.fillStyle = HAZARD.steel;
+    ctx.fillRect(x0 - 7, cy - 6, 14, 15);
+    ctx.fillRect(x1 - 7, cy - 6, 14, 15);
+  }
+
+  private renderGate(
+    ctx: CanvasRenderingContext2D,
+    cy: number,
+    x0: number,
+    x1: number
+  ): void {
+    // Its shadow falls well below it: there is room underneath.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.fillRect(x0, cy + 18, x1 - x0, 7);
+
+    ctx.strokeStyle = HAZARD.signal;
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = x0 + 8; x + 16 <= x1; x += 28) {
+      ctx.moveTo(x, cy + 5);
+      ctx.lineTo(x + 16, cy - 13);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x0, cy + 5);
+    ctx.lineTo(x1, cy + 5);
+    ctx.moveTo(x0, cy - 13);
+    ctx.lineTo(x1, cy - 13);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffe3f1';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Tall pylons on the rails.
+    for (const x of [x0, x1]) {
+      ctx.fillStyle = HAZARD.steel;
+      ctx.fillRect(x - 7, cy - 30, 14, 52);
+      ctx.fillStyle = HAZARD.signal;
+      ctx.fillRect(x - 7, cy - 30, 14, 4);
     }
   }
 
   private renderFlash(ctx: CanvasRenderingContext2D): void {
-    const k = Math.min(1, this.flash / 0.25);
+    // With flashes off the near-miss edge is a quiet line, not a white wink.
+    const k = blink(Math.min(1, this.flash / 0.25), 0.45);
     const b = this.hitbox();
     ctx.save();
     ctx.strokeStyle = `rgba(255, 255, 255, ${k.toFixed(3)})`;

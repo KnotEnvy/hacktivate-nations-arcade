@@ -1,5 +1,6 @@
 // ===== src/services/CurrencyService.ts =====
-import { ECONOMY } from '@/lib/constants';
+import { readDevice, writeDevice } from '@/lib/deviceStorage';
+import { runCoins, type RunFacts } from '@/lib/payout';
 
 export interface CurrencyTransaction {
   amount: number;
@@ -16,17 +17,24 @@ export interface RewardModifiers {
 export class CurrencyService {
   private currentCoins: number = 0;
   private transactions: CurrencyTransaction[] = [];
-  private listeners: Array<(coins: number) => void> = [];
+  private listeners: Array<(coins: number, loaded: boolean) => void> = [];
   private bonusMultiplier: number = 1;
   private rewardModifiers: RewardModifiers = {
     coinMultiplier: 1,
     minCoinsPerGame: 0,
     bonusCoinsPerScore: 0,
   };
+  private readonly persist: boolean;
+
+  /** `persist: false` for a guest, whose coins are not an account's balance. */
+  constructor({ persist = true }: { persist?: boolean } = {}) {
+    this.persist = persist;
+  }
 
   init(): void {
+    if (!this.persist) return;
     // Load from localStorage for now
-    const saved = localStorage.getItem('hacktivate-coins');
+    const saved = readDevice('hacktivate-coins');
     if (saved) {
       this.currentCoins = parseInt(saved, 10) || 0;
     }
@@ -36,10 +44,11 @@ export class CurrencyService {
     return this.currentCoins;
   }
 
-  setBalance(amount: number): void {
+  /** `loaded`: the balance was read, so nothing was earned or spent just now. */
+  setBalance(amount: number, { loaded = false }: { loaded?: boolean } = {}): void {
     this.currentCoins = amount;
     this.saveToStorage();
-    this.notifyListeners();
+    this.notifyListeners(loaded);
   }
 
   getBonusMultiplier(): number {
@@ -99,18 +108,12 @@ export class CurrencyService {
     return true;
   }
 
-  calculateGameReward(score: number, pickups: number, bonusMultiplier: number = this.bonusMultiplier): number {
-    const baseReward =
-      Math.floor(score / ECONOMY.SCORE_TO_COINS_RATIO) +
-      pickups * ECONOMY.PICKUP_COIN_VALUE;
-    const rewardMultiplier = bonusMultiplier * this.rewardModifiers.coinMultiplier;
-    const scaledReward = Math.floor(baseReward * rewardMultiplier);
-    const scoreBonus = Math.floor(score / 1000) * this.rewardModifiers.bonusCoinsPerScore;
-    const total = scaledReward + scoreBonus;
-    return Math.max(total, this.rewardModifiers.minCoinsPerGame);
+  /** What this run pays, with the player's perks and today's bonus. */
+  calculateGameReward(run: RunFacts, bonusMultiplier: number = this.bonusMultiplier): number {
+    return runCoins(run, this.rewardModifiers, bonusMultiplier);
   }
 
-  onCoinsChanged(callback: (coins: number) => void): () => void {
+  onCoinsChanged(callback: (coins: number, loaded: boolean) => void): () => void {
     this.listeners.push(callback);
     return () => {
       const index = this.listeners.indexOf(callback);
@@ -121,11 +124,12 @@ export class CurrencyService {
   }
 
   private saveToStorage(): void {
-    localStorage.setItem('hacktivate-coins', this.currentCoins.toString());
+    if (!this.persist) return;
+    writeDevice('hacktivate-coins', this.currentCoins.toString());
   }
 
-  private notifyListeners(): void {
-    this.listeners.forEach(callback => callback(this.currentCoins));
+  private notifyListeners(loaded = false): void {
+    this.listeners.forEach(callback => callback(this.currentCoins, loaded));
   }
 
   getTransactionHistory(): CurrencyTransaction[] {

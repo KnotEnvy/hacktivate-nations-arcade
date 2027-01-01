@@ -1,5 +1,6 @@
 // ===== src/games/runner/entities/PowerUp.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { idleTime } from '@/games/shared/fx/comfort';
 
 export type PowerUpType = 'double-jump' | 'coin-magnet' | 'invincibility' | 'speed-boost';
 
@@ -62,7 +63,8 @@ export class PowerUp {
     ctx.translate(cx, cy);
 
     // Halo.
-    const pulse = (Math.sin(this.time * 4) + 1) * 0.5;
+    const time = idleTime(this.time);
+    const pulse = (Math.sin(time * 4) + 1) * 0.5;
     const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r + 16 + pulse * 8);
     glow.addColorStop(0, this.rgba(s.glow, 0.5));
     glow.addColorStop(1, this.rgba(s.glow, 0));
@@ -75,7 +77,7 @@ export class PowerUp {
     ctx.strokeStyle = this.rgba(s.glow, 0.85);
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(0, 0, r + 6, Math.abs(Math.cos(this.time * 2)) * (r + 6), 0.35, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r + 6, Math.abs(Math.cos(time * 2)) * (r + 6), 0.35, 0, Math.PI * 2);
     ctx.stroke();
 
     // Capsule body.

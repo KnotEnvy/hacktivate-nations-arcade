@@ -10,6 +10,7 @@
 import { SnakeGame } from '../SnakeGame';
 import type { SnakeState } from '../SnakeGame';
 import { initGame, Harness } from '@/games/shared/gameTestHarness';
+import { quietCanvas } from '../testing/quietCanvas';
 import { COLS, ROWS } from '../constants';
 import { PACE_TIERS } from '../systems/Pace';
 import { DIRS, DIR_VEC, Dir, OPPOSITE, TurnQueue } from '../systems/TurnQueue';
@@ -128,12 +129,18 @@ function decide(g: SnakeInternals): Dir | null {
   return pick;
 }
 
-/** Nothing the snake can eat or collect is ever hidden under it. */
-function expectBoardClear(g: SnakeInternals): void {
+/**
+ * Nothing the snake can eat or collect is ever hidden under it. Returns what
+ * is, so a run can collect every frame's offenders and assert once: an
+ * expect() per item per frame was a large part of the run time.
+ */
+function hidden(g: SnakeInternals): string[] {
   const body = new Set(g.snake.map(key));
-  if (g.food.isPlaced()) expect(body.has(key(g.food))).toBe(false);
-  for (const c of g.coins) expect(body.has(key(c))).toBe(false);
-  for (const p of g.powerUps) expect(body.has(key(p))).toBe(false);
+  const under: string[] = [];
+  if (g.food.isPlaced() && body.has(key(g.food))) under.push('food');
+  for (const c of g.coins) if (body.has(key(c))) under.push('coin');
+  for (const p of g.powerUps) if (body.has(key(p))) under.push('power-up');
+  return under;
 }
 
 interface RunResult {
@@ -141,6 +148,8 @@ interface RunResult {
   topPaceAt: number | null;
   livesLost: number[];
   over: boolean;
+  /** Frames on which something sat under the snake. */
+  buried: string[];
 }
 
 function run(seed: number, seconds: number, bot: boolean): RunResult {
@@ -148,17 +157,21 @@ function run(seed: number, seconds: number, bot: boolean): RunResult {
   Math.random = seeded(seed);
   try {
     const h: Harness = initGame(new SnakeGame());
+    quietCanvas(h);
     const held = new Set<string>();
     (h.services.input.isKeyPressed as jest.Mock).mockImplementation(
       (code: string) => held.has(code)
     );
     const g = h.game as unknown as SnakeInternals;
+    // A replay counts itself in; a cabinet just opened waits to be asked.
+    h.game.restart?.();
     const top = PACE_TIERS.length - 1;
     const result: RunResult = {
       seconds: 0,
       topPaceAt: null,
       livesLost: [],
       over: false,
+      buried: [],
     };
     let lastHead = '';
     let lives = g.lives;
@@ -177,7 +190,7 @@ function run(seed: number, seconds: number, bot: boolean): RunResult {
       h.game.update(dt);
       if (f % 30 === 0) h.game.render(h.ctx);
       result.seconds += dt;
-      expectBoardClear(g);
+      for (const what of hidden(g)) result.buried.push(`frame ${f}: ${what}`);
       if (g.lives < lives) {
         result.livesLost.push(result.seconds);
         lives = g.lives;
@@ -199,12 +212,14 @@ describe('playability', () => {
       const r = run(seed, 120, true);
       expect(r.topPaceAt).not.toBeNull();
       expect(r.over).toBe(false);
+      expect(r.buried).toEqual([]);
     }
   });
 
   it('doing nothing ends the run, but not quickly', () => {
     const r = run(4, 90, false);
     expect(r.over).toBe(true);
+    expect(r.buried).toEqual([]);
     expect(r.livesLost).toHaveLength(3);
     // Each life lasts at least the hit, the wait and the protected window.
     for (let i = 1; i < r.livesLost.length; i++) {

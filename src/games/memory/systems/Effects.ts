@@ -6,6 +6,7 @@
 // only reads.
 
 import { sansFont, displayFont, withAlpha } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { CONFETTI, P } from './palette';
 
 interface Ring {
@@ -60,6 +61,8 @@ export class Effects {
   private sparks: Spark[] = [];
   private paper: Paper[] = [];
   private slips: Slip[] = [];
+  /** Score slips are enlarged on a phone screen. */
+  slipScale = 1;
 
   clear(): void {
     this.rings = [];
@@ -125,6 +128,11 @@ export class Effects {
     if (this.slips.length > MAX_SLIPS) this.slips.shift();
   }
 
+  /** Keep slips still in the air above `limit`, clear of a card laid there. */
+  liftSlips(limit: number): void {
+    for (const s of this.slips) s.y = Math.min(s.y, limit);
+  }
+
   update(dt: number): void {
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter(r => r.t < r.life);
@@ -164,20 +172,21 @@ export class Effects {
       ctx.rect(clip.x, clip.y, clip.w, clip.h);
       ctx.clip();
     }
+    const calm = getPlayerSettings().reducedMotion;
     for (const r of this.rings) {
       const k = r.t / r.life;
       ctx.strokeStyle = withAlpha(r.color, 0.85 * (1 - k));
       ctx.lineWidth = 3 * (1 - k) + 1;
       ctx.beginPath();
-      ctx.arc(r.x, r.y, r.r0 + k * r.r0 * 0.9, 0, Math.PI * 2);
+      ctx.arc(r.x, r.y, r.r0 * (calm ? 1.15 : 1 + k * 0.9), 0, Math.PI * 2);
       ctx.stroke();
     }
-    for (const s of this.sparks) {
+    for (const s of calm ? [] : this.sparks) {
       const k = 1 - s.t / s.life;
       ctx.fillStyle = withAlpha(s.color, k);
       ctx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
     }
-    for (const p of this.paper) {
+    for (const p of calm ? [] : this.paper) {
       const k = 1 - p.t / p.life;
       ctx.save();
       ctx.globalAlpha = Math.min(1, k * 2);
@@ -195,10 +204,14 @@ export class Effects {
   /** A score slip: an ivory ticket with the points, the streak in rose. */
   private renderSlip(ctx: CanvasRenderingContext2D, s: Slip): void {
     const k = s.t / s.life;
-    const rise = 1 - Math.pow(1 - Math.min(1, k * 2.2), 3);
+    const rise = getPlayerSettings().reducedMotion
+      ? 1
+      : 1 - Math.pow(1 - Math.min(1, k * 2.2), 3);
     const alpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
-    const y = s.y - rise * 26;
     ctx.save();
+    ctx.translate(s.x, s.y - rise * 26);
+    ctx.scale(this.slipScale, this.slipScale);
+    const y = 0;
     ctx.globalAlpha = alpha;
     ctx.textBaseline = 'middle';
     ctx.font = displayFont(15);
@@ -206,7 +219,7 @@ export class Effects {
     ctx.font = sansFont(10, 700);
     const gw = s.tag ? ctx.measureText(s.tag).width + 12 : 0;
     const w = tw + gw + 20;
-    const x = s.x - w / 2;
+    const x = -w / 2;
     ctx.fillStyle = 'rgba(18, 9, 15, 0.88)';
     ctx.beginPath();
     ctx.moveTo(x + 6, y - 13);

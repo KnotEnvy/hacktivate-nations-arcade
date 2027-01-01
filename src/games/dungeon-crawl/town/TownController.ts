@@ -9,7 +9,7 @@
 import { SoundName } from '@/services/AudioManager';
 import { ascensionPrice, planesOpen } from '../data/planes';
 import { LEVEL_CAP } from '../data/progression';
-import { BiomePalette, mixHex } from '../data/constants';
+import { BiomePalette, mixHex, TOWN_BUILDINGS } from '../data/constants';
 import { CURSE_TUNING, CURSES } from '../data/curses';
 import {
   ALCHEMIST_PROVISION_IDS,
@@ -35,7 +35,16 @@ import { FloorPlan } from '../dungeon/DungeonGenerator';
 import { Tile, TileMap } from '../dungeon/TileMap';
 import { Player } from '../entities/Player';
 import { SavedHero } from '../persistence/CharacterStore';
-import type { HudRenderer } from '../rendering/HudRenderer';
+import {
+  renderAlchemist,
+  renderInn,
+  renderQuestBoard,
+  renderSagaBoard,
+  renderSmith,
+  renderTemple,
+  renderWaydoor,
+} from '../rendering/townScreens';
+import type { UiHits } from '../ui/hits';
 
 /**
  * Wave P — how far Lastlight leans into a live arc. The town must stay warm and
@@ -62,6 +71,9 @@ export const TOWN_PALETTE: BiomePalette = {
   flameOuter: '#ffb84d',
   flameInner: '#ffe8b0',
   hazardStyle: 'vent',
+  shade: '12, 8, 14',
+  // Night, not the depths: home is lit enough to read at a glance.
+  darkness: 0.36,
 };
 
 export type TownOverlay =
@@ -110,6 +122,9 @@ export interface TownCtx {
 }
 
 const INTERACT_RADIUS = 34;
+/** A tap may land on the doorstep or on the front of the building above it. */
+const TAP_RADIUS = 48;
+const TAP_LIFT = 16;
 
 export class TownController {
   readonly plan: FloorPlan;
@@ -193,42 +208,45 @@ export class TownController {
     }
     player.update(ctx.dt, moveX, moveY, this.plan.map);
 
-    // Nearest station in reach.
-    this.nearStation = null;
-    let best = INTERACT_RADIUS;
-    // Wave Q2 — the Waydoor is simply not there for a hero who has not
-    // performed the rite: it never becomes the nearest station, so it has no
-    // prompt and E cannot open it. One gate, read from the save.
-    const waysOpen = planesOpen(ctx.hero, LEVEL_CAP);
-    for (const station of Object.keys(this.spots) as TownStation[]) {
-      if (station === 'waydoor' && !waysOpen) continue;
-      const spot = this.spots[station];
-      const dist = Math.hypot(spot.x - player.x, spot.y - player.y);
-      if (dist < best) {
-        best = dist;
-        this.nearStation = station;
-      }
-    }
+    this.nearStation = this.stationNear(player.x, player.y, INTERACT_RADIUS, ctx.hero);
 
     const interactDown = input?.isKeyPressed('KeyE') ?? false;
     if (!interactDown || ctx.edges.interactWas || !this.nearStation) return;
+    this.enter(this.nearStation, ctx);
+  }
 
+  /** A tap on a building in the world opens it, so nobody has to walk there. */
+  tapAt(x: number, y: number, ctx: Pick<TownCtx, 'hero' | 'pickRumor' | 'playSound'>): void {
+    if (this.overlay !== 'none') return;
+    const station = this.stationNear(x, y + TAP_LIFT, TAP_RADIUS, ctx.hero);
+    if (station) this.enter(station, ctx);
+  }
+
+  private stationNear(x: number, y: number, reach: number, hero: TownCtx['hero']): TownStation | null {
+    let nearest: TownStation | null = null;
+    let best = reach;
+    // Wave Q2 — the Waydoor is simply not there for a hero who has not
+    // performed the rite: it never becomes the nearest station, so it has no
+    // prompt and neither E nor a tap opens it. One gate, read from the save.
+    const waysOpen = planesOpen(hero, LEVEL_CAP);
+    for (const station of Object.keys(this.spots) as TownStation[]) {
+      if (station === 'waydoor' && !waysOpen) continue;
+      const spot = this.spots[station];
+      const dist = Math.hypot(spot.x - x, spot.y - y);
+      if (dist < best) {
+        best = dist;
+        nearest = station;
+      }
+    }
+    return nearest;
+  }
+
+  private enter(station: TownStation, ctx: Pick<TownCtx, 'hero' | 'pickRumor' | 'playSound'>): void {
     this.selection = 0;
     this.boardPage = 'quests';
     ctx.playSound('click', 0.4);
     // The gate and the board both open the quest list — confirming departs.
-    this.overlay =
-      this.nearStation === 'smith'
-        ? 'smith'
-        : this.nearStation === 'alchemist'
-          ? 'alchemist'
-          : this.nearStation === 'inn'
-            ? 'inn'
-            : this.nearStation === 'temple'
-              ? 'temple'
-              : this.nearStation === 'waydoor'
-                ? 'waydoor'
-                : 'quests';
+    this.overlay = station === 'gate' ? 'quests' : station;
     if (this.overlay === 'inn') this.rollRumor(ctx);
   }
 
@@ -253,9 +271,13 @@ export class TownController {
   }
 
   /** A fresh line from the selected patron's pool for the hero's story stage. */
-  private rollRumor(ctx: TownCtx): void {
+  private rollRumor(ctx: Pick<TownCtx, 'hero' | 'pickRumor'>): void {
     const npc = NPCS[ALL_NPC_IDS[this.selection]];
-    this.innRumor = ctx.pickRumor(npc.rumors[storyStage(ctx.hero)]);
+    const pool = npc.rumors[storyStage(ctx.hero)];
+    const line = ctx.pickRumor(pool);
+    // Another word should be another one, not the line already on the table.
+    this.innRumor =
+      line === this.innRumor ? pool[(pool.indexOf(line) + 1) % pool.length] : line;
   }
 
   // ---------------------------------------------------------------- quest board
@@ -264,10 +286,11 @@ export class TownController {
     const { input } = ctx;
     if (!input) return;
 
-    // v4 Wave C — Up/Down flips between the contracts page and the sagas page.
+    // v4 Wave C — the tabs sit side by side, so Left/Right turns the page and
+    // Up/Down walks the list.
     const flip =
-      (input.isUpPressed() && !ctx.edges.navUpWas) ||
-      (input.isDownPressed() && !ctx.edges.navDownWas);
+      (input.isLeftPressed() && !ctx.edges.navLeftWas) ||
+      (input.isRightPressed() && !ctx.edges.navRightWas);
     if (flip) {
       this.boardPage = this.boardPage === 'quests' ? 'sagas' : 'quests';
       this.selection = 0;
@@ -363,6 +386,7 @@ export class TownController {
       const price = gear.prices[tier];
       if (hero.gold < price) {
         ctx.playSound('error', 0.4);
+        ctx.showBanner(gear.name, 'NOT ENOUGH GOLD');
         return;
       }
       hero.gold -= price;
@@ -386,6 +410,7 @@ export class TownController {
     }
     if (hero.gold < provision.price) {
       ctx.playSound('error', 0.4);
+      ctx.showBanner(provision.name, 'NOT ENOUGH GOLD');
       return;
     }
     hero.gold -= provision.price;
@@ -426,6 +451,7 @@ export class TownController {
       const price = TownController.liftPrice(hero.level);
       if (hero.gold < price) {
         ctx.playSound('error', 0.4);
+        ctx.showBanner('THE RITE OF LIFTING', 'NOT ENOUGH GOLD');
         return;
       }
       const lifted = CURSES[hero.curse];
@@ -543,25 +569,27 @@ export class TownController {
 
   // ---------------------------------------------------------------- rendering
 
-  /** v4 Wave C — the town routes its own overlay to the HUD's pure views. */
-  renderOverlay(ctx: CanvasRenderingContext2D, hud: HudRenderer, hero: SavedHero | null): void {
+  /** The town routes its own overlay to the pure views. */
+  renderOverlay(ctx: CanvasRenderingContext2D, hits: UiHits, hero: SavedHero | null): void {
     if (this.overlay === 'quests') {
       if (this.boardPage === 'sagas') {
-        hud.renderSagaBoard(
+        renderSagaBoard(
           ctx,
+          hits,
           visibleSagaIds(hero?.sagas),
           hero?.sagas ?? {},
           this.selection,
           hero?.level ?? 1,
         );
       } else {
-        hud.renderQuestBoard(ctx, boardQuestIds(hero?.level ?? 1), this.selection, hero?.level ?? 1);
+        renderQuestBoard(ctx, hits, boardQuestIds(hero?.level ?? 1), this.selection, hero?.level ?? 1);
       }
     } else if (this.overlay === 'inn') {
-      hud.renderInn(ctx, ALL_NPC_IDS, this.selection, this.innRumor);
+      renderInn(ctx, hits, ALL_NPC_IDS, this.selection, this.innRumor);
     } else if (this.overlay === 'smith') {
-      hud.renderSmith(
+      renderSmith(
         ctx,
+        hits,
         ALL_GEAR_IDS,
         this.selection,
         id => hero?.gear[id] ?? 0,
@@ -569,16 +597,18 @@ export class TownController {
         hero?.level ?? 1,
       );
     } else if (this.overlay === 'alchemist') {
-      hud.renderAlchemist(
+      renderAlchemist(
         ctx,
+        hits,
         ALCHEMIST_PROVISION_IDS,
         this.selection,
         id => hero?.provisions.includes(id) ?? false,
         hero?.gold ?? 0,
       );
     } else if (this.overlay === 'temple') {
-      hud.renderTemple(
+      renderTemple(
         ctx,
+        hits,
         hero?.curse ?? null,
         TownController.liftPrice(hero?.level ?? 1),
         TEMPLE_PROVISION_IDS,
@@ -591,7 +621,7 @@ export class TownController {
       );
     } else if (this.overlay === 'waydoor') {
       const road = PLANAR_SAGA_IDS[0];
-      hud.renderWaydoor(ctx, TownController.waydoorOffers(hero), this.selection, {
+      renderWaydoor(ctx, hits, TownController.waydoorOffers(hero), this.selection, {
         done: chaptersDone(hero?.sagas, road),
         total: SAGAS[road].quests.length,
       });
@@ -600,13 +630,32 @@ export class TownController {
 
   // ---------------------------------------------------------------- shared
 
+  /** A tap on a list row. */
+  select(index: number, ctx: Pick<TownCtx, 'hero' | 'pickRumor' | 'playSound'>): void {
+    if (index === this.selection) return;
+    this.selection = index;
+    ctx.playSound('click', 0.3);
+    if (this.overlay === 'inn') this.rollRumor(ctx);
+  }
+
+  /**
+   * Move the open counter's cursor. The counters are lists, so UP/DOWN walk
+   * them; LEFT/RIGHT do too, except on the board where they turn the page.
+   */
   private navigate(ctx: TownCtx, count: number): void {
     const input = ctx.input!;
-    if (input.isLeftPressed() && !ctx.edges.navLeftWas) {
+    const sideways = this.overlay !== 'quests';
+    const back =
+      (input.isUpPressed() && !ctx.edges.navUpWas) ||
+      (sideways && input.isLeftPressed() && !ctx.edges.navLeftWas);
+    const forward =
+      (input.isDownPressed() && !ctx.edges.navDownWas) ||
+      (sideways && input.isRightPressed() && !ctx.edges.navRightWas);
+    if (back) {
       this.selection = (this.selection + count - 1) % count;
       ctx.playSound('click', 0.3);
     }
-    if (input.isRightPressed() && !ctx.edges.navRightWas) {
+    if (forward) {
       this.selection = (this.selection + 1) % count;
       ctx.playSound('click', 0.3);
     }
@@ -653,26 +702,21 @@ function buildTown(): {
     map.set(cols - 1, ty, Tile.Wall);
   }
 
-  // The Inn — a solid little building with a south door (set dressing).
-  for (let ty = 2; ty <= 5; ty++) {
-    for (let tx = 2; tx <= 8; tx++) {
-      map.set(tx, ty, Tile.Wall);
+  // The Inn and, across the square, the chapel of the Temple (Wave O): solid
+  // little buildings with south doors (set dressing).
+  for (const house of [TOWN_BUILDINGS.inn, TOWN_BUILDINGS.temple]) {
+    for (let ty = house.y0; ty <= house.y1; ty++) {
+      for (let tx = house.x0; tx <= house.x1; tx++) {
+        map.set(tx, ty, Tile.Wall);
+      }
     }
+    map.set(house.door, house.y1, Tile.Door);
   }
-  map.set(5, 5, Tile.Door);
 
   // Wave Q2 — THE WAYDOOR: a free-standing arch on the east wall, away from
   // every other station and its door. It is masonry like anything else here —
   // whether it is OPEN is a property of the hero, not of the town.
   for (let ty = 10; ty <= 12; ty++) map.set(24, ty, Tile.Wall);
-
-  // Wave O — the Temple: a small chapel across the square, south door too.
-  for (let ty = 2; ty <= 4; ty++) {
-    for (let tx = 19; tx <= 23; tx++) {
-      map.set(tx, ty, Tile.Wall);
-    }
-  }
-  map.set(21, 4, Tile.Door);
 
   // The gate down to the depths.
   const gateTile = { tx: 13, ty: 15 };

@@ -6,14 +6,16 @@
 //
 // Poses, each readable at a glance:
 //   hop    banks up to ±0.25 rad toward the new lane
-//   jump   rises toward the camera (grows, shadow drops away), squashes on
-//          landing — clears LOW beams
-//   duck   flattens onto the road with a tight dark shadow and skid marks —
-//          passes under HIGH beams
+//   jump   leaves the road: lifts and grows while its shadow stays behind,
+//          rings at take-off and landing — clears LOW beams
+//   duck   pressed flat and wide onto a dark shadow, throwing long skid
+//          marks — passes under HIGH beams
 //
 // Lateral motion runs on real time so a hop always feels the same; the dodge
 // runs on world time so slow-motion stretches it along with the beam.
 
+import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { SHIP } from '../systems/palette';
 import { wedgePath } from '../systems/icons';
 import { Rect, SHIP_Y, clampLane, laneCenter } from '../systems/layout';
@@ -31,6 +33,8 @@ const HOP_K = 22;
 const HOP_MIN_V = 700;
 const BANK_MAX = 0.25;
 const LAND_SQUASH = 0.14;
+/** How far up the screen a jump lifts the drawing (the hitbox stays). */
+const JUMP_RISE = 18;
 const TRAIL_POINTS = 7;
 const TRAIL_EVERY = 0.02;
 
@@ -179,33 +183,36 @@ export class Player {
       this.dodge === 'jump'
         ? Math.sin(Math.PI * (1 - this.dodgeT / DODGE_TIME))
         : 0;
-    let sx = 1 + 0.24 * lift;
+    let sx = 1 + 0.45 * lift;
     let sy = sx;
     if (this.dodge === 'duck') {
-      sx = 1.16;
-      sy = 0.72;
+      sx = 1.38;
+      sy = 0.55;
     } else if (this.squash > 0) {
       const k = this.squash / LAND_SQUASH;
       sx = 1 + 0.12 * k;
       sy = 1 - 0.14 * k;
     }
 
-    // Blink at 8Hz while invulnerable after a hit.
+    // Blink at 8Hz while invulnerable after a hit. With flashes off the ship
+    // holds steady inside a broken ring instead.
     let alpha = 1;
-    if (this.invuln > 0 && this.invulnSpan > 0) {
+    const recovering = this.invuln > 0 && this.invulnSpan > 0;
+    if (recovering) {
       const t = this.invulnSpan - this.invuln;
-      alpha = Math.floor(t * 16) % 2 === 0 ? 1 : 0.25;
+      alpha = blink(Math.floor(t * 16) % 2 === 0 ? 1 : 0.25);
     }
     if (look.ghost) alpha *= 0.42;
+    const { reducedMotion, flashes } = getPlayerSettings();
 
-    this.renderTrail(ctx, alpha);
+    if (!reducedMotion) this.renderTrail(ctx, alpha);
 
-    // Shadow: far and faint in a jump, tight and dark in a duck.
+    // Shadow: left on the road by a jump, wide and dark under a duck.
     ctx.save();
     const ducking = this.dodge === 'duck';
-    const shOff = ducking ? 3 : 9 + 16 * lift;
-    const shScale = ducking ? 1.2 : 1 - 0.35 * lift;
-    ctx.globalAlpha = (ducking ? 0.6 : 0.34 - 0.14 * lift) * alpha;
+    const shOff = ducking ? 3 : 9 + 12 * lift;
+    const shScale = ducking ? 1.55 : 1 - 0.4 * lift;
+    ctx.globalAlpha = (ducking ? 0.7 : 0.34 + 0.16 * lift) * alpha;
     ctx.fillStyle = '#000000';
     ctx.beginPath();
     ctx.ellipse(
@@ -220,10 +227,13 @@ export class Player {
     ctx.fill();
     ctx.restore();
 
+    if (!reducedMotion) this.renderRings(ctx);
+
+    const rise = JUMP_RISE * lift;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.bank);
+    ctx.translate(this.x, this.y - rise);
+    ctx.rotate(reducedMotion ? 0 : this.bank);
     ctx.scale(sx, sy);
 
     // The one glow.
@@ -257,35 +267,77 @@ export class Player {
     if (ducking) {
       // Skid marks either side: this ship is down on the road.
       ctx.strokeStyle = SHIP.cockpit;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(-SHIP_W / 2 - 5, 2);
-      ctx.lineTo(-SHIP_W / 2 - 5, 16);
-      ctx.moveTo(SHIP_W / 2 + 5, 2);
-      ctx.lineTo(SHIP_W / 2 + 5, 16);
+      for (const side of [-1, 1]) {
+        ctx.moveTo(side * (SHIP_W / 2 + 4), -4);
+        ctx.lineTo(side * (SHIP_W / 2 + 4), 44);
+        ctx.moveTo(side * (SHIP_W / 2 + 10), 8);
+        ctx.lineTo(side * (SHIP_W / 2 + 10), 30);
+      }
       ctx.stroke();
     }
     ctx.restore();
 
     if (look.shield) {
       ctx.save();
-      const r = 29 + Math.sin(look.time * 4) * 1.2;
+      const r = 29 + Math.sin(idleTime(look.time) * 4) * 1.2;
       ctx.fillStyle = 'rgba(111, 232, 255, 0.08)';
       ctx.strokeStyle = 'rgba(111, 232, 255, 0.85)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+      ctx.arc(this.x, this.y - rise, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
+
+    if (recovering && !flashes) {
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([9, 7]);
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y - rise, 27, 31, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    mark(ctx, 'player', this.x, this.y - rise, 23, 27);
+  }
+
+  /** Rings left on the road where the ship took off and came down. */
+  private renderRings(ctx: CanvasRenderingContext2D): void {
+    let k: number | null = null;
+    if (this.dodge === 'jump') {
+      const p = 1 - this.dodgeT / DODGE_TIME;
+      if (p < 0.4) k = p / 0.4;
+    } else if (this.squash > 0) {
+      k = 1 - this.squash / LAND_SQUASH;
+    }
+    if (k === null) return;
+    ctx.save();
+    ctx.strokeStyle = SHIP.flame;
+    ctx.globalAlpha = 0.85 * (1 - k);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(
+      this.x,
+      this.y + 9,
+      18 + 30 * k,
+      8 + 14 * k,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.stroke();
+    ctx.restore();
   }
 
   private renderFlames(ctx: CanvasRenderingContext2D, look: ShipLook): void {
     const len =
       7 +
       10 * Math.max(0, look.speedFactor - 1) +
-      Math.sin(look.time * 40) * 1.5;
+      Math.sin(idleTime(look.time) * 40) * 1.5;
     for (const nx of [-7, 7]) {
       const top = SHIP_H * 0.32;
       const g = ctx.createLinearGradient(0, top, 0, top + len);

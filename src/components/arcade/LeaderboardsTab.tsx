@@ -6,11 +6,10 @@ import type { Database } from '@/lib/supabase.types';
 import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
 import type { GameManifest } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
-import { isDefaultUnlockedGame, isTierUnlocked } from '@/lib/unlocks';
+import { isTierUnlocked } from '@/lib/unlocks';
 
 type LeaderboardRow = Database['public']['Views']['leaderboards_view']['Row'];
 type Period = Database['public']['Enums']['leaderboard_period'];
-type DisplayRow = LeaderboardRow & { isPlaceholder?: boolean };
 
 const periods: Array<{ id: Period; label: string }> = [
   { id: 'daily', label: 'Daily' },
@@ -20,14 +19,12 @@ const periods: Array<{ id: Period; label: string }> = [
 ];
 
 interface LeaderboardsTabProps {
-  supabaseService: SupabaseArcadeService | null;
-  signedIn: boolean;
-  authDisabled: boolean;
+  supabaseService: SupabaseArcadeService;
+  accessToken: string;
   games: GameManifest[];
   unlockedTiers: number[];
   unlockedGames: string[];
   onPlayGame: (gameId: string) => void;
-  onRequestSignIn: () => void;
 }
 
 const initials = (name: string) =>
@@ -38,116 +35,7 @@ const initials = (name: string) =>
     .map(part => part[0]?.toUpperCase())
     .join('');
 
-const hashStringToSeed = (input: string) => {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-};
-
-const mulberry32 = (seed: number) => {
-  let state = seed >>> 0;
-  return () => {
-    state += 0x6d2b79f5;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
-
-const placeholderNames = [
-  'PixelPunk',
-  'CRTWizard',
-  'QuarterKing',
-  'NeonNinja',
-  'BitBrawler',
-  'ArcadeAcolyte',
-  'CoinOpKid',
-  'JoystickJedi',
-  'RetroRanger',
-  'ScanlineSam',
-  'CabinetCrusader',
-  'GlitchGoddess',
-  'ChiptuneChamp',
-  'VHSViper',
-  'HighScoreHank',
-  'DungeonDiver',
-  'SpaceAce',
-  'ByteBandit',
-  'ComboClutch',
-  'BossRushBea',
-  'SpeedrunSage',
-  'AstroAndy',
-  'FrogHopFan',
-  'SnakeCharmer',
-  'MineSweeperMike',
-] as const;
-
-const buildPlaceholderRows = (gameId: string, period: Period): DisplayRow[] => {
-  const seed = hashStringToSeed(`${gameId}:${period}:placeholders`);
-  const rand = mulberry32(seed);
-  const maxEntries = 25;
-  const now = new Date();
-  const toDateKey = (value: Date) => value.toISOString().slice(0, 10);
-  const weekStart = (() => {
-    const utc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const day = utc.getUTCDay();
-    const diff = (day + 6) % 7;
-    utc.setUTCDate(utc.getUTCDate() - diff);
-    return utc;
-  })();
-  const periodStart =
-    period === 'all_time'
-      ? '1970-01-01'
-      : period === 'daily'
-        ? toDateKey(now)
-        : period === 'weekly'
-          ? toDateKey(weekStart)
-          : toDateKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
-
-  const baseMax =
-    period === 'daily'
-      ? 3500
-      : period === 'weekly'
-        ? 12000
-        : period === 'monthly'
-          ? 30000
-          : 65000;
-  const baseMin = Math.floor(baseMax * 0.35);
-
-  const rows: DisplayRow[] = [];
-  let score = baseMax;
-
-  for (let index = 0; index < maxEntries; index += 1) {
-    const jitter = Math.floor(rand() * (baseMax * 0.04));
-    const drop = Math.floor(baseMax * (0.02 + rand() * 0.03));
-    score = Math.max(baseMin, score - drop + jitter);
-
-    const name = placeholderNames[Math.floor(rand() * placeholderNames.length)];
-    const suffix = index < 9 ? '' : `#${index + 1}`;
-
-    rows.push({
-      id: `sample-${seed}-${period}-${index}`,
-      game_id: gameId,
-      user_id: `npc-${seed}-${index}`,
-      username: `${name}${suffix}`,
-      avatar: null,
-      score,
-      rank: index + 1,
-      period,
-      period_start: periodStart,
-      created_at: null,
-      updated_at: null,
-      isPlaceholder: true,
-    });
-  }
-
-  return rows;
-};
-
-const normalizeLeaderboardRows = (rows: LeaderboardRow[]): DisplayRow[] => {
+const normalizeLeaderboardRows = (rows: LeaderboardRow[]): LeaderboardRow[] => {
   return [...rows]
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -165,13 +53,11 @@ const normalizeLeaderboardRows = (rows: LeaderboardRow[]): DisplayRow[] => {
 
 export function LeaderboardsTab({
   supabaseService,
-  signedIn,
-  authDisabled,
+  accessToken,
   games,
   unlockedTiers,
   unlockedGames,
   onPlayGame,
-  onRequestSignIn,
 }: LeaderboardsTabProps) {
   const [query, setQuery] = useState('');
   const [period, setPeriod] = useState<Period>('all_time');
@@ -181,21 +67,14 @@ export function LeaderboardsTab({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canLoad = useMemo(
-    () => signedIn && !!supabaseService && !authDisabled,
-    [authDisabled, signedIn, supabaseService]
-  );
-
   const selectedGame = useMemo(
     () => games.find(g => g.id === selectedGameId) ?? games[0],
     [games, selectedGameId]
   );
 
   const isGameUnlocked = useCallback(
-    (game: GameManifest) => {
-      if (isDefaultUnlockedGame(game.id)) return true;
-      return isTierUnlocked(game.tier, unlockedTiers) && unlockedGames.includes(game.id);
-    },
+    (game: GameManifest) =>
+      isTierUnlocked(game.tier, unlockedTiers) && unlockedGames.includes(game.id),
     [unlockedGames, unlockedTiers]
   );
 
@@ -225,22 +104,15 @@ export function LeaderboardsTab({
   }, [filteredGames]);
 
   useEffect(() => {
-    if (!canLoad) {
-      setRows([]);
-      setError(null);
-      return;
-    }
-
     let active = true;
     const fetchData = async () => {
       setLoading(true);
       setError(null);
       try {
-        const data = await supabaseService!.fetchLeaderboard({
-          gameId: selectedGameId,
-          period,
-          limit: 25,
-        });
+        const data = await supabaseService.fetchLeaderboard(
+          { gameId: selectedGameId, period },
+          { accessToken }
+        );
         if (active) setRows(data);
       } catch (err) {
         if (!active) return;
@@ -255,25 +127,15 @@ export function LeaderboardsTab({
     return () => {
       active = false;
     };
-  }, [canLoad, period, selectedGameId, supabaseService]);
+  }, [accessToken, period, selectedGameId, supabaseService]);
 
-  const normalizedRows = useMemo(() => normalizeLeaderboardRows(rows), [rows]);
-  const showPlaceholder = useMemo(() => {
-    if (loading) return false;
-    if (error) return false;
-    return !canLoad || normalizedRows.length === 0;
-  }, [canLoad, error, loading, normalizedRows.length]);
-
-  const displayRows = useMemo<DisplayRow[]>(
-    () => (showPlaceholder ? buildPlaceholderRows(selectedGameId, period) : normalizedRows),
-    [normalizedRows, period, selectedGameId, showPlaceholder]
-  );
+  const displayRows = useMemo(() => normalizeLeaderboardRows(rows), [rows]);
 
   const topThree = displayRows.slice(0, 3);
   const rest = displayRows.slice(3);
   const selectedUnlocked = selectedGame ? isGameUnlocked(selectedGame) : false;
 
-  const keyForRow = (row: DisplayRow, index: number) =>
+  const keyForRow = (row: LeaderboardRow, index: number) =>
     row.id || `${row.period}:${row.game_id}:${row.user_id}:${row.rank}:${index}`;
 
   return (
@@ -412,11 +274,6 @@ export function LeaderboardsTab({
                         Locked
                       </span>
                     )}
-                    {showPlaceholder && (
-                      <span className="rounded-full border border-brand/40 bg-brand-dim px-2 py-0.5 text-xs text-brand-bright">
-                        Sample
-                      </span>
-                    )}
                   </div>
                 </div>
               </div>
@@ -426,7 +283,7 @@ export function LeaderboardsTab({
                   disabled={!selectedUnlocked}
                   className={`h-10 rounded-control px-4 text-sm font-semibold transition-colors ${
                     selectedUnlocked
-                      ? 'bg-brand text-white hover:bg-brand-bright'
+                      ? 'bg-brand text-white hover:bg-brand-deep'
                       : 'cursor-not-allowed border border-line bg-surface-2 text-ink-faint'
                   }`}
                 >
@@ -438,37 +295,6 @@ export function LeaderboardsTab({
               </div>
             </div>
           </div>
-
-          {!signedIn && !authDisabled && (
-            <div className="rounded-panel border border-line bg-surface p-5 shadow-panel">
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div>
-                  <div className="font-bold text-ink">Sign in to post and view real scores</div>
-                  <div className="mt-1 text-sm text-ink-muted">
-                    Until then, enjoy the sample leaderboard layout.
-                  </div>
-                </div>
-                <button
-                  onClick={onRequestSignIn}
-                  className="h-10 shrink-0 rounded-control bg-brand px-4 font-semibold text-white transition-colors hover:bg-brand-bright"
-                >
-                  Sign in
-                </button>
-              </div>
-            </div>
-          )}
-
-          {authDisabled && (
-            <div className="rounded-panel border border-warn/30 bg-surface p-5 text-warn">
-              Supabase not configured; leaderboards are unavailable in offline mode.
-            </div>
-          )}
-
-          {signedIn && !authDisabled && !supabaseService && (
-            <div className="rounded-panel border border-warn/30 bg-surface p-5 text-warn">
-              Supabase not configured; leaderboards are unavailable.
-            </div>
-          )}
 
           <div className="space-y-4">
             {loading && (
@@ -485,7 +311,7 @@ export function LeaderboardsTab({
 
             {!loading && !error && (
               <>
-                {canLoad && normalizedRows.length === 0 && (
+                {displayRows.length === 0 && (
                   <div className="rounded-panel border border-line bg-surface p-4 text-ink-muted">
                     <div className="text-sm font-bold text-ink">No scores yet</div>
                     <div className="mt-1 text-xs text-ink-muted">
@@ -528,16 +354,6 @@ export function LeaderboardsTab({
                       </div>
                     </div>
                   ))}
-                  {topThree.length < 3 &&
-                    Array.from({ length: 3 - topThree.length }).map((_, idx) => (
-                      <div
-                        key={`empty-${idx}`}
-                        className="rounded-panel border border-dashed border-line bg-surface p-4 text-ink-faint"
-                      >
-                        <div className="text-sm font-bold">No entry yet</div>
-                        <div className="text-xs mt-1">Be the first to post a score.</div>
-                      </div>
-                    ))}
                 </div>
 
                 <div className="overflow-hidden rounded-panel border border-line bg-surface">
@@ -573,7 +389,7 @@ export function LeaderboardsTab({
                       </div>
                     ))}
 
-                    {canLoad && normalizedRows.length > 0 && normalizedRows.length <= 3 && (
+                    {displayRows.length > 0 && displayRows.length <= 3 && (
                       <div className="px-4 py-4 text-sm text-ink-muted">
                         Only a few scores have been posted so far. Keep playing!
                       </div>

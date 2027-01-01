@@ -4,6 +4,7 @@
 // in the gap of a wall or beside a single hazard, so taking it means taking
 // the tighter line.
 
+import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
 import { gemPath } from '../systems/icons';
 import { GEM } from '../systems/palette';
 import type { Rect } from '../systems/layout';
@@ -69,7 +70,8 @@ export class Gem {
     ctx.stroke();
 
     // One facet catches the light and lets it go.
-    const glint = 0.25 + 0.35 * Math.max(0, Math.sin(this.shimmer));
+    const catching = Math.max(0, Math.sin(idleTime(this.shimmer)));
+    const glint = 0.25 + 0.35 * blink(catching, 0);
     ctx.fillStyle = `rgba(255, 255, 255, ${glint.toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(x - s * 0.45, y - s * 0.7);
@@ -86,5 +88,6 @@ export class Gem {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    mark(ctx, 'pickup', x, y, s + 6);
   }
 }

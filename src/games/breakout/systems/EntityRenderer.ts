@@ -20,7 +20,9 @@ import {
   BALL_FLASH_TIME,
 } from '../constants';
 import type { Ball, Capsule, Paddle } from '../entities/types';
+import { idleTime, mark, markBox } from '@/games/shared/fx/comfort';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { POWER_DEFS } from './powerups';
 import { powerIcon } from './icons';
 import { rgba } from './color';
@@ -76,7 +78,8 @@ export class EntityRenderer {
     catchOn: boolean,
     time: number
   ): void {
-    const k = Math.max(0, p.squash / SQUASH_TIME);
+    const calm = getPlayerSettings().reducedMotion;
+    const k = calm ? 0 : Math.max(0, p.squash / SQUASH_TIME);
     const h = p.h * (1 - 0.3 * k);
     const w = p.w * (1 + 0.06 * k);
     const x = p.cx - w / 2;
@@ -138,20 +141,22 @@ export class EntityRenderer {
       ctx.fillRect(x + h / 2, y - 1, w - h, 2.5);
       for (let i = 0; i < 5; i++) {
         const bx = x + h / 2 + ((i + 0.5) / 5) * (w - h);
-        const drip = 1.5 + Math.sin(time * 4 + i * 1.7) * 1.2;
+        const drip = 1.5 + Math.sin(idleTime(time) * 4 + i * 1.7) * 1.2;
         ctx.beginPath();
         ctx.arc(bx, y + 1.5, drip, 0, Math.PI);
         ctx.fill();
       }
     }
     ctx.restore();
+    markBox(ctx, 'player', x, y, w, h, 3);
   }
 
   ball(ctx: CanvasRenderingContext2D, b: Ball, look: BallLook): void {
+    const { flashes, reducedMotion } = getPlayerSettings();
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    this.comet(ctx, b, look);
-    const flash = Math.max(0, b.flash / BALL_FLASH_TIME);
+    if (!reducedMotion) this.comet(ctx, b, look);
+    const flash = flashes ? Math.max(0, b.flash / BALL_FLASH_TIME) : 0;
     this.blitGlow(ctx, look.color, b.x, b.y, b.r * (3 + flash * 2.2));
     ctx.restore();
 
@@ -169,12 +174,12 @@ export class EntityRenderer {
       ctx.strokeStyle = COURT.pink;
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
-      ctx.lineDashOffset = -look.time * 30;
+      ctx.lineDashOffset = -idleTime(look.time) * 30;
       ctx.beginPath();
       ctx.arc(
         b.x,
         b.y,
-        b.r + 5 + Math.sin(look.time * 10) * 1.2,
+        b.r + 5 + Math.sin(idleTime(look.time) * 10) * 1.2,
         0,
         Math.PI * 2
       );
@@ -182,6 +187,7 @@ export class EntityRenderer {
       ctx.setLineDash([]);
     }
     ctx.restore();
+    mark(ctx, 'player', b.x, b.y, b.r + 4);
   }
 
   /** One tapered ribbon along the trail, bright at the head, gone at the tail. */
@@ -220,8 +226,8 @@ export class EntityRenderer {
 
   capsule(ctx: CanvasRenderingContext2D, c: Capsule): void {
     const def = POWER_DEFS[c.type];
-    const wob = Math.sin(c.age * 5.2) * 0.2;
-    const sway = Math.sin(c.age * 2.6) * 3;
+    const wob = Math.sin(idleTime(c.age) * 5.2) * 0.2;
+    const sway = Math.sin(idleTime(c.age) * 2.6) * 3;
     const w = CAPSULE_W;
     const h = CAPSULE_H;
     ctx.save();
@@ -251,6 +257,7 @@ export class EntityRenderer {
     ctx.stroke();
     powerIcon(ctx, c.type, 7, 0, 13, '#ffffff');
     ctx.restore();
+    mark(ctx, 'pickup', c.x, c.y, w / 2 + 5, h / 2 + 5);
   }
 
   /**
@@ -261,7 +268,7 @@ export class EntityRenderer {
     ctx: CanvasRenderingContext2D,
     b: Ball,
     angle: number,
-    waited: number,
+    waited: number | null,
     color: string
   ): void {
     const dx = Math.sin(angle);
@@ -283,12 +290,20 @@ export class EntityRenderer {
       ctx.lineTo(x - dx * s - dy * s, y - dy * s + dx * s);
       ctx.stroke();
     }
-    const left = Math.max(0, 1 - waited / SERVE_TIMEOUT);
-    ctx.globalAlpha = 0.85;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
-    ctx.stroke();
+    if (waited !== null) {
+      const left = Math.max(0, 1 - waited / SERVE_TIMEOUT);
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(
+        b.x,
+        b.y,
+        b.r + 6,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * left
+      );
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }

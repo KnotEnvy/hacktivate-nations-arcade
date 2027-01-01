@@ -1,4 +1,5 @@
 import type { Achievement } from '@/services/AchievementService';
+import { GAME_DEFINITIONS } from '@/games/definitions';
 import { DUNGEON_CRAWL_ACHIEVEMENTS } from '@/data/dungeonCrawlAchievements';
 
 export const ACHIEVEMENTS: Achievement[] = [
@@ -28,6 +29,7 @@ export const ACHIEVEMENTS: Achievement[] = [
         title: 'Speed Demon',
         description: 'Reach 2x speed',
         icon: '⚡',
+        gameId: 'runner',
         category: 'skill',
         requirement: { type: 'max_speed', value: 2 },
         reward: 200,
@@ -38,6 +40,7 @@ export const ACHIEVEMENTS: Achievement[] = [
         title: 'Marathon Runner',
         description: 'Run 5000 meters in a single game',
         icon: '🏃‍♂️',
+        gameId: 'runner',
         category: 'skill',
         requirement: { type: 'distance', value: 5000 },
         reward: 300,
@@ -152,10 +155,11 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speed_freak',
         title: 'Speed Freak',
-        description: 'Reach 3.5x speed',
+        description: 'Reach 2.75x speed',
         icon: '💨',
+        gameId: 'runner',
         category: 'skill',
-        requirement: { type: 'max_speed', value: 3.5 },
+        requirement: { type: 'max_speed', value: 2.75 },
         reward: 300,
         unlocked: false
       },
@@ -236,8 +240,8 @@ export const ACHIEVEMENTS: Achievement[] = [
       },
       {
         id: 'puzzle_tetris',
-        title: 'Tetris!',
-        description: 'Clear a Tetris in Block Puzzle',
+        title: 'Four at Once',
+        description: 'Clear four lines at once in Block Puzzle',
         icon: '🎯',
         gameId: 'puzzle',
         category: 'gameplay',
@@ -247,8 +251,8 @@ export const ACHIEVEMENTS: Achievement[] = [
       },
       {
         id: 'puzzle_tetris_king',
-        title: 'Tetris King',
-        description: 'Clear 10 Tetrises in Block Puzzle',
+        title: 'Quad King',
+        description: 'Clear four lines at once 10 times in Block Puzzle',
         icon: '👑',
         gameId: 'puzzle',
         category: 'skill',
@@ -395,7 +399,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'memory_perfect_level',
         title: 'Perfect Memory',
-        description: 'Complete a level without mistakes',
+        description: 'Clear a table at par or better',
         icon: '💫',
         gameId: 'memory',
         category: 'skill',
@@ -432,7 +436,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_first_brick',
         title: 'Brick Breaker',
-        description: 'Break your first brick in Breakout',
+        description: 'Break your first brick in Neon Bricks',
         icon: '🧱',
         gameId: 'breakout',
         category: 'progression',
@@ -443,7 +447,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_level_clear',
         title: 'Level Clearer',
-        description: 'Clear your first level in Breakout',
+        description: 'Clear your first level in Neon Bricks',
         icon: '✨',
         gameId: 'breakout',
         category: 'progression',
@@ -454,7 +458,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_power_user',
         title: 'Power User',
-        description: 'Collect 5 power-ups in Breakout',
+        description: 'Collect 5 power-ups in Neon Bricks',
         icon: '🔋',
         gameId: 'breakout',
         category: 'collection',
@@ -465,7 +469,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_demolisher',
         title: 'Demolisher',
-        description: 'Break 100 bricks total in Breakout',
+        description: 'Break 100 bricks total in Neon Bricks',
         icon: '💥',
         gameId: 'breakout',
         category: 'skill',
@@ -693,7 +697,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speedracer_first_blood',
         title: 'First Blood',
-        description: 'Destroy 1 enemy in Speed Racer',
+        description: 'Destroy 1 enemy in Coastline Turbo',
         icon: '🚗',
         gameId: 'speed-racer',
         category: 'gameplay',
@@ -825,11 +829,11 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speedracer_full_loop',
         title: 'Round Trip',
-        description: 'Clear all 5 sections and loop back',
+        description: 'Clear all 7 sections and loop back',
         icon: '🔁',
         gameId: 'speed-racer',
         category: 'progression',
-        requirement: { type: 'sections_cleared', value: 5 },
+        requirement: { type: 'sections_cleared', value: 7 },
         reward: 500,
         unlocked: false
       },
@@ -1267,6 +1271,9 @@ export const ACHIEVEMENTS: Achievement[] = [
         requirement: { type: 'score', value: 15000 },
         reward: 300,
         unlocked: false
-      }
+      },
+      ...Object.values(GAME_DEFINITIONS).flatMap(
+        definition => definition.achievements ?? []
+      ),
     ];
 

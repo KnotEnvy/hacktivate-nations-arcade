@@ -1,4 +1,6 @@
 // ===== src/games/runner/systems/ComboFlash.ts =====
+import { screenFlash } from '@/games/shared/fx/comfort';
+
 export class ComboFlash {
   private flashAlpha: number = 0;
   private flashPhase: 'none' | 'in' | 'out' = 'none';
@@ -59,10 +61,11 @@ export class ComboFlash {
   }
 
   render(ctx: CanvasRenderingContext2D, canvasWidth: number, canvasHeight: number): void {
-    if (this.flashAlpha <= 0) return;
+    const alpha = screenFlash(this.flashAlpha);
+    if (alpha <= 0) return;
 
     ctx.save();
-    ctx.fillStyle = `rgba(255, 255, 255, ${this.flashAlpha})`;
+    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
     ctx.restore();
   }
