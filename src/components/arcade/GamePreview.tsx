@@ -69,15 +69,15 @@ export function GamePreview({
   if (still) {
     // The same file is the video's poster, so it is fetched once.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={`/previews/${gameId}.jpg`} alt="" width={400} height={300} className={shared} />;
+    return <img src={`/previews/${gameId}.jpg`} alt="" width={480} height={360} className={shared} />;
   }
   return (
     <video
       ref={videoRef}
       src={`/previews/${gameId}.webm`}
       poster={`/previews/${gameId}.jpg`}
-      width={400}
-      height={300}
+      width={480}
+      height={360}
       muted
       loop
       playsInline

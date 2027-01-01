@@ -7,8 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
 import { STARTER_GAMES } from '@/lib/unlocks';
-import { GamePreview } from './GamePreview';
-import { usePreviewMotion } from './usePreviewMotion';
+import { FrontStage } from './FrontStage';
 
 /** Shown while a signed-in account's wallet, unlocks and progress hydrate. */
 export function AccountLoading() {
@@ -75,7 +74,6 @@ interface SignInGateProps {
 
 /** What a visitor sees first: the games themselves, and two ways in. */
 export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: SignInGateProps) {
-  const { motion, toggle } = usePreviewMotion();
   const locked = PLAYABLE_GAME_CATALOG.filter(
     game => !STARTER_GAMES.some(starter => starter.id === game.id)
   );
@@ -95,21 +93,17 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
 
   return (
     <div className="mx-auto max-w-6xl space-y-12" data-testid="sign-in-gate">
-      {/* Words, then the games, then the small print: on a phone the games
-          come before the small print, beside the words on a wide screen. */}
-      <div className="grid gap-x-10 gap-y-6 pt-2 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)] lg:grid-rows-[auto_1fr]">
-        <div className="lg:pt-8">
-          <h2 className="font-display text-[1.75rem] font-bold leading-[1.08] text-ink min-[390px]:text-4xl md:text-5xl">
+      {/* The two ways in, then one game in play, then the words: on a wide
+          screen the game stands beside them. */}
+      <div className="grid gap-x-10 gap-y-5 pt-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] md:grid-rows-[auto_1fr] md:gap-y-6">
+        <div className="md:pt-6 lg:pt-10">
+          <h2 className="font-display text-[1.75rem] font-bold leading-[1.08] text-ink min-[390px]:text-4xl lg:text-5xl">
             {PLAYABLE_GAME_CATALOG.length} games in your browser.{' '}
             <span className="bg-gradient-to-r from-white to-brand-bright block w-fit bg-clip-text text-transparent forced-colors:text-[CanvasText]">
               Your first is free.
             </span>
           </h2>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-ink-muted md:text-base">
-            Pick one of these {STARTER_GAMES.length} and play. You earn coins by playing, and
-            coins unlock the rest. There is nothing to buy.
-          </p>
-          <div className="mt-6">{ways}</div>
+          <div className="mt-5 md:mt-7">{ways}</div>
           {authError && (
             <p
               role="alert"
@@ -120,36 +114,23 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
           )}
         </div>
 
-        <section aria-label="Free first games" className="relative lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          {/* The screens stand in their own light. */}
+        {/* On a phone held sideways the stage is narrower, so the whole
+            picture is on the first screen. */}
+        <div className="relative md:col-start-2 md:row-span-2 md:row-start-1 [@media(min-width:768px)_and_(max-height:480px)]:ml-auto [@media(min-width:768px)_and_(max-height:480px)]:w-full [@media(min-width:768px)_and_(max-height:480px)]:max-w-[360px]">
+          {/* The screen stands in its own light. */}
           <div
             aria-hidden
             className="pointer-events-none absolute -inset-x-6 -inset-y-8 -z-10 bg-[radial-gradient(60%_60%_at_50%_45%,rgba(124,107,255,0.22),transparent_72%)]"
           />
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {STARTER_GAMES.map(game => (
-              <li
-                key={game.id}
-                className="relative overflow-hidden rounded-card border border-line-strong bg-surface shadow-raised"
-              >
-                <GamePreview gameId={game.id} moving={motion} />
-                <span className="absolute left-2 top-2 rounded-full border border-white/20 bg-black/65 px-2 py-0.5 text-[11px] font-semibold leading-none text-white">
-                  Free
-                </span>
-                <div className="p-3">
-                  <h3 className="text-[15px] font-bold leading-tight text-ink">{game.title}</h3>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                    {game.tagline ?? game.description}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-1 flex justify-end">{toggle}</div>
-        </section>
+          <FrontStage />
+        </div>
 
-        <div className="lg:col-start-1 lg:row-start-2">
-          <p className="max-w-md text-xs leading-relaxed text-ink-muted">
+        <div className="md:col-start-1 md:row-start-2">
+          <p className="max-w-md text-sm leading-relaxed text-ink-muted md:text-base">
+            Pick one of these {STARTER_GAMES.length} and play. You earn coins by playing, and
+            coins unlock the rest. There is nothing to buy.
+          </p>
+          <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-muted">
             Guests need no email: coins and scores are kept in this browser. A free account adds
             the other {PLAYABLE_GAME_CATALOG.length - STARTER_GAMES.length} games, your saves on
             other devices, daily challenges and achievements.

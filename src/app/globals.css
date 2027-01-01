@@ -576,6 +576,39 @@ html:has(.run-shell.is-immersive) {
   animation: unlock-ring 0.8s ease-out 2;
 }
 
+/* The front page's stage: the games not on show wait a shade darker, and a
+   line under the one on show runs until its turn ends. */
+.stage-pick .stage-pick-art {
+  filter: brightness(0.72);
+  transition: filter 0.15s ease-out;
+}
+
+.stage-pick[aria-pressed='true'] .stage-pick-art,
+.stage-pick:focus-visible .stage-pick-art {
+  filter: none;
+}
+
+@media (hover: hover) {
+  .stage-pick:hover .stage-pick-art {
+    filter: none;
+  }
+}
+
+@keyframes stage-timer {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.stage-timer {
+  transform-origin: left;
+  animation: stage-timer 8s linear both;
+}
+
 /* A figure that lands: the score, the coins, a new best. */
 @keyframes pop-in {
   0% {
