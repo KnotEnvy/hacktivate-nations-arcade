@@ -69,7 +69,7 @@ import { HudRenderer } from './rendering/HudRenderer';
 import { SHEET_PAGES } from './rendering/recordScreens';
 import { renderStateScreen, ScreenState } from './rendering/screenRouter';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { playCue } from './audio/sfx';
+import { Footsteps, playCue } from './audio/sfx';
 import { UiHits } from './ui/hits';
 import { InputBuffer } from './systems/InputBuffer';
 import { drawLastlight } from './rendering/townscape';
@@ -496,6 +496,7 @@ export class DungeonCrawlGame extends BaseGame {
   private attackWas = false;
   private daggerWas = false;
   private dashWas = false;
+  private readonly footsteps = new Footsteps();
   private abilityWas = false;
   private scrollWas = false;
   private interactWas = false;
@@ -1020,6 +1021,7 @@ export class DungeonCrawlGame extends BaseGame {
     this.player.update(dt, moveX, moveY, this.map);
 
     const attackDown = input
+    this.footsteps.update(this.player.moving && this.player.dashTimer <= 0, dt, (name, volume) => this.cue(name, volume));
       ? input.isKeyPressed('Space') || input.isKeyPressed('KeyJ')
       : false;
     const owed = this.buffer;
