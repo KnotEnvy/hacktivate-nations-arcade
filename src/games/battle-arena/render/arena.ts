@@ -6,10 +6,11 @@ import { createRng } from '@/games/shared/fx/juice';
 import { ARENAS, type ArenaSpec } from '../content/arenas';
 import { ARENA_RADIUS } from '../sim/tuning';
 import type { ArenaId } from '../sim/types';
-import { CX, CY, INK, SQUASH } from './view';
+import { CX, CY, INK, SQUASH, view } from './view';
 
 const RX = ARENA_RADIUS;
-const RY = ARENA_RADIUS * SQUASH;
+/** The floor's half depth as it is seen now. */
+const ry = (): number => ARENA_RADIUS * SQUASH;
 
 function oval(
   ctx: CanvasRenderingContext2D,
@@ -18,7 +19,7 @@ function oval(
   dy = 0
 ): void {
   ctx.beginPath();
-  ctx.ellipse(CX, CY + dy, RX * k, RY * k, 0, 0, Math.PI * 2);
+  ctx.ellipse(CX, CY + dy, RX * k, ry() * k, 0, 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
 }
@@ -82,8 +83,18 @@ function sky(ctx: CanvasRenderingContext2D, a: ArenaSpec): void {
 
 const TIERS = [1.5, 1.39, 1.28, 1.17];
 
+/** A taller picture has more rows of seats, up to its bottom edge. */
+function tiers(): number[] {
+  const rows = [...TIERS];
+  if (view.height <= 600) return rows;
+  while (CY + ry() * (rows[0] - 0.1) < view.height) {
+    rows.unshift(rows[0] + 0.11);
+  }
+  return rows;
+}
+
 function stands(ctx: CanvasRenderingContext2D, a: ArenaSpec): void {
-  TIERS.forEach((k, i) => {
+  tiers().forEach((k, i) => {
     oval(ctx, k + 0.012, INK, -3);
     oval(ctx, k, i % 2 ? a.wallDark : a.wall);
   });
@@ -95,19 +106,20 @@ function crowd(
   frame: number
 ): void {
   const rng = createRng(77);
-  for (let row = TIERS.length - 1; row >= 0; row--) {
-    const k = TIERS[TIERS.length - 1 - row] - 0.048;
+  const rows = tiers();
+  for (let row = rows.length - 1; row >= 0; row--) {
+    const k = rows[rows.length - 1 - row] - 0.048;
     const rx = RX * k;
-    const ry = RY * k;
-    const count = Math.floor((Math.PI * (rx + ry)) / 15.5);
+    const deep = ry() * k;
+    const count = Math.floor((Math.PI * (rx + deep)) / 15.5);
     for (let i = 0; i < count; i++) {
       const t = ((i + (row % 2) * 0.5) / count) * Math.PI * 2;
       const color = a.crowd[Math.floor(rng() * a.crowd.length)];
       const hop = (rng() < 0.5 ? 0 : 1) === frame ? -2.4 : 0;
       const skip = rng() < 0.07;
       const x = CX + Math.cos(t) * rx;
-      const y = CY + Math.sin(t) * ry + hop;
-      if (skip || x < -10 || x > 810 || y < 8 || y > 612) continue;
+      const y = CY + Math.sin(t) * deep + hop;
+      if (skip || x < -10 || x > 810 || y < 8 || y > view.height + 12) continue;
       // Shoulders and head.
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -148,7 +160,7 @@ function wall(ctx: CanvasRenderingContext2D, a: ArenaSpec): void {
   for (let i = 1; i < 18; i++) {
     const t = Math.PI + (i / 18) * Math.PI;
     const x = CX + Math.cos(t) * RX * 1.005;
-    const y = CY + Math.sin(t) * RY * 1.005;
+    const y = CY + Math.sin(t) * ry() * 1.005;
     ctx.fillStyle = INK;
     ctx.beginPath();
     ctx.moveTo(x - 5, y);
@@ -164,7 +176,7 @@ function floor(ctx: CanvasRenderingContext2D, a: ArenaSpec): void {
   oval(ctx, 1, a.floor);
   ctx.save();
   ctx.beginPath();
-  ctx.ellipse(CX, CY, RX, RY, 0, 0, Math.PI * 2);
+  ctx.ellipse(CX, CY, RX, ry(), 0, 0, Math.PI * 2);
   ctx.clip();
   ctx.translate(CX, CY);
   ctx.scale(1, SQUASH);
@@ -225,13 +237,13 @@ function floor(ctx: CanvasRenderingContext2D, a: ArenaSpec): void {
   ctx.globalAlpha = 1;
   // Shade under the far wall.
   ctx.beginPath();
-  ctx.ellipse(CX, CY, RX - 4, RY - 4, 0, Math.PI, Math.PI * 2);
+  ctx.ellipse(CX, CY, RX - 4, ry() - 4, 0, Math.PI, Math.PI * 2);
   ctx.strokeStyle = 'rgba(64, 30, 50, 0.22)';
   ctx.lineWidth = 9;
   ctx.stroke();
   // The near wall's lip.
   ctx.beginPath();
-  ctx.ellipse(CX, CY, RX + 6, RY + 6, 0, 0.02, Math.PI - 0.02);
+  ctx.ellipse(CX, CY, RX + 6, ry() + 6, 0, 0.02, Math.PI - 0.02);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 14;
   ctx.stroke();
@@ -242,12 +254,25 @@ function floor(ctx: CanvasRenderingContext2D, a: ArenaSpec): void {
 
 function render(id: ArenaId, frame: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = 1600;
-  canvas.height = 1200;
+  // The tall picture is painted a little coarser, to hold no more memory.
+  const fine = view.height > 600 ? 1.4 : 2;
+  canvas.width = 800 * fine;
+  canvas.height = Math.round(view.height * fine);
   const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  ctx.setTransform(fine, 0, 0, fine, 0, 0);
   const a = ARENAS[id];
-  sky(ctx, a);
+  if (view.height > 600) {
+    // The horizon rides down to sit just behind the back row of seats.
+    const down = Math.max(0, CY - ry() * TIERS[0] - 11);
+    ctx.fillStyle = a.sky[0];
+    ctx.fillRect(0, 0, 800, down + 1);
+    ctx.save();
+    ctx.translate(0, down);
+    sky(ctx, a);
+    ctx.fillStyle = a.sky[1];
+    ctx.fillRect(0, 599, 800, view.height);
+    ctx.restore();
+  } else sky(ctx, a);
   stands(ctx, a);
   crowd(ctx, a, frame);
   wall(ctx, a);
@@ -257,6 +282,7 @@ function render(id: ArenaId, frame: number): HTMLCanvasElement {
 
 export class Backdrop {
   private id: ArenaId | null = null;
+  private height = 0;
   private frames: HTMLCanvasElement[] = [];
 
   draw(
@@ -266,13 +292,14 @@ export class Backdrop {
     excitement: number,
     still: boolean
   ): void {
-    if (this.id !== id) {
+    if (this.id !== id || this.height !== view.height) {
       this.id = id;
+      this.height = view.height;
       this.frames = [render(id, 0), render(id, 1)];
     }
     const rate = 1.2 + excitement * 5;
     const frame = still ? 0 : Math.floor(time * rate) % 2;
-    ctx.drawImage(this.frames[frame], 0, 0, 800, 600);
+    ctx.drawImage(this.frames[frame], 0, 0, 800, view.height);
     this.banners(ctx, ARENAS[id], still ? 0 : time);
   }
 
@@ -284,7 +311,7 @@ export class Backdrop {
   ): void {
     for (const [i, t] of [3.62, 4.12, 5.31, 5.81].entries()) {
       const x = CX + Math.cos(t) * RX * 1.06;
-      const y = CY + Math.sin(t) * RY * 1.06 - 16;
+      const y = CY + Math.sin(t) * ry() * 1.06 - 16;
       const sway = Math.sin(time * 2.2 + i * 1.9) * 3;
       ctx.beginPath();
       ctx.moveTo(x - 11, y - 24);

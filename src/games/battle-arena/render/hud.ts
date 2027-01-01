@@ -12,17 +12,9 @@ import { favourLevel, favourMultiplier } from '../sim/favour';
 import { alive, sigCost } from '../sim/fighter';
 import { TAU } from '../sim/math';
 import type { World } from '../sim/types';
-import {
-  headline,
-  meter,
-  RED,
-  ROSE,
-  schoolIcon,
-  slab,
-  TEAL,
-  text,
-} from './ui';
-import { CREAM, INK } from './view';
+import { headline, meter, RED, ROSE, schoolIcon, slab, TEAL, text } from './ui';
+import { drawTallHud } from './tallHud';
+import { CREAM, INK, upright, view } from './view';
 
 export interface HudInfo {
   title: string;
@@ -35,6 +27,8 @@ export interface HudInfo {
   director: Director;
   /** The first bout's checklist owns the bottom of the screen. */
   coaching: boolean;
+  /** The player's chosen colour set. */
+  colour: number;
 }
 
 const FAVOUR_NAMES = ['Murmur', 'Stirring', 'Roaring', 'Legend'];
@@ -66,6 +60,7 @@ export function drawReady(
   left: number,
   touch: boolean
 ): void {
+  if (upright()) return drawTallReady(ctx, left);
   if (left > 0) {
     headline(ctx, 'READY', 400, 214, 58);
     slab(ctx, 250, 232, 300, 38);
@@ -78,11 +73,25 @@ export function drawReady(
   }
 }
 
+function drawTallReady(ctx: CanvasRenderingContext2D, left: number): void {
+  const y = view.top + (view.bottom - view.top) * 0.22;
+  if (left > 0) {
+    headline(ctx, 'READY', 400, y, 118);
+    slab(ctx, 180, y + 30, 440, 58);
+    text(ctx, 'Tap to start now', 400, y + 70, 32, CREAM, 'center', 900);
+  } else if (left > -0.5) {
+    ctx.globalAlpha = Math.min(1, (left + 0.5) / 0.2);
+    headline(ctx, 'FIGHT!', 400, y + 20, 136, CREAM, ROSE);
+    ctx.globalAlpha = 1;
+  }
+}
+
 export function drawHud(
   ctx: CanvasRenderingContext2D,
   w: World,
   info: HudInfo
 ): void {
+  if (upright()) return drawTallHud(ctx, w, info);
   const me = w.fighters.find(f => f.isPlayer);
   if (!me) return;
 

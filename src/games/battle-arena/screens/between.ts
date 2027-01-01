@@ -19,11 +19,23 @@ import {
   TEAL,
   text,
 } from '../render/ui';
-import { CREAM, INK } from '../render/view';
+import { CREAM, INK, upright } from '../render/view';
 import { TOURNAMENT_ROUNDS, type BoutPlan, type Run } from '../sim/run';
 import type { KindId } from '../sim/types';
 import type { Hot } from './menu';
 import { portrait } from './portrait';
+import {
+  bracketHotsTall,
+  draftHotsTall,
+  drawBracketTall,
+  drawDraftTall,
+  drawEndingTall,
+  drawIntroTall,
+  drawResultsTall,
+  drawVerdictTall,
+  endingHotsTall,
+  resultsHotsTall,
+} from './tallBetween';
 
 const button = (
   ctx: CanvasRenderingContext2D,
@@ -80,6 +92,7 @@ export function drawIntro(
   age: number,
   time: number
 ): void {
+  if (upright()) return drawIntroTall(ctx, plan, age, time);
   // Reduce motion: cards and titles arrive in place.
   const calm = getPlayerSettings().reducedMotion;
   const k = calm ? 1 : Math.min(1, age / 0.25);
@@ -156,6 +169,7 @@ export function drawVerdict(
   age: number,
   line: string
 ): void {
+  if (upright()) return drawVerdictTall(ctx, won, age, line);
   const k = getPlayerSettings().reducedMotion ? 1 : Math.min(1, age / 0.22);
   ctx.save();
   ctx.translate(400, 210);
@@ -171,7 +185,15 @@ export function drawVerdict(
 const CARD_X = (i: number) => 14 + i * 262;
 
 export const draftHots = (boons: Boon[]): Hot[] =>
-  boons.map((b, i) => ({ id: b.id, x: CARD_X(i), y: 112, w: 248, h: 352 }));
+  upright()
+    ? draftHotsTall(boons)
+    : boons.map((b, i) => ({
+        id: b.id,
+        x: CARD_X(i),
+        y: 112,
+        w: 248,
+        h: 352,
+      }));
 
 export function drawDraft(
   ctx: CanvasRenderingContext2D,
@@ -180,6 +202,7 @@ export function drawDraft(
   focus: string,
   age: number
 ): void {
+  if (upright()) return drawDraftTall(ctx, run, boons, focus, age);
   ctx.fillStyle = 'rgba(42, 18, 48, 0.86)';
   ctx.fillRect(0, 0, 800, 600);
   headline(ctx, 'TAKE A BOON', 400, 56, 40);
@@ -253,9 +276,8 @@ function buildStrip(
   });
 }
 
-export const bracketHots = (): Hot[] => [
-  { id: 'go', x: 270, y: 524, w: 260, h: 56 },
-];
+export const bracketHots = (): Hot[] =>
+  upright() ? bracketHotsTall() : [{ id: 'go', x: 270, y: 524, w: 260, h: 56 }];
 
 export function drawBracket(
   ctx: CanvasRenderingContext2D,
@@ -263,6 +285,7 @@ export function drawBracket(
   focus: string,
   colour: number
 ): void {
+  if (upright()) return drawBracketTall(ctx, run, focus, colour);
   const bracket = run.bracket!;
   ctx.fillStyle = 'rgba(42, 18, 48, 0.88)';
   ctx.fillRect(0, 0, 800, 600);
@@ -338,9 +361,8 @@ export function drawBracket(
   button(ctx, bracketHots()[0], 'FIGHT', focus === 'go');
 }
 
-export const endingHots = (): Hot[] => [
-  { id: 'on', x: 240, y: 516, w: 320, h: 58 },
-];
+export const endingHots = (): Hot[] =>
+  upright() ? endingHotsTall() : [{ id: 'on', x: 240, y: 516, w: 320, h: 58 }];
 
 export function drawEnding(
   ctx: CanvasRenderingContext2D,
@@ -350,6 +372,9 @@ export function drawEnding(
   time: number,
   focus: string
 ): void {
+  if (upright()) {
+    return drawEndingTall(ctx, kind, colour, age, time, focus);
+  }
   const ending = PATHS[kind].ending;
   ctx.fillStyle = 'rgba(42, 18, 48, 0.9)';
   ctx.fillRect(0, 0, 800, 600);
@@ -404,6 +429,9 @@ export interface Summary {
 }
 
 export const resultsHots = (s: Summary): Hot[] =>
+  upright() ? resultsHotsTall(s) : wideResultsHots(s);
+
+const wideResultsHots = (s: Summary): Hot[] =>
   s.trial
     ? [
         { id: 'retry', x: 30, y: 516, w: 236, h: 58 },
@@ -420,6 +448,7 @@ export function drawResults(
   /** False once the run has ended: no button works, so none is drawn. */
   live = true
 ): void {
+  if (upright()) return drawResultsTall(ctx, s, focus, age, live);
   ctx.fillStyle = 'rgba(42, 18, 48, 0.9)';
   ctx.fillRect(0, 0, 800, 600);
   headline(ctx, s.headline.toUpperCase(), 400, 70, 46);

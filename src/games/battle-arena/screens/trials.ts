@@ -4,10 +4,11 @@ import { KIND_IDS, KITS } from '../content/fighters';
 import { TRIALS } from '../content/trials';
 import { playerPalette } from '../render/palettes';
 import { headline, MUTED, slab, TEAL, text } from '../render/ui';
-import { CREAM, INK } from '../render/view';
+import { CREAM, INK, upright } from '../render/view';
 import type { Progress } from '../save/progress';
 import type { Hot } from './menu';
 import { portrait } from './portrait';
+import { drawTrialsTall, trialHotsTall } from './tall';
 
 const box = (i: number) => ({
   x: 104 + (i % 2) * 342,
@@ -16,7 +17,10 @@ const box = (i: number) => ({
   h: 60,
 });
 
-export const trialHots = (): Hot[] => [
+export const trialHots = (): Hot[] =>
+  upright() ? trialHotsTall() : wideHots();
+
+const wideHots = (): Hot[] => [
   ...TRIALS.map((t, i) => ({ id: t.id, ...box(i) })),
   { id: 'back', x: 300, y: 530, w: 200, h: 52 },
 ];
@@ -27,6 +31,7 @@ export function drawTrials(
   focus: string,
   time: number
 ): void {
+  if (upright()) return drawTrialsTall(ctx, p, focus, time);
   ctx.fillStyle = 'rgba(42, 18, 48, 0.84)';
   ctx.fillRect(0, 0, 800, 600);
   headline(ctx, `TRIALS ${p.trials.length}/${TRIALS.length}`, 400, 52, 38);

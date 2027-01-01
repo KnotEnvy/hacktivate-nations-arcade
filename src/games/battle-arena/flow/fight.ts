@@ -179,7 +179,10 @@ export class Fight {
 
     if (this.decided === null) {
       this.decided = outcome(this.director, w);
-      if (this.decided !== null) this.slow = 0.8;
+      if (this.decided !== null) {
+        this.slow = 0.8;
+        deps.scene.finish();
+      }
       return null;
     }
     this.decidedFor += dt;

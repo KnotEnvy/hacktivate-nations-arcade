@@ -111,6 +111,13 @@ export function paragraph(
   return lines.length;
 }
 
+/**
+ * Lettering shrunk only as far as it must be to fit, never under the 28 units
+ * a small upright phone can still show.
+ */
+export const fit = (value: string, room: number, size: number): number =>
+  Math.max(28, Math.min(size, Math.floor(room / (value.length * 0.57))));
+
 export function meter(
   ctx: CanvasRenderingContext2D,
   x: number,

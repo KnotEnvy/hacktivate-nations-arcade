@@ -25,6 +25,7 @@ const goal = (
 export const definition: GameDefinition = {
   id: 'battle-arena',
   ownTitle: true,
+  upright: true,
   controls: [
     { action: 'Move', keys: 'WASD / arrows', touch: 'Stick' },
     { action: 'Attack', keys: 'J, Z or left click', touch: 'Hit' },

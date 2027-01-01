@@ -5,10 +5,11 @@ import { idleTime } from '@/games/shared/fx/comfort';
 import { KITS } from '../content/fighters';
 import { TRIALS } from '../content/trials';
 import { headline, MUTED, slab, TEAL, text } from '../render/ui';
-import { CREAM, INK } from '../render/view';
+import { CREAM, INK, upright } from '../render/view';
 import type { Progress } from '../save/progress';
 import { GAUNTLET_LENGTH, type ModeId } from '../sim/run';
 import type { Hot } from './menu';
+import { drawTitleTall, titleHotsTall } from './tall';
 
 const CARDS: Array<{ id: ModeId; name: string; line: string }> = [
   { id: 'gauntlet', name: 'GAUNTLET', line: 'Your own road' },
@@ -26,7 +27,15 @@ const cardBox = (i: number) => ({
 
 const RESUME = { x: 144, y: 190, w: 512, h: 66 };
 
-export const titleHots = (p: Progress): Hot[] => [
+export const titleHots = (p: Progress): Hot[] =>
+  upright()
+    ? titleHotsTall(
+        p,
+        CARDS.map(c => c.id)
+      )
+    : wideHots(p);
+
+const wideHots = (p: Progress): Hot[] => [
   ...(p.checkpoint ? [{ id: 'continue', ...RESUME }] : []),
   ...CARDS.map((c, i) => ({ id: c.id, ...cardBox(i) })),
   { id: 'difficulty', x: 24, y: 508, w: 240, h: 48 },
@@ -61,12 +70,37 @@ function best(p: Progress, mode: ModeId): string {
   return `${p.trials.length}/${TRIALS.length}`;
 }
 
+/** Where a saved run would pick up. */
+const resumeWords = (p: Progress): string => {
+  const cp = p.checkpoint;
+  if (!cp) return '';
+  const where =
+    cp.mode === 'gauntlet'
+      ? `Bout ${cp.round + 1} of ${GAUNTLET_LENGTH}`
+      : `Wave ${cp.round + 1}`;
+  return `CONTINUE: ${where}`;
+};
+
+const chipWords = (p: Progress): string[] => [
+  DIFFICULTY_NAMES[p.difficulty],
+  p.lockOn ? 'Lock-on: on' : 'Lock-on: off',
+  p.damageAssist ? 'Harm: half' : 'Harm: full',
+];
+
 export function drawTitle(
   ctx: CanvasRenderingContext2D,
   p: Progress,
   focus: string,
   time: number
 ): void {
+  if (upright()) {
+    return drawTitleTall(ctx, p, focus, time, {
+      cards: CARDS.map(c => ({ ...c, best: best(p, c.id) })),
+      resume: resumeWords(p),
+      chips: chipWords(p),
+      difficulty: DIFFICULTY_LINES[p.difficulty],
+    });
+  }
   ctx.fillStyle = 'rgba(42, 18, 48, 0.3)';
   ctx.fillRect(0, 0, 800, 600);
   ctx.fillStyle = 'rgba(42, 18, 48, 0.55)';
@@ -81,20 +115,7 @@ export function drawTitle(
     const on = focus === 'continue';
     const { x, y, w, h } = RESUME;
     slab(ctx, x, y, w, h, on ? TEAL : '#7a2f5c', on);
-    const where =
-      cp.mode === 'gauntlet'
-        ? `Bout ${cp.round + 1} of ${GAUNTLET_LENGTH}`
-        : `Wave ${cp.round + 1}`;
-    text(
-      ctx,
-      `CONTINUE: ${where}`,
-      400,
-      y + 32,
-      28,
-      on ? INK : CREAM,
-      'center',
-      900
-    );
+    text(ctx, resumeWords(p), 400, y + 32, 28, on ? INK : CREAM, 'center', 900);
     text(
       ctx,
       KITS[cp.kind].name,
@@ -131,8 +152,9 @@ export function drawTitle(
     slab(ctx, x, 508, 240, 48, on ? '#7a2f5c' : INK, on);
     text(ctx, label, x + 120, 540, 21, CREAM, 'center', 800);
   };
-  chip('difficulty', 24, DIFFICULTY_NAMES[p.difficulty]);
-  chip('lockOn', 280, p.lockOn ? 'Lock-on: on' : 'Lock-on: off');
-  chip('damageAssist', 536, p.damageAssist ? 'Harm: half' : 'Harm: full');
+  const [level, lock, harm] = chipWords(p);
+  chip('difficulty', 24, level);
+  chip('lockOn', 280, lock);
+  chip('damageAssist', 536, harm);
   text(ctx, DIFFICULTY_LINES[p.difficulty], 400, 586, 20, MUTED, 'center', 600);
 }

@@ -3,7 +3,7 @@
 import { ParticlePool } from '@/games/shared/fx/juice';
 import { displayFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { CREAM, INK } from './view';
+import { CREAM, INK, view, type View } from './view';
 
 const DUST = 0;
 const SPARK = 1;
@@ -26,20 +26,39 @@ export class Effects {
   private readonly pool = new ParticlePool(420);
   private readonly callouts: Callout[] = [];
   private decals: HTMLCanvasElement | null = null;
+  /** The projection the blots were painted for. */
+  private painted: View = view;
 
   private decalCtx(): CanvasRenderingContext2D {
-    if (!this.decals) {
+    if (!this.decals || this.painted.height !== view.height) {
+      const old = this.decals;
+      const from = this.painted;
       this.decals = document.createElement('canvas');
       this.decals.width = 800;
-      this.decals.height = 600;
+      this.decals.height = view.height;
+      this.painted = view;
+      if (old) {
+        // A turned phone: the blots move with the sand under them.
+        const ctx = this.decals.getContext('2d')!;
+        const k = view.squash / from.squash;
+        ctx.save();
+        ctx.transform(1, 0, 0, k, 0, view.cy - from.cy * k);
+        ctx.drawImage(old, 0, 0);
+        ctx.restore();
+      }
     }
     return this.decals.getContext('2d')!;
+  }
+
+  /** Takes the words down and leaves everything else in the air. */
+  hush(): void {
+    this.callouts.length = 0;
   }
 
   clear(): void {
     this.pool.clear();
     this.callouts.length = 0;
-    if (this.decals) this.decalCtx().clearRect(0, 0, 800, 600);
+    if (this.decals) this.decalCtx().clearRect(0, 0, 800, view.height);
   }
 
   dust(x: number, y: number, count: number, spread = 1): void {
@@ -192,7 +211,9 @@ export class Effects {
   }
 
   drawDecals(ctx: CanvasRenderingContext2D): void {
-    if (this.decals) ctx.drawImage(this.decals, 0, 0);
+    if (!this.decals) return;
+    if (this.painted.height !== view.height) this.decalCtx();
+    ctx.drawImage(this.decals, 0, 0);
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
