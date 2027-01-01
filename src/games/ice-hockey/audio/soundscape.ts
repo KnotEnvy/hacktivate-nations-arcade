@@ -38,7 +38,7 @@ export class Soundscape {
         );
         break;
       case 'pickup':
-        this.play('stick', 0.45, e.x);
+        this.play('stick', 0.55, e.x);
         break;
       case 'board':
         this.play('boards', Math.min(1, e.speed / 420), e.x);
@@ -53,13 +53,13 @@ export class Soundscape {
         break;
       case 'block':
       case 'tip':
-        this.play('pad', 0.6, e.x, 1.4);
+        this.play('pad', 0.8, e.x, 1.25);
         break;
       case 'check':
         this.play('hit', 0.55 + e.power * 0.45, e.x);
         break;
       case 'poke':
-        this.play('stick', e.won ? 0.8 : 0.45, e.x, e.won ? 1.2 : 0.9);
+        this.play('stick', e.won ? 0.9 : 0.6, e.x, e.won ? 1.2 : 0.9);
         break;
       case 'spray':
         this.play('stop', 0.55, e.x);

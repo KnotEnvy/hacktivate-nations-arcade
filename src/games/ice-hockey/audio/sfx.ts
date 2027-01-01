@@ -4,15 +4,11 @@
 import type { SfxRecipe } from '@/services/sfxSynth';
 
 export const SFX = {
+  // The blade biting, then carving out.
   stride: {
     layers: [
-      {
-        wave: 'noise',
-        attack: 0.03,
-        decay: 0.11,
-        gain: 0.16,
-        filter: { type: 'bandpass', freq: 3400, to: 1900, q: 1.4 },
-      },
+      { wave: 'noise', attack: 0.02, decay: 0.15, gain: 0.34, filter: { type: 'bandpass', freq: 2500, to: 1400, q: 1.1 } },
+      { wave: 'noise', attack: 0.01, decay: 0.07, gain: 0.3, filter: { type: 'bandpass', freq: 780, to: 420, q: 0.9 } },
     ],
   },
   stop: {
@@ -30,13 +26,9 @@ export const SFX = {
   },
   stick: {
     layers: [
-      { wave: 'triangle', freq: 240, to: 130, decay: 0.05, gain: 0.35 },
-      {
-        wave: 'noise',
-        decay: 0.03,
-        gain: 0.25,
-        filter: { type: 'bandpass', freq: 2100, q: 2 },
-      },
+      { wave: 'triangle', freq: 250, to: 130, decay: 0.065, gain: 0.58 },
+      { wave: 'sine', freq: 540, to: 430, decay: 0.035, gain: 0.2 },
+      { wave: 'noise', decay: 0.032, gain: 0.44, filter: { type: 'bandpass', freq: 1900, q: 1.6 } },
     ],
   },
   pass: {
@@ -94,13 +86,9 @@ export const SFX = {
   },
   pad: {
     layers: [
-      { wave: 'sine', freq: 150, to: 70, decay: 0.11, gain: 0.65 },
-      {
-        wave: 'noise',
-        decay: 0.06,
-        gain: 0.4,
-        filter: { type: 'bandpass', freq: 900, q: 0.9 },
-      },
+      { wave: 'sine', freq: 165, to: 64, decay: 0.15, gain: 0.95 },
+      { wave: 'triangle', freq: 330, to: 170, decay: 0.06, gain: 0.3 },
+      { wave: 'noise', decay: 0.075, gain: 0.66, filter: { type: 'bandpass', freq: 900, q: 0.9 } },
     ],
   },
   glove: {
