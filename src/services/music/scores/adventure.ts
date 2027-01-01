@@ -71,12 +71,12 @@ export const noBrakes: Score = {
   sections: {
     intro: {
       chords: 'Bm | Bm | C | Bm',
-      drums: { kickDeep: 'x---------------|x-----------x-x-' },
-      parts: { dark: 'x . . .', lead: '5 . . . 8 . . . | 7 . . . 5 . . . | 4 . . . 2 . . . | 1 . . . - - - -', bass: 'R . . . . . - - | R . . . - - R R' },
+      drums: { kickDeep: 'x-----x-----x---' },
+      parts: { bass: 'R - - R - - R - - R - - R - R -', dark: 'x . . .' },
     },
     a: {
       chords: 'Bm | Bm | C | Bm | Bm | G | C | Bm',
-      drums: { kickDeep: 'x-----x---x-x---', noiseSnare: '----x-------x--o', tomLow: '--------------x-', hat: 'x-xxx-xxx-xxx-xx' },
+      drums: { kickDeep: 'x-----x-----x---', noiseSnare: '--------x-------', hat: 'x--x--x--x--x-x-' },
       parts: {
         bass: 'R - - R - - R - - R - - R - R -',
         dark: 'x . . .',

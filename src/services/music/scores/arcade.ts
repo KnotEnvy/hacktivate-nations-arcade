@@ -212,60 +212,48 @@ export const cloudDeck: Score = {
   space: { seconds: 1, dark: 0.45, echoBeats: 0.75, echoLevel: 0.4 },
 };
 
-/** Retro Strike: a twelve-bar shuffle for a lane with a jukebox, and room between the licks. */
+/** Retro Strike: a twelve-bar shuffle for a lane with a jukebox. */
 export const tenFrames: Score = {
-  bpm: 138,
+  bpm: 144,
   key: 'A',
   scale: SCALES.mixolydian,
   swing: 1,
   parts: {
     bass: { play: 'bass', voice: 'upright', gain: -6 },
-    organ: { play: 'comp', voice: 'hammond', gain: -16.5, pan: 0.3, room: 0.14 },
-    lead: { play: 'line', voice: 'hollowBody', alt: 'hammond', octave: 0, gain: -3, pan: -0.12, room: 0.24, echo: 0.16 },
-    riff: { play: 'line', voice: 'parlourPiano', octave: 0, gain: -3.5, pan: -0.25, room: 0.16 },
-    left: { play: 'line', voice: 'parlourPiano', octave: -1, gain: -6, pan: -0.25, room: 0.12 },
+    organ: { play: 'comp', voice: 'organ', gain: -16.5, pan: 0.3, room: 0.12 },
+    lead: { play: 'line', voice: 'twang', alt: 'organ', octave: 0, gain: -3, pan: -0.12, room: 0.28, echo: 0.2 },
+    riff: { play: 'line', voice: 'honkyTonk', octave: 0, gain: -3.5, pan: -0.25, room: 0.12 },
   },
-  kit: { gain: -1, room: 0.12 },
+  kit: { gain: -4, room: 0.12 },
   sections: {
-    // Stop time: the piano asks, the whole band answers with one hit.
     intro: {
       chords: 'A7 | A7 | D7 | E7',
-      drums: { kick: '------------x---|x---------------', snareTight: '------------o---|x---------------' },
-      parts: {
-        riff: '1 . 3 5 6 . 5 . | 3 . - - - - - - | 4 . 6 8 9 . 8 . | 9 . - - - - 5 #7',
-        left: '1 . 3 5 6 . 5 . | 3 . - - - - - - | 4 . 6 8 9 . 8 . | 5 . - - - - - -',
-        bass: '- - - - - - 5 - | R . - - - - - -',
-        organ: '- - - - - - - - | X . - - - - - -',
-      },
+      drums: { kick: 'x-----x-x-------', snareTight: '----x-------x---', ride: 'x---x-x-x---x-x-' },
+      parts: { bass: 'R 3 5 6 7 6 5 3', organ: '- x - - - x - -' },
     },
     a: {
       chords: 'A7 | A7 | A7 | A7 | D7 | D7 | A7 | A7 | E7 | D7 | A7 | E7',
-      drums: { kick: 'x-------x-------', snareTight: '----x--o----x---', ride: 'x---x-x-x---x-x-' },
+      drums: { kick: 'x---x---x---x---', snareTight: '----x--o----x---', ride: 'x---x-x-x---x-x-' },
       parts: {
         bass: 'R . 3 . 5 . 6 . | 7 . 6 . 5 . 3 .',
-        organ: '- - - - - - - - | - - - x - - x . ',
-        lead: '- - 5 6 8 . 6 . | 5 . . - - - - - | - - 5 6 8 . 9 . | 8 . 6 . - - - - | - - 4 6 8 . 6 . | 4 . . - - - - - | - - 5 6 8 . 6 . | 5 . 3 . - - - - | #7 . 5 . 2 . - - | 8 . 6 . 4 . - - | 3 . 5 . 6 . 5 . | 5 . . . - - - -',
+        organ: '- - - x - - x - ',
+        lead: '- 5 6 8 . 6 8 . | b3\' 2\' 8 6 5 . - - | - 5 6 8 . 6 5 . | 3 . b3 . 1 . - - | - 4 6 8 . 9 8 . | b3\' . 8 . 6 . - - | - 5 6 8 . 6 8 . | 5 . . . - - - - | 2\' . #7 . 5 . 2 . | 8 . 6 . 4 . 2 . | 3 . 5 6 8 . . . | #7 . 5 . 2 . - -',
       },
     },
     b: {
       chords: 'D7 | D7 | A7 | A7 | B7 | B7 | E7 | E7',
-      drums: { kick: 'x-----x-x-------', snareTight: '----x-------x---', hat: 'x---x-x-x---x-x-' },
+      drums: { kick: 'x-----x-x-------', snareTight: '----x-------x---', hat: 'x-x-x-x-x-x-x-x-', clap: '----x-------x---' },
       parts: {
-        bass: 'R . - . 5 . 6 .',
-        organ: 'x . . . . . - -',
-        riff: '4 . 6 8 - - - - | - - 9 . 8 . 6 . | 3 . 5 6 - - - - | - - 8 . 6 . 5 . | #4 . 6 8 - - - - | - - 9 . 8 . 6 . | 5 . #7 9 - - - - | 9 . #7 . 5 . - -',
+        bass: 'R . R . 5 . 6 .',
+        organ: 'x . . - x . . -',
+        riff: '4 . 6 8 - 6 4 . | 4 . 6 8 - 9 8 . | 1 . 3 5 - 3 1 . | 1 . 3 5 - 6 5 . | 2 . #4 6 - 6 #4 . | 2 . #4 6 - 8 9 . | 5 . #7 9 - #7 5 . | #7 . 9 . 4\' . - -',
       },
     },
-    c: {
-      chords: 'A7 | D7 | A7 | E7',
-      drums: { kick: 'x-------x-------', clap: '----x-------x---', brush: 'x-x-x-x-x-x-x-x-' },
-      parts: { bass: 'R 3 5 6 7 6 5 3', organ: '- - - x - - - -' },
-    },
   },
-  form: 'intro, a +fill, b +fill, c, a lead=hammond +fill, b riff^, intro, a -organ +fill',
-  again: 'c, a +fill, b +fill, a -lead, intro, b riff=hollowBody +fill, c -drums, a lead=parlourPiano +fill',
-  fill: { kick: 'x-------x-------', snareTight: '----x-----x-x-xx', tomLow: '--------x---x-x-' },
-  space: { seconds: 1, dark: 0.5, echoBeats: 0.67, echoLevel: 0.3 },
+  form: 'intro, a +fill, b +fill, a lead=organ +fill, a -lead +fill, b riff^ +fill',
+  again: 'a +fill, a organ=honkyTonk -lead, b +fill, a lead=harmonica +fill, b -riff +fill',
+  fill: { kick: 'x---x---x---x---', snareTight: 'x--xx--xx-xxx-xx', tomLow: '--------x---x-xx' },
+  space: { seconds: 0.8, dark: 0.4, echoBeats: 0.67, echoLevel: 0.35 },
 };
 
 /** Frog Hop: a washboard stomp from the reeds. One hops, the other answers. */

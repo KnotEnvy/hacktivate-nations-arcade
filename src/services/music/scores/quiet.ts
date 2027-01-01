@@ -206,7 +206,7 @@ export const windmillNine: Score = {
   swing: 0.6,
   parts: {
     bass: { play: 'bass', voice: 'upright', gain: -6 },
-    strum: { play: 'comp', voice: 'ukulele', gain: -13.5, notes: 4, octave: 0, pan: -0.25, room: 0.2 },
+    strum: { play: 'comp', voice: 'ukulele', gain: -13.5, notes: 4, octave: 0, pan: -0.25, room: 0.12 },
     lead: { play: 'line', voice: 'whistle', alt: 'kalimba', octave: 1, gain: -8, pan: 0.1, room: 0.25 },
     turn: { play: 'arp', voice: 'xylophone', octave: 1, gain: -10.5, pan: 0.35, room: 0.2 },
   },
@@ -242,7 +242,7 @@ export const windmillNine: Score = {
       parts: { bass: 'R - - - 5 - - -', turn: '1 2 3 4 3 2 3 2', strum: 'x . . . - - x -' },
     },
   },
-  form: 'a -drums -bass, b, intro, a lead=kalimba, c, a -lead, b -turn, a',
+  form: 'intro, a, b, a lead=kalimba, c, a -lead, b -turn, a',
   again: 'c, a, b lead=ocarina, c -strum, a lead=vibraphone, b, a -lead',
   space: { seconds: 0.9, dark: 0.5 },
 };
