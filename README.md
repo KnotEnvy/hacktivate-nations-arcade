@@ -28,7 +28,7 @@ The arcade runs at `http://localhost:3000`. To look at the menus without Supabas
 
 ## Database
 
-For a new, empty Supabase project, run `supabase/001_init.sql`, `supabase/006_save_revisions.sql`, `supabase/007_daily_challenges.sql`, `supabase/008_paid_earnings.sql` and `supabase/009_private_leaderboards.sql` in the SQL Editor, in that order.
+For a new, empty Supabase project, run `supabase/001_init.sql`, `supabase/006_save_revisions.sql`, `supabase/007_daily_challenges.sql`, `supabase/008_paid_earnings.sql`, `supabase/009_private_leaderboards.sql` and `supabase/010_account_fixes.sql` in the SQL Editor, in that order.
 
 **Never run `001_init.sql` on a project that already has data. It drops every arcade table.** To update an existing project or deploy, follow the [Supabase and deploy runbook](DOCS/SUPABASE-PRODUCTION-RUNBOOK.md).
 
