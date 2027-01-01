@@ -216,6 +216,11 @@ html:has(.run-shell.is-immersive) {
     gap: 0.5rem;
   }
 
+  /* Four of them sit two by two, not three and a stray. */
+  .run-pad.is-compact .run-buttons:has(> :nth-child(4):last-child) {
+    max-width: 9rem;
+  }
+
   .run-pad.is-compact .run-buttons button {
     height: 3.5rem;
     min-width: 3.5rem;
