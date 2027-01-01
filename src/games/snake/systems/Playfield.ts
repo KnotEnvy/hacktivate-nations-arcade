@@ -21,11 +21,13 @@ import {
   BOARD_X,
   BOARD_Y,
   CELL,
+  COLS,
   MAGNET_RANGE,
   DEATH_POP_TIME,
   HIT_STOP,
   PAL,
   RESPAWN_WAIT,
+  ROWS,
 } from '../constants';
 import { COIN_R, drawCoin, type Coin } from '../entities/Coin';
 import { APPLE_R, drawApple, type Food } from '../entities/Food';
@@ -93,6 +95,7 @@ export function drawPlayfield(
   tintBoard(ctx, PAL.tide, screenFlash(v.boardFlash) * 0.16);
   if (!v.ended) drawModeTells(ctx, v);
   if (!v.ended && !v.powers.includes('wrap')) drawDeadlyWalls(ctx);
+  if (!v.ended) drawWallHint(ctx, v);
 
   const time = v.time;
   const turned = v.turned === true;
@@ -176,6 +179,68 @@ function drawDeadlyWalls(ctx: CanvasRenderingContext2D): void {
   ctx.lineWidth = 4;
   roundRectPath(ctx, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RADIUS);
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * A hint, never a rule: the stretch of wall the head is about to meet warms
+ * when it is one or two steps from crashing into it. A turn already pressed
+ * counts, so steering away puts it out at once. With flashes off it is a
+ * plain steady line instead of a light that comes and goes.
+ */
+function drawWallHint(ctx: CanvasRenderingContext2D, v: PlayfieldView): void {
+  if (v.state !== 'playing' || v.powers.includes('wrap')) return;
+  const head = v.snake[0];
+  if (!head) return;
+  const dir = v.queued[0] ?? v.heading;
+  const vec = DIR_VEC[dir];
+  // Steps left, counting the one that would crash.
+  const steps =
+    vec.x > 0
+      ? COLS - head.x
+      : vec.x < 0
+        ? head.x + 1
+        : vec.y > 0
+          ? ROWS - head.y
+          : head.y + 1;
+  if (steps > 2) return;
+  // Where on the wall, and which way the wall runs.
+  const along = vec.x !== 0;
+  const wx =
+    vec.x > 0
+      ? BOARD_X + BOARD_W
+      : vec.x < 0
+        ? BOARD_X
+        : BOARD_X + (head.x + 0.5) * CELL;
+  const wy =
+    vec.y > 0
+      ? BOARD_Y + BOARD_H
+      : vec.y < 0
+        ? BOARD_Y
+        : BOARD_Y + (head.y + 0.5) * CELL;
+  const reach = CELL * 3;
+  ctx.save();
+  roundRectPath(ctx, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RADIUS);
+  ctx.clip();
+  if (!getPlayerSettings().flashes) {
+    ctx.fillStyle = withAlpha(UI.bad, 0.7);
+    if (along) ctx.fillRect(wx - 2, wy - CELL * 1.5, 4, CELL * 3);
+    else ctx.fillRect(wx - CELL * 1.5, wy - 2, CELL * 3, 4);
+    ctx.restore();
+    return;
+  }
+  // It warms as the head closes: a third lit two steps out, full at one.
+  const near = Math.max(0, Math.min(1, (3 - steps + v.t) / 3));
+  ctx.translate(wx, wy);
+  // A round light, squashed flat against the wall.
+  if (along) ctx.scale(0.5, 1);
+  else ctx.scale(1, 0.5);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
+  glow.addColorStop(0, withAlpha(UI.bad, 0.78 * near));
+  glow.addColorStop(0.5, withAlpha(UI.bad, 0.3 * near));
+  glow.addColorStop(1, withAlpha(UI.bad, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(-reach, -reach, reach * 2, reach * 2);
   ctx.restore();
 }
 

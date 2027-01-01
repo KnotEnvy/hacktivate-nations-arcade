@@ -124,14 +124,24 @@ export class PowerUp {
 
     ctx.save();
     if (turned) standUp(ctx, cx, cy);
-    // Soft halo in the power's colour: a cheap radial fill, no shadowBlur.
-    const halo = ctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 1.7);
-    halo.addColorStop(0, withAlpha(cfg.color, 0.28));
+    // Its own light on the moss, wide enough to say "take me" from across
+    // the bed: a cheap radial fill, no shadowBlur.
+    const halo = ctx.createRadialGradient(cx, cy, r * 0.5, cx, cy, r * 2.5);
+    halo.addColorStop(0, withAlpha(cfg.color, 0.5));
+    halo.addColorStop(0.45, withAlpha(cfg.color, 0.2));
     halo.addColorStop(1, withAlpha(cfg.color, 0));
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.7, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 2.5, 0, Math.PI * 2);
     ctx.fill();
+    // A ring breathing outward from it; it holds still when asked to.
+    const breath =
+      calm || !flashes ? 0.5 : (idleTime(time) * 0.7 + this.phase) % 1;
+    ctx.strokeStyle = withAlpha(cfg.color, 0.42 * (1 - breath));
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 4 + breath * r * 0.9, 0, Math.PI * 2);
+    ctx.stroke();
 
     ctx.fillStyle = 'rgba(0, 12, 10, 0.38)';
     ctx.beginPath();
@@ -141,8 +151,10 @@ export class PowerUp {
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = withAlpha(cfg.color, 0.16);
+    ctx.fill();
     ctx.strokeStyle = cfg.color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.5;
     ctx.stroke();
 
     // A slow orbiting tick on the ring so it reads as alive.

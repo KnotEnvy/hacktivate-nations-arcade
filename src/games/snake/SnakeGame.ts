@@ -1051,7 +1051,7 @@ export class SnakeGame extends BaseGame {
       this.play('apple', 0.05, 1, this.feastPitch());
     } else if (m.kind === 'coin') {
       this.particles.burst(x, y, 8, 'spark', [UI.coin, '#fff4d6'], 110, 4.5);
-      this.popupAbove(x, y, 14, m.text, PAL.bone);
+      this.popupAbove(x, y, 14, `COIN ${m.text}`, UI.coin);
       this.rainbowTimer = 1.2;
       this.screenShake.shake(1.2, 0.1);
       this.play('coin', 0.05, 1, this.feastPitch());
@@ -1059,7 +1059,8 @@ export class SnakeGame extends BaseGame {
       const color = POWERUP_CONFIGS[m.type].color;
       this.particles.ring(x, y, 8, 40, color, 0.5, 3);
       this.particles.burst(x, y, 12, 'dot', [color], 130, 2.4);
-      this.popupAbove(x, y, 16, m.text, color, 13);
+      // Its name, large and a little longer: this was a good thing to eat.
+      this.popupAbove(x, y, 18, `${m.text}!`, color, 16, 1.3);
       this.screenShake.shake(2.5, 0.16);
       this.play('power');
     }
