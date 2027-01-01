@@ -22,6 +22,11 @@ export interface SfxRecipe {
   gain?: number;
   /** A danger the player must hear: it dips other effects and is not crowded out. */
   warning?: boolean;
+  /**
+   * Heard over and over: no two plays are quite alike in pitch, brightness,
+   * length and level, so a long run of them does not sound stamped out.
+   */
+  repeats?: boolean;
 }
 
 export interface SfxOptions {
@@ -48,6 +53,9 @@ function noise(ctx: BaseAudioContext): AudioBuffer {
   return buffer;
 }
 
+/** 1, give or take `spread`. */
+const about = (spread: number): number => 1 + (Math.random() * 2 - 1) * spread;
+
 /** Schedules a recipe and returns the time its last layer ends. */
 export function playRecipe(
   ctx: BaseAudioContext,
@@ -57,9 +65,12 @@ export function playRecipe(
   options: SfxOptions = {}
 ): number {
   const start = Math.max(ctx.currentTime, options.when ?? 0);
-  const rate = options.rate ?? 1;
+  const loose = recipe.repeats ? 1 : 0;
+  const rate = (options.rate ?? 1) * about(0.03 * loose);
+  const bright = about(0.15 * loose);
+  const length = about(0.12 * loose);
   const out = ctx.createGain();
-  out.gain.value = level * (recipe.gain ?? 1);
+  out.gain.value = level * (recipe.gain ?? 1) * about(0.17 * loose);
   let tail: AudioNode = out;
   if (options.pan) {
     const panner = ctx.createStereoPanner();
@@ -75,7 +86,7 @@ export function playRecipe(
     const t0 = start + (layer.delay ?? 0);
     const attack = Math.max(0.001, layer.attack ?? 0.002);
     const t1 = t0 + attack + (layer.hold ?? 0);
-    const t2 = t1 + Math.max(0.005, layer.decay);
+    const t2 = t1 + Math.max(0.005, layer.decay * length);
     end = Math.max(end, t2);
 
     let source: AudioScheduledSourceNode;
@@ -111,10 +122,10 @@ export function playRecipe(
     if (layer.filter) {
       const filter = ctx.createBiquadFilter();
       filter.type = layer.filter.type;
-      filter.frequency.setValueAtTime(layer.filter.freq, t0);
+      filter.frequency.setValueAtTime(layer.filter.freq * bright, t0);
       if (layer.filter.to) {
         filter.frequency.exponentialRampToValueAtTime(
-          Math.max(20, layer.filter.to),
+          Math.max(20, layer.filter.to * bright),
           t2
         );
       }

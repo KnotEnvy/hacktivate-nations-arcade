@@ -74,6 +74,18 @@ it('returns when the last layer ends, including delays', () => {
   expect(end).toBeCloseTo(1.9);
 });
 
+it('never plays a repeating sound quite the same twice, and leaves others exact', () => {
+  const pitches = (recipe: SfxRecipe) => {
+    sources = [];
+    for (let i = 0; i < 6; i++) playRecipe(context as unknown as BaseAudioContext, node() as unknown as AudioNode, recipe, 1);
+    return sources.map(s => s.frequency.setValueAtTime.mock.calls[0][0] as number);
+  };
+  expect(new Set(pitches(blip))).toEqual(new Set([440]));
+  const loose = pitches({ ...blip, repeats: true });
+  expect(new Set(loose).size).toBeGreaterThan(1);
+  for (const pitch of loose) expect(Math.abs(pitch / 440 - 1)).toBeLessThanOrEqual(0.03);
+});
+
 it('frees the voice once every layer has finished', () => {
   const destination = node();
   playRecipe(

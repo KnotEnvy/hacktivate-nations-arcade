@@ -36,7 +36,7 @@ const GLIDE = 0.05;
 /** Seconds without a feed before the nodes are gone. */
 const LIFE = 0.8;
 /** Long enough that its repeat is not heard as a beat. */
-const NOISE_SECONDS = 3;
+const NOISE_SECONDS = 7;
 
 const noiseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
 
@@ -94,6 +94,8 @@ export class SfxLoop {
     out.connect(panner);
     panner.connect(this.destination);
     const sources: AudioScheduledSourceNode[] = [];
+    /** Where each layer begins in the shared noise, so no two run in step. */
+    const offsets = new Map<AudioScheduledSourceNode, number>();
     const tuned: { param: AudioParam; base: number }[] = [];
     const tune = (param: AudioParam, base: number) => {
       param.setValueAtTime(base * rate, now);
@@ -112,6 +114,7 @@ export class SfxLoop {
         const node = ctx.createBufferSource();
         node.buffer = noise(ctx);
         node.loop = true;
+        offsets.set(node, Math.random() * NOISE_SECONDS);
         sources.push(node);
         tail = node;
       } else {
@@ -140,7 +143,11 @@ export class SfxLoop {
       out.disconnect();
       panner.disconnect();
     };
-    for (const source of sources) source.start(now);
+    for (const source of sources) {
+      const offset = offsets.get(source);
+      if (offset === undefined) source.start(now);
+      else (source as AudioBufferSourceNode).start(now, offset);
+    }
     this.out = out;
     this.panner = panner;
     this.sources = sources;
