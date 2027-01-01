@@ -16,6 +16,7 @@ import {
   ridge,
   Scenery,
 } from './kit';
+import { canopyAir } from './air';
 import { soil, turf } from './ground';
 
 const WALL_FAR: Harmonics = [[2, 26, 0.3], [5, 12, 1.4]];
@@ -222,6 +223,8 @@ function ceiling(ctx: Ctx, w: number, deep: number, color: string, seed: number)
 }
 
 export const canopy: Scenery = {
+  air: canopyAir,
+
   horizon(ctx, p, w, ground) {
     // Above the strips there is only the underside of the leaves: the colour
     // the strips' ceiling starts with, darker the higher it goes.

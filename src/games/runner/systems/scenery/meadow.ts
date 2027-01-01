@@ -20,6 +20,7 @@ import {
   Scenery,
   shade,
 } from './kit';
+import { meadowAir } from './air';
 import { soil, turf } from './ground';
 
 const RANGE_FAR: Harmonics = [[2, 46, 0.4], [5, 22, 1.9], [9, 10, 3.1]];
@@ -235,6 +236,8 @@ function bale(ctx: Ctx, x: number, y: number, s: number): void {
 }
 
 export const meadow: Scenery = {
+  air: meadowAir,
+
   far(ctx, p, w, h) {
     fillRidge(ctx, w, h, 300, RANGE_FAR, p.ridgeFar, 6);
     ctx.fillStyle = alpha('#FFFFFF', 0.85);
@@ -349,7 +352,7 @@ export const meadow: Scenery = {
           }
           // Wildflowers in the hedge.
           for (let f = 0; f < 6; f++) {
-            ctx.fillStyle = ['#FFFFFF', '#FFE066', '#FF8FA3'][f % 3];
+            ctx.fillStyle = ['#FFFFFF', '#C9BDF0', '#FF9FB0'][f % 3];
             disc(
               ctx,
               px + hash(i * 17 + f) * size * 2.2 - 4,
@@ -371,7 +374,8 @@ export const meadow: Scenery = {
           ctx.fillRect(x + 6, h - tall * 0.36, slot, 4);
         }
       } else if (kind < 0.9) {
-        // Sunflowers.
+        // Lupins: spires, and violet. Nothing tall at the roadside is round
+        // and gold, because that is what a coin is.
         placed(ctx, w, x, 40, px => {
           for (let f = 0; f < 3; f++) {
             const fx = px + f * 13;
@@ -384,10 +388,10 @@ export const meadow: Scenery = {
             ctx.stroke();
             ctx.fillStyle = '#3F8A3A';
             oval(ctx, fx + 6, h - tall * 0.5, 6, 2.6, -0.5);
-            ctx.fillStyle = '#F6C02E';
-            disc(ctx, fx + 2, h - tall, 7);
-            ctx.fillStyle = '#7A4B1E';
-            disc(ctx, fx + 2, h - tall, 3.2);
+            for (let b = 0; b < 5; b++) {
+              ctx.fillStyle = b % 2 ? '#8F7CC4' : '#A796D6';
+              oval(ctx, fx + 2 + (b % 2 ? 1.4 : -1.4), h - tall + 12 - b * 4.2, 4.4 - b * 0.55, 3.2 - b * 0.3, 0);
+            }
           }
         });
       }
@@ -446,6 +450,6 @@ export const meadow: Scenery = {
         ctx.stroke();
       }
     }
-    turf(ctx, w, p.groundTop, p.grass, p.grassDry, p.groundLine, ['#FFFFFF', '#FFE066', '#FF8FA3']);
+    turf(ctx, w, p.groundTop, p.grass, p.grassDry, p.groundLine, ['#FFFFFF', '#C9BDF0', '#FF9FB0']);
   },
 };

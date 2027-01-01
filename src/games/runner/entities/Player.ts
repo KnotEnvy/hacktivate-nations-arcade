@@ -1,5 +1,6 @@
 // ===== src/games/runner/entities/Player.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { weight } from '../systems/weight';
 
 interface Afterimage {
   x: number;
@@ -23,6 +24,13 @@ interface ScarfNode {
 const DRAW_SCALE = 1.6;
 const SLIDE_STRETCH = 1.3;
 const OUTLINE = '#F4F7FF';
+
+/** Seconds the last tumble takes, and how far back it throws the runner. */
+export const KNOCKED_DOWN_AFTER = 0.62;
+const TUMBLE = KNOCKED_DOWN_AFTER;
+const THROWN = 46;
+/** Seconds the landing takes to settle after it. */
+const SETTLE = 0.24;
 
 /**
  * The runner.
@@ -90,6 +98,9 @@ export class Player {
   private afterimages: Afterimage[] = [];
   private afterimageTimer = 0;
   private afterimageInterval = 0.03;
+
+  /** Where the runner was, and how high, when the last hit landed. */
+  private downFrom: { x: number; lift: number } | null = null;
 
   constructor(x: number, y: number, groundY: number, worldWidth: number) {
     this.position = new Vector2(x, y);
@@ -358,6 +369,23 @@ export class Player {
     this.squashStretch = 1.35;
   }
 
+  /**
+   * The last hit. From here the runner is drawn by `renderKnockedOut`; nothing
+   * of the run reads this.
+   */
+  knockOut(): void {
+    this.downFrom = {
+      x: this.position.x + this.size.x / 2,
+      lift: Math.max(0, this.groundY - (this.position.y + this.size.y)),
+    };
+  }
+
+  /** World x of the middle of the runner once he is down. */
+  knockedDownAt(): number {
+    const from = this.downFrom?.x ?? this.position.x + this.size.x / 2;
+    return Math.max(40, from - THROWN);
+  }
+
   startSlide(): void {
     this.isSliding = true;
     this.slideDuration = 0;
@@ -384,7 +412,7 @@ export class Player {
 
     // Outline first, paint over it: only the silhouette's edge is left showing.
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = weight.tall ? 4.4 : 2.8;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     this.outlining = true;
@@ -393,6 +421,130 @@ export class Player {
     this.drawPose(ctx);
 
     ctx.restore();
+  }
+
+  /**
+   * The run is over: one backward tumble, then flat on his back, seeing
+   * stars. `t` is the seconds since the hit. With `still` there is no tumble
+   * and nothing turns: the runner is simply down.
+   */
+  renderKnockedOut(ctx: CanvasRenderingContext2D, t: number, still: boolean): void {
+    const from = this.downFrom ?? { x: this.position.x + this.size.x / 2, lift: 0 };
+    const u = still ? 1 : Math.max(0, Math.min(1, t / TUMBLE));
+    const ease = 1 - (1 - u) * (1 - u);
+    const v = still ? 1 : Math.max(0, Math.min(1, (t - TUMBLE) / SETTLE));
+    const hop = u >= 1 ? Math.sin(v * Math.PI) * 7 * (1 - v) : 0;
+
+    // Lying down, the back of the helmet rests on the road.
+    const rest = 8.6 * DRAW_SCALE;
+    const stand = 18 * DRAW_SCALE + from.lift;
+    const height = stand + (rest - stand) * u + Math.sin(u * Math.PI) * 40 + hop;
+    const x = Math.max(40, from.x - THROWN * ease - v * 5);
+    // Once right over backwards, and on to his back: head away from the road
+    // ahead, face to the sky.
+    const angle = -(Math.PI * 2.5) * ease;
+
+    // Shadow: long, because he is.
+    const fade = Math.max(0.35, 1 - (height - rest) / 170);
+    ctx.save();
+    ctx.globalAlpha = (weight.tall ? 0.42 : 0.3) * fade;
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.ellipse(x, this.groundY - 1, 19 + 13 * u, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x, this.groundY - height);
+    ctx.rotate(angle);
+    ctx.scale(DRAW_SCALE, DRAW_SCALE);
+    ctx.translate(-17, -18);
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = weight.tall ? 4.4 : 2.8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    this.outlining = true;
+    this.drawDownPose(ctx, u, angle);
+    this.outlining = false;
+    this.drawDownPose(ctx, u, angle);
+    ctx.restore();
+
+    if (u < 1) return;
+
+    // Three stars going round over the helmet.
+    const hx = x - 9.6 * DRAW_SCALE;
+    const hy = this.groundY - rest - 28;
+    const spin = still ? 0.6 : t * 3.2;
+    const show = still ? 1 : v;
+    ctx.save();
+    ctx.globalAlpha = show;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const a = spin + (i * Math.PI * 2) / 3;
+      const sx = hx + Math.cos(a) * 21;
+      const sy = hy + Math.sin(a) * 6;
+      const r = 6.4 + Math.sin(a) * 1.4;
+      ctx.moveTo(sx, sy - r);
+      ctx.quadraticCurveTo(sx, sy, sx + r, sy);
+      ctx.quadraticCurveTo(sx, sy, sx, sy + r);
+      ctx.quadraticCurveTo(sx, sy, sx - r, sy);
+      ctx.quadraticCurveTo(sx, sy, sx, sy - r);
+    }
+    ctx.strokeStyle = '#1B1426';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#FFF6D2';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** The knocked-out pose, in the same box: limbs flung, then fallen slack. */
+  private drawDownPose(ctx: CanvasRenderingContext2D, u: number, turn: number): void {
+    const to = (flung: number, slack: number) => flung + (slack - flung) * u;
+
+    // The scarf keeps to the world while the body turns under it: streaming
+    // behind, flicked up by the throw, then lying on the road past the helmet.
+    ctx.save();
+    ctx.translate(10.4, 14.5);
+    ctx.rotate(0.15 * (1 - u) + Math.sin(u * Math.PI) * 0.5 - turn);
+    ctx.beginPath();
+    ctx.moveTo(0, -1.7);
+    ctx.lineTo(-12, -1.9);
+    ctx.lineTo(-19, -1.1);
+    ctx.lineTo(-25, -1.9);
+    ctx.lineTo(-21.5, 0);
+    ctx.lineTo(-25, 1.6);
+    ctx.lineTo(-19, 1.7);
+    ctx.lineTo(-12, 1.3);
+    ctx.lineTo(0, 1.7);
+    ctx.closePath();
+    this.ink(ctx, '#E8443C');
+    ctx.restore();
+
+    this.limb(ctx, 15, 25, to(0.9, 0.16), to(1.5, 0.05), 5.6, 5.4, this.suitDark, this.bootEnd(true));
+    this.limb(ctx, 14, 16.5, to(2.4, 0.7), to(2.9, 0.25), 4.6, 4.4, this.suitDark, this.fistEnd(true));
+
+    this.drawTorso(ctx);
+    this.drawHead(ctx, 0);
+    if (!this.outlining) {
+      // Out cold: a cross where the visor's glint was.
+      ctx.fillStyle = this.visor;
+      ctx.fillRect(21.6, 9.9, 4.2, 2.4);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(20.4, 9.8);
+      ctx.lineTo(23.4, 12.8);
+      ctx.moveTo(23.4, 9.8);
+      ctx.lineTo(20.4, 12.8);
+      ctx.stroke();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = weight.tall ? 4.4 : 2.8;
+    }
+
+    this.limb(ctx, 17.5, 25, to(-1.5, -0.42), to(-0.3, 0.12), 5.6, 5.8, this.suit, this.bootEnd(false));
+    this.limb(ctx, 17.5, 16.5, to(-2.3, -1.0), to(-2.8, -0.35), 4.6, 4.8, this.suitLight, this.fistEnd(false));
   }
 
   /** Map the 32x36 pose box onto the world, standing on its boots. */
@@ -639,6 +791,13 @@ export class Player {
     ctx.beginPath();
     ctx.ellipse(cx - 1.5, cy - 7.2, 5, 1.6, -0.1, 0, Math.PI * 2);
     ctx.fill();
+    // The stage's light along the front of the shell, as on the body.
+    ctx.globalAlpha = weight.tall ? 0.9 : 0.5;
+    ctx.strokeStyle = this.accent;
+    ctx.lineWidth = weight.tall ? 2.4 : 1.7;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7.9, -1.25, -0.08);
+    ctx.stroke();
     ctx.restore();
 
     // Visor: the one dark shape, so the face always reads.
@@ -661,9 +820,9 @@ export class Player {
   ): void {
     if (this.outlining) return;
     ctx.save();
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = weight.tall ? 0.9 : 0.5;
     ctx.strokeStyle = this.accent;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = weight.tall ? 2.1 : 1.5;
     ctx.beginPath();
     ctx.moveTo(x + w - 0.4, y + 4);
     ctx.lineTo(x + w - 0.4, y + h - 4);
@@ -704,14 +863,15 @@ export class Player {
     if (fade <= 0.02) return;
 
     ctx.save();
-    ctx.globalAlpha = 0.3 * fade;
+    const heavy = weight.tall ? 1.18 : 1;
+    ctx.globalAlpha = (weight.tall ? 0.44 : 0.3) * fade;
     ctx.fillStyle = '#000000';
     ctx.beginPath();
     ctx.ellipse(
       this.position.x + this.size.x / 2,
       this.groundY - 2,
-      18 * (0.55 + fade * 0.45),
-      5 * (0.55 + fade * 0.45),
+      18 * heavy * (0.55 + fade * 0.45),
+      5 * heavy * (0.55 + fade * 0.45),
       0,
       0,
       Math.PI * 2
@@ -750,7 +910,7 @@ export class Player {
     for (const point of lower.reverse()) ctx.lineTo(point.x, point.y);
     ctx.closePath();
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = weight.tall ? 4.2 : 2.6;
     ctx.stroke();
     ctx.fillStyle = '#E8443C';
     ctx.fill();

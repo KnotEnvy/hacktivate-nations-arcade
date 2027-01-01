@@ -12,7 +12,8 @@ export const UI = {
   lineStrong: 'rgba(255, 255, 255, 0.18)',
   ink: '#edeff5',
   inkMuted: '#a2a9b8',
-  inkFaint: '#6d7484',
+  // Lifted from the page's #6d7484: on a moving picture that was too dim to read.
+  inkFaint: '#8b93a5',
   brand: '#7c6bff',
   brandBright: '#9182ff',
   coin: '#f0b429',

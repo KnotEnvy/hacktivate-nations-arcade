@@ -1,6 +1,8 @@
 // ===== src/games/runner/entities/PowerUp.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
 import { idleTime } from '@/games/shared/fx/comfort';
+import { GROUND_Y } from '../systems/view';
+import { weight } from '../systems/weight';
 
 export type PowerUpType = 'double-jump' | 'coin-magnet' | 'invincibility' | 'speed-boost';
 
@@ -59,6 +61,15 @@ export class PowerUp {
     const cy = this.position.y + this.bobOffset + this.size.y / 2;
     const r = this.size.x / 2;
 
+    // On a phone: a shadow on the road under it.
+    if (weight.tall) {
+      const fade = Math.max(0, 1 - (GROUND_Y - cy) / 200);
+      ctx.fillStyle = `rgba(0, 0, 0, ${(0.34 * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(cx, GROUND_Y - 1, 8 + fade * 7, 2 + fade * 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.save();
     ctx.translate(cx, cy);
 
@@ -79,6 +90,12 @@ export class PowerUp {
     ctx.beginPath();
     ctx.ellipse(0, 0, r + 6, Math.abs(Math.cos(time * 2)) * (r + 6), 0.35, 0, Math.PI * 2);
     ctx.stroke();
+
+    // A dark edge, as the coins have: heavier on a phone.
+    ctx.fillStyle = '#14101F';
+    ctx.beginPath();
+    ctx.arc(0, 0, r + (weight.tall ? 3 : 1.8), 0, Math.PI * 2);
+    ctx.fill();
 
     // Capsule body.
     const body = ctx.createLinearGradient(0, -r, 0, r);

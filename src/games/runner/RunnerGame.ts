@@ -2,7 +2,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { GameManifest, GameScore, type RunPhase } from '@/lib/types';
 import { Rectangle } from '@/games/shared/utils/Vector2';
-import { Player } from './entities/Player';
+import { KNOCKED_DOWN_AFTER, Player } from './entities/Player';
 import { Obstacle, ObstacleType } from './entities/Obstacle';
 import { Coin } from './entities/Coin';
 import { PowerUp, PowerUpType } from './entities/PowerUp';
@@ -43,6 +43,7 @@ const CLEAN_BONUS = 150;
 import { Director, DirectorState, SpawnApi } from './systems/Director';
 import { GameCamera } from './systems/GameCamera';
 import { WorldRenderer } from './systems/WorldRenderer';
+import { weight } from './systems/weight';
 import {
   GROUND_Y,
   View,
@@ -254,7 +255,6 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   // Death animation
   private deathAnimationTimer: number = 0;
   private deathAnimationDuration: number = 1; // seconds
-  private deathAnimationScale: number = 1;
 
 
   
@@ -453,6 +453,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     if (this.gameState === 'stats-recap') {
       // A fresh press moves on; a jump still held from the run does not.
       this.recapTimer += dt;
+      this.settleEffects(dt);
       if (!jumpPressed) this.recapArmed = true;
       else if (this.recapArmed && this.recapTimer > 0.4) this.endGame();
       return;
@@ -1075,6 +1076,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
       this.world.view = view;
       this.hud.setView(view);
     }
+    weight.tall = view.tall;
     const compact = isSmallScreen();
     this.hud.compact = compact;
     this.hud.touch = isTouchScreen();
@@ -1197,7 +1199,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     if (this.lives <= 0) {
       this.gameState = 'death-animation';
       this.deathAnimationTimer = 0;
-      this.deathAnimationScale = 1;
+      this.player.knockOut();
       this.sfx('death');
       this.screenShake.shake(22, 0.6);
       return;
@@ -1226,14 +1228,28 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     );
   }
 
+  /**
+   * What the last hit threw up settles instead of hanging in the air behind
+   * the recap, and the shake it started runs down to nothing.
+   */
+  private settleEffects(dt: number): void {
+    this.particles.update(dt);
+    this.popups.update(dt);
+    this.screenShake.update(dt);
+    this.cameraOffset = this.shakeOffset();
+  }
+
   private handleDeathAnimation(dt: number): void {
+    const before = this.deathAnimationTimer;
     this.deathAnimationTimer += dt;
-    const progress = this.deathAnimationTimer / this.deathAnimationDuration;
+    this.settleEffects(dt);
+    if (before < KNOCKED_DOWN_AFTER && this.deathAnimationTimer >= KNOCKED_DOWN_AFTER) {
+      // Dust where the runner lands on his back.
+      this.particles.createLandingDust(this.player.knockedDownAt() - 16, this.groundY - 32);
+    }
 
-    // Shrink player (Pac-Man style)
-    this.deathAnimationScale = 1 - progress;
-
-    // Also rotate for effect
+    // The body keeps falling as it always did; the picture of the runner going
+    // down is Player.renderKnockedOut, which does not read it.
     this.player.velocity.y += 0.5 * dt * 60; // Continue falling
     this.player.position.y += this.player.velocity.y * dt * 60;
 
@@ -1285,30 +1301,14 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.groundPounds.forEach(gp => gp.render(ctx));
     this.markHazardsAndPickups(ctx);
 
-    // Apply death animation scale
-    if (
-      this.gameState === 'death-animation' &&
-      getPlayerSettings().reducedMotion
-    ) {
-      // No spinning away: the runner just fades.
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, this.deathAnimationScale);
-      this.player.render(ctx);
-      ctx.restore();
-    } else if (this.gameState === 'death-animation') {
-      ctx.save();
-      ctx.translate(
-        this.player.position.x + this.player.size.x / 2,
-        this.player.position.y + this.player.size.y / 2
+    // Down: a tumble and a figure flat on the road, in the recap and in the
+    // picture the shell keeps as well.
+    if (this.gameState === 'death-animation' || this.gameState === 'stats-recap') {
+      this.player.renderKnockedOut(
+        ctx,
+        this.deathAnimationTimer + (this.gameState === 'stats-recap' ? this.recapTimer : 0),
+        getPlayerSettings().reducedMotion
       );
-      ctx.scale(this.deathAnimationScale, this.deathAnimationScale);
-      ctx.rotate(this.deathAnimationTimer * 10); // Spin while shrinking
-      ctx.translate(
-        -(this.player.position.x + this.player.size.x / 2),
-        -(this.player.position.y + this.player.size.y / 2)
-      );
-      this.player.render(ctx);
-      ctx.restore();
     } else {
       // Render player with effects
       const hasInvincibilityPowerUp = this.hasPowerUp('invincibility');
@@ -2213,7 +2213,6 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.isInvulnerable = false;
     this.invulnerabilityTimer = 0;
     this.deathAnimationTimer = 0;
-    this.deathAnimationScale = 1;
     this.hitStopTimer = 0;
     this.hurtFlashTimer = 0;
     this.bossHitCooldown = 0;

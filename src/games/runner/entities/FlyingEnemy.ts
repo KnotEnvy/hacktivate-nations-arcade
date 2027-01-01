@@ -1,6 +1,8 @@
 // ===== src/games/runner/entities/FlyingEnemy.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
 import { EnvironmentTheme } from '../systems/EnvironmentSystem';
+import { GROUND_Y } from '../systems/view';
+import { weight } from '../systems/weight';
 
 interface Skin {
   body: string;
@@ -87,8 +89,21 @@ export class FlyingEnemy {
     }
     ctx.restore();
 
+    // On a phone it is a third the size in the hand: a shadow on the road
+    // under it and a dark line round it, so it is seen coming.
+    if (weight.tall) {
+      const fade = Math.max(0, 1 - (GROUND_Y - cy) / 260);
+      ctx.fillStyle = `rgba(0, 0, 0, ${(0.34 * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(cx, GROUND_Y - 1, 9 + fade * 9, 2 + fade * 2.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.strokeStyle = '#1B1426';
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = 'round';
 
     const flap = Math.sin(this.wingFlap);
 
@@ -103,6 +118,7 @@ export class FlyingEnemy {
     ctx.quadraticCurveTo(16, 0, 11, 5);
     ctx.quadraticCurveTo(-4, 8, -15, 0);
     ctx.closePath();
+    if (weight.tall) ctx.stroke();
     ctx.fill();
 
     // Underside shading.
@@ -122,6 +138,7 @@ export class FlyingEnemy {
     ctx.lineTo(-16, 0);
     ctx.lineTo(-22, 6);
     ctx.closePath();
+    if (weight.tall) ctx.stroke();
     ctx.fill();
 
     // Near wing in front.
@@ -130,11 +147,11 @@ export class FlyingEnemy {
     // Eye: one hot dot, the read for "this one hurts".
     ctx.fillStyle = skin.eye;
     ctx.beginPath();
-    ctx.arc(8, -1, 2.6, 0, Math.PI * 2);
+    ctx.arc(8, -1, weight.tall ? 3.5 : 2.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#1A0A0A';
     ctx.beginPath();
-    ctx.arc(8.6, -1, 1.2, 0, Math.PI * 2);
+    ctx.arc(8.6, -1, weight.tall ? 1.5 : 1.2, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -158,6 +175,7 @@ export class FlyingEnemy {
     ctx.quadraticCurveTo(-12, -10, -14, -2);
     ctx.quadraticCurveTo(-7, -4, 0, 0);
     ctx.closePath();
+    if (weight.tall) ctx.stroke();
     ctx.fill();
 
     ctx.fillStyle = skin.wingEdge;

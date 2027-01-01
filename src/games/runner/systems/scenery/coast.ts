@@ -17,6 +17,7 @@ import {
   ridge,
   Scenery,
 } from './kit';
+import { coastAir } from './air';
 import { soil, turf } from './ground';
 
 /** How far above the ground line the sea meets the sky. */
@@ -159,6 +160,8 @@ function vein(ctx: Ctx, points: readonly number[]): void {
 }
 
 export const coast: Scenery = {
+  air: coastAir,
+
   horizon(ctx, p, w, ground, time) {
     const top = ground - SEA;
     const sea = ctx.createLinearGradient(0, top, 0, ground);

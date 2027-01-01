@@ -13,6 +13,8 @@ import { HudRenderer, type HudState } from '../systems/HudRenderer';
 import { TALL_BUTTON, TALL_TYPE, cardTop } from '../systems/HudTall';
 import { ScorePopups } from '../systems/ScorePopups';
 import { GROUND_Y, MAX_SCENE, viewFor, WIDE } from '../systems/view';
+import { weight } from '../systems/weight';
+import { resetPlayerSettingsCache, updatePlayerSettings } from '@/lib/playerSettings';
 import { quietCanvas } from '../testing/quietCanvas';
 
 /** Every canvas height the shell hands an upright game, with or without a pad. */
@@ -302,5 +304,118 @@ describe('lettering and buttons on a phone', () => {
     expect(hud.menuRects()[0]).toEqual({ id: 'play', x: 250, y: 262, w: 300, h: 56 });
     hud.compact = true;
     expect(hud.menuRects()[0]).toEqual({ id: 'play', x: 100, y: 250, w: 600, h: 96 });
+  });
+});
+
+/** The widest line a drawing strokes. */
+function widestStroke(ctx: CanvasRenderingContext2D, draw: () => void): number {
+  let widest = 0;
+  const stroke = jest.spyOn(ctx, 'stroke').mockImplementation(() => {
+    widest = Math.max(widest, ctx.lineWidth);
+  });
+  draw();
+  stroke.mockRestore();
+  return widest;
+}
+
+describe('weight on a phone', () => {
+  afterEach(() => {
+    weight.tall = false;
+  });
+
+  it('follows the screen', () => {
+    run(1240, 2);
+    expect(weight.tall).toBe(true);
+    run(600, 2);
+    expect(weight.tall).toBe(false);
+  });
+
+  it('thickens the line round the runner and a hazard, and moves no hit area', () => {
+    const { ctx } = initGame(new RunnerGame());
+    const player = new Player(100, GROUND_Y - 32, GROUND_Y, 800);
+    const crate = new Obstacle(400, GROUND_Y - 40, 'cactus', 'day');
+    const coin = new Coin(300, 400);
+    const boxes = () => [player.getBounds(), crate.getBounds(), coin.getBounds()];
+
+    const before = boxes();
+    const thin = [
+      widestStroke(ctx, () => player.render(ctx)),
+      widestStroke(ctx, () => crate.render(ctx)),
+    ];
+    weight.tall = true;
+    const thick = [
+      widestStroke(ctx, () => player.render(ctx)),
+      widestStroke(ctx, () => crate.render(ctx)),
+    ];
+    expect(thick[0]).toBeGreaterThan(thin[0] * 1.4);
+    expect(thick[1]).toBeGreaterThan(thin[1] * 1.4);
+    expect(boxes()).toEqual(before);
+  });
+
+  it('gives every coin a dark edge', () => {
+    const { ctx } = initGame(new RunnerGame());
+    const inks: string[] = [];
+    const stroke = jest.spyOn(ctx, 'stroke').mockImplementation(() => {
+      inks.push(`${String(ctx.strokeStyle)} ${ctx.lineWidth}`);
+    });
+    new Coin(300, 400).render(ctx);
+    weight.tall = true;
+    new Coin(300, 400).render(ctx);
+    stroke.mockRestore();
+    // Half of each line is under the coin's own paint.
+    expect(inks).toContain('#2E1A04 3.4');
+    expect(inks).toContain('#2E1A04 5.2');
+  });
+});
+
+describe('the last hit', () => {
+  interface Hit {
+    gameState: string;
+    lives: number;
+    isInvulnerable: boolean;
+    takeDamage(forgiven: boolean): void;
+  }
+
+  /** The turns the frame makes once the runner has been hit for the last time. */
+  function down(frames: number): { state: string; turns: number[] } {
+    const { h, g } = run(600, 60);
+    const hit = g as unknown as Hit;
+    hit.lives = 1;
+    hit.isInvulnerable = false;
+    hit.takeDamage(false);
+    for (let i = 0; i < frames; i++) h.game.update(1 / 60);
+    const turns: number[] = [];
+    const rotate = jest
+      .spyOn(h.ctx, 'rotate')
+      .mockImplementation((angle: number) => void turns.push(angle));
+    h.game.render(h.ctx);
+    rotate.mockRestore();
+    return { state: hit.gameState, turns };
+  }
+
+  /** Flat on his back: a quarter turn, whatever whole turns came before it. */
+  const flat = (angle: number) =>
+    Math.abs(((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI * 1.5) < 1e-6;
+
+  afterEach(() => {
+    updatePlayerSettings({ reducedMotion: false });
+    resetPlayerSettingsCache();
+  });
+
+  it('tumbles the runner, then leaves him flat on the road for the recap', () => {
+    const early = down(12);
+    expect(early.state).toBe('death-animation');
+    expect(early.turns.some(flat)).toBe(false);
+
+    const late = down(100);
+    expect(late.state).toBe('stats-recap');
+    expect(late.turns.some(flat)).toBe(true);
+  });
+
+  it('has him down at once, with no tumble, when motion is reduced', () => {
+    updatePlayerSettings({ reducedMotion: true });
+    const early = down(12);
+    expect(early.state).toBe('death-animation');
+    expect(early.turns.some(flat)).toBe(true);
   });
 });

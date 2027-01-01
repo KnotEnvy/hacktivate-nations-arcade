@@ -15,6 +15,9 @@ import { View, WIDE } from './view';
 import { UI, displayFont, monoFont, sansFont } from './hudType';
 import * as tall from './HudTall';
 
+/** The small capital labels over a value: the least any of them is set in. */
+const LABEL = 11;
+
 export { UI, displayFont, monoFont, sansFamily, sansFont } from './hudType';
 
 
@@ -105,6 +108,26 @@ export class HudRenderer {
 
   update(dt: number): void {
     this.time += dt;
+    // The web font can land after the first frames, so no width is kept long.
+    this.advancesAge += dt;
+    if (this.advancesAge > 2) {
+      this.advancesAge = 0;
+      this.advances.clear();
+    }
+  }
+
+  /** How far one character moves the pen in the font now set. */
+  private advances = new Map<string, number>();
+  private advancesAge = 0;
+
+  private advance(ctx: CanvasRenderingContext2D, ch: string): number {
+    const key = ctx.font + ch;
+    let width = this.advances.get(key);
+    if (width === undefined) {
+      width = ctx.measureText(ch).width;
+      this.advances.set(key, width);
+    }
+    return width;
   }
 
   // ======================================================== in-run HUD ====
@@ -249,8 +272,8 @@ export class HudRenderer {
     this.panel(ctx, x, y, w, 98);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = sansFont(9, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(LABEL, 700);
     if (s.practice) {
       this.tracked(ctx, 'HOW TO PLAY', x + 12, y + 19, 1.4);
       ctx.fillStyle = UI.ink;
@@ -275,8 +298,8 @@ export class HudRenderer {
     if (s.cleanDistance >= 250) {
       ctx.textAlign = 'left';
       ctx.fillStyle = UI.good;
-      ctx.font = monoFont(10, 700);
-      ctx.fillText(`CLEAN ${Math.floor(s.cleanDistance)}m`, x + 12, y + 88);
+      ctx.font = monoFont(12, 700);
+      ctx.fillText(`CLEAN ${Math.floor(s.cleanDistance)}m`, x + 12, y + 89);
     }
 
     ctx.textAlign = 'right';
@@ -334,7 +357,7 @@ export class HudRenderer {
     ctx.fillStyle = UI.ink;
     ctx.font = monoFont(19, 700);
     ctx.fillText(`${Math.floor(s.distance)}`, right - 26, 40);
-    ctx.fillStyle = UI.inkFaint;
+    ctx.fillStyle = UI.inkMuted;
     ctx.font = sansFont(11, 700);
     ctx.fillText('M', right - 12, 40);
 
@@ -361,8 +384,8 @@ export class HudRenderer {
     this.panel(ctx, x, y, w, 50);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = sansFont(9, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(LABEL, 700);
     this.tracked(ctx, 'COMBO', x + 12, y + 20, 1.4);
 
     // The number pops on a milestone; the label under it stays put.
@@ -379,7 +402,7 @@ export class HudRenderer {
     if (s.comboMultiplier > 1) {
       ctx.textAlign = 'left';
       ctx.fillStyle = UI.coin;
-      ctx.font = monoFont(10, 700);
+      ctx.font = monoFont(11, 700);
       ctx.fillText(`COINS x${s.comboMultiplier}`, x + 12, y + 38);
     }
 
@@ -447,15 +470,15 @@ export class HudRenderer {
       // One label at a time: a live near-miss chain is the more urgent news
       // (grazing is the other way to charge), then an event about to fire.
       ctx.textAlign = 'left';
-      ctx.font = sansFont(9, 700);
+      ctx.font = sansFont(LABEL, 700);
       const [label, colour] =
         s.grazeStreak > 1
           ? [`NEAR MISS x${s.grazeStreak}`, '#7dd3fc']
           : t > 0.75
             ? ['EVENT READY SOON', UI.coin]
-            : ['EVENT CHARGE', UI.inkFaint];
+            : ['EVENT CHARGE', UI.inkMuted];
       ctx.fillStyle = colour;
-      this.tracked(ctx, label, x, y, 1.3);
+      this.tracked(ctx, label, x, y - 1, 1.2);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
       ctx.fillRect(x, y + 6, barW, 5);
@@ -566,8 +589,8 @@ export class HudRenderer {
 
     // Name plate. The tag sits above the name, not beside it — side by side
     // they collided the moment a boss had a long name.
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = monoFont(9, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = monoFont(11, 700);
     this.trackedCenter(ctx, `BOSS ${boss.number}`, cx, y - 28, 2);
 
     ctx.fillStyle = boss.glowColor;
@@ -774,8 +797,8 @@ export class HudRenderer {
     // Best score, when there is one to beat.
     if (best !== null && best > 0) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = UI.inkFaint;
-      ctx.font = sansFont(10, 700);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(LABEL, 700);
       this.trackedCenter(ctx, 'BEST THIS SESSION', cx, 456, 2.5);
       ctx.fillStyle = UI.coin;
       ctx.font = monoFont(18, 700);
@@ -928,8 +951,8 @@ export class HudRenderer {
       const x = cx - 168 + i * 176;
       this.panel(ctx, x, 262, w, 66, 8);
       ctx.textAlign = 'center';
-      ctx.fillStyle = UI.inkFaint;
-      ctx.font = sansFont(9, 700);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(LABEL, 700);
       this.trackedCenter(ctx, label, x + w / 2, 284, 1.5);
       ctx.fillStyle = color;
       ctx.font = displayFont(24);
@@ -983,8 +1006,8 @@ export class HudRenderer {
     ctx.fillStyle = UI.ink;
     ctx.font = displayFont(52);
     ctx.fillText(String(score), cx - 54, 116);
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = sansFont(10, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(LABEL, 700);
     this.trackedCenter(ctx, 'FINAL SCORE', cx - 54, 136, 2);
 
     // Grade badge.
@@ -1027,8 +1050,8 @@ export class HudRenderer {
       this.panel(ctx, x + 6, y, cellW - 12, cellH, 8);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = UI.inkFaint;
-      ctx.font = sansFont(9, 700);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(LABEL, 700);
       this.tracked(ctx, stat.label.toUpperCase(), x + 20, y + 24, 1.4);
 
       ctx.fillStyle = stat.highlight ? UI.coin : UI.ink;
@@ -1529,7 +1552,7 @@ export class HudRenderer {
     let cursor = x;
     for (const ch of text) {
       ctx.fillText(ch, cursor, y);
-      cursor += ctx.measureText(ch).width + spacing;
+      cursor += this.advance(ctx, ch) + spacing;
     }
   }
 
@@ -1539,7 +1562,7 @@ export class HudRenderer {
     spacing: number
   ): number {
     let total = 0;
-    for (const ch of text) total += ctx.measureText(ch).width + spacing;
+    for (const ch of text) total += this.advance(ctx, ch) + spacing;
     return Math.max(0, total - spacing);
   }
 

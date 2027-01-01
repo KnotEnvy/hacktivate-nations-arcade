@@ -3,6 +3,7 @@
 // street level and wet asphalt underfoot.
 
 import { alpha, Ctx, disc, glow, hash, mist, placed, poly, rounded, Scenery } from './kit';
+import { cityAir } from './air';
 
 const NEON = ['#F472B6', '#22D3EE', '#A78BFA', '#FBBF24'] as const;
 
@@ -85,6 +86,8 @@ function lamp(ctx: Ctx, x: number, foot: number, tall: number, color: string): v
 }
 
 export const city: Scenery = {
+  air: cityAir,
+
   far(ctx, p, w, h) {
     // The back rank: tall, bleached by the haze, barely lit.
     const back = Math.round(w / 52);

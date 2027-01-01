@@ -2,6 +2,7 @@
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
 import { blink } from '@/games/shared/fx/comfort';
 import { EnvironmentTheme, ThemePalette, EnvironmentSystem } from '../systems/EnvironmentSystem';
+import { weight } from '../systems/weight';
 
 export type ObstacleType = 'cactus' | 'high-barrier' | 'spike' | 'gap';
 
@@ -541,7 +542,8 @@ export class Obstacle {
   private keyline(ctx: CanvasRenderingContext2D, shape: () => void): void {
     ctx.save();
     ctx.strokeStyle = '#1B1426';
-    ctx.lineWidth = 5;
+    // Heavier on a phone, where the same hazard is a third the size in the hand.
+    ctx.lineWidth = weight.tall ? 7.5 : 5;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -563,10 +565,10 @@ export class Obstacle {
     w: number
   ): void {
     ctx.save();
-    ctx.globalAlpha = 0.3;
+    ctx.globalAlpha = weight.tall ? 0.46 : 0.3;
     ctx.fillStyle = '#000000';
     ctx.beginPath();
-    ctx.ellipse(x + w / 2, baseY - 1, w / 2, 4.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + w / 2, baseY - 1, w / 2 + (weight.tall ? 3 : 0), weight.tall ? 6 : 4.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }

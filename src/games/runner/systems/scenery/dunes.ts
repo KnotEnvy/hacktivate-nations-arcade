@@ -20,6 +20,7 @@ import {
   Scenery,
   shade,
 } from './kit';
+import { dunesAir } from './air';
 import { turf } from './ground';
 
 const DUNE_FAR: Harmonics = [[1, 40, 0.2], [3, 22, 2.4]];
@@ -204,6 +205,8 @@ function camel(ctx: Ctx, x: number, foot: number, s: number, ink: string): void 
 }
 
 export const dunes: Scenery = {
+  air: dunesAir,
+
   far(ctx, p, w, h) {
     // Buttes, far off.
     for (const [at, wide, tall] of [
