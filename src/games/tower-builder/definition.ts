@@ -27,6 +27,7 @@ const achievement = (
 export const definition: GameDefinition = {
   id: ID,
   upright: true,
+  showsScore: true,
   controls: [
     { action: 'Drop the floor', keys: 'Space, Enter or click', touch: 'Tap' },
     {
