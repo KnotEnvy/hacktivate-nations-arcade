@@ -1,6 +1,12 @@
 // ===== src/services/ProceduralMusicEngine.ts =====
 // Procedural Music Generation Engine for Hacktivate Nations Arcade
-// Generates 40+ minutes of unique, seed-based generative music
+// Two kinds of track share it: the games' own written scores (./music), and the
+// seed-based tracks of the hub and the Music Lab, which are made here.
+
+import { TRACK_LEVELS } from './music/levels';
+import type { Score } from './music/notation';
+import { ScorePlayer } from './music/ScorePlayer';
+import { THEMES } from './music/themes';
 
 // ============= MUSICAL DEFINITIONS =============
 
@@ -54,6 +60,7 @@ export const SCALES = {
 
   // NEW: Game-specific moods
   darkSynth: [0, 1, 3, 5, 6, 8, 10],       // Cyberpunk, dark retro
+  desert: [0, 1, 4, 5, 7, 8, 10],          // Major third over a flat second
   spaceAmbient: [0, 2, 4, 7, 9, 11],       // Spacey, open, expansive
 };
 
@@ -208,6 +215,8 @@ export interface TrackDefinition {
   intensity: number; // 0.0 - 1.0
   instruments: InstrumentConfig[];
   effects: EffectConfig;
+  /** Written music. When present it is what plays; the fields above describe it. */
+  score?: Score;
 }
 
 export interface CustomTrackParams {
@@ -817,6 +826,21 @@ export const TRACK_DEFINITIONS: Record<string, TrackDefinition> = {
   },
 };
 
+for (const [id, { name, mood, intensity, scale, score }] of Object.entries(THEMES)) {
+  TRACK_DEFINITIONS[id] = {
+    name,
+    bpm: score.bpm,
+    scale,
+    rootNote: `${score.key}3`,
+    progression: scale === 'major' || scale === 'lydian' || scale === 'mixolydian' ? 'retro1' : 'epic1',
+    mood,
+    intensity,
+    instruments: [],
+    effects: { reverb: 0, delay: 0, filterSweep: false, distortion: 0 },
+    score,
+  };
+}
+
 export function buildCustomTrackDefinition(params: CustomTrackParams): TrackDefinition {
   const mood = normalizeMood(params.mood);
   const scale = normalizeScale(params.scale, mood);
@@ -953,41 +977,35 @@ function clampNumber(value: number, min: number, max: number): number {
 
 // ============= GAME TO TRACK MAPPING =============
 
+/** Each game's own theme, and a shared track to swap to. */
 export const GAME_TRACK_MAPPING: Record<string, { primary: string; secondary: string }> = {
-  // Tier 0
-  'runner': { primary: 'action_intense', secondary: 'action_chase' },
-  'snake': { primary: 'arcade_retro', secondary: 'arcade_bounce' },
-  'minesweeper': { primary: 'puzzle_focus', secondary: 'puzzle_discovery' },
-  'breakout': { primary: 'arcade_bounce', secondary: 'arcade_retro' },
-  'memory': { primary: 'casual_chill', secondary: 'puzzle_focus' },
-  'tapdodge': { primary: 'arcade_retro', secondary: 'action_intense' },
-
-  // Tier 1
-  'puzzle': { primary: 'puzzle_focus', secondary: 'puzzle_discovery' },
-  'color-drop': { primary: 'puzzle_discovery', secondary: 'casual_playful' },
-  'tower-builder': { primary: 'casual_playful', secondary: 'arcade_bounce' },
-  'mini-golf': { primary: 'casual_chill', secondary: 'casual_playful' },
-  'bubble': { primary: 'casual_playful', secondary: 'arcade_bounce' },
-
-  // Tier 2
-  'space': { primary: 'space_battle', secondary: 'space_exploration' },
-  'asteroids': { primary: 'space_battle', secondary: 'action_intense' },
-  'frog-hop': { primary: 'arcade_bounce', secondary: 'casual_playful' },
-  'platform-adventure': { primary: 'epic_heroic', secondary: 'action_chase' },
-  'speed-racer': { primary: 'action_chase', secondary: 'sports_competitive' },
-
-  // Tier 3
-  'dungeon-crawl': { primary: 'epic_tension', secondary: 'epic_heroic' },
-  'target-shooter': { primary: 'action_intense', secondary: 'sports_competitive' },
-  'puzzle-quest': { primary: 'epic_heroic', secondary: 'puzzle_discovery' },
-  'ice-hockey': { primary: 'sports_competitive', secondary: 'sports_victory' },
-  'block-defense': { primary: 'epic_tension', secondary: 'action_intense' },
-
-  // Tier 4
-  'side-scroll-action': { primary: 'epic_heroic', secondary: 'action_chase' },
-  'sim-farm': { primary: 'casual_chill', secondary: 'casual_playful' },
-  'battle-arena': { primary: 'action_intense', secondary: 'epic_heroic' },
-  'puzzle-rpg': { primary: 'epic_tension', secondary: 'puzzle_focus' },
+  'runner': { primary: 'theme_runner', secondary: 'action_chase' },
+  'snake': { primary: 'theme_snake', secondary: 'arcade_bounce' },
+  'minesweeper': { primary: 'theme_minesweeper', secondary: 'puzzle_discovery' },
+  'breakout': { primary: 'theme_breakout', secondary: 'arcade_retro' },
+  'memory': { primary: 'theme_memory', secondary: 'puzzle_focus' },
+  'tapdodge': { primary: 'theme_tapdodge', secondary: 'action_intense' },
+  'puzzle': { primary: 'theme_puzzle', secondary: 'puzzle_discovery' },
+  'color-drop': { primary: 'theme_color_drop', secondary: 'casual_playful' },
+  'tower-builder': { primary: 'theme_tower_builder', secondary: 'arcade_bounce' },
+  'mini-golf': { primary: 'theme_mini_golf', secondary: 'casual_playful' },
+  'bubble': { primary: 'theme_bubble', secondary: 'arcade_bounce' },
+  'bowling': { primary: 'theme_bowling', secondary: 'sports_victory' },
+  'space': { primary: 'theme_space', secondary: 'space_exploration' },
+  'asteroids': { primary: 'theme_asteroids', secondary: 'action_intense' },
+  'frog-hop': { primary: 'theme_frog_hop', secondary: 'casual_playful' },
+  'platform-adventure': { primary: 'theme_platform_adventure', secondary: 'action_chase' },
+  'speed-racer': { primary: 'theme_speed_racer', secondary: 'sports_competitive' },
+  'dungeon-crawl': { primary: 'theme_dungeon_crawl', secondary: 'epic_heroic' },
+  'target-shooter': { primary: 'theme_target_shooter', secondary: 'sports_competitive' },
+  'puzzle-quest': { primary: 'theme_puzzle_quest', secondary: 'puzzle_discovery' },
+  'ice-hockey': { primary: 'theme_ice_hockey', secondary: 'sports_victory' },
+  'block-defense': { primary: 'theme_block_defense', secondary: 'action_intense' },
+  'side-scroll-action': { primary: 'theme_side_scroll_action', secondary: 'action_chase' },
+  'sim-farm': { primary: 'theme_sim_farm', secondary: 'casual_playful' },
+  'battle-arena': { primary: 'theme_battle_arena', secondary: 'epic_heroic' },
+  'puzzle-rpg': { primary: 'theme_puzzle_rpg', secondary: 'puzzle_focus' },
+  // Plays its own charted records; this is only what the hub would reach for.
   'rhythm-challenge': { primary: 'rhythm_beat', secondary: 'rhythm_groove' },
 };
 
@@ -1503,6 +1521,9 @@ export class ProceduralMusicEngine {
   private chorusFeedbackNode: GainNode | null = null;
   private chorusWetNode: GainNode | null = null;
   private masterDynamicsNode: DynamicsCompressorNode | null = null;
+  /** The track's way out, trimmed so that every track is as loud as the next. */
+  private trackOut: GainNode | null = null;
+  private player: ScorePlayer | null = null;
   private currentTrack: string | null = null;
   private currentTrackDefinition: TrackDefinition | null = null;
   private isPlaying: boolean = false;
@@ -1550,6 +1571,7 @@ export class ProceduralMusicEngine {
   private volume: number = 1.0;
   // At the default music volume (0.4) this lands where the mix was tuned.
   private baseGainLevel: number = 1.25;
+  private scoreFade: number = 0.5;
   private readonly schedulerTickMs: number = 25;
   private readonly scheduleAheadSeconds: number = 0.5;
 
@@ -1677,6 +1699,10 @@ export class ProceduralMusicEngine {
     if (!track) return;
 
     const now = this.context.currentTime;
+    if (this.player) {
+      if (!this.isPaused) this.player.stinger(type, now);
+      return;
+    }
     const chord = resolveTrackChord(track, this.barIndex);
     const patch = type === 'danger'
       ? SB32_PATCHES.saw_lead
@@ -1726,7 +1752,8 @@ export class ProceduralMusicEngine {
 
     // Update the music gain node if it exists
     if (this.musicGainNode && this.context) {
-      const targetGain = this.baseGainLevel * this.volume;
+      if (this.isPaused) return;
+      const targetGain = this.targetGain();
       // Smooth transition to avoid pops
       this.musicGainNode.gain.setTargetAtTime(
         Math.max(targetGain, 0.0001),
@@ -1734,6 +1761,13 @@ export class ProceduralMusicEngine {
         0.1 // Time constant for smooth transition
       );
     }
+  }
+
+  /** Where the music's own fader rests for the current track. */
+  private targetGain(): number {
+    const track = this.currentTrackDefinition;
+    const share = !track || track.score ? 1 : track.intensity;
+    return this.baseGainLevel * share * this.volume;
   }
 
   // Get current volume
@@ -1779,8 +1813,17 @@ export class ProceduralMusicEngine {
     this.generateNewPhrase(track);
 
     // Create music gain with fade-in (respecting current volume setting)
+    this.trackOut = this.context.createGain();
+    this.trackOut.gain.value = Math.pow(10, trackLevel(trackName, track) / 20);
+    this.trackOut.connect(this.masterGain);
+    this.activeNodes.push(this.trackOut);
+
     this.musicGainNode = this.context.createGain();
-    const targetVolume = this.baseGainLevel * track.intensity * this.volume;
+    const targetVolume = this.targetGain();
+    if (track.score) {
+      this.startScore(track, track.score, fadeSeconds);
+      return;
+    }
     this.musicGainNode.gain.setValueAtTime(0.0001, this.context.currentTime);
     this.musicGainNode.gain.exponentialRampToValueAtTime(
       Math.max(targetVolume, 0.0001),
@@ -1798,6 +1841,54 @@ export class ProceduralMusicEngine {
     this.startScheduler(track);
   }
 
+  /** Written music: the band is made ready in small steps, then counts in. */
+  private startScore(track: TrackDefinition, score: Score, fadeSeconds: number): void {
+    const context = this.context!;
+    const fader = this.musicGainNode!;
+    fader.gain.setValueAtTime(0.0001, context.currentTime);
+    // The bus is glued before the fader, so the slider only ever changes loudness.
+    const glue = context.createDynamicsCompressor();
+    glue.threshold.value = -20;
+    glue.knee.value = 12;
+    glue.ratio.value = 2.5;
+    glue.attack.value = 0.012;
+    glue.release.value = 0.2;
+    glue.connect(fader);
+    fader.connect(this.trackOut!);
+    if (this.analyserNode) fader.connect(this.analyserNode);
+    this.masterDynamicsNode = glue;
+    this.activeNodes.push(glue);
+
+    const player = new ScorePlayer(
+      context,
+      score,
+      {
+        out: glue,
+        plays: (layer, from) => this.layerStates[layer] && this.musicIntensity >= from,
+      },
+      this.getEffectiveBpm()
+    );
+    player.tidy();
+    this.player = player;
+    this.scoreFade = fadeSeconds;
+    this.startScheduler(track);
+  }
+
+  private pumpScore(player: ScorePlayer): void {
+    const now = this.context!.currentTime;
+    if (!player.hasStarted()) {
+      if (!player.prepare()) return;
+      const start = now + 0.08;
+      player.start(start);
+      this.musicGainNode?.gain.setValueAtTime(0.0001, start);
+      this.musicGainNode?.gain.exponentialRampToValueAtTime(
+        Math.max(this.targetGain(), 0.0001),
+        start + Math.max(0.02, this.scoreFade)
+      );
+    }
+    player.pump(now, now + this.scheduleAheadSeconds);
+  }
+
   // Stop playing
   stopTrack(fadeSeconds: number = 0.5): void {
     if (!this.context) return;
@@ -1810,6 +1901,8 @@ export class ProceduralMusicEngine {
 
     const nodesToCleanup = [...this.activeNodes];
     const musicGainNodeToCleanup = this.musicGainNode;
+    const player = this.player;
+    this.player = null;
 
     // Fade out
     if (musicGainNodeToCleanup && fadeSeconds > 0) {
@@ -1824,6 +1917,7 @@ export class ProceduralMusicEngine {
 
     // Cleanup after fade
     setTimeout(() => {
+      player?.stop();
       this.disconnectNodes([...nodesToCleanup, musicGainNodeToCleanup]);
     }, fadeSeconds * 1000 + 100);
 
@@ -1874,12 +1968,18 @@ export class ProceduralMusicEngine {
     // Fade back in (respecting current volume setting)
     if (this.musicGainNode) {
       const now = this.context.currentTime;
-      const targetVolume = this.baseGainLevel * track.intensity * this.volume;
+      const targetVolume = this.targetGain();
       this.musicGainNode.gain.setValueAtTime(0.0001, now);
       this.musicGainNode.gain.exponentialRampToValueAtTime(
         Math.max(targetVolume, 0.0001),
         now + 0.2
       );
+    }
+
+    if (this.player) {
+      if (this.player.hasStarted()) this.player.resume(this.context.currentTime + 0.05);
+      this.startScheduler(track);
+      return;
     }
 
     const nextBeatNumber = this.scheduler?.getNextBeatNumber() ?? this.getCurrentBeatNumber();
@@ -1910,6 +2010,7 @@ export class ProceduralMusicEngine {
     if (this.scheduler) {
       this.scheduler.setBpm(this.getEffectiveBpm());
     }
+    this.player?.setBpm(this.getEffectiveBpm(), this.context?.currentTime ?? 0);
 
     // If we're currently playing, make sure the scheduler is running
     if (this.isPlaying && !this.isPaused && this.currentTrack) {
@@ -1999,12 +2100,8 @@ export class ProceduralMusicEngine {
       this.activeNodes.push(this.masterDynamicsNode);
     }
 
-    if (this.analyserNode) {
-      outputNode.connect(this.analyserNode);
-      this.analyserNode.connect(this.masterGain);
-    } else {
-      outputNode.connect(this.masterGain);
-    }
+    outputNode.connect(this.trackOut ?? this.masterGain);
+    if (this.analyserNode) outputNode.connect(this.analyserNode);
   }
 
   // Setup audio effects
@@ -2045,7 +2142,7 @@ export class ProceduralMusicEngine {
 
     this.musicGainNode.connect(this.reverbNode);
     this.reverbNode.connect(this.reverbGain);
-    this.reverbGain.connect(this.masterGain);
+    this.reverbGain.connect(this.trackOut ?? this.masterGain);
 
     this.activeNodes.push(this.reverbNode, this.reverbGain);
   }
@@ -2067,7 +2164,7 @@ export class ProceduralMusicEngine {
     this.delayNode.connect(this.delayFeedback);
     this.delayFeedback.connect(this.delayNode);
     this.delayNode.connect(delayWet);
-    delayWet.connect(this.masterGain);
+    delayWet.connect(this.trackOut ?? this.masterGain);
 
     this.activeNodes.push(this.delayNode, this.delayFeedback, delayWet);
   }
@@ -2100,6 +2197,7 @@ export class ProceduralMusicEngine {
     this.chorusFeedbackNode = null;
     this.chorusWetNode = null;
     this.masterDynamicsNode = null;
+    this.trackOut = null;
   }
 
   // Generate new phrase for variation
@@ -2109,7 +2207,7 @@ export class ProceduralMusicEngine {
   }
 
   private startScheduler(track: TrackDefinition): void {
-    if (!this.context || !this.scheduler) return;
+    if (!this.context || !(this.scheduler || this.player)) return;
 
     if (this.intervalId !== null) {
       clearInterval(this.intervalId);
@@ -2122,7 +2220,12 @@ export class ProceduralMusicEngine {
   }
 
   private processScheduledEvents(track: TrackDefinition): void {
-    if (!this.isPlaying || !this.context || this.isPaused || !this.scheduler) return;
+    if (!this.isPlaying || !this.context || this.isPaused) return;
+    if (this.player) {
+      this.pumpScore(this.player);
+      return;
+    }
+    if (!this.scheduler) return;
 
     const events = this.scheduler.poll(this.context.currentTime);
     events.forEach(event => {
@@ -2445,6 +2548,23 @@ export class ProceduralMusicEngine {
     osc.stop(now + 0.6);
   }
 
+  /** One second of hiss shared by every drum hit. */
+  private noiseBuffer: AudioBuffer | null = null;
+  private startNoise(seconds: number, now: number): AudioBufferSourceNode {
+    const ctx = this.context!;
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    source.loop = true;
+    source.start(now, Math.random() * 0.9);
+    source.stop(now + seconds);
+    return source;
+  }
+
   // Drum components
   private playKick(now: number, volume: number): void {
     if (!this.context || !this.musicGainNode) return;
@@ -2497,15 +2617,7 @@ export class ProceduralMusicEngine {
     osc.stop(now + 0.12);
 
     // Noise
-    const bufferSize = ctx.sampleRate * 0.15;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    const noise = this.startNoise(0.15, now);
 
     const noiseGain = ctx.createGain();
     const filter = ctx.createBiquadFilter();
@@ -2520,7 +2632,6 @@ export class ProceduralMusicEngine {
     filter.connect(noiseGain);
     noiseGain.connect(this.musicGainNode);
 
-    noise.start(now);
   }
 
   private playHiHat(now: number, volume: number): void {
@@ -2528,15 +2639,7 @@ export class ProceduralMusicEngine {
 
     const ctx = this.context;
 
-    const bufferSize = ctx.sampleRate * 0.05;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    const noise = this.startNoise(0.05, now);
 
     const gain = ctx.createGain();
     const filter = ctx.createBiquadFilter();
@@ -2550,7 +2653,6 @@ export class ProceduralMusicEngine {
     filter.connect(gain);
     gain.connect(this.musicGainNode);
 
-    noise.start(now);
   }
 
   private playOpenHiHat(now: number, volume: number): void {
@@ -2558,15 +2660,7 @@ export class ProceduralMusicEngine {
 
     const ctx = this.context;
 
-    const bufferSize = ctx.sampleRate * 0.15;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    const noise = this.startNoise(0.15, now);
 
     const gain = ctx.createGain();
     const filter = ctx.createBiquadFilter();
@@ -2580,7 +2674,6 @@ export class ProceduralMusicEngine {
     filter.connect(gain);
     gain.connect(this.musicGainNode);
 
-    noise.start(now);
   }
 
   // Play riser/build-up
@@ -2591,15 +2684,7 @@ export class ProceduralMusicEngine {
     const duration = (60 / this.getEffectiveBpm()) * 4 * 4; // 4 bars
 
     // Noise riser
-    const bufferSize = ctx.sampleRate * duration;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    const noise = this.startNoise(duration, now);
 
     const noiseGain = ctx.createGain();
     const noiseFilter = ctx.createBiquadFilter();
@@ -2617,7 +2702,6 @@ export class ProceduralMusicEngine {
     noiseFilter.connect(noiseGain);
     noiseGain.connect(this.musicGainNode);
 
-    noise.start(now);
 
     // Pitched sweep
     const sweepOsc = ctx.createOscillator();
@@ -2640,6 +2724,11 @@ export class ProceduralMusicEngine {
 }
 
 // ============= HELPER FUNCTIONS =============
+
+/** Decibels to trim a track by. A Lab track borrows its mood's measurement. */
+function trackLevel(name: string, track: TrackDefinition): number {
+  return TRACK_LEVELS[name] ?? TRACK_LEVELS[getTemplateTrackForMood(track.mood)] ?? 0;
+}
 
 export function getTracksForGame(gameId: string): { primary: TrackDefinition; secondary: TrackDefinition } {
   const mapping = GAME_TRACK_MAPPING[gameId];

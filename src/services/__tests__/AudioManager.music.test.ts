@@ -16,6 +16,7 @@ const engine = {
   getIsPlaying: () => engine.playing !== null,
   setSeed: jest.fn(),
   setBpmOverride: jest.fn(),
+  setMusicIntensity: jest.fn(),
 };
 
 jest.mock('../ProceduralMusicEngine', () => ({
@@ -142,4 +143,41 @@ it('falls back to the game’s music when the pick no longer exists', () => {
   settle();
   expect(engine.playing).not.toBeNull();
   expect(engine.playing).not.toBe('lab_custom');
+});
+
+it('plays a game’s own music for a scene, and keeps it going when asked again', () => {
+  audio.playGameMusic('speed-racer');
+  settle();
+  expect(engine.playing).toBe('theme_speed_racer');
+  engine.startTrack.mockClear();
+  // The first stretch asks for a shared track by name, and means the theme.
+  audio.playMusic('action_chase', 1);
+  settle();
+  expect(engine.startTrack).not.toHaveBeenCalled();
+  audio.playMusic('casual_chill', 1);
+  settle();
+  expect(engine.playing).toBe('theme_racer_sea');
+});
+
+it('gives the shared track itself to a game without scenes of its own', () => {
+  audio.playGameMusic('snake');
+  settle();
+  audio.playMusic('action_chase');
+  settle();
+  expect(engine.playing).toBe('action_chase');
+});
+
+it('does not carry one game’s tension and tempo into the next', () => {
+  audio.playGameMusic('dungeon-crawl');
+  audio.setMusicIntensity(0.45);
+  expect(engine.setMusicIntensity).toHaveBeenLastCalledWith(0.45);
+  audio.startHubMusicRotation();
+  expect(engine.setMusicIntensity).toHaveBeenLastCalledWith(1);
+  expect(engine.setBpmOverride).toHaveBeenLastCalledWith(null);
+});
+
+it('lists every track once for the player to choose from', () => {
+  const listed = Object.values(audio.getTracksByCategory()).flat();
+  expect([...listed].sort()).toEqual([...audio.getAvailableTracks()].sort());
+  expect(new Set(listed).size).toBe(listed.length);
 });

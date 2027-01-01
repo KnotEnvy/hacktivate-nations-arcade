@@ -1,5 +1,6 @@
 import { playRecipe, type SfxOptions, type SfxRecipe } from '@/services/sfxSynth';
 import { preferredMusic } from '@/services/musicPrefs';
+import { SCENE_MUSIC, THEMES, type ThemeName } from './music/themes';
 import {
   ProceduralMusicEngine,
   TRACK_DEFINITIONS,
@@ -92,6 +93,8 @@ export type ExtendedMusicName =
   // Space tracks
   | 'space_exploration'
   | 'space_battle'
+  // The games' own themes
+  | ThemeName
   | 'lab_custom';
 
 export type MusicName = LegacyMusicName | ExtendedMusicName;
@@ -1590,7 +1593,12 @@ export class AudioManager {
     if (this.gameMusicId && this.playPreferredMusic(this.gameMusicId, fadeSeconds)) {
       return;
     }
-    this.startMusic(name, fadeSeconds);
+    const scene = this.gameMusicId && SCENE_MUSIC[this.gameMusicId]?.[name];
+    // A game asking for what is already playing keeps it going.
+    if (scene && this.musicPlaying && !this.isPaused && this.currentMusicName === scene) {
+      return;
+    }
+    this.startMusic(scene || name, fadeSeconds);
   }
 
   private playPreferredMusic(gameId: string, fadeSeconds: number): boolean {
@@ -1653,6 +1661,7 @@ export class AudioManager {
   playGameMusic(gameId: string, variant: 'primary' | 'secondary' = 'primary', fadeSeconds = 0.5): void {
     if (!this.context || !this.masterGain) return;
 
+    if (this.gameMusicId !== gameId) this.settleMusic();
     this.gameMusicId = gameId;
     this.currentTrackVariant = variant;
     if (variant === 'primary' && this.playPreferredMusic(gameId, fadeSeconds)) {
@@ -1665,6 +1674,13 @@ export class AudioManager {
       Object.keys(TRACK_DEFINITIONS).find(k => TRACK_DEFINITIONS[k] === tracks.secondary) || 'arcade_bounce';
 
     this.startMusic(trackName as MusicName, fadeSeconds);
+  }
+
+  /** One game's tension and tempo must not follow the player into the next. */
+  private settleMusic(): void {
+    if (this.gameMusicId === null) return;
+    this.proceduralEngine?.setMusicIntensity(1);
+    this.proceduralEngine?.setBpmOverride(null);
   }
 
   /**
@@ -1701,6 +1717,7 @@ export class AudioManager {
 
     // Coming back from a game, its track gives way to the hub's own.
     const leavingGame = this.gameMusicId !== null;
+    this.settleMusic();
     this.gameMusicId = null;
     if (leavingGame || !this.musicPlaying || !this.currentMusicName) {
       this.playNextHubTrack(2.0);
@@ -1846,7 +1863,12 @@ export class AudioManager {
    * Get all tracks organized by category
    */
   getTracksByCategory(): Record<string, string[]> {
+    const themes = Object.keys(THEMES);
+    const scenes = new Set<string>(Object.values(SCENE_MUSIC).flatMap(names => Object.values(names)));
+    const primary = new Set(Object.values(GAME_TRACK_MAPPING).map(tracks => tracks.primary));
     return {
+      'Game Themes': themes.filter(name => primary.has(name)),
+      'More Places': themes.filter(name => scenes.has(name) && !primary.has(name)),
       'Hub/Menu': ['hub_sb32_intro', 'hub_welcome', 'hub_ambient', 'hub_energetic'],
       'Action': ['action_intense', 'action_chase'],
       'Puzzle': ['puzzle_focus', 'puzzle_discovery'],
