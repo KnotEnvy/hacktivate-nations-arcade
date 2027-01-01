@@ -37,7 +37,7 @@
 
 ## Neon Bricks (`breakout`)
 
-- Upright, the 800×600 court is only drawn lower (`systems/upright.ts`), with readouts above and thumb room below. Don't stretch it or move the paddle for the tall layout: flight time is the difficulty.
+- Upright, the rules stay on the 800×600 court and only the drawing is taller (`systems/upright.ts`), with readouts above and thumb room below. Don't change the physics, the bricks or the paddle for the tall layout: flight time is the difficulty.
 
 ## The Gilded Psalter (`puzzle-quest`), Puzzle RPG and Rhythm Challenge
 
