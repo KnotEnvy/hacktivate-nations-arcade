@@ -118,18 +118,14 @@ export const RECIPES = {
       tone('sine', 190, 90, 0.1, 0.34),
     ],
   },
-  /** A blow taken on the guard: the shield's iron rim, then its wood. */
+  /** A blow taken on the guard: leather and wood, with a little iron in it. */
   guard: {
     repeats: true,
     layers: [
-      // Steel on the rim: partials that clash and are damped at once.
-      tone('triangle', 1330, 1300, 0.08, 0.3),
-      tone('sine', 1910, 1880, 0.07, 0.22),
-      tone('sine', 2730, 2690, 0.045, 0.13),
-      hiss('bandpass', 2300, 1500, 0.035, 0.5),
-      tone('triangle', 255, 150, 0.1, 0.42),
-      tone('sine', 128, 60, 0.13, 0.42),
-      hiss('bandpass', 980, 520, 0.06, 0.36),
+      tone('triangle', 255, 150, 0.1, 0.5),
+      tone('sine', 128, 60, 0.14, 0.5),
+      hiss('bandpass', 980, 520, 0.07, 0.5),
+      tone('sine', 742, 731, 0.12, 0.09),
     ],
   },
   // Cloth and air, then the feet catching on the sand.
