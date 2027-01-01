@@ -413,6 +413,11 @@ export class AudioManager {
     return this.context?.outputLatency || this.context?.baseLatency || 0;
   }
 
+  /** False until there is audio to play through. */
+  isReady(): boolean {
+    return this.context !== null;
+  }
+
   /**
    * The live context and a way into the master bus, for a game that synthesises
    * its own music. Master volume and mute apply to anything connected there.

@@ -11,18 +11,24 @@ import type { SoundName } from '@/services/AudioManager';
  * the sound panel, which plays its own.
  */
 export function usePressSound(
-  manager: RefObject<{ playSound: (name: SoundName) => void } | null>,
+  manager: RefObject<{
+    playSound: (name: SoundName) => void;
+    isReady?: () => boolean;
+  } | null>,
   quiet: boolean
 ) {
   const last = useRef(0);
   const play = useCallback(
     (name: SoundName) => {
+      // A press before there is any audio is silent, so it must not use up the
+      // one click that follows when the audio starts.
+      if (!manager.current || manager.current.isReady?.() === false) return;
       if (name === 'click') {
         const now = Date.now();
         if (now - last.current < 120) return;
         last.current = now;
       }
-      manager.current?.playSound(name);
+      manager.current.playSound(name);
     },
     [manager]
   );

@@ -102,13 +102,13 @@ export const PARTY_TIME = 1.8;
  */
 export function drawParty(ctx: Ctx, age: number, view: View): void {
   if (age >= PARTY_TIME) return;
-  const calm = getPlayerSettings().reducedMotion;
+  const { reducedMotion: calm, flashes } = getPlayerSettings();
   const fade = Math.min(1, (PARTY_TIME - age) * 2);
   const colors = ['#ffe08a', '#ff9b45', '#7fe0c9', '#fff6dc'];
   ctx.save();
   enterWall(ctx, view);
   for (let i = 0; i < 20; i++) {
-    const step = calm ? 0 : Math.floor(age * 9);
+    const step = calm || !flashes ? 0 : Math.floor(age * 9);
     const lit = blink((i + step) % 3 === 0 ? 1 : 0.3, 0.85);
     const x = 192 + i * 21.9;
     ctx.globalAlpha = fade * lit;

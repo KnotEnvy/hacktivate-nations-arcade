@@ -64,12 +64,15 @@ interface ThemedGameCanvasProps {
 function Readout({
   label,
   valueRef,
+  spokenOnly = false,
 }: {
   label: string;
   valueRef: Ref<HTMLDivElement>;
+  /** The game draws this figure, so only a screen reader needs it here. */
+  spokenOnly?: boolean;
 }) {
   return (
-    <div className="min-w-0 text-right">
+    <div className={spokenOnly ? 'sr-only' : 'min-w-0 text-right'}>
       <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted max-sm:tracking-wider">
         {label}
       </div>
@@ -465,9 +468,11 @@ export function ThemedGameCanvas({
             notice && 'max-sm:hidden'
           )}
         >
-          {!definition?.showsScore && (
-            <Readout label="Score" valueRef={scoreRef} />
-          )}
+          <Readout
+            label="Score"
+            valueRef={scoreRef}
+            spokenOnly={definition?.showsScore}
+          />
           <Readout label="Coins" valueRef={coinsRef} />
         </div>
 
