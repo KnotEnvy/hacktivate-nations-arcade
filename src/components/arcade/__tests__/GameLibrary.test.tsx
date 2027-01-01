@@ -33,7 +33,7 @@ const SPACE: GameManifest = {
 const ICE_HOCKEY: GameManifest = {
   id: 'unreleased-game',
   title: 'Unreleased Game',
-  thumbnail: '/games/coming-soon-thumb.svg',
+  thumbnail: '/games/runner/runner-thumb.svg',
   inputSchema: ['keyboard'],
   assetBudgetKB: 200,
   tier: 3,

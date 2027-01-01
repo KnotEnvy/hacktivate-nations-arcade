@@ -56,3 +56,6 @@ playwright-report/
 
 DOCS/ADD2ndEdition/*
 
+
+# Supabase CLI scratch
+supabase/.temp/
