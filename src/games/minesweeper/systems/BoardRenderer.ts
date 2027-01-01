@@ -19,6 +19,7 @@ import {
   UI,
   displayFont,
   ease,
+  monoFont,
   roundRectPath,
   tracked,
   trackedWidth,
@@ -310,7 +311,8 @@ export class BoardRenderer {
     this.recess(ctx, L.minesReadout, 7);
     this.recess(ctx, L.timeReadout, 7);
     // The maker's mark is too small to read upright.
-    if (!L.tall) this.makersMark(ctx, L);
+    if (L.side) this.consoleDress(ctx, L);
+    else if (!L.tall) this.makersMark(ctx, L);
     this.recess(ctx, L.well, 8);
 
     // The plate the keys sit on.
@@ -318,6 +320,11 @@ export class BoardRenderer {
     ctx.fillRect(L.window.x, L.window.y, L.window.w, L.window.h);
     if (L.scroll) {
       // A ruler cannot follow a field that moves.
+      ctx.restore();
+      return;
+    }
+    if (L.side) {
+      this.gridLetters(ctx, L);
       ctx.restore();
       return;
     }
@@ -333,6 +340,61 @@ export class BoardRenderer {
       const y = L.board.y + r * L.cell;
       const len = r % 5 === 0 ? 6 : 3;
       ctx.fillRect(L.board.x - 2 - len, Math.round(y) - 0.5, len, 1);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * The side console's fixed parts: the maker's name debossed along the top,
+   * a groove under the readouts and the size keys, and the window the
+   * guidance is written in.
+   */
+  private consoleDress(ctx: CanvasRenderingContext2D, L: FieldLayout): void {
+    const c = L.header;
+    ctx.save();
+    ctx.font = displayFont(9.5, 800);
+    const word = 'FIELDMARK SURVEYOR';
+    const w = trackedWidth(ctx, word, 1.6);
+    const x = c.x + c.w / 2 - w / 2;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    tracked(ctx, word, x, c.y + 14, 1.6);
+    ctx.fillStyle = 'rgba(4, 7, 9, 0.72)';
+    tracked(ctx, word, x, c.y + 13, 1.6);
+    for (const y of [L.keys.easy.y - 8, L.flagSwitch.y - 8]) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fillRect(c.x + 2, y, c.w - 4, 1);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.fillRect(c.x + 2, y + 1, c.w - 4, 1);
+    }
+    ctx.restore();
+    if (L.note) this.recess(ctx, L.note, 7);
+  }
+
+  /**
+   * The survey grid's references in the tiles' margin: a letter over every
+   * column and a number beside every row, as the keyboard cursor names them.
+   */
+  private gridLetters(ctx: CanvasRenderingContext2D, L: FieldLayout): void {
+    ctx.save();
+    ctx.font = monoFont(L.cell >= 40 ? 10 : 9, 700);
+    ctx.fillStyle = 'rgba(214, 226, 232, 0.5)';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    for (let c = 0; c < L.cols; c++) {
+      ctx.fillText(
+        String.fromCharCode(65 + c),
+        L.board.x + (c + 0.5) * L.cell,
+        L.board.y - 8
+      );
+    }
+    for (let r = 0; r < L.rows; r++) {
+      ctx.fillText(
+        String(r + 1),
+        L.board.x - 8,
+        L.board.y + (r + 0.5) * L.cell + 0.5
+      );
     }
     ctx.restore();
   }

@@ -9,6 +9,11 @@
 // renderers and the input path both read the same rects, so what is drawn
 // is exactly what is clickable.
 //
+// A desk has a second arrangement (see sideLayout): a field that is about as
+// tall as it is wide takes the whole height of the canvas, and the readouts
+// and controls stand in a console down its left side. Only the widest field
+// keeps the bands.
+//
 // An upright phone gives a taller canvas (see tallLayout): the field fills
 // the width and the controls stack under it. A field too wide for squares of
 // TALL_CELL shows through a window that the player drags.
@@ -20,7 +25,7 @@ export const CANVAS_H = 600;
 /** The readout strip at the top of the housing. */
 export const HEADER_H = 46;
 /** The desk strip along the bottom of the canvas. */
-export const FOOTER_H = 54;
+export const FOOTER_H = 58;
 /** Clear space between the tiles and any other band. */
 export const BOARD_MARGIN = 12;
 /**
@@ -42,6 +47,19 @@ const COMPACT = {
   gap: 5,
   maxCell: 50,
 };
+/**
+ * The desk's side arrangement: the console's width, the gaps round it, and
+ * the tiles' margin (wide enough to letter the survey grid in).
+ */
+export const SIDE = {
+  gap: 8,
+  pad: 6,
+  margin: 16,
+  console: 180,
+  maxCell: 60,
+  /** Fields wider than this against their height keep the bands. */
+  widest: 1.2,
+};
 /** The housing never gets narrower than its readouts need. */
 const MIN_HOUSING_W = 452;
 /** Keeps the housing's edge off the canvas edge on the widest field. */
@@ -61,6 +79,10 @@ export interface ViewAt {
 }
 
 export interface FieldLayout {
+  /** The desk's side arrangement: the console stands left of the field. */
+  side: boolean;
+  /** Side only: where the guidance is written, wrapped, in the console. */
+  note: Rect | null;
   /** The phone arrangement: large type and keys, no hint line. */
   compact: boolean;
   /** The upright-phone stack. */
@@ -106,19 +128,19 @@ export type HudTarget =
   | { kind: 'hint' }
   | { kind: 'map' };
 
-const KEY_W: Record<Difficulty, number> = { easy: 96, medium: 128, hard: 114 };
+const KEY_W: Record<Difficulty, number> = { easy: 100, medium: 134, hard: 120 };
 const COMPACT_KEY_W: Record<Difficulty, number> = {
   easy: 96,
   medium: 124,
   hard: 96,
 };
 const KEY_GAP = 6;
-const SWITCH_W = 146;
-const HINT_W = 70;
-const BEST_W = 124;
+const SWITCH_W = 154;
+const HINT_W = 76;
+const BEST_W = 128;
 const GROUP_GAP = 22;
 const HINT_GAP = 8;
-const ROW_H = 26;
+const ROW_H = 31;
 
 /**
  * Upright: a scrolling field's squares, in canvas units. 32 css px on the
@@ -248,6 +270,8 @@ function tallLayout(
   }
 
   return {
+    side: false,
+    note: null,
     compact: true,
     tall: true,
     done,
@@ -325,6 +349,9 @@ export function computeLayout(
   if (isTall(height)) {
     return tallLayout(cols, rows, width, height, view, done);
   }
+  if (!compact && cols / rows <= SIDE.widest) {
+    return sideLayout(cols, rows, width, height);
+  }
   const footerH = compact ? COMPACT.footer : FOOTER_H;
   const headerH = compact ? COMPACT.header : HEADER_H;
   const margin = compact ? COMPACT.margin : BOARD_MARGIN;
@@ -390,7 +417,7 @@ export function computeLayout(
   const rowH = compact ? 58 : ROW_H;
   const keysW = keyW.easy + keyW.medium + keyW.hard + KEY_GAP * 2;
   const rowW = keysW + groupGap + switchW + HINT_GAP + hintW + groupGap + bestW;
-  const rowY = footer.y + (compact ? 5 : 7);
+  const rowY = footer.y + 5;
   let x = Math.round((width - rowW) / 2);
   const keys = {} as Record<Difficulty, Rect>;
   for (const id of ['easy', 'medium', 'hard'] as const) {
@@ -405,6 +432,8 @@ export function computeLayout(
   const best: Rect = { x, y: rowY, w: bestW, h: rowH };
 
   return {
+    side: false,
+    note: null,
     compact,
     tall: false,
     done: false,
@@ -427,7 +456,101 @@ export function computeLayout(
     flagSwitch,
     hintKey,
     best,
-    hintY: footer.y + 47,
+    hintY: footer.y + (compact ? 47 : 52),
+  };
+}
+
+/**
+ * The desk, for a field about as tall as it is wide: the tiles take the
+ * height of the canvas and everything else stands in a console on the left,
+ * face and readouts at the top, then the size keys, the flag switch, HINT and
+ * the best time, and the guidance written out underneath.
+ */
+function sideLayout(
+  cols: number,
+  rows: number,
+  width: number,
+  height: number
+): FieldLayout {
+  const { gap, pad, margin } = SIDE;
+  const between = 10;
+  const roomH = height - gap * 2 - pad * 2 - margin * 2;
+  const roomW =
+    width - gap * 2 - pad * 2 - 2 - SIDE.console - between - margin * 2;
+  const cell = Math.max(
+    MIN_CELL,
+    Math.min(SIDE.maxCell, Math.floor(roomH / rows), Math.floor(roomW / cols))
+  );
+  const boardW = cols * cell;
+  const boardH = rows * cell;
+  const wellW = boardW + margin * 2;
+  const wellH = boardH + margin * 2;
+  const housingW = pad + 2 + SIDE.console + between + wellW + pad;
+  const housingH = wellH + pad * 2;
+  const housing: Rect = {
+    x: Math.round((width - housingW) / 2),
+    y: Math.round((height - housingH) / 2),
+    w: housingW,
+    h: housingH,
+  };
+  const cx = housing.x + pad + 2;
+  const cy = housing.y + pad + 4;
+  const cw = SIDE.console;
+  const consoleH = housing.h - pad * 2 - 8;
+  const well: Rect = {
+    x: cx + cw + between,
+    y: housing.y + pad,
+    w: wellW,
+    h: wellH,
+  };
+  const board: Rect = {
+    x: well.x + margin,
+    y: well.y + margin,
+    w: boardW,
+    h: boardH,
+  };
+
+  const header: Rect = { x: cx, y: cy, w: cw, h: 198 };
+  const face = { x: cx + cw / 2, y: cy + 52, r: 26 };
+  const minesReadout: Rect = { x: cx, y: cy + 92, w: cw, h: 50 };
+  const timeReadout: Rect = { x: cx, y: cy + 148, w: cw, h: 50 };
+
+  const keys = {} as Record<Difficulty, Rect>;
+  (['easy', 'medium', 'hard'] as const).forEach((id, i) => {
+    keys[id] = { x: cx, y: cy + 212 + i * 40, w: cw, h: 34 };
+  });
+  const flagSwitch: Rect = { x: cx, y: cy + 340, w: cw, h: 40 };
+  const hintKey: Rect = { x: cx, y: cy + 388, w: 84, h: 36 };
+  const best: Rect = { x: cx + 90, y: cy + 388, w: cw - 90, h: 36 };
+  const footer: Rect = { x: cx, y: cy + 212, w: cw, h: 212 };
+  const note: Rect = { x: cx, y: cy + 436, w: cw, h: consoleH - 436 };
+
+  return {
+    side: true,
+    note,
+    compact: false,
+    tall: false,
+    done: false,
+    scroll: false,
+    window: board,
+    map: null,
+    noteY: null,
+    cols,
+    rows,
+    cell,
+    board,
+    well,
+    header,
+    housing,
+    footer,
+    face,
+    minesReadout,
+    timeReadout,
+    keys,
+    flagSwitch,
+    hintKey,
+    best,
+    hintY: note.y,
   };
 }
 
