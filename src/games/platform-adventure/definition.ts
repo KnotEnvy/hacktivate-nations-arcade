@@ -3,6 +3,8 @@ import type { GameDefinition } from '@/games/shared/definition';
 export const definition: GameDefinition = {
     id: 'platform-adventure',
     ownTitle: true,
+    // An upright phone sees the same width of chamber and more of its height
+    upright: true,
     controls: [
         { action: 'Move', keys: 'Arrows or A / D', touch: 'Stick' },
         { action: 'Jump and climb', keys: 'Up, W or C', touch: 'JUMP, or push up' },

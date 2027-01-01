@@ -57,9 +57,10 @@ export const RECIPES = {
     uiPick: recipe(...crystal(988, 0.14, 0.16), ...crystal(1480, 0.2, 0.12, 0.06)),
     uiNo: recipe(tone('square', 140, 0.14, 0.12, { to: 110 })),
     tally: recipe(...crystal(1760, 0.08, 0.09)),
-    voiceLow: recipe(tone('triangle', 165, 0.035, 0.08)),
-    voiceMid: recipe(tone('triangle', 262, 0.03, 0.06)),
-    voiceHigh: recipe(tone('sine', 523, 0.035, 0.05)),
+    // Speech blips are heard over the music: a body and an overtone each
+    voiceLow: recipe(tone('triangle', 165, 0.05, 0.26, { attack: 0.004 }), tone('sine', 330, 0.035, 0.1, { attack: 0.004 })),
+    voiceMid: recipe(tone('triangle', 262, 0.045, 0.22, { attack: 0.004 }), tone('sine', 524, 0.03, 0.08, { attack: 0.004 })),
+    voiceHigh: recipe(tone('sine', 523, 0.05, 0.17, { attack: 0.004 }), tone('sine', 1046, 0.03, 0.05, { attack: 0.004 })),
 } satisfies Record<string, SfxRecipe>;
 
 export type SoundId = keyof typeof RECIPES;

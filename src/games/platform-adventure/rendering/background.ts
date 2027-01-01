@@ -4,9 +4,19 @@ import { createRng } from '@/games/shared/fx/juice';
 import { VIEW_H, VIEW_W } from '../core/config';
 import { crystalShard, drawLayer, fillPoly, glow, makeLayer, onPixel, rgba, screenScale, stroke, type Layer } from './paint';
 import type { Theme } from './theme';
+import { view } from './view';
 
 const SPAN = 1200;
-const DEPTH = 700;
+/**
+ * How deep the painted cavern is: the view and room to drift. Set before each
+ * painting, since an upright phone's view is taller.
+ */
+let DEPTH = 700;
+/** The view the cavern is painted for. */
+let SEEN = VIEW_H;
+
+/** Depth for a canvas this tall, in steps so a small change repaints nothing. */
+const depthFor = (height: number): number => (height <= VIEW_H ? 700 : Math.ceil((height + 100) / 50) * 50);
 
 type Rng = () => number;
 
@@ -83,25 +93,25 @@ const NEAR_TOP = 190;
 const NEAR_BOTTOM = 220;
 
 function paintSky(ctx: CanvasRenderingContext2D, theme: Theme): void {
-    const g = ctx.createLinearGradient(0, SKY_TOP, 0, SKY_TOP + VIEW_H);
+    const g = ctx.createLinearGradient(0, SKY_TOP, 0, SKY_TOP + SEEN);
     g.addColorStop(0, theme.skyTop);
     g.addColorStop(0.62, theme.skyBottom);
     g.addColorStop(1, theme.skyTop);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, SPAN, DEPTH);
-    glow(ctx, theme.crystal, SPAN * 0.45, SKY_TOP + VIEW_H * 0.55, 420, 0.16);
-    glow(ctx, theme.crystal2, SPAN * 0.85, SKY_TOP + VIEW_H * 0.3, 300, 0.1);
+    glow(ctx, theme.crystal, SPAN * 0.45, SKY_TOP + SEEN * 0.55, 420, 0.16);
+    glow(ctx, theme.crystal2, SPAN * 0.85, SKY_TOP + SEEN * 0.3, 300, 0.1);
     // Shafts of light falling from cracks far above
     for (const [x, w, a] of [[190, 46, 0.05], [520, 90, 0.045], [690, 30, 0.06], [990, 64, 0.05]] as const) {
-        const shaft = ctx.createLinearGradient(0, 0, 0, VIEW_H * 0.85);
+        const shaft = ctx.createLinearGradient(0, 0, 0, SEEN * 0.85);
         shaft.addColorStop(0, rgba(theme.crystal, a * 2));
         shaft.addColorStop(1, rgba(theme.crystal, 0));
         ctx.fillStyle = shaft;
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x + w, 0);
-        ctx.lineTo(x + w - 90, VIEW_H * 0.85);
-        ctx.lineTo(x - 150, VIEW_H * 0.85);
+        ctx.lineTo(x + w - 90, SEEN * 0.85);
+        ctx.lineTo(x - 150, SEEN * 0.85);
         ctx.closePath();
         ctx.fill();
     }
@@ -116,6 +126,7 @@ export class Background {
     private level = 0;
     /** The screen scale the layers were painted for; 0 means not yet. */
     private paintedAt = 0;
+    private depth = 0;
 
     build(level: number, theme: Theme): void {
         this.level = level;
@@ -127,6 +138,8 @@ export class Background {
         const level = this.level;
         const rng = createRng(1009 + level * 77);
         this.paintedAt = scale;
+        DEPTH = this.depth = depthFor(view.h);
+        SEEN = DEPTH - 100;
         // Far rock and middle distance share one opaque sheet: two see-through
         // full-screen layers cost more than the depth between them was worth
         this.far = makeLayer(SPAN, DEPTH, ctx => {
@@ -138,7 +151,7 @@ export class Background {
             ctx.translate(0, -MID_RISE);
             ridge(ctx, rng, theme.midRock, true, 34, 70, 60);
             if (level === 0 || level === 3 || level === 4) {
-                for (let i = 0; i < 3; i++) arch(ctx, 180 + i * 400, 600, 130 + rng() * 50, 190 + rng() * 80, theme.midRock, rgba(theme.crystal, 0.2));
+                for (let i = 0; i < 3; i++) arch(ctx, 180 + i * 400, DEPTH - 100, 130 + rng() * 50, 190 + rng() * 80, theme.midRock, rgba(theme.crystal, 0.2));
             }
             for (let i = 0; i < 3; i++) column(ctx, rng, 40 + i * 400 + 190 + rng() * 80, 50 + rng() * 30, theme.midRock, rgba(theme.crystal, 0.18));
             ridge(ctx, rng, theme.midRock, false, 90, 80, 80);
@@ -163,7 +176,7 @@ export class Background {
         }, scale);
 
         this.twinkles = Array.from({ length: 34 }, () => ({
-            x: rng() * SPAN, y: 80 + rng() * 430, size: 2 + rng() * 3, speed: 0.6 + rng() * 1.6, phase: rng() * 7,
+            x: rng() * SPAN, y: 80 + rng() * (DEPTH - 270), size: 2 + rng() * 3, speed: 0.6 + rng() * 1.6, phase: rng() * 7,
         }));
     }
 
@@ -171,9 +184,11 @@ export class Background {
         const theme = this.theme;
         if (!theme) return;
         const scale = screenScale(ctx);
-        if (scale !== this.paintedAt) this.paint(theme, scale);
+        if (scale !== this.paintedAt || this.depth !== depthFor(view.h)) this.paint(theme, scale);
         const cx = still ? 0 : camX;
-        const cy = still ? 0 : camY;
+        // A view resting on a short chamber's floor has a camera above zero:
+        // the cavern behind it does not follow it up and leave a gap
+        const cy = still ? 0 : Math.max(0, camY);
         this.tiled(ctx, this.far, cx * 0.18, -SKY_TOP - cy * 0.06);
         for (const t of this.twinkles) {
             const x = ((t.x - cx * 0.2) % SPAN + SPAN) % SPAN - 100;
@@ -183,7 +198,7 @@ export class Background {
         }
         const nearY = -60 - cy * 0.08;
         this.tiled(ctx, this.nearTop, cx * 0.55, nearY);
-        this.tiled(ctx, this.nearBottom, cx * 0.55, nearY + DEPTH - NEAR_BOTTOM);
+        this.tiled(ctx, this.nearBottom, cx * 0.55, nearY + this.depth - NEAR_BOTTOM);
     }
 
     private tiled(ctx: CanvasRenderingContext2D, layer: Layer | null, offset: number, y: number): void {

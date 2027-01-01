@@ -2,7 +2,7 @@
 // lights that cut it.
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { dimScenery, mark, markBox } from '@/games/shared/fx/comfort';
-import { VIEW_H, VIEW_W, ZOOM } from '../core/config';
+import { VIEW_W, ZOOM } from '../core/config';
 import { TILE_SIZE as T } from '../data/TileTypes';
 import type { LevelSession } from '../systems/level';
 import { Background } from './background';
@@ -14,6 +14,7 @@ import { glow, stroke } from './paint';
 import { drawDoor, drawItem, drawLip, drawMechanisms, drawOwl, drawSeeker, drawSpectral, drawTorch, drawTrap } from './props';
 import { Terrain } from './terrain';
 import { themeFor, type Theme } from './theme';
+import { view } from './view';
 
 export interface SceneOptions {
     /** Kael gave his torch away: he sees far less. */
@@ -71,7 +72,7 @@ export class Scene {
         const still = options.reducedMotion ? STILL : time;
         this.background.draw(ctx, camX, camY, still, options.reducedMotion);
         // The far cavern drops back behind the ledges and the people on them
-        dimScenery(ctx, 0, 0, VIEW_W, VIEW_H, 0.5);
+        dimScenery(ctx, 0, 0, VIEW_W, view.h, 0.5);
         ctx.save();
         ctx.scale(ZOOM, ZOOM);
         this.terrain?.draw(ctx, camX, camY);
@@ -129,7 +130,7 @@ export class Scene {
     }
 
     private light(x: number, y: number, radius: number, strength: number): void {
-        if (x < -radius || x > VIEW_W + radius || y < -radius || y > VIEW_H + radius) return;
+        if (x < -radius || x > VIEW_W + radius || y < -radius || y > view.h + radius) return;
         const spot = this.lights[this.lit] ?? (this.lights[this.lit] = { x: 0, y: 0, radius: 0, strength: 0 });
         // The dark is drawn at screen size
         spot.x = x * ZOOM;
@@ -176,7 +177,7 @@ export function drawTriumph(ctx: CanvasRenderingContext2D, session: LevelSession
     const x = (session.player.centerX - camX) * ZOOM;
     const y = (session.player.y - camY) * ZOOM - 30 - rise * 50;
     ctx.fillStyle = `rgba(6,5,18,${0.45 * rise})`;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(0, 0, VIEW_W, view.h);
     glow(ctx, '#ffd978', x, y, 140 + rise * 240, 0.55);
     for (let i = 0; i < 12; i++) {
         const a = age * 0.5 + (i * Math.PI) / 6;

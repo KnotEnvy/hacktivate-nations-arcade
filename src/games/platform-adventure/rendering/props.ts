@@ -1,5 +1,6 @@
 // Everything in a chamber that can change: pickups, traps, gates and lights.
-import { SPIKE_GRAZE, VIEW_H, VIEW_W } from '../core/config';
+import { SPIKE_GRAZE, VIEW_W } from '../core/config';
+import { view } from './view';
 import { TILE_SIZE as T } from '../data/TileTypes';
 import type { Collectible, CollectibleType } from '../entities/Collectible';
 import { LOOSE, type Trap } from '../entities/Trap';
@@ -9,7 +10,7 @@ import { crystalShard, disc, fillPoly, glow, poly, rgba, stroke } from './paint'
 import type { Theme } from './theme';
 
 const onScreen = (x: number, y: number, margin = T * 2): boolean =>
-    x > -margin && x < VIEW_W + margin && y > -margin && y < VIEW_H + margin;
+    x > -margin && x < VIEW_W + margin && y > -margin && y < view.h + margin;
 
 /** Plates and their gates share a shape as well as a colour. */
 export const GATE_STYLE: Record<GateColor, { color: string; shape: 'circle' | 'triangle' | 'square' | 'diamond' }> = {

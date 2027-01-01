@@ -3,7 +3,7 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { TILE_SIZE } from '../data/TileTypes';
 import type { Player } from '../entities/Player';
 import type { TileWorld } from '../world/physics';
-import { BASE_POSE, drawFigure, type Gear, type Palette, type Pose } from './figure';
+import { BASE_POSE, drawFigure, type Gear, type Joints, type Palette, type Pose } from './figure';
 import { glow, rgba, stroke } from './paint';
 
 export const KAEL: Palette = {
@@ -12,6 +12,9 @@ export const KAEL: Palette = {
 };
 
 const SCARF = '#f3e6c4';
+
+/** What Kael always wears: the scarf at his neck. */
+export const KAEL_GEAR: Gear = { head: 'hair', scarf: SCARF };
 
 const ease = (t: number): number => t * t * (3 - 2 * t);
 
@@ -93,7 +96,7 @@ export function gearFor(player: Player): Gear {
     const inHand = owned.hasBlade && (player.state === 'attack' ? player.attackBlade : player.inCombatMode);
     const slash = player.state === 'attack';
     return {
-        head: 'hair',
+        ...KAEL_GEAR,
         armor: owned.hasArmor ? '#93a9c0' : undefined,
         blade: inHand || (player.state === 'item_raise' && owned.hasBlade) ? '#bfefff' : undefined,
         bladeAngle: player.state === 'block' ? 1.45 : slash ? 0.5 : player.state === 'item_raise' ? 0.05 : 1.25,
@@ -170,8 +173,20 @@ export class Scarf {
     }
 }
 
+/** How long the light of a cut hangs behind the blade: a third of the swing. */
+const TRAIL = 0.33;
+
+interface Swept {
+    at: number;
+    tip: readonly [number, number];
+    hand: readonly [number, number];
+}
+
 export class HeroArt {
     private readonly scarf = new Scarf();
+    /** Where the blade has been in this swing, in Kael's own space. */
+    private swept: Swept[] = [];
+    private sweptSwing = -1;
     /** Chosen once, as he falls. */
     private lie: Lie | null = null;
 
@@ -219,6 +234,7 @@ export class HeroArt {
         // Someone being spoken to stands and listens, wherever the words caught him
         const pose = atRest && player.isGrounded ? breathingPose(time) : poseFor(player, time);
         const joints = drawFigure(ctx, dying ? { ...pose, armFront: [1.6, 0.3], armBack: [-1.2, 0.4] } : pose, KAEL, gearFor(player), time);
+        this.trail(ctx, player, joints, dying);
         if (flashes && player.flashTimer > 0) glow(ctx, '#ffffff', 0, -26, 34, player.flashTimer * 8);
         if (player.state === 'item_raise') glow(ctx, '#ffffff', joints.tip[0], joints.tip[1], 30, 0.9);
         ctx.restore();
@@ -232,5 +248,38 @@ export class HeroArt {
             ctx.lineWidth = 3;
             ctx.stroke();
         }
+    }
+
+    /**
+     * The arc a cut leaves in the air. It is measured on the swing's own
+     * clock, so a blow that lands holds its arc for as long as the hit holds.
+     */
+    private trail(ctx: CanvasRenderingContext2D, player: Player, joints: Joints, dying: boolean): void {
+        if (player.state !== 'attack' || !player.attackBlade || dying) {
+            this.swept.length = 0;
+            return;
+        }
+        if (player.swingCount !== this.sweptSwing) {
+            this.sweptSwing = player.swingCount;
+            this.swept.length = 0;
+        }
+        const now = player.attackProgress;
+        const last = this.swept[this.swept.length - 1];
+        if (!last || now > last.at) this.swept.push({ at: now, tip: joints.tip, hand: joints.hand });
+        while (this.swept.length > 1 && now - this.swept[1].at > TRAIL) this.swept.shift();
+        const n = this.swept.length;
+        if (n < 3) return;
+        // A crescent: nothing at its tail, a third of the blade wide where the steel is now
+        ctx.beginPath();
+        this.swept.forEach((s, i) => (i ? ctx.lineTo(s.tip[0], s.tip[1]) : ctx.moveTo(s.tip[0], s.tip[1])));
+        for (let i = n - 1; i >= 0; i--) {
+            const s = this.swept[i];
+            const f = 1 - 0.36 * (i / (n - 1));
+            ctx.lineTo(s.hand[0] + (s.tip[0] - s.hand[0]) * f, s.hand[1] + (s.tip[1] - s.hand[1]) * f);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(223,252,255,0.5)';
+        ctx.fill();
+        stroke(ctx, this.swept.map((s): [number, number] => [s.tip[0], s.tip[1]]), 'rgba(255,255,255,0.8)', 1.2);
     }
 }

@@ -5,6 +5,7 @@ import type { Guard, GuardType } from '../entities/Guard';
 import { BASE_POSE, drawFigure, type Gear, type Palette, type Pose } from './figure';
 import { guardStance, runPose } from './hero';
 import { disc, fillPoly, glow, rgba, stroke } from './paint';
+import { view } from './view';
 
 interface Look {
     palette: Palette;
@@ -137,7 +138,7 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
     const look = LOOKS[guard.type];
     const x = guard.centerX - camX;
     const y = guard.bottom - camY;
-    if (x < -90 || x > 890 || y < -40 || y > 700) return;
+    if (x < -90 || x > 890 || y < -40 || y > view.h + 100) return;
     const dir = guard.facingRight ? 1 : -1;
     const boss = guard.type === 'captain' || guard.type === 'shadow';
     // Crests, horns and crowns need room for the marks above them

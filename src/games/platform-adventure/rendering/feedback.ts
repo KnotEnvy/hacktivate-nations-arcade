@@ -73,6 +73,7 @@ export function react(events: readonly SessionEvent[], session: LevelSession, st
                 sound.play('hurt');
                 sound.play('bite');
                 effects.burst(player.centerX, player.centerY, '#ff8a7a', 18, 260, 'spark');
+                effects.impact(player.centerX, player.centerY, '#ff8a7a', 1.3);
                 effects.flashScreen('#f87171', 0.28, 0.25);
                 camera.shakePreset('TRAP_HIT');
                 stage.hitStop.trigger(0.09);
@@ -176,6 +177,8 @@ function onPlayer(event: PlayerEvent, session: LevelSession, stage: Stage): void
             if (event.impact < 120) break;
             sound.play(hard ? 'landHard' : 'landSoft');
             effects.dust(player.centerX, player.feetY, hard ? 14 : 6, hard ? 180 : 90);
+            // The floor answers to his weight
+            effects.thud(player.centerX, player.feetY, hard ? 1.25 : 0.7);
             if (hard) camera.shakePreset('LANDING_IMPACT');
             break;
         }
@@ -213,6 +216,8 @@ function onCombat(event: CombatEvent, session: LevelSession, stage: Stage): void
             sound.play(player.attackBlade ? 'bite' : 'punchHit', { pan: pan(session, gx) });
             effects.burst(gx, gy, sparkOf(guard), event.counter ? 20 : 12, 260, 'spark', dir);
             effects.burst(gx, gy, '#cfe2ff', 6, 160, 'shard', dir);
+            // Where the blow landed, larger the more it counted for
+            effects.impact(gx - dir * 6, gy - 2, sparkOf(guard), event.killed ? 1.7 : event.counter ? 1.4 : 1.1);
             camera.shakePreset(boss ? 'HIT_ENEMY' : 'GUARD_DEATH');
             hitStop.trigger(event.killed ? 0.12 : event.counter ? 0.1 : 0.06);
             if (event.counter) effects.popup(gx, guard.y - 14, 'COUNTER', '#bff6ff');
@@ -225,6 +230,7 @@ function onCombat(event: CombatEvent, session: LevelSession, stage: Stage): void
         case 'clash':
             sound.play('clash', { pan: pan(session, gx) });
             effects.burst(gx - dir * 10, gy - 4, '#fff2c0', 14, 240, 'spark', -dir);
+            effects.impact(gx - dir * 12, gy - 4, '#fff2c0', 0.9);
             camera.shakePreset('BLOCK_CLASH');
             hitStop.trigger(0.05);
             effects.popup(gx, guard.y - 14, 'Guarded', '#ffe9b0');
@@ -237,6 +243,7 @@ function onCombat(event: CombatEvent, session: LevelSession, stage: Stage): void
         case 'stagger':
             sound.play('punchHit', { rate: 0.75 });
             effects.burst(gx, gy, '#ffe9b0', 12, 220, 'spark', dir);
+            effects.impact(gx - dir * 6, gy - 2, '#ffe9b0', 1.1);
             effects.popup(gx, guard.y - 14, 'Staggered', '#ffe9b0');
             camera.shakePreset('GUARD_DEATH');
             hitStop.trigger(0.07);
@@ -246,11 +253,15 @@ function onCombat(event: CombatEvent, session: LevelSession, stage: Stage): void
             sound.play('landHard', { volume: 0.6 });
             effects.popup(gx, guard.y - 14, 'Out cold', '#ffe9b0');
             effects.dust(gx, guard.bottom, 10, 120);
+            effects.impact(gx - dir * 6, gy - 6, '#ffe9b0', 1.4);
+            effects.thud(gx, guard.bottom, 1.2);
             hitStop.trigger(0.1);
             break;
         case 'parry':
             sound.play('parry');
             effects.burst(player.centerX + dir * 16, player.centerY - 6, '#dffcff', 22, 280, 'spark');
+            // Steel turned aside, right on the guard he holds up
+            effects.impact(player.centerX + dir * 18, player.centerY - 6, '#dffcff', 1.6);
             effects.flashScreen('#dffcff', 0.18, 0.18);
             camera.shakePreset('BLOCK_CLASH');
             hitStop.trigger(0.11);
@@ -260,6 +271,7 @@ function onCombat(event: CombatEvent, session: LevelSession, stage: Stage): void
             sound.play('hurt');
             if (event.died) sound.play('die');
             effects.burst(player.centerX, player.centerY, '#ff8a7a', 14, 220, 'spark', -dir);
+            effects.impact(player.centerX + dir * 6, player.centerY - 4, '#ff8a7a', 1.2);
             effects.flashScreen('#f87171', 0.22, 0.25);
             camera.shakePreset('PLAYER_HURT');
             hitStop.trigger(0.05 + event.damage * 0.03);

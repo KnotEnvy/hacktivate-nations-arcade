@@ -2,6 +2,7 @@
 // come on screen.
 import { createRng } from '@/games/shared/fx/juice';
 import { VIEW_H, VIEW_W, ZOOM } from '../core/config';
+import { view } from './view';
 import { TILE_SIZE as T } from '../data/TileTypes';
 import { getTileAt } from '../levels/LevelData';
 import type { LevelWorld } from '../world/LevelWorld';
@@ -12,8 +13,8 @@ const CHUNK = 8;
 const SPAN = CHUNK * T;
 /** Art may spill over its tile; chunks carry this much margin. */
 const BLEED = 16;
-/** More than a screenful of chunks, and no more: they are large. */
-const KEPT = 12;
+/** More than a screenful of chunks, and no more: they are large. An upright phone's screenful is taller. */
+const kept = (): number => (view.tall ? 18 : 12);
 
 const tileRng = (tx: number, ty: number): (() => number) => createRng(tx * 7919 + ty * 104729 + 13);
 
@@ -39,7 +40,7 @@ export class Terrain {
         const first = Math.floor(camX / SPAN);
         const last = Math.floor((camX + VIEW_W) / SPAN);
         const top = Math.floor(camY / SPAN);
-        const bottom = Math.floor((camY + VIEW_H) / SPAN);
+        const bottom = Math.floor((camY + (view.tall ? view.h / ZOOM : VIEW_H)) / SPAN);
         for (let cy = top; cy <= bottom; cy++) {
             for (let cx = first; cx <= last; cx++) {
                 drawLayer(ctx, this.chunk(cx, cy), onPixel(cx * SPAN - BLEED - camX, scale), onPixel(cy * SPAN - BLEED - camY, scale));
@@ -61,18 +62,19 @@ export class Terrain {
             const each = (paint: (tx: number, ty: number) => void): void => {
                 for (let ty = cy * CHUNK; ty < (cy + 1) * CHUNK; ty++) {
                     for (let tx = cx * CHUNK; tx < (cx + 1) * CHUNK; tx++) {
-                        if (tx < this.world.width && ty < this.world.height && tx >= 0 && ty >= 0) paint(tx, ty);
+                        // Above the chamber is the rock it was cut from: an upright phone can see it
+                        if (tx < this.world.width && ty < this.world.height && tx >= 0) paint(tx, ty);
                     }
                 }
             };
-            each((tx, ty) => this.decor(ctx, tx, ty));
+            each((tx, ty) => ty >= 0 && this.decor(ctx, tx, ty));
             each((tx, ty) => {
                 if (this.isRock(tx, ty) && !this.world.isSecretCell(tx, ty)) this.rock(ctx, tx, ty);
                 else if (getTileAt(this.world.definition, tx, ty) === 'platform') this.ledge(ctx, tx, ty);
             });
         }, this.scale);
         this.chunks.set(key, layer);
-        if (this.chunks.size > KEPT) this.chunks.delete(this.chunks.keys().next().value as string);
+        if (this.chunks.size > kept()) this.chunks.delete(this.chunks.keys().next().value as string);
         return layer;
     }
 
@@ -223,7 +225,7 @@ export class Terrain {
             for (const cell of secret.cells) {
                 const x = cell.x * T - camX;
                 const y = cell.y * T - camY;
-                if (x < -T || x > VIEW_W || y < -T || y > VIEW_H) continue;
+                if (x < -T || x > VIEW_W || y < -T || y > view.h) continue;
                 ctx.save();
                 ctx.globalAlpha = 1 - secret.reveal;
                 ctx.translate(-camX, -camY);
