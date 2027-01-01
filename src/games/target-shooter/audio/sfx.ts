@@ -227,14 +227,12 @@ const RECIPES = {
       },
     ],
   },
+  // The hammer falling on nothing.
   dry: {
     layers: [
-      {
-        wave: 'noise',
-        decay: 0.025,
-        gain: 0.34,
-        filter: { type: 'bandpass', freq: 3200, q: 3 },
-      },
+      { wave: 'noise', decay: 0.03, gain: 0.6, filter: { type: 'bandpass', freq: 2500, q: 2 } },
+      { wave: 'triangle', freq: 860, to: 610, decay: 0.035, gain: 0.26 },
+      { wave: 'noise', delay: 0.055, decay: 0.03, gain: 0.3, filter: { type: 'bandpass', freq: 1300, q: 2 } },
     ],
   },
   casing: {
@@ -243,14 +241,12 @@ const RECIPES = {
       { wave: 'sine', freq: 5200, delay: 0.02, decay: 0.06, gain: 0.06 },
     ],
   },
+  // Into the canvas at the back of the booth.
   miss: {
     layers: [
-      {
-        wave: 'noise',
-        decay: 0.09,
-        gain: 0.2,
-        filter: { type: 'bandpass', freq: 700, to: 300, q: 1.2 },
-      },
+      { wave: 'noise', decay: 0.12, gain: 0.44, filter: { type: 'bandpass', freq: 760, to: 260, q: 0.9 } },
+      { wave: 'sine', freq: 170, to: 72, decay: 0.12, gain: 0.24 },
+      { wave: 'noise', delay: 0.05, decay: 0.12, gain: 0.12, filter: { type: 'bandpass', freq: 1700, to: 900, q: 0.8 } },
     ],
   },
   ricochet: {
@@ -335,14 +331,18 @@ const RECIPES = {
       { wave: 'sine', freq: 2637, delay: 0.14, decay: 0.28, gain: 0.12 },
     ],
   },
+  // A ratchet: six teeth, each a little higher.
   crank: {
-    layers: [0, 1, 2, 3, 4, 5].map(i => ({
-      wave: 'noise' as const,
-      delay: i * 0.085,
-      decay: 0.04,
-      gain: 0.26,
-      filter: { type: 'bandpass' as const, freq: 900 + i * 120, q: 4 },
-    })),
+    layers: [0, 1, 2, 3, 4, 5].flatMap(i => [
+      {
+        wave: 'noise' as const,
+        delay: i * 0.085,
+        decay: 0.045,
+        gain: 0.62,
+        filter: { type: 'bandpass' as const, freq: 900 + i * 120, q: 2.4 },
+      },
+      { wave: 'triangle' as const, freq: 300 + i * 22, to: 220 + i * 16, delay: i * 0.085, decay: 0.035, gain: 0.26 },
+    ]),
   },
   cheer: {
     layers: [
