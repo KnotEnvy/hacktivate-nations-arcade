@@ -21,13 +21,8 @@ export const SFX = {
   /** A turn taken in: one dry tick, like a scale on a leaf. */
   turn: {
     layers: [
-      {
-        wave: 'noise',
-        decay: 0.018,
-        gain: 0.2,
-        filter: { type: 'bandpass', freq: 2100, q: 3 },
-      },
-      { wave: 'triangle', freq: 300, to: 240, decay: 0.03, gain: 0.16 },
+      { wave: 'noise', decay: 0.022, gain: 0.5, filter: { type: 'bandpass', freq: 1700, q: 2 } },
+      { wave: 'triangle', freq: 330, to: 236, decay: 0.045, gain: 0.44 },
     ],
   },
   /** An apple: the crunch through the skin, then a warm two-note pluck. */
