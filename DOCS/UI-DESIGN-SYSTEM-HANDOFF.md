@@ -24,5 +24,19 @@ Do not set the canvas's size or CSS from a game. `src/games/block` is the exampl
 - A move from guest to account ends with one notice in the page (`PageNotice`), not pop-ups.
 - Play comes before statistics. The featured card leads with a real save ("Continue: Spring, year 2"), then a score to beat. Never invent a score or a sample row.
 - A new account picks its free game, so do not assume it owns `runner`: ask `ownedGameIds` or the unlock state's `starter`.
-- `public/previews/` holds four-second recordings of the six free games. Record them again with `scripts/capture-previews.mjs` (needs the dev server and ffmpeg) after one of those games changes its look. Reduced motion and data saver get the still.
+- The front page shows one free game large and in play (`FrontStage.tsx`), with all six as small stills under it. A tap on a small one puts that game on the stage; it does not start it (whether it should is open with the owner). Only the game on show has its clip fetched. The stage takes turns by itself, every eight seconds, only while it plays, is on screen and nobody has picked. Reduced motion and data saver get stills and no turns. Six equal clips were tried and read as small and dim.
+- `public/previews/` holds four-second recordings of the six free games, from `scripts/capture-previews.mjs` (needs the dev server and ffmpeg; its header lists the `PREVIEW_*` switches, including a shared browser). Record again after one of those games changes its look, and look at every clip afterwards. Each is cropped to the action (`FRAME`), shows the game's best moment, stays near 100 KB (six under 600 KB) and fades its end into its start. A game whose page does not load keeps the files it has.
 - Warm only the game the player is likely to open next, and nothing under data saver.
+
+## Cards, prices and presses
+
+- Locked art keeps its colour under a shade and lights up on hover and focus. No greyscale and no lock over the picture: a locked game has to look worth its coins.
+- A price the player cannot pay yet is a readable label ("Need 3,000") with an amber line along the button's foot showing how far their coins go (`.coin-meter`, `--meter`). Do not dim the label to show the button is off.
+- Every press in the menus makes one click, at the player's sound settings, from `usePressSound` on the hub's root. It is quiet during a run and in the sound panel. Do not add `playSound('click')` to a button: it plays twice.
+- The unlock moment (ring, sheen, "Unlocked") shows only on the card the player unlocked from, within a minute. State that arrives from elsewhere changes the card quietly.
+- Earned achievements are emerald. Amber stays with coins.
+- `--color-ink-faint` is the faintest text and meets 4.5:1 on every surface. Use nothing fainter for words.
+- Card buttons are 44 px tall on phones.
+- The touch pad's stick is as clear as its buttons: ring, knob and arrows at rest, violet when held. Its sizes and hit areas are fixed.
+- Endless Runner's and Memory Match's library pictures are the games' own drawing: a square crop of a good moment, as WebP inside the SVG. When a game changes its look, its library picture changes with it.
+- `/dev/hub-preview` opens like the hub (featured game, then statistics), makes unlocks for real in its mock state, and has a Results state with a new best.
