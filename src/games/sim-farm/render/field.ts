@@ -152,34 +152,38 @@ const NUTRIENTS = [
   { key: 'k', label: 'K', color: '#c06a1c' },
 ] as const;
 
+/**
+ * A small card of bars at the head of the bed, thin enough that the soil and
+ * whatever is growing there can still be seen.
+ */
 function soilLens(ctx: Ctx, tile: Tile, bed: Bed): void {
-  ctx.fillStyle = 'rgba(250,240,214,0.93)';
-  ctx.fillRect(3, 3, bed.w - 6, bed.h - 6);
-  const x = (bed.w - TILE_W) / 2;
-  const y = (bed.h - TILE_H) / 2;
+  const x = (bed.w - 64) / 2;
+  const y = 2;
+  ctx.fillStyle = 'rgba(250,240,214,0.6)';
+  ctx.fillRect(x, y, 64, 37);
   ctx.font = sansFont(20, 800);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   NUTRIENTS.forEach((nutrient, k) => {
-    const bx = x + 7 + k * 19;
+    const bx = x + 2 + k * 21;
     const value = tile.soil[nutrient.key];
-    const h = (value / 100) * 30;
-    ctx.fillStyle = 'rgba(61,42,34,0.14)';
-    ctx.fillRect(bx, y + 6, 13, 30);
+    const h = (value / 100) * 14;
+    ctx.fillStyle = 'rgba(61,42,34,0.18)';
+    ctx.fillRect(bx, y + 2, 18, 14);
     ctx.fillStyle = value < 30 ? RED : nutrient.color;
-    ctx.fillRect(bx, y + 36 - h, 13, h);
+    ctx.fillRect(bx, y + 16 - h, 18, h);
     // Each nutrient has its own grain: bars, dots, slashes.
     ctx.fillStyle = 'rgba(255,248,226,0.85)';
-    for (let py = y + 34; py > y + 36 - h; py -= 6) {
-      if (k === 0) ctx.fillRect(bx + 1, py, 11, 1.6);
-      else if (k === 1) ctx.fillRect(bx + 5, py - 1, 3, 3);
+    for (let py = y + 14; py > y + 16 - h; py -= 5) {
+      if (k === 0) ctx.fillRect(bx + 1, py, 16, 1.4);
+      else if (k === 1) ctx.fillRect(bx + 7.5, py - 1, 3, 3);
       else {
-        ctx.fillRect(bx + 2, py, 3, 3);
-        ctx.fillRect(bx + 8, py - 3, 3, 3);
+        ctx.fillRect(bx + 4, py, 3, 3);
+        ctx.fillRect(bx + 11, py - 2, 3, 3);
       }
     }
     ctx.fillStyle = value < 30 ? RED : INK;
-    ctx.fillText(nutrient.label, bx + 6.5, y + 48);
+    ctx.fillText(nutrient.label, bx + 9, y + 27);
   });
 }
 
@@ -192,15 +196,33 @@ function gustOf(farm: Farm): number {
   return getPlayerSettings().reducedMotion ? 0 : gust;
 }
 
+/** On a fair day a breeze crosses the field now and then. */
+const BREEZE_EVERY = 6.5;
+/** Columns a second. */
+const BREEZE_SPEED = 5;
+
+/** The column the breeze has reached, past the last one while the air is still. */
+export const breezeAt = (time: number): number =>
+  (time % BREEZE_EVERY) * BREEZE_SPEED - 1;
+
+/** How far the passing breeze bends this bed: a column at a time. */
+function breeze(i: number, time: number): number {
+  const behind = breezeAt(time) - (i % 8);
+  return behind > 0 && behind < 1.6 ? Math.sin((behind / 1.6) * Math.PI) * 0.09 : 0;
+}
+
 function lean(farm: Farm, i: number, time: number): number {
+  if (getPlayerSettings().reducedMotion) return 0;
   const gust = gustOf(farm);
-  return gust ? (Math.sin(time * 2.4 + i * 0.7) + 0.5) * gust : 0;
+  return gust ? (Math.sin(time * 2.4 + i * 0.7) + 0.5) * gust : breeze(i, time);
 }
 
 /** Whether this bed's plant is on the move, and so cannot be kept painted. */
 function moving(farm: Farm, i: number, look: FieldLook): boolean {
   if (getPlayerSettings().reducedMotion) return false;
-  return look.pop[i] > 0 || gustOf(farm) > 0;
+  if (look.pop[i] > 0 || gustOf(farm) > 0) return true;
+  const tile = farm.tiles[i];
+  return !!tile.crop && !tile.dead && breeze(i, look.time) > 0;
 }
 
 /**
@@ -365,7 +387,7 @@ export function drawField(
   };
   if (part !== 'live') each((i, bed) => ground(ctx, farm, i, season, bed));
   // Rows are drawn back to front so tall plants overlap the bed behind.
-  if (look.lens === 'none') {
+  if (look.lens !== 'water') {
     each((i, bed) => {
       if (part === 'all' || moving(farm, i, look) === (part === 'live')) {
         plant(ctx, farm, i, look, bed);

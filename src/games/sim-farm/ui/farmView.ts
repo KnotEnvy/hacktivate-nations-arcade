@@ -115,19 +115,19 @@ function purse(ctx: Ctx, farm: Farm, shown: number): void {
   text(ctx, money(shown), 519, 32, { size: 24, weight: 800, max: 86 });
   card(ctx, 616, 5, 180, 54, 'paper');
   const energy = maxEnergy(farm);
-  art(ctx, energyIcon(), 620, 8, 24);
-  meter(ctx, 647, 13, 92, 13, farm.energy / energy, '#e0901c');
-  text(ctx, `${Math.floor(farm.energy)}`, 790, 20, {
-    size: 21,
+  art(ctx, energyIcon(), 619, 7, 27);
+  meter(ctx, 648, 12, 106, 16, farm.energy / energy, '#e0901c');
+  text(ctx, `${Math.floor(farm.energy)}`, 791, 20, {
+    size: 27,
     align: 'right',
     color: farm.energy < 3 ? RED : INK,
     weight: 800,
   });
   const tank = tankSize(farm);
-  art(ctx, dropIcon(), 620, 33, 24);
-  meter(ctx, 647, 39, 92, 13, farm.water / tank, '#3f86b8');
-  text(ctx, `${Math.floor(farm.water)}`, 790, 46, {
-    size: 21,
+  art(ctx, dropIcon(), 619, 32, 27);
+  meter(ctx, 648, 37, 106, 16, farm.water / tank, '#3f86b8');
+  text(ctx, `${Math.floor(farm.water)}`, 791, 46, {
+    size: 27,
     align: 'right',
     color: farm.water < 3 ? RED : INK,
     weight: 800,
@@ -164,10 +164,10 @@ function tallHud(ctx: Ctx, farm: Farm, shown: number): void {
     [dropIcon(), farm.water, tankSize(farm), '#3f86b8', 61],
   ] as const;
   for (const [icon, have, full, colour, y] of rows) {
-    art(ctx, icon, 542, y - 17, 32);
-    meter(ctx, 580, y - 9, 140, 18, have / full, colour);
-    text(ctx, `${Math.floor(have)}`, 786, y + 1, {
-      size: 32,
+    art(ctx, icon, 541, y - 19, 36);
+    meter(ctx, 580, y - 11, 136, 22, have / full, colour);
+    text(ctx, `${Math.floor(have)}`, 788, y + 1, {
+      size: 38,
       align: 'right',
       color: have < 3 ? RED : INK,
       weight: 800,
@@ -506,15 +506,9 @@ export function farmView(app: App, hooks: FarmViewHooks): View {
       {
         stack: true,
         icon: toolIcon('lens'),
-        iconSize: stage.tall ? 62 : 38,
+        iconSize: stage.tall ? 62 : undefined,
         label:
-          app.lens === 'water'
-            ? 'Water'
-            : app.lens === 'soil'
-              ? 'Soil'
-              : stage.tall
-                ? 'View'
-                : '',
+          app.lens === 'water' ? 'Water' : app.lens === 'soil' ? 'Soil' : 'View',
         size: stage.tall ? 30 : 20,
         style: app.lens === 'none' ? 'button' : 'active',
       },

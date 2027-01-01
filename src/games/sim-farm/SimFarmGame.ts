@@ -861,12 +861,12 @@ export class SimFarmGame extends BaseGame {
         const card = view.widgets.some(w => w.id === 'next');
         const under = stage.tall
           ? lesson
-            ? stage.lesson.y + stage.lesson.h + 8
+            ? stage.lesson.y + stage.lesson.h + 14
             : stage.newsY
           : lesson
-            ? 164
+            ? 174
             : card
-              ? stage.newsY
+              ? stage.newsY + 7
               : 68;
         if (this.fx.toast) this.fx.drawToast(ctx, under);
         else if (!lesson) this.paintInfo(ctx, under);

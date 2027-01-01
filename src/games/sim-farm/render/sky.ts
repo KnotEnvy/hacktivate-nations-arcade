@@ -4,7 +4,15 @@ import { screenFlash } from '@/games/shared/fx/comfort';
 import { flashAlpha } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Weather } from '../sim/types';
-import { brushLine, dab, stampBlob, type Ctx } from './brush';
+import {
+  blit,
+  brushLine,
+  dab,
+  makeLayer,
+  stampBlob,
+  type Ctx,
+  type Layer,
+} from './brush';
 
 const hash = (n: number): number => {
   const x = Math.sin(n * 127.1) * 43758.5453;
@@ -80,6 +88,33 @@ function shadows(ctx: Ctx, time: number, dark: number, h: number): void {
     ctx.beginPath();
     ctx.ellipse(x, (h / 502) * (250 + i * 90), 150, 56, 0, 0, Math.PI * 2);
     ctx.fill();
+  }
+}
+
+let shade: Layer | null = null;
+
+/** A soft patch of shade, painted once and stamped wherever a cloud is. */
+function cloudShade(): Layer {
+  if (shade) return shade;
+  shade = makeLayer(320, 150, 1);
+  const { ctx } = shade;
+  ctx.translate(160, 75);
+  ctx.scale(160, 75);
+  const soft = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  soft.addColorStop(0, 'rgba(30,48,90,0.22)');
+  soft.addColorStop(0.65, 'rgba(30,48,90,0.14)');
+  soft.addColorStop(1, 'rgba(30,48,90,0)');
+  ctx.fillStyle = soft;
+  ctx.fillRect(-1, -1, 2, 2);
+  return shade;
+}
+
+/** Two small clouds go over, and their shade crosses the beds. */
+function passing(ctx: Ctx, time: number, h: number): void {
+  const layer = cloudShade();
+  for (let i = 0; i < 2; i++) {
+    const x = ((time * 17 + i * 590) % 1180) - 340;
+    blit(ctx, layer, x, h * (0.22 + i * 0.4));
   }
 }
 
@@ -168,6 +203,7 @@ export function drawWeather(
     }
     ctx.globalAlpha = 1;
   } else if (!still) {
+    passing(ctx, t, h);
     // Fair weather still has the season in the air.
     if (season === 0) drifting(ctx, t, ['#ffd6e0', '#fff0f4'], 14, h);
     else if (season === 2) {

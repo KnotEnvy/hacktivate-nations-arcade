@@ -29,6 +29,8 @@ interface Float {
   good: GoodId | null;
   color: string;
   life: number;
+  /** A refusal stays where it was put, so it never climbs into a card. */
+  stays?: boolean;
 }
 
 interface Coin {
@@ -425,7 +427,10 @@ export class Fx {
   }
 
   nope(x: number, y: number, why: string): void {
-    this.float(x, y, why, null, '#ffd0c4');
+    const { lesson, tall } = this.stage;
+    // Under Hazel's words and the farm card, with a gap.
+    const floor = lesson.y + lesson.h + (tall ? 25 : 17) + 12;
+    this.float(x, Math.max(y, floor), why, null, '#ffd0c4').stays = true;
     this.sfx('nope');
   }
 
@@ -440,7 +445,7 @@ export class Fx {
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];
       f.life -= dt;
-      f.y -= dt * 30;
+      if (!f.stays) f.y -= dt * 30;
       if (f.life <= 0) this.floats.splice(i, 1);
     }
     this.coinClock = Math.max(0, this.coinClock - dt);
@@ -545,7 +550,7 @@ export class Fx {
       const w = textWidth(ctx, f.value, font, 800) + (f.good ? icon : 0);
       const x = Math.max(16, Math.min(784 - w, f.x - w / 2));
       // Undo the rise they are given as they age.
-      const y = still ? f.y + (1.15 - f.life) * 30 : f.y;
+      const y = still && !f.stays ? f.y + (1.15 - f.life) * 30 : f.y;
       ctx.fillStyle = 'rgba(52,32,24,0.82)';
       ctx.beginPath();
       ctx.ellipse(x + w / 2, y, w / 2 + 12, half, 0, 0, Math.PI * 2);

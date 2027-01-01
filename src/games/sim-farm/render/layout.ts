@@ -76,15 +76,16 @@ export function fieldRect(land: number): Rect {
 /** The tool shelf along the bottom. */
 const shelf = (x: number, w: number): Rect => ({ x, y: 505, w, h: 94 });
 export const SHELF = {
-  hand: shelf(3, 84),
-  seed: shelf(89, 84),
-  water: shelf(175, 84),
-  soil: shelf(261, 84),
-  market: shelf(349, 84),
-  town: shelf(435, 84),
-  estate: shelf(521, 84),
-  sleep: shelf(607, 106),
-  fast: shelf(715, 82),
+  hand: shelf(3, 76),
+  seed: shelf(80, 76),
+  water: shelf(157, 76),
+  soil: shelf(234, 76),
+  lens: shelf(311, 60),
+  market: shelf(372, 76),
+  town: shelf(449, 76),
+  estate: shelf(526, 76),
+  sleep: shelf(603, 108),
+  fast: shelf(712, 85),
 } as const;
 
 /** Things in the yard that can be tapped. */

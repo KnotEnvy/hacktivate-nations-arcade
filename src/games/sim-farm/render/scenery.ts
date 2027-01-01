@@ -694,6 +694,43 @@ function paddock(ctx: Ctx, p: Palette, r: Rect): void {
 }
 
 /** The valley and yard painted for an upright phone, as `stage` has them. */
+/** The sun's colour in spring, summer, autumn and winter. */
+const SUN = ['255,236,170', '255,208,112', '255,176,96', '206,228,255'] as const;
+
+/**
+ * A low sun from the top right: a glow, a few long shafts across the valley
+ * and a little shade at the edges to gather the eye.
+ */
+function sunlight(ctx: Ctx, season: number, h: number, top: number): void {
+  const sun = SUN[season];
+  const x = 690;
+  const y = top + 30;
+  const glow = ctx.createRadialGradient(x, y, 20, x, y, 520);
+  glow.addColorStop(0, `rgba(${sun},0.42)`);
+  glow.addColorStop(0.45, `rgba(${sun},0.16)`);
+  glow.addColorStop(1, `rgba(${sun},0)`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 800, h);
+  ctx.fillStyle = `rgba(${sun},0.07)`;
+  for (const [from, to, wide] of [
+    [-40, 300, 90],
+    [120, 620, 130],
+    [330, 900, 70],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y - 40);
+    ctx.lineTo(x + 20, y - 40);
+    ctx.lineTo(from + wide, y + to * 0.9);
+    ctx.lineTo(from - wide, y + to * 0.9);
+    ctx.fill();
+  }
+  const shade = ctx.createRadialGradient(400, h * 0.46, 260, 400, h * 0.5, Math.max(520, h * 0.66));
+  shade.addColorStop(0, 'rgba(40,26,44,0)');
+  shade.addColorStop(1, 'rgba(40,26,44,0.26)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 800, h);
+}
+
 function tallScene(spec: SceneSpec, stage: Stage, scale: number): Layer {
   const layer = makeLayer(800, stage.h, scale);
   const { ctx } = layer;
@@ -728,6 +765,7 @@ function tallScene(spec: SceneSpec, stage: Stage, scale: number): Layer {
   if (spec.lanterns) lanterns(ctx, spots.house.y - 2);
   // The way from the yard to the beds, and the beds themselves.
   fieldGround(ctx, p, stage.field);
+  sunlight(ctx, season, stage.h, shift.far.y);
   paper(ctx, 0, 0, 800, stage.h, 0.75);
   return layer;
 }
@@ -753,6 +791,7 @@ export function paintScene(
   workshops(ctx, p, spec);
   yard(ctx, p, spec);
   fieldGround(ctx, p, fieldRect(spec.land));
+  sunlight(ctx, spec.season, 600, 0);
   paper(ctx, 0, 0, 800, 600, 0.75);
   return layer;
 }

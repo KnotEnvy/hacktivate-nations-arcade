@@ -83,7 +83,7 @@ function deskStage(land: number): Stage {
     field: fieldRect(land),
     zoom,
     barY: BAR_Y,
-    shelf: { ...SHELF, lens: { x: 706, y: 412, w: 90, h: 90 } },
+    shelf: { ...SHELF },
     next: { x: 146, y: 63, w: 394, h: 74 },
     lesson: { x: 120, y: 66, w: 576, h: 94 },
     skip: { x: 588, y: 70, w: 92, h: 86 },

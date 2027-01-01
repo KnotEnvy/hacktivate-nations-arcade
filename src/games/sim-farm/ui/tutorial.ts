@@ -98,8 +98,8 @@ export function drawLesson(
   );
   // Last, so the bubble never covers it.
   const ax = target.x + target.w / 2;
-  const ay = tray ? target.y + 10 + bob * 0.5 : target.y - 14 + bob;
-  const deep = tray ? 12 : 18;
+  const ay = tray ? target.y + 14 + bob * 0.4 : target.y - 14 + bob;
+  const deep = tray ? 11 : 18;
   brushLine(ctx, ax - 15, ay - deep, ax, ay, 11, '#4a2c18');
   brushLine(ctx, ax + 15, ay - deep, ax, ay, 11, '#4a2c18');
   brushLine(ctx, ax - 15, ay - deep, ax, ay, 5.5, '#ffd23a');
