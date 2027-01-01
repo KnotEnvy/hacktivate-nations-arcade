@@ -257,11 +257,16 @@ export function icon(c: Ctx, name: Icon, x: number, y: number, s: number, color 
       poly([-9, 7, -9, -6, -4, 0, 0, -9, 4, 0, 9, -6, 9, 7]);
       break;
     case 'candle':
-      poly([-4, -1, 4, -1, 4, 9, -4, 9]);
+      // A wax stick with a drip, and a gold flame standing clear of it on its
+      // wick: all one colour it read as a bottle.
+      poly([-3.5, -1, 3.5, -1, 3.5, 10, -3.5, 10]);
+      dot(3.4, 2.5, 1.6);
+      seg([0, -1, 0, -3.5]);
+      c.fillStyle = '#f2a516';
       c.beginPath();
-      c.moveTo(0, -10);
-      c.bezierCurveTo(5, -5, 3, -2, 0, -2);
-      c.bezierCurveTo(-3, -2, -5, -5, 0, -10);
+      c.moveTo(0, -11.5);
+      c.bezierCurveTo(4.5, -7, 3.5, -3, 0, -3);
+      c.bezierCurveTo(-3.5, -3, -4.5, -7, 0, -11.5);
       c.fill();
       break;
     case 'purse':

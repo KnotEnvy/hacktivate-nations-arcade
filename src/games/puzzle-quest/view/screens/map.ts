@@ -14,7 +14,7 @@ import { heading } from '../../render/quill';
 import { paragraph, text } from '../../render/text';
 import { GOLD, GOLD_DARK, GOLD_LIGHT, INK, INK_SOFT, VERMILION } from '../../render/theme';
 import type { Widget } from '../../ui/widgets';
-import { healthBar, page, relicMedal, relicNote } from '../panels';
+import { healthBar, page, relicMedal, relicNote, livesText } from '../panels';
 import { button, card, centred, leaf, surround, title, type Actions, type Ctx, type Model, type Screen } from './common';
 
 export const KIND: Record<NodeKind, { icon: Icon; fill: string; label: string; what: string }> = {
@@ -62,10 +62,10 @@ function travellerPage(run: Run, actions: Actions): { widgets: Widget[]; draw: (
       heading(c, klass.name, x + 91, 28, 23, 'red', 154);
       miniature(c, run.classId, x + 15, 46, 152, 150);
       healthBar(c, x + 17, 208, 148, { hp: run.hp, ghost: run.hp, maxHp: run.maxHp, ward: 0, mana: { ember: 0, tide: 0, leaf: 0, dusk: 0 }, status: { scorch: 0, venom: 0, gag: 0, daze: 0, fury: 0 } }, time);
-      icon(c, 'coin', x + 28, 252, 22, '#c98a14');
-      text(c, String(run.florins), x + 44, 259, { size: 21, mono: true });
-      icon(c, 'candle', x + 118, 250, 26, VERMILION);
-      text(c, `x${run.candles}`, x + 133, 259, { size: 21, mono: true });
+      icon(c, 'coin', x + 24, 252, 22, '#c98a14');
+      text(c, String(run.florins), x + 38, 259, { size: 21, mono: true, maxWidth: 46 });
+      icon(c, 'candle', x + 95, 250, 26, VERMILION);
+      text(c, livesText(run.candles), x + 105, 259, { size: 21, weight: 800, maxWidth: 70 });
     },
     tip(c, focus) {
       if (!focus.startsWith('relic:')) return;

@@ -17,7 +17,7 @@ import { heading } from '../../render/quill';
 import { paragraph, text } from '../../render/text';
 import { ALARM_INK, GOLD, INK, INK_SOFT, VERMILION } from '../../render/theme';
 import type { Widget } from '../../ui/widgets';
-import { healthBar, page, relicMedal, relicNote } from '../panels';
+import { healthBar, page, relicMedal, relicNote, livesText } from '../panels';
 import { banner, button, card, leaf, surround, title, type Actions, type Ctx, type Model, type Screen } from './common';
 import { KIND } from './map';
 import { EVENT_ART, costGems, roundel, shrineChoices, wareInfo } from './rooms';
@@ -201,10 +201,10 @@ function travellerTall(run: Run, actions: Actions, H: number): { widgets: Widget
       miniature(c, run.classId, 20, y + 10, 100, 114);
       text(c, CLASSES[run.classId].name, 136, y + 42, { size: 32, weight: 800, maxWidth: 270 });
       healthBar(c, 138, y + 56, 260, { hp: run.hp, ghost: run.hp, maxHp: run.maxHp, ward: 0, mana: { ember: 0, tide: 0, leaf: 0, dusk: 0 }, status: { scorch: 0, venom: 0, gag: 0, daze: 0, fury: 0 } }, time, 32);
-      icon(c, 'coin', 152, y + 112, 28, '#c98a14');
-      text(c, String(run.florins), 172, y + 122, { size: 30, mono: true });
-      icon(c, 'candle', 290, y + 110, 32, VERMILION);
-      text(c, `x${run.candles}`, 306, y + 122, { size: 30, mono: true });
+      icon(c, 'coin', 152, y + 107, 28, '#c98a14');
+      text(c, String(run.florins), 172, y + 117, { size: 30, mono: true });
+      icon(c, 'candle', 290, y + 106, 32, VERMILION);
+      text(c, livesText(run.candles), 306, y + 117, { size: 30, weight: 800, maxWidth: 110 });
     },
     tip(c, focus) {
       if (focus.startsWith('relic:') && run.relics.length) relicNote(c, run.relics, run.relics.length > 6 ? 20 : 210, y - 8, 380, true, H);

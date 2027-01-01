@@ -28,6 +28,14 @@ export const RIGHT = { x: 624, y: 4, w: 172, h: 480 };
 export const CARD = { y: 488, w: 195, h: 108 };
 export const cardX = (i: number): number => 4 + i * 199;
 
+/** The turn ribbon's own band at the head of each leaf, kept free all fight. */
+export const TURN_BAND = { y: 6, h: 24 };
+const PIC_Y = 82;
+const PIC_W = 152;
+/** One picture height for both sides: shorter when the beast has two spells to tell. */
+const picHeight = (enemyId: string): number =>
+  ENEMY_BY_ID[enemyId].spells.length > 1 ? 90 : 138;
+
 export interface Shown {
   hp: number;
   maxHp: number;
@@ -87,23 +95,25 @@ export function healthBar(c: Ctx, x: number, y: number, w: number, shown: Shown,
 }
 
 /** Ward and statuses as numbered seals, each with its own shape. */
-export function seals(c: Ctx, x: number, y: number, width: number, shown: Shown, h = 28, widest = 56): void {
+export function seals(c: Ctx, x: number, y: number, width: number, shown: Shown, h = 28, widest = 56, perRow = Infinity): void {
   const items: Array<{ icon: Icon; color: string; value: number }> = [];
   if (shown.ward > 0) items.push({ icon: 'shield', color: '#24438c', value: shown.ward });
   for (const key of Object.keys(STATUS) as StatusKind[]) {
     if (shown.status[key] > 0) items.push({ ...STATUS[key], value: shown.status[key] });
   }
-  const step = Math.min(widest, width / Math.max(1, items.length));
+  const step = Math.min(widest, width / Math.max(1, Math.min(perRow, items.length)));
   items.forEach((item, i) => {
-    const px = x + i * step;
+    // Past `perRow`, the next row goes above.
+    const px = x + (i % perRow) * step;
+    const py = y - Math.floor(i / perRow) * (h + 2);
     c.fillStyle = item.color;
-    roundRectPath(c, px, y, step - 3, h, 7);
+    roundRectPath(c, px, py, step - 3, h, 7);
     c.fill();
     c.strokeStyle = INK;
     c.lineWidth = 1.2;
     c.stroke();
-    icon(c, item.icon, px + 11, y + h / 2, 15, BONE);
-    text(c, String(item.value), px + step / 2 + 8, y + h / 2 + 7 + (h - 28) / 4, { size: 20, mono: true, color: '#fff6e0', align: 'center', maxWidth: step - 22 });
+    icon(c, item.icon, px + 11, py + h / 2, 15, BONE);
+    text(c, String(item.value), px + step / 2 + 8, py + h / 2 + 7 + (h - 28) / 4, { size: 20, mono: true, color: '#fff6e0', align: 'center', maxWidth: step - 22 });
   });
 }
 
@@ -163,6 +173,9 @@ function manaCell(c: Ctx, color: Color, value: number, x: number, y: number, min
   c.restore();
 }
 
+/** Candles are lives, and say so wherever they are counted. */
+export const livesText = (n: number): string => `${n} ${n === 1 ? 'life' : 'lives'}`;
+
 export interface HeroPanel {
   classId: ClassId;
   shown: Shown;
@@ -175,7 +188,7 @@ export interface HeroPanel {
   time: number;
 }
 
-const MANA_Y = 270;
+const MANA_Y = 284;
 const manaCorner = (i: number) => ({ x: LEFT.x + 4 + (i % 2) * 84, y: MANA_Y + Math.floor(i / 2) * 44 });
 
 export const manaSpot = (color: Color): { x: number; y: number } => {
@@ -186,22 +199,25 @@ export const manaSpot = (color: Color): { x: number; y: number } => {
 export const RELICS_SHOWN = 8;
 export const relicSpot = (i: number): { x: number; y: number } => ({
   x: LEFT.x + 26 + (i % 4) * 40,
-  y: 380 + Math.floor(i / 4) * 36,
+  y: 394 + Math.floor(i / 4) * 34,
 });
 
 /** Where a fighter's picture hangs on its leaf. */
-export const portraitRect = (side: 'hero' | 'enemy', enemyId: string): { x: number; y: number; w: number; h: number } =>
-  side === 'hero'
-    ? { x: LEFT.x + 10, y: 44, w: 152, h: 150 }
-    : { x: RIGHT.x + 6, y: 58, w: 160, h: 146 - compact(enemyId) };
+export const portraitRect = (side: 'hero' | 'enemy', enemyId: string): { x: number; y: number; w: number; h: number } => ({
+  x: (side === 'hero' ? LEFT.x : RIGHT.x) + 10,
+  y: PIC_Y,
+  w: PIC_W,
+  h: picHeight(enemyId),
+});
 
-export function heroPanel(c: Ctx, p: HeroPanel): void {
+export function heroPanel(c: Ctx, p: HeroPanel, enemyId: string): void {
   const klass = CLASSES[p.classId];
   page(c, LEFT.x, LEFT.y, LEFT.w, LEFT.h, 11);
-  heading(c, klass.name, LEFT.x + LEFT.w / 2, 26, 23, 'red', 148);
-  miniature(c, p.classId, LEFT.x + 10, 44, 152, 150, p.mood, p.pose);
-  healthBar(c, LEFT.x + 12, 204, 148, p.shown, p.time);
-  seals(c, LEFT.x + 6, 234, 162, p.shown);
+  heading(c, klass.name, LEFT.x + LEFT.w / 2, 60, 23, 'red', 148);
+  const pic = portraitRect('hero', enemyId);
+  miniature(c, p.classId, pic.x, pic.y, pic.w, pic.h, p.mood, p.pose);
+  healthBar(c, LEFT.x + 12, pic.y + pic.h + 4, 148, p.shown, p.time);
+  seals(c, LEFT.x + 6, pic.y + pic.h + 30, 162, p.shown);
   COLORS.forEach((color, i) => {
     const at = manaCorner(i);
     manaCell(c, color, p.shown.mana[color], at.x, at.y, klass.colors.includes(color), p.shown.mana[color] / p.cap);
@@ -213,10 +229,10 @@ export function heroPanel(c: Ctx, p: HeroPanel): void {
     text(c, `+${p.relics.length - shownRelics}`, at.x, at.y + 7, { size: 20, weight: 800, align: 'center' });
   }
   icon(c, 'coin', LEFT.x + 20, 460, 22, '#c98a14');
-  text(c, String(p.florins), LEFT.x + 36, 467, { size: 21, mono: true });
+  text(c, String(p.florins), LEFT.x + 33, 467, { size: 21, mono: true, maxWidth: 32 });
   if (p.candles !== null) {
-    icon(c, 'candle', LEFT.x + 116, 458, 26, VERMILION);
-    text(c, `x${p.candles}`, LEFT.x + 131, 467, { size: 21, mono: true });
+    icon(c, 'candle', LEFT.x + 74, 458, 26, VERMILION);
+    text(c, livesText(p.candles), LEFT.x + 84, 467, { size: 21, weight: 800, maxWidth: 76 });
   }
 }
 
@@ -254,10 +270,6 @@ export function appetite(style: AiStyle): { icon: Icon; words: string } {
   return { icon: 'sword', words: 'Takes the best' };
 }
 
-/** How much shorter the portrait is drawn when there are two spells to tell. */
-const compact = (enemyId: string): number =>
-  ENEMY_BY_ID[enemyId].spells.length > 1 ? 46 : 0;
-
 /** How near a spell is to landing: 0 to 1, and 2 once it is announced. */
 export function closeness(p: Pick<EnemyPanel, 'shown' | 'charge'>, id: string): number {
   if (p.charge?.spellId === id) return 2;
@@ -276,10 +288,9 @@ export const nearestSpells = (p: Pick<EnemyPanel, 'enemyId' | 'shown' | 'charge'
   [...ENEMY_BY_ID[p.enemyId].spells].sort((a, b) => closeness(p, b) - closeness(p, a));
 
 /** What the beast is about: its appetite and the two spells nearest to landing. */
-function intent(c: Ctx, p: EnemyPanel): void {
+function intent(c: Ctx, p: EnemyPanel, top: number): void {
   const def = ENEMY_BY_ID[p.enemyId];
   const x = RIGHT.x + 10;
-  const top = -compact(p.enemyId);
   const hunts = appetite(def.style);
   icon(c, hunts.icon, x + 6, top + 287, 19, INK);
   text(c, hunts.words, x + 19, top + 295, { weight: 800, maxWidth: 132 });
@@ -327,28 +338,22 @@ function nameplate(c: Ctx, name: string, style: 'red' | 'ink'): void {
   const cx = RIGHT.x + RIGHT.w / 2;
   const room = 148;
   if (quillWidth(name, 23) <= room) {
-    heading(c, name, cx, 30, 23, style, room);
+    heading(c, name, cx, 60, 23, style, room);
     return;
   }
   const words = name.split(' ');
-  const widest = (parts: string[], size: number) => Math.max(...parts.map(part => quillWidth(part, size)));
-  // The evenest way to set the name in `count` lines, keeping the word order.
-  const breakInto = (from: number, count: number, size: number): string[][] =>
-    count === 1
-      ? [[words.slice(from).join(' ')]]
-      : words.slice(from + 1).flatMap((_, i) =>
-          breakInto(from + i + 1, count - 1, size).map(rest => [words.slice(from, from + i + 1).join(' '), ...rest])
-        );
-  const evenest = (count: number, size: number) =>
-    breakInto(0, count, size).sort((a, b) => widest(a, size) - widest(b, size))[0];
-  const two = evenest(2, 20);
-  if (two && widest(two, 20) <= room) {
-    two.forEach((part, i) => heading(c, part, cx, 21 + i * 23, 20, style, room));
+  const widest = (parts: string[]) => Math.max(...parts.map(part => quillWidth(part, 18)));
+  // The evenest way to break it in two, keeping the word order.
+  const two = words
+    .slice(1)
+    .map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')])
+    .sort((a, b) => widest(a) - widest(b))[0];
+  if (!two) {
+    heading(c, name, cx, 60, 23, style, room);
     return;
   }
-  // The plate holds three lines and no more.
-  const parts = evenest(Math.min(3, words.length), 16) ?? [name];
-  parts.forEach((part, i) => heading(c, part, cx, 15 + i * 18, 16, style, room));
+  // Capitals stand as tall as their size: 23 apart keeps two lines clear of each other.
+  two.forEach((part, i) => heading(c, part, cx, 45 + i * 23, 18, style, room));
 }
 
 export function enemyPanel(c: Ctx, p: EnemyPanel): void {
@@ -356,30 +361,32 @@ export function enemyPanel(c: Ctx, p: EnemyPanel): void {
   page(c, RIGHT.x, RIGHT.y, RIGHT.w, RIGHT.h, 23);
   const x = RIGHT.x + 6;
   nameplate(c, p.elite ? `Gilded ${def.name}` : def.name, def.boss ? 'red' : 'ink');
-  const short = compact(p.enemyId);
-  miniature(c, p.enemyId, x, 58, 160, 146 - short, p.mood, { ...p.pose, alpha: 1 - p.fade });
+  const pic = portraitRect('enemy', p.enemyId);
+  const foot = pic.y + pic.h;
+  miniature(c, p.enemyId, pic.x, pic.y, pic.w, pic.h, p.mood, { ...p.pose, alpha: 1 - p.fade });
   if (p.elite) {
     c.strokeStyle = '#ffe389';
     c.lineWidth = 3;
-    c.strokeRect(x + 2, 60, 156, 142 - short);
+    c.strokeRect(pic.x + 2, pic.y + 2, pic.w - 4, pic.h - 4);
   }
   if (p.fade > 0) {
     c.fillStyle = LAPIS_DEEP;
     for (let i = 0; i < 16; i++) {
       const a = i * 2.399;
       c.beginPath();
-      c.arc(x + 80 + Math.cos(a) * (10 + i * 3), 130 - short / 2 + Math.sin(a) * (8 + i * 4), Math.max(0, p.fade * 22 - i * 0.6), 0, Math.PI * 2);
+      c.arc(pic.x + pic.w / 2 + Math.cos(a) * (10 + i * 3), pic.y + pic.h / 2 + Math.sin(a) * (8 + i * 4), Math.max(0, p.fade * 22 - i * 0.6), 0, Math.PI * 2);
       c.fill();
     }
   }
-  healthBar(c, x + 6, 214 - short, 148, p.shown, p.time);
-  seals(c, x - 1, 244 - short, 162, p.shown);
+  healthBar(c, x + 6, foot + 4, 148, p.shown, p.time);
+  seals(c, x - 1, foot + 30, 162, p.shown);
   if (p.speech) {
-    plaque(c, RIGHT.x + 6, 282 - short, 160, 196 + short, false);
-    paragraph(c, p.speech, RIGHT.x + 15, 310 - short, 146, { weight: 600 }, 26);
+    plaque(c, RIGHT.x + 6, foot + 66, 160, 412 - foot, false);
+    paragraph(c, p.speech, RIGHT.x + 15, foot + 94, 146, { weight: 600 }, 26);
     return;
   }
-  intent(c, p);
+  // Its lines are set 295 and 304 below this: the appetite, then the spells.
+  intent(c, p, foot - 215);
 }
 
 export interface SpellCard {

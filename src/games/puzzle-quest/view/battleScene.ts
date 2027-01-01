@@ -22,9 +22,9 @@ import type { Widget } from '../ui/widgets';
 import { BOARD_PX, BOARD_X, BOARD_Y, BoardView, CELL, cellAt, cellX, cellY } from './boardView';
 import { Fx, type Flood } from './fx';
 import { TALL_CELL, TALL_GILT, inside, tallDuel, toCanvas, toWindow, type Point, type TallDuel } from './layout';
-import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, portraitRect, relicNote, relicSpot, ribbon, spellCard, type EnemyPanel, type HeroPanel, type Shown, type SpellCard } from './panels';
+import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, portraitRect, relicNote, relicSpot, ribbon, spellCard, TURN_BAND, type EnemyPanel, type HeroPanel, type Shown, type SpellCard } from './panels';
 import { gemSprite } from '../render/gems';
-import { tallEnemy, tallFace, tallHero, tallIntent, tallManaSpot, tallPortrait, tallRelicTap, tallSpeech, tallSpellCard, tallWords } from './tallPanels';
+import { tallEnemy, tallFace, tallHero, tallIntent, tallManaSpot, tallPortrait, tallPurse, tallRelicTap, tallSpeech, tallSpellCard, tallWords } from './tallPanels';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -217,7 +217,7 @@ export class BattleScene {
         enemyBlow: enemy,
         heroBlow: hero,
         enemyMana: { x: 400, y: t.strip.y + t.strip.h / 2 },
-        purse: { x: t.hero.x + t.hero.w - 120, y: t.hero.y + t.hero.h - 30 },
+        purse: tallPurse(t.hero),
         heal: { x: enemy.x, y: enemy.y + 10 },
         heroHeal: { x: hero.x, y: hero.y + 10 },
         ward: { x: enemy.x, y: enemy.y + 40 },
@@ -228,13 +228,16 @@ export class BattleScene {
         mana: (color: Color) => tallManaSpot(t.hero, color),
       };
     }
+    const pic = this.portrait('player');
+    const face = pic.y + pic.h / 2;
+    const bar = pic.y + pic.h + 16;
     return {
       cell,
       middle,
-      enemyHit: { x: RIGHT.x + 86, y: 140 },
-      heroHit: { x: LEFT.x + 86, y: 130 },
-      enemyBlow: { x: RIGHT.x + 86, y: 226 },
-      heroBlow: { x: LEFT.x + 86, y: 216 },
+      enemyHit: { x: RIGHT.x + 86, y: face },
+      heroHit: { x: LEFT.x + 86, y: face },
+      enemyBlow: { x: RIGHT.x + 86, y: bar },
+      heroBlow: { x: LEFT.x + 86, y: bar },
       enemyMana: { x: RIGHT.x + 86, y: 340 },
       purse: { x: LEFT.x + 20, y: 460 },
       heal: { x: RIGHT.x + 86, y: 150 },
@@ -923,28 +926,44 @@ export class BattleScene {
     c.globalAlpha = 1;
     const breathe = getPlayerSettings().reducedMotion ? 0 : Math.sin(this.time * 3.4);
     const ink = mine ? '#f2b01e' : '#e0341c';
+    // Hugging the leaf's edge, so it covers nothing written on it.
     for (const [color, width] of [
-      [INK, 13],
-      [ink, 8 + breathe * 1.5],
-      ['#fff3c0', 2],
+      [INK, 9],
+      [ink, 5.5 + breathe],
+      ['#fff3c0', 1.5],
     ] as const) {
       c.strokeStyle = color;
       c.lineWidth = width;
-      c.strokeRect(leaf.x + 4, leaf.y + 4, leaf.w - 8, leaf.h - 8);
+      c.strokeRect(leaf.x + 1, leaf.y + 1, leaf.w - 2, leaf.h - 2);
+    }
+    const words = mine ? 'YOUR TURN' : 'ITS TURN';
+    const color = mine ? INK : '#fff6e0';
+    if (!this.tall) {
+      // A banner in the leaf's own band, notched at both ends: nothing moves for it.
+      const { y, h } = TURN_BAND;
+      const x = leaf.x + 6;
+      const w = leaf.w - 12;
+      for (const [fill, pad] of [[INK, 0], [ink, 2.5]] as const) {
+        c.fillStyle = fill;
+        c.beginPath();
+        c.moveTo(x + pad, y + pad);
+        c.lineTo(x + w - pad, y + pad);
+        c.lineTo(x + w - 7 - pad, y + h / 2);
+        c.lineTo(x + w - pad, y + h - pad);
+        c.lineTo(x + pad, y + h - pad);
+        c.lineTo(x + 7 + pad, y + h / 2);
+        c.fill();
+      }
+      text(c, words, x + w / 2, y + h - 4, { weight: 800, color, align: 'center', maxWidth: w - 26 });
+      return;
     }
     const face = this.portrait(mine ? 'player' : 'enemy');
     if (face.w >= 140) {
-      const h = this.tall ? 40 : 30;
       c.fillStyle = INK;
-      c.fillRect(face.x, face.y, face.w, h);
+      c.fillRect(face.x, face.y, face.w, 40);
       c.fillStyle = ink;
-      c.fillRect(face.x + 3, face.y + 3, face.w - 6, h - 6);
-      text(c, mine ? 'YOUR TURN' : 'ITS TURN', face.x + face.w / 2, face.y + h - (this.tall ? 10 : 7), {
-        weight: 800,
-        color: mine ? INK : '#fff6e0',
-        align: 'center',
-        maxWidth: face.w - 10,
-      });
+      c.fillRect(face.x + 3, face.y + 3, face.w - 6, 34);
+      text(c, words, face.x + face.w / 2, face.y + 30, { weight: 800, color, align: 'center', maxWidth: face.w - 10 });
     }
   }
 
@@ -980,9 +999,9 @@ export class BattleScene {
     const tall = this.tall;
     if (tall) {
       tallHero(c, tall.hero, mine);
-      tallEnemy(c, tall.enemy, theirs);
+      const told = tallEnemy(c, tall.enemy, theirs);
       if (!over) this.drawTurn(c);
-      this.drawStrip(c, tall, theirs, over);
+      this.drawStrip(c, tall, theirs, over, told);
       c.save();
       c.translate(tall.dx, tall.dy);
       c.scale(tall.scale, tall.scale);
@@ -990,7 +1009,7 @@ export class BattleScene {
       this.overlays(c);
       c.restore();
     } else {
-      heroPanel(c, mine);
+      heroPanel(c, mine, s.enemyId);
       enemyPanel(c, theirs);
       if (!over) this.drawTurn(c);
       this.board.draw(c, this.time);
@@ -1013,10 +1032,10 @@ export class BattleScene {
   }
 
   /**
-   * The tall page has one band for both the ribbon and the beast's intent:
-   * what needs saying now, and otherwise what the beast will do next.
+   * The tall page's band: what needs saying now, and otherwise whose turn it is,
+   * or what the beast will do next where its card had no room for all of it.
    */
-  private drawStrip(c: Ctx, tall: TallDuel, theirs: EnemyPanel, over: boolean): void {
+  private drawStrip(c: Ctx, tall: TallDuel, theirs: EnemyPanel, over: boolean, told: boolean): void {
     const words = this.ribbonText();
     const urgent = !over && (this.notice || this.aiming || this.turnShown === 'enemy');
     // The charge card already says what to do about a charge. A lesson gives
@@ -1024,7 +1043,8 @@ export class BattleScene {
     const prompt = !over && !this.state.charge && words.detail;
     if (urgent) tallWords(c, tall.strip, words.title, words.detail, words.warn);
     else if (theirs.speech) tallSpeech(c, tall.strip, theirs.speech);
-    else if (prompt) tallWords(c, tall.strip, words.title, words.detail, words.warn);
+    // With the beast's card saying it all, the band says whose turn it is.
+    else if (prompt || told) tallWords(c, tall.strip, words.title, words.detail, words.warn);
     else tallIntent(c, tall.strip, theirs);
   }
 
