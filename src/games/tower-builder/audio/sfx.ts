@@ -30,12 +30,13 @@ const bell = (freq: number, decay: number, gain: number, delay = 0) => ({
 export const SFX = {
   release: {
     layers: [
-      wood(520, 0.05, 0.35),
+      wood(480, 0.07, 0.6),
+      wood(210, 0.08, 0.4),
       {
         wave: 'noise',
         attack: 0.05,
-        decay: 0.22,
-        gain: 0.16,
+        decay: 0.24,
+        gain: 0.32,
         filter: { type: 'bandpass', freq: 1400, to: 320, q: 2 },
       },
     ],
