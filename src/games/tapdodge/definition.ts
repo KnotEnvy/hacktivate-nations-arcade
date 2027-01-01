@@ -16,6 +16,7 @@ export const definition: GameDefinition = {
   id: 'tapdodge',
   ownTitle: true,
   upright: true,
+  showsScore: true,
   controls: [
     {
       action: 'Change lane',

@@ -27,6 +27,7 @@ const achievement = (
 export const definition: GameDefinition = {
   id: ID,
   upright: true,
+  showsScore: true,
   controls: [
     { action: 'Turn', keys: 'Left/Right or A/D', touch: 'Stick' },
     { action: 'Thrust', keys: 'Up or W', touch: 'Stick up' },

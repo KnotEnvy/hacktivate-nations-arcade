@@ -21,6 +21,7 @@ export const definition: GameDefinition = {
             { code: 'KeyC', label: 'JUMP' },
         ],
     },
+    showsScore: true,
     pauseKeys: ['KeyP'],
     // A jumps, X strikes, B guards, Y draws
     gamepad: { 0: 'KeyC', 1: 'KeyX', 2: 'KeyZ', 3: 'ShiftLeft' },

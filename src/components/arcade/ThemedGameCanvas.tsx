@@ -69,13 +69,13 @@ function Readout({
   valueRef: Ref<HTMLDivElement>;
 }) {
   return (
-    <div className="min-w-0 text-right max-sm:flex max-sm:items-baseline max-sm:gap-1.5">
-      <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+    <div className="min-w-0 text-right">
+      <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted max-sm:tracking-wider">
         {label}
       </div>
       <div
         ref={valueRef}
-        className="tabular font-display text-lg font-bold leading-tight text-ink max-sm:text-base"
+        className="tabular font-display text-lg font-bold leading-tight text-ink max-sm:text-sm"
       />
     </div>
   );
@@ -418,8 +418,8 @@ export function ThemedGameCanvas({
         {announcement}
       </p>
 
-      {/* Run bar. On a phone the readouts take a line of their own. */}
-      <div className="run-bar flex flex-wrap items-center gap-x-3 gap-y-1 border-b-2 border-[color:var(--game-accent)] px-3 py-3 sm:flex-nowrap sm:gap-x-4 sm:px-4">
+      {/* Run bar. One line, so a phone keeps its height for the game. */}
+      <div className="run-bar flex items-center gap-2 border-b-2 border-[color:var(--game-accent)] px-3 py-3 sm:gap-4 sm:px-4">
         {immersive && !fullscreen && onExit && (
           <Button
             size="sm"
@@ -438,7 +438,13 @@ export function ThemedGameCanvas({
         )}
         <div className="relative min-w-0 flex-1">
           <div className={notice ? 'invisible' : undefined}>
-            <h2 className="font-display text-base font-bold leading-tight text-ink sm:text-lg">
+            <h2
+              className={cn(
+                'font-display font-bold leading-tight text-ink max-sm:line-clamp-2 max-sm:text-sm sm:text-lg',
+                // The smallest phones have room for two figures or a name.
+                !definition?.showsScore && 'max-[359px]:sr-only'
+              )}
+            >
               {manifest.title}
             </h2>
             <div className="run-theme text-xs text-ink-muted max-sm:hidden">
@@ -452,11 +458,16 @@ export function ThemedGameCanvas({
           )}
         </div>
 
-        <div className="flex items-center gap-3 max-sm:order-last max-sm:w-full sm:gap-5">
-          <p className="min-w-0 flex-1 truncate text-xs text-ink-muted sm:hidden">
-            {subtitle}
-          </p>
-          <Readout label="Score" valueRef={scoreRef} />
+        {/* On a phone a notice needs this room as well. */}
+        <div
+          className={cn(
+            'flex items-center gap-2 sm:gap-5',
+            notice && 'max-sm:hidden'
+          )}
+        >
+          {!definition?.showsScore && (
+            <Readout label="Score" valueRef={scoreRef} />
+          )}
           <Readout label="Coins" valueRef={coinsRef} />
         </div>
 

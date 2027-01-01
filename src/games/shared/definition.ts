@@ -67,6 +67,8 @@ export interface GameDefinition {
    * makes its canvas taller there and drops the hint to turn the phone.
    */
   upright?: boolean;
+  /** True when the game draws this same score itself, so the bar need not. */
+  showsScore?: boolean;
   /** True when the game stores progress through GameSave. */
   save?: boolean;
   /**

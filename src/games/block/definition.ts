@@ -104,6 +104,7 @@ export const definition: GameDefinition = {
   gamepad: { 4: 'KeyC', 5: 'KeyC', 8: 'KeyM' },
   save: true,
   upright: true,
+  showsScore: true,
   achievements,
   // A good run scores in the hundreds of thousands.
   payout: { scorePerCoin: 900, coinsPerPickup: 14, maxCoinsPerMinute: 420 },
