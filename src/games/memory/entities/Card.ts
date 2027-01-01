@@ -83,8 +83,8 @@ export function makeCard(
 // ------------------------------------------------------------- layout ----
 
 /** The two rails: HUD on top, power-ups and the hint line on the bottom. */
-export const TOP_BAND = 56;
-export const BOTTOM_BAND = 60;
+export const TOP_BAND = 60;
+export const BOTTOM_BAND = 56;
 /** A phone keeps only a lip of rail: PEEK and HINT stand beside the cards. */
 export const COMPACT_BOTTOM_BAND = 16;
 
@@ -97,6 +97,35 @@ export const isTall = (canvasH: number): boolean => canvasH > 600;
 export const TALL_TOP = 172;
 export const TALL_BOTTOM = 214;
 const TALL_PAD = 10;
+/** Upright: the most the row of won pairs takes above the cards. */
+const TALL_TRAY = 150;
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The desk table's two wells, in the felt either side of the cards: the pairs
+ * won on the left, the night's five tables on the right. A phone has no room
+ * beside the cards (PEEK and HINT stand there, or the cards fill the width).
+ */
+export const WELL_W = 128;
+export function sideWells(
+  canvasW: number,
+  canvasH: number,
+  compact: boolean
+): { tray: Box; ladder: Box } | null {
+  if (compact || isTall(canvasH)) return null;
+  const y = TOP_BAND + 14;
+  const h = canvasH - TOP_BAND - BOTTOM_BAND - 28;
+  return {
+    tray: { x: 12, y, w: WELL_W, h },
+    ladder: { x: canvasW - 12 - WELL_W, y, w: WELL_W, h },
+  };
+}
 
 export const topBand = (canvasH: number): number =>
   isTall(canvasH) ? TALL_TOP : TOP_BAND;
@@ -117,11 +146,13 @@ export interface GridLayout {
   height: number;
   /** Where the deck waits while dealing, when not beside the grid. */
   stack?: { x: number; y: number };
+  /** Upright: where the row of won pairs lies, when there is room for it. */
+  tray?: Box;
 }
 
 /** Card width over height. A little squarer than a playing card. */
 const ASPECT = 0.8;
-const MAX_CARD_H = 128;
+const MAX_CARD_H = 142;
 const PAD = 16;
 
 export function computeLayout(
@@ -152,7 +183,26 @@ export function computeLayout(
   const originY = Math.round(
     TOP_BAND + (canvasH - TOP_BAND - bottom - height) / 2
   );
-  return { rows, cols, cardW, cardH, gap, originX, originY, width, height };
+  const layout: GridLayout = {
+    rows,
+    cols,
+    cardW,
+    cardH,
+    gap,
+    originX,
+    originY,
+    width,
+    height,
+  };
+  // The deck waits on the pairs tray, which is empty while a table is dealt.
+  const wells = sideWells(canvasW, canvasH, bottom !== BOTTOM_BAND);
+  if (wells) {
+    layout.stack = {
+      x: Math.round(wells.tray.x + (wells.tray.w - cardW) / 2),
+      y: Math.round(wells.tray.y + (wells.tray.h - cardH) / 2),
+    };
+  }
+  return layout;
 }
 
 /**
@@ -176,8 +226,23 @@ function tallLayout(
   const width = cols * cardW + (cols - 1) * gap;
   const height = rows * cardH + (rows - 1) * gap;
   const originX = Math.round((canvasW - width) / 2);
-  // A little low of centre, toward the thumb.
-  const originY = Math.round(TALL_TOP + TALL_PAD + (areaH - height) * 0.55);
+  // A little low of centre, toward the thumb; where the cards leave enough
+  // felt above them, the pairs already won are laid out there in a row.
+  const slack = areaH - height;
+  const trayH = slack >= 150 ? Math.min(TALL_TRAY, slack - 40) : 0;
+  const originY = Math.round(
+    TALL_TOP +
+      TALL_PAD +
+      (trayH ? trayH + 24 + (slack - trayH - 24) * 0.5 : slack * 0.55)
+  );
+  const tray: Box | undefined = trayH
+    ? {
+        x: TALL_PAD,
+        y: TALL_TOP + TALL_PAD + 8,
+        w: canvasW - TALL_PAD * 2,
+        h: trayH,
+      }
+    : undefined;
   // The deck waits under the table, or in its middle when there is no room.
   const below = canvasH - TALL_BOTTOM - TALL_PAD - cardH;
   const stack = {
@@ -199,6 +264,7 @@ function tallLayout(
     width,
     height,
     stack,
+    tray,
   };
 }
 

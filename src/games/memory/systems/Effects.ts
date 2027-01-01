@@ -6,6 +6,7 @@
 // only reads.
 
 import { sansFont, displayFont, withAlpha } from '@/games/shared/hud/canvasUi';
+import { screenFlash } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { CONFETTI, P } from './palette';
 
@@ -42,6 +43,18 @@ interface Paper {
   h: number;
 }
 
+/** A thread of light drawn between the two cards of a found pair. */
+interface Link {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  t: number;
+}
+
+const LINK_LIFE = 0.34;
+const FLARE_LIFE = 0.32;
+
 interface Slip {
   x: number;
   y: number;
@@ -55,16 +68,24 @@ const MAX_RINGS = 12;
 const MAX_SPARKS = 120;
 const MAX_PAPER = 90;
 const MAX_SLIPS = 5;
+const MAX_LINKS = 3;
+const MOTES = 14;
 
 export class Effects {
   private rings: Ring[] = [];
   private sparks: Spark[] = [];
   private paper: Paper[] = [];
   private slips: Slip[] = [];
+  private links: Link[] = [];
+  /** The lamp flaring over the table: strength left, 0..1. */
+  private flareT = 0;
+  private flareStrength = 0;
   /** Score slips are enlarged on a phone screen. */
   slipScale = 1;
 
   clear(): void {
+    this.links = [];
+    this.flareT = 0;
     this.rings = [];
     this.sparks = [];
     this.paper = [];
@@ -98,6 +119,18 @@ export class Effects {
     if (this.sparks.length > MAX_SPARKS) {
       this.sparks.splice(0, this.sparks.length - MAX_SPARKS);
     }
+  }
+
+  /** Join a found pair with a thread of light that draws in to its middle. */
+  link(ax: number, ay: number, bx: number, by: number): void {
+    this.links.push({ ax, ay, bx, by, t: 0 });
+    if (this.links.length > MAX_LINKS) this.links.shift();
+  }
+
+  /** The lamp flares, `strength` 0..1: a streak, or a table cleared. */
+  flare(strength: number): void {
+    this.flareT = FLARE_LIFE;
+    this.flareStrength = Math.max(0, Math.min(1, strength));
   }
 
   confetti(x: number, y: number, n: number): void {
@@ -134,6 +167,9 @@ export class Effects {
   }
 
   update(dt: number): void {
+    for (const l of this.links) l.t += dt;
+    this.links = this.links.filter(l => l.t < LINK_LIFE);
+    this.flareT = Math.max(0, this.flareT - dt);
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter(r => r.t < r.life);
 
@@ -161,6 +197,34 @@ export class Effects {
     this.slips = this.slips.filter(s => s.t < s.life);
   }
 
+  /**
+   * Dust adrift in the lamplight: a dozen motes that only decorate. They have
+   * no state: each is a pure function of `time`, so nothing is kept or capped.
+   */
+  motes(
+    ctx: CanvasRenderingContext2D,
+    clip: { x: number; y: number; w: number; h: number },
+    time: number
+  ): void {
+    const { reducedMotion, highContrast } = getPlayerSettings();
+    if (reducedMotion || highContrast) return;
+    ctx.fillStyle = P.lamp;
+    for (let i = 0; i < MOTES; i++) {
+      const a = i * 2.399;
+      const drift = time * (5 + (i % 4) * 2.5);
+      const x = clip.x + ((((i * 97.3 + drift) % clip.w) + clip.w) % clip.w);
+      const y =
+        clip.y +
+        ((((i * 61.7 - drift * 0.6 + Math.sin(time * 0.7 + a) * 14) % clip.h) +
+          clip.h) %
+          clip.h);
+      ctx.globalAlpha = 0.1 + 0.1 * Math.sin(time * 1.3 + a);
+      const size = i % 3 === 0 ? 2 : 1.5;
+      ctx.fillRect(x, y, size, size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   /** Draw everything, clipped to `clip` so nothing lands on the rails. */
   render(
     ctx: CanvasRenderingContext2D,
@@ -173,6 +237,33 @@ export class Effects {
       ctx.clip();
     }
     const calm = getPlayerSettings().reducedMotion;
+    // The lamp's flare: warm light over the felt, never with flashes off.
+    const flare = screenFlash(
+      (this.flareT / FLARE_LIFE) * 0.16 * this.flareStrength
+    );
+    if (flare > 0 && clip) {
+      ctx.fillStyle = withAlpha(P.lamp, flare);
+      ctx.fillRect(clip.x, clip.y, clip.w, clip.h);
+    }
+    for (const l of this.links) {
+      const k = l.t / LINK_LIFE;
+      // Both ends draw in toward the middle as it fades.
+      const pull = calm ? 0 : k * k * 0.5;
+      const ax = l.ax + (l.bx - l.ax) * pull;
+      const ay = l.ay + (l.by - l.ay) * pull;
+      const bx = l.bx + (l.ax - l.bx) * pull;
+      const by = l.by + (l.ay - l.by) * pull;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = withAlpha(P.good, 0.28 * (1 - k));
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.strokeStyle = withAlpha(P.ivory, 0.9 * (1 - k));
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
     for (const r of this.rings) {
       const k = r.t / r.life;
       ctx.strokeStyle = withAlpha(r.color, 0.85 * (1 - k));
@@ -184,7 +275,7 @@ export class Effects {
     for (const s of calm ? [] : this.sparks) {
       const k = 1 - s.t / s.life;
       ctx.fillStyle = withAlpha(s.color, k);
-      ctx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
+      ctx.fillRect(s.x - 2, s.y - 2, 4, 4);
     }
     for (const p of calm ? [] : this.paper) {
       const k = 1 - p.t / p.life;

@@ -11,9 +11,9 @@ import { UI } from '@/games/shared/hud/canvasUi';
 
 export const P = {
   // The table
-  feltDeep: '#12090f',
-  felt: '#2a1426',
-  feltLit: '#4a2742',
+  feltDeep: '#170b14',
+  felt: '#371b32',
+  feltLit: '#633459',
   railDark: '#0d060b',
   rail: '#1c0e19',
   railLit: '#2a1624',
@@ -31,7 +31,7 @@ export const P = {
   // HUD type on the rail
   text: '#f1e7d6',
   textMuted: '#b99db1',
-  textFaint: '#7c6477',
+  textFaint: '#927a8d',
 
   // The studio accent: the cursor, the selected mode, the ornaments.
   rose: '#f2a6c2',

@@ -113,11 +113,12 @@ export class CardRenderer {
     }
 
     const edge = Math.sin(c.shown * Math.PI);
-    const lift = calm ? 0 : c.hover * 2 + edge * 2;
-    const pop =
-      c.pop > 0 && !calm
-        ? 1 + 0.08 * Math.sin((1 - c.pop / POP_TIME) * Math.PI)
-        : 1;
+    // How far a card comes off the felt scales with the card: it is picked
+    // up to be turned, and a found pair hops.
+    const unit = c.h / 140;
+    const hop = c.pop > 0 ? Math.sin((1 - c.pop / POP_TIME) * Math.PI) : 0;
+    const lift = calm ? 0 : (c.hover * 4 + edge * 10 + hop * 9) * unit;
+    const pop = !calm ? 1 + 0.1 * hop : 1;
     const squash = Math.max(0.02, Math.abs(Math.cos(c.shown * Math.PI)));
     const hw = c.w / 2;
     const hh = c.h / 2;
@@ -128,12 +129,13 @@ export class CardRenderer {
     ctx.translate(x + hw, y + hh);
     ctx.rotate(rot);
 
-    // Contact shadow stays on the baize while the card lifts off it.
-    ctx.fillStyle = 'rgba(8, 2, 6, 0.4)';
+    // The shadow stays on the baize, and slides out from under the card as
+    // it lifts: farther off and fainter the higher it is.
+    ctx.fillStyle = `rgba(8, 2, 6, ${Math.max(0.2, 0.42 - lift * 0.012)})`;
     roundRectPath(
       ctx,
-      -hw * squash * pop + 1,
-      -hh + 3,
+      -hw * squash * pop + 1 + lift * 0.35,
+      -hh + 3 + lift * 0.5,
       c.w * squash * pop,
       c.h,
       r
@@ -141,7 +143,7 @@ export class CardRenderer {
     ctx.fill();
 
     ctx.translate(0, -lift);
-    ctx.scale(squash * pop, pop * (calm ? 1 : 1 + 0.03 * edge));
+    ctx.scale(squash * pop, pop * (calm ? 1 : 1 + 0.05 * edge));
     const faceSide = c.shown >= 0.5;
     if (faceSide) {
       this.art.drawFace(ctx, c.value, -hw, -hh, c.w, c.h);
@@ -170,10 +172,17 @@ export class CardRenderer {
     }
 
     if (!faceSide && c.hover > 0.02) {
-      // The lift alone is 2px; a rose edge makes the target unmistakable.
-      ctx.strokeStyle = withAlpha(P.rose, 0.7 * c.hover);
-      ctx.lineWidth = 1.5;
-      roundRectPath(ctx, -hw + 0.75, -hh + 0.75, c.w - 1.5, c.h - 1.5, r);
+      // A rose edge makes the card about to be turned unmistakable.
+      ctx.strokeStyle = withAlpha(P.rose, 0.85 * c.hover);
+      ctx.lineWidth = 2;
+      roundRectPath(ctx, -hw + 1, -hh + 1, c.w - 2, c.h - 2, r);
+      ctx.stroke();
+    }
+    if (faceSide && c.faceUp && !c.matched && c.miss <= 0 && c.shown >= 1) {
+      // The card in hand, waiting for its partner: a rose rim.
+      ctx.strokeStyle = P.rose;
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, -hw - 1.5, -hh - 1.5, c.w + 3, c.h + 3, r + 1.5);
       ctx.stroke();
     }
     if (faceSide && c.matched) this.decorateMatched(ctx, c, r);
@@ -229,7 +238,7 @@ export class CardRenderer {
       ctx.stroke();
     }
     const settle = 1 - c.pulse / PULSE_TIME;
-    ctx.fillStyle = `rgba(36, 16, 32, ${0.4 * settle})`;
+    ctx.fillStyle = `rgba(36, 16, 32, ${0.24 * settle})`;
     roundRectPath(ctx, -hw, -hh, c.w, c.h, r);
     ctx.fill();
     if (settle > 0.5) {
