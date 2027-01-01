@@ -20,6 +20,24 @@ export class Scene {
   /** The size the cached ground was painted for; a turned phone drops it. */
   private painted = '';
   private beam: HTMLCanvasElement | null | undefined;
+  private glow: HTMLCanvasElement | null | undefined;
+
+  /** A soft light behind something worth going for. It swells a little. */
+  private halo(g: Ctx, x: number, y: number, r: number, time: number): void {
+    if (this.glow === undefined) {
+      this.glow = makeLayer(64, 64, c => {
+        const fade = c.createRadialGradient(32, 32, 6, 32, 32, 32);
+        fade.addColorStop(0, 'rgba(255,252,214,0.95)');
+        fade.addColorStop(0.55, 'rgba(255,232,120,0.55)');
+        fade.addColorStop(1, 'rgba(255,232,120,0)');
+        c.fillStyle = fade;
+        c.fillRect(0, 0, 64, 64);
+      });
+    }
+    if (!this.glow) return;
+    const size = r + Math.sin(idleTime(time) * 3 + x * 0.05) * 1.8;
+    g.drawImage(this.glow, x - size, y - size, size * 2, size * 2);
+  }
 
   private backdrop(g: Ctx, place: Place, view: View): void {
     // A tall ground is painted at the screen's own resolution and copied 1:1.
@@ -166,7 +184,7 @@ export class Scene {
       if (c.fly > 0 && (c.fly > 1.5 || blink(Math.floor(time * 10) % 2, 0) === 0)) {
         const bx = x + Math.sin(idleTime(time) * 5 + i) * 13;
         const by = y - 8 + Math.cos(idleTime(time) * 7 + i) * 7;
-        ellipse(g, bx, by, 15, 15, 'rgba(255,230,120,0.28)');
+        this.halo(g, bx, by, 26, time);
         if (c.fly <= 1.5) leaving(g, bx, by, 19, c.fly / 1.5);
         mark(g, 'pickup', bx, by, 17);
         const wing = Math.sin(idleTime(time) * 50) * 0.35;
@@ -264,6 +282,7 @@ export class Scene {
   private pickup(g: Ctx, p: PowerUp, x: number, row: number, time: number): void {
     const y = row - 3 + Math.sin(idleTime(time) * 4 + x * 0.02) * 2.5;
     if (p.life < 2.5) leaving(g, x, y, 19, p.life / 2.5);
+    this.halo(g, x, y, 29, time);
     ellipse(g, x, y + 16, 11, 4, 'rgba(0,0,0,0.25)');
     if (p.kind === 'coin') {
       const squeeze = 0.35 + Math.abs(Math.cos(idleTime(time) * 3)) * 0.65;
@@ -303,6 +322,7 @@ export class Scene {
     drawFrog(g, x, ROW_Y[host.row] - hop, { facing: 'down', stretch: hop / 8, squash: 0, time: frogClock(time), lookX: 0, lookY: 0, bow: true }, 0.66);
     // A heart bubble: this one wants picking up.
     const by = ROW_Y[host.row] - 30 - hop;
+    this.halo(g, x + 14, by, 24, time);
     ellipse(g, x + 14, by, 11, 10, '#ffffff');
     ellipse(g, x + 11, by - 2, 3.6, 3.6, '#e0457e');
     ellipse(g, x + 17, by - 2, 3.6, 3.6, '#e0457e');
@@ -329,6 +349,7 @@ export class Scene {
       lookX: f.facing === 'left' ? -lookX : lookX,
       lookY: -0.4,
       startled: fx.startled > 0,
+      rim: true,
     };
     // On a raft the frog sinks and rises with it.
     const ride = !f.hopping && f.row >= 1 && f.row <= 5 ? sim.support(f.x, f.row) : null;
@@ -363,7 +384,7 @@ export class Scene {
     if (f.boost > 0 && f.hopping) {
       g.globalAlpha = 0.3;
       const back = { x: f.fromX + (at.x - f.fromX) * 0.45, y: ROW_Y[f.fromRow] + (at.y - ROW_Y[f.fromRow]) * 0.45 };
-      drawFrog(g, back.x, back.y, pose, 0.95);
+      drawFrog(g, back.x, back.y, { ...pose, rim: false }, 0.95);
       g.globalAlpha = 1;
     }
     const flashes = getPlayerSettings().flashes;

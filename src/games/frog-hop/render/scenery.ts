@@ -113,6 +113,62 @@ function water(g: Ctx, place: Place, rng: Rng): void {
   }
 }
 
+/**
+ * Light on the water: the far bank's green hanging in it, long glints and a
+ * few sparkles. Nothing here is round and solid enough to look like footing.
+ */
+function shimmer(g: Ctx, place: Place, stand: Stand, rng: Rng): void {
+  const p = place.palette;
+  for (let i = 0; i < 70; i++) {
+    const x = rng() * WIDTH;
+    const deep = rng();
+    ellipse(g, x, WATER_TOP + 3 + deep * 20, 5 + rng() * 16, 1.6 + rng() * 1.8, `${p.bankDark}70`);
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 80; i++) {
+    const x = rng() * WIDTH;
+    const y = WATER_TOP + 14 + rng() * (WATER_BOTTOM - WATER_TOP - 30);
+    const w = 8 + rng() * 22;
+    g.strokeStyle = rng() < 0.5 ? 'rgba(205,250,255,0.17)' : 'rgba(255,255,255,0.09)';
+    g.lineWidth = 1.2 + rng() * 1.4;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + w / 2, y - 2 - rng() * 3, x + w, y);
+    g.stroke();
+  }
+  for (let i = 0; i < 16; i++) {
+    const x = rng() * WIDTH;
+    const y = WATER_TOP + 14 + rng() * (WATER_BOTTOM - WATER_TOP - 30);
+    stand(x, y, () => {
+      line(g, x - 3.5, y, x + 3.5, y, 'rgba(240,255,255,0.4)', 1.2);
+      line(g, x, y - 3, x, y + 3, 'rgba(240,255,255,0.4)', 1.2);
+    });
+  }
+}
+
+/** Sun patches, pebbles, toadstools and clover along the resting banks. */
+function bankDetail(g: Ctx, place: Place, stand: Stand, top: number, h: number, rng: Rng): void {
+  const snow = place.id === 'frost';
+  for (let i = 0; i < 12; i++) {
+    const x = rng() * WIDTH;
+    const y = top + rng() * h;
+    const rx = 24 + rng() * 40;
+    stand(x, y, () => ellipse(g, x, y, rx, rx * 0.3, snow ? 'rgba(255,255,255,0.22)' : 'rgba(255,246,160,0.14)'));
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = rng() * WIDTH;
+    const y = top + 10 + rng() * Math.max(2, h - 20);
+    const red = rng() < 0.5;
+    stand(x, y, () => {
+      ellipse(g, x + 1, y + 4, 6, 2.4, 'rgba(0,0,0,0.2)');
+      box(g, x - 2, y - 2, 4, 6, 2, '#f4ead2');
+      ellipse(g, x, y - 2.5, 5.5, 3.6, snow ? '#cfe0ee' : red ? '#d8563f' : '#e2a23c');
+      ellipse(g, x - 1.8, y - 3.5, 1.2, 1, '#fff6e0');
+      ellipse(g, x + 2, y - 2, 1, 0.9, '#fff6e0');
+    });
+  }
+}
+
 function road(g: Ctx, place: Place, stand: Stand, rng: Rng): void {
   const p = place.palette;
   const snow = place.id === 'frost';
@@ -284,7 +340,7 @@ function cove(g: Ctx, place: Place, x: number): void {
 
 /** Painted arrows show which way each lane runs. */
 function laneArrows(g: Ctx, place: Place, stand: Stand): void {
-  g.strokeStyle = 'rgba(255,255,255,0.14)';
+  g.strokeStyle = 'rgba(255,255,255,0.22)';
   g.lineWidth = 5;
   g.lineCap = 'round';
   g.lineJoin = 'round';
@@ -378,12 +434,19 @@ export function paintScenery(
     }
     const foot = view.tall ? view.fieldY(view.height) : HEIGHT;
     water(g, place, rng);
+    // Its own dice, so what was already planted stays where it was.
+    const more = createRng(place.id.length * 389 + place.id.charCodeAt(1));
+    shimmer(g, place, stand, more);
     farBank(g, place, view, stand, rng);
     verge(g, place, view, stand, WATER_BOTTOM, ROAD_TOP - WATER_BOTTOM, rng);
+    if (place.id !== 'lantern') {
+      bankDetail(g, place, stand, WATER_BOTTOM + 4, ROAD_TOP - WATER_BOTTOM - 8, more);
+    }
     shore(g, place, WATER_BOTTOM + 2, false, rng);
     road(g, place, stand, rng);
     verge(g, place, view, stand, ROAD_BOTTOM, foot - ROAD_BOTTOM, rng);
     if (place.id !== 'lantern') {
+      bankDetail(g, place, stand, ROAD_BOTTOM + 4, foot - ROAD_BOTTOM - 8, more);
       for (const x of [28, 118, 210, 596, 700, 776]) {
         stand(x, 590, () => bush(g, x, 590, 16, place.palette.bankDark, place.palette.bank, rng));
       }

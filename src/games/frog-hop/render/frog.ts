@@ -18,6 +18,8 @@ export interface FrogPose {
   bow?: boolean;
   /** Just missed by something: eyes wide, mouth round. */
   startled?: boolean;
+  /** The frog being steered: a dark edge and a bright rim lift it off grass. */
+  rim?: boolean;
 }
 
 const TURN: Record<Direction, number> = {
@@ -72,6 +74,45 @@ function arm(g: Ctx, side: number, stretch: number): void {
   ellipse(g, handX + side, handY - 2, 2.3, 2, BELLY);
 }
 
+/** The edge and rim widths round the whole frog, outermost first. */
+const RIM = [
+  ['#0b1c07', 4.6],
+  ['#fbffdc', 2.9],
+] as const;
+
+function blob(g: Ctx, x: number, y: number, rx: number, ry: number): void {
+  g.moveTo(x + rx, y);
+  g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+}
+
+/** The frog's whole outline, grown, painted behind it. */
+function rim(g: Ctx, stretch: number): void {
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const [color, grow] of RIM) {
+    g.fillStyle = color;
+    g.strokeStyle = color;
+    g.lineWidth = 8 + grow * 2;
+    g.beginPath();
+    for (const side of [-1, 1]) {
+      g.moveTo(side * 10, 6);
+      g.lineTo(side * (19 - stretch * 7), 5 + stretch * 10);
+      g.lineTo(side * (16 - stretch * 6), 16 + stretch * 15);
+      g.moveTo(side * 9, -2);
+      g.lineTo(side * (16 - stretch * 4), -8 - stretch * 9);
+    }
+    g.stroke();
+    g.beginPath();
+    blob(g, 0, 2, 15 + grow, 17 + grow);
+    blob(g, 0, -9, 14 + grow, 10.5 + grow);
+    for (const side of [-1, 1]) {
+      blob(g, side * 8.2, -13, 7 + grow, 7 + grow);
+      blob(g, side * (19 - stretch * 6), 19.5 + stretch * 15, 4.5 + grow, 4 + grow);
+    }
+    g.fill();
+  }
+}
+
 export function drawFrog(g: Ctx, x: number, y: number, pose: FrogPose, scale = 1): void {
   const breathe = Math.sin(pose.time * 3.4) * 0.035 * (1 - pose.stretch);
   const sx = 1 + pose.squash * 0.24 - pose.stretch * 0.12 + breathe;
@@ -80,6 +121,7 @@ export function drawFrog(g: Ctx, x: number, y: number, pose: FrogPose, scale = 1
   g.translate(x, y);
   g.rotate(TURN[pose.facing]);
   g.scale(scale * sx, scale * sy);
+  if (pose.rim) rim(g, pose.stretch);
   leg(g, -1, pose.stretch);
   leg(g, 1, pose.stretch);
   arm(g, -1, pose.stretch);
