@@ -247,10 +247,19 @@ export class Scene {
       : rivalPalette(f.kind, f.variant, f.boss);
   }
 
+  /** Where a word about a fighter goes: over the head and whatever sits on it. */
+  private crown(f: Fighter | undefined, y: number): number {
+    const over = f?.boss ? 42 : 22;
+    const top = sy(y) - 92 * (f?.scale ?? 1) - over;
+    // Never up under the readouts, however near the back wall.
+    return this.follow ? Math.max(top, this.camera.viewY(view.top + 14)) : top;
+  }
+
   /** Visual answers to what just happened. */
   react(e: SimEvent, w: World): void {
     const fx = this.fx;
     const find = (id: number) => w.fighters.find(f => f.id === id);
+    const me = w.fighters.find(f => f.isPlayer);
     switch (e.t) {
       case 'hit': {
         const x = sx(e.x);
@@ -272,16 +281,19 @@ export class Scene {
           fx.say(
             `${Math.max(1, Math.round(e.dmg))}`,
             x + 24,
-            y - 12,
+            this.crown(victim, e.y),
             CREAM,
             e.heavy ? 22 : 17,
             0.55
           );
-          if (e.sweet) fx.say('SWEET', x, y - 36, '#7fe0d2', 17);
+          if (e.sweet) {
+            fx.say('SWEET', x, this.crown(victim, e.y) - 24, '#7fe0d2', 17);
+          }
         }
         if (atMe) {
           this.shake.add(e.heavy ? 0.55 : 0.32);
-          fx.say(`${Math.round(e.dmg)}`, x - 26, y - 4, '#ff6b6b', 19, 0.6);
+          const over = this.crown(victim, e.y);
+          fx.say(`${Math.round(e.dmg)}`, x - 26, over, '#ff6b6b', 19, 0.6);
         } else if (mine && e.heavy) this.shake.add(0.3);
         break;
       }
@@ -292,7 +304,7 @@ export class Scene {
         fx.sparks(x, y, 0, 8, '#bcd0ff');
         fx.star(x, y, 18, '#bcd0ff');
         if (e.player) {
-          fx.say('BLOCKED', x, y - 40, '#bcd0ff', 20, 0.7);
+          fx.say('BLOCKED', x, this.crown(me, e.y), '#bcd0ff', 20, 0.7);
           this.shake.add(0.18);
         }
         break;
@@ -303,7 +315,7 @@ export class Scene {
         fx.ring(x, y, 70, '#ffd9a0');
         fx.sparks(x, y, -Math.PI / 2, 16);
         if (e.player) {
-          fx.say('GUARD BROKEN', x, y - 40, '#ffd9a0', 20, 0.9);
+          fx.say('GUARD BROKEN', x, this.crown(me, e.y), '#ffd9a0', 20, 0.9);
           this.shake.add(0.4);
           this.hit(x, y, 1);
         }
@@ -334,7 +346,7 @@ export class Scene {
         fx.sparks(x, y, 0, 10);
         fx.sparks(x, y, Math.PI, 10);
         if (e.player) {
-          fx.say('PARRY!', x, y - 34, '#dbe6ff', 32, 0.9);
+          fx.say('PARRY!', x, this.crown(me, e.y) - 10, '#dbe6ff', 32, 0.9);
           this.moments.burst('clash', x, y, '#eaf1ff');
           this.shake.add(0.3);
           this.hit(x, y, 1);
@@ -346,7 +358,7 @@ export class Scene {
         break;
       case 'perfect':
         if (e.player) {
-          fx.say('PERFECT', sx(e.x), sy(e.y) - 76, '#7fe0d2', 17);
+          fx.say('PERFECT', sx(e.x), this.crown(me, e.y), '#7fe0d2', 17);
           fx.ring(sx(e.x), sy(e.y), 46, '#7fe0d2');
         }
         break;
@@ -369,7 +381,7 @@ export class Scene {
         fx.say(
           e.byPlayer ? 'FELLED' : 'OUT',
           x,
-          y - 66,
+          this.crown(victim, e.y),
           e.byPlayer ? CREAM : '#e9d6ff',
           e.byPlayer ? 24 : 17,
           1
@@ -386,7 +398,7 @@ export class Scene {
         fx.dust(sx(e.x), sy(e.y), 12, 1.6);
         fx.sparks(sx(e.x), sy(e.y) - 24, -Math.PI / 2, 9);
         if (e.player) {
-          fx.say('SLAM', sx(e.x), sy(e.y) - 62, '#ffd9a0', 18);
+          fx.say('SLAM', sx(e.x), this.crown(me, e.y), '#ffd9a0', 18);
           this.shake.add(0.35);
         }
         break;
@@ -427,7 +439,7 @@ export class Scene {
       case 'taunt':
         if (e.player) {
           this.overlay.confetti(400, view.top - 6, 34, ARENAS[w.arena].crowd);
-          fx.say('HA!', sx(e.x) + 26, sy(e.y) - 72, CREAM, 18);
+          fx.say('HA!', sx(e.x) + 26, this.crown(me, e.y), CREAM, 18);
         }
         break;
       case 'hazard':

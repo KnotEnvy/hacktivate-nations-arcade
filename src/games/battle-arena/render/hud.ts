@@ -5,15 +5,26 @@ import { blink } from '@/games/shared/fx/comfort';
 import { roundRectPath } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { boonById, SCHOOLS } from '../content/boons';
+import { BOSSES } from '../content/bosses';
 import { KITS } from '../content/fighters';
 import { GOAL_WORDS } from '../content/trials';
 import { DEMANDS, type Director } from '../sim/director';
 import { favourLevel, favourMultiplier } from '../sim/favour';
 import { alive, sigCost } from '../sim/fighter';
 import { TAU } from '../sim/math';
-import type { World } from '../sim/types';
-import { headline, meter, RED, ROSE, schoolIcon, slab, TEAL, text } from './ui';
-import { drawTallHud } from './tallHud';
+import type { Fighter, World } from '../sim/types';
+import {
+  fit,
+  headline,
+  meter,
+  RED,
+  ROSE,
+  schoolIcon,
+  slab,
+  TEAL,
+  text,
+} from './ui';
+import { drawTallHud, face, facing, moveName } from './tallHud';
 import { CREAM, INK, upright, view } from './view';
 
 export interface HudInfo {
@@ -32,6 +43,10 @@ export interface HudInfo {
 }
 
 const FAVOUR_NAMES = ['Murmur', 'Stirring', 'Roaring', 'Legend'];
+const FACE_W = 68;
+const FACE_H = 70;
+/** Remembered between pictures so the rival panel does not flicker. */
+let shownRival = 0;
 
 function objective(ctx: CanvasRenderingContext2D, w: World, d: Director): void {
   let line = '';
@@ -86,6 +101,102 @@ function drawTallReady(ctx: CanvasRenderingContext2D, left: number): void {
   }
 }
 
+/** The crowd's drum over the bout: who is left, and the score. */
+function middle(ctx: CanvasRenderingContext2D, w: World, info: HudInfo): void {
+  const level = favourLevel(w.favour);
+  slab(ctx, 290, 8, 220, 82);
+  text(ctx, FAVOUR_NAMES[level], 302, 29, 19, CREAM, 'left', 800);
+  const times = `x${favourMultiplier(w)}`;
+  text(ctx, times, 498, 29, 19, level ? '#ffc2e0' : CREAM, 'right', 900);
+  meter(ctx, 302, 35, 196, 10, w.favour / 100, ROSE);
+  ctx.fillStyle = INK;
+  for (const at of [0.34, 0.67]) ctx.fillRect(302 + 196 * at - 1, 34, 2, 12);
+
+  const score = info.score.toLocaleString('en-US');
+  text(
+    ctx,
+    info.title,
+    302,
+    66,
+    fit(info.title, 128, 18, 12),
+    '#e8d6e4',
+    'left',
+    800
+  );
+  text(ctx, score, 498, 66, 19, CREAM, 'right', 900);
+  const standing =
+    w.fighters.filter(f => !f.isPlayer && !f.image && alive(f)).length +
+    info.waiting;
+  const shown = Math.min(9, standing);
+  for (let i = 0; i < shown; i++) {
+    const x = 400 - (shown - 1) * 9 + i * 18;
+    ctx.beginPath();
+    ctx.arc(x, 78, 6, 0, TAU);
+    const here = i < standing - info.waiting;
+    ctx.fillStyle = here ? '#ff8a80' : '#8a5a86';
+    // High contrast leaves those still behind the gates hollow.
+    const hollow = !here && getPlayerSettings().highContrast;
+    if (!hollow) ctx.fill();
+    ctx.strokeStyle = hollow ? CREAM : INK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+/** Portraits painted once each: they stand still, and are costly to redraw. */
+const faces = new Map<string, HTMLCanvasElement>();
+
+function rivalFace(f: Fighter): HTMLCanvasElement {
+  const contrast = getPlayerSettings().highContrast;
+  const key = `${f.kind}|${f.variant}|${f.boss ?? ''}|${contrast}`;
+  let canvas = faces.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = FACE_W * 2;
+    canvas.height = FACE_H * 2;
+    const ctx = canvas.getContext('2d')!;
+    ctx.scale(2, 2);
+    face(ctx, f, 0, 0, 0, FACE_W, FACE_H, Math.PI * 0.72, 0);
+    faces.set(key, canvas);
+  }
+  return canvas;
+}
+
+/** Who you are facing, as on a phone: portrait, health and the move under way. */
+function rivalPanel(
+  ctx: CanvasRenderingContext2D,
+  rival: Fighter | null
+): void {
+  slab(ctx, 522, 8, 270, 82);
+  if (!rival) {
+    text(ctx, 'The sand is yours', 657, 56, 20, CREAM, 'center', 800);
+    return;
+  }
+  ctx.drawImage(rivalFace(rival), 786 - FACE_W, 14, FACE_W, FACE_H);
+  const wide = 786 - FACE_W - 10 - 534;
+  const name = rival.boss ? BOSSES[rival.boss].name : rival.name;
+  text(ctx, name, 534, 32, fit(name, wide, 22, 12), CREAM, 'left', 800);
+  meter(ctx, 534, 42, wide, 18, rival.hp / rival.maxHp, '#ff8a80');
+  const move = moveName(rival);
+  const unblockable = rival.state === 'attack' && !!rival.move?.unblockable;
+  const says = move
+    ? unblockable
+      ? `${move}: dodge!`
+      : move
+    : KITS[rival.kind].style;
+  const tone = move ? (unblockable ? '#ff9aa2' : '#ffe9a8') : '#d9c4d6';
+  text(
+    ctx,
+    says,
+    534,
+    82,
+    fit(says, wide, 19, 12),
+    tone,
+    'left',
+    move ? 900 : 700
+  );
+}
+
 export function drawHud(
   ctx: CanvasRenderingContext2D,
   w: World,
@@ -136,54 +247,10 @@ export function drawHud(
     ctx.fill();
   }
 
-  // Crowd favour: the drum heats up.
-  const level = favourLevel(w.favour);
-  slab(ctx, 290, 8, 220, 56);
-  text(ctx, FAVOUR_NAMES[level], 302, 32, 20, CREAM, 'left', 800);
-  text(
-    ctx,
-    `x${favourMultiplier(w)}`,
-    498,
-    32,
-    20,
-    level ? '#ffc2e0' : CREAM,
-    'right',
-    900
-  );
-  meter(ctx, 302, 42, 196, 12, w.favour / 100, ROSE);
-  ctx.fillStyle = INK;
-  for (const at of [0.34, 0.67]) ctx.fillRect(302 + 196 * at - 1, 41, 2, 14);
-
-  // The bout: who is left, and the score.
-  slab(ctx, 522, 8, 270, 82);
-  text(ctx, info.title, 657, 32, 22, CREAM, 'center', 800);
-  const standing =
-    w.fighters.filter(f => !f.isPlayer && !f.image && alive(f)).length +
-    info.waiting;
-  const shown = Math.min(9, standing);
-  for (let i = 0; i < shown; i++) {
-    const x = 657 - (shown - 1) * 11 + i * 22;
-    ctx.beginPath();
-    ctx.arc(x, 50, 8, 0, TAU);
-    const here = i < standing - info.waiting;
-    ctx.fillStyle = here ? '#ff8a80' : '#8a5a86';
-    // High contrast leaves those still behind the gates hollow.
-    const hollow = !here && getPlayerSettings().highContrast;
-    if (!hollow) ctx.fill();
-    ctx.strokeStyle = hollow ? CREAM : INK;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-  text(
-    ctx,
-    info.score.toLocaleString('en-US'),
-    657,
-    82,
-    21,
-    CREAM,
-    'center',
-    800
-  );
+  middle(ctx, w, info);
+  const rival = facing(w, me, shownRival);
+  shownRival = rival?.id ?? 0;
+  rivalPanel(ctx, rival);
 
   objective(ctx, w, info.director);
 

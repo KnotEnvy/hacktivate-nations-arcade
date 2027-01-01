@@ -62,7 +62,7 @@ export function facing(w: World, me: Fighter, before: number): Fighter | null {
   return held && best && far(held) - far(best) < STICK ? held : best;
 }
 
-function face(
+export function face(
   ctx: CanvasRenderingContext2D,
   f: Fighter,
   colour: number,

@@ -113,10 +113,15 @@ export function paragraph(
 
 /**
  * Lettering shrunk only as far as it must be to fit, never under the 28 units
- * a small upright phone can still show.
+ * a small upright phone can still show. A wide cabinet can pass a lower floor.
  */
-export const fit = (value: string, room: number, size: number): number =>
-  Math.max(28, Math.min(size, Math.floor(room / (value.length * 0.57))));
+export const fit = (
+  value: string,
+  room: number,
+  size: number,
+  floor = 28
+): number =>
+  Math.max(floor, Math.min(size, Math.floor(room / (value.length * 0.57))));
 
 export function meter(
   ctx: CanvasRenderingContext2D,

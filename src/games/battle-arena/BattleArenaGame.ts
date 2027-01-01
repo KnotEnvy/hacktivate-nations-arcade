@@ -642,7 +642,7 @@ export class BattleArenaGame extends BaseGame {
         plan.reserve.length +
         plan.waves.reduce((n, wave) => n + wave.rivals.length, 0),
       director,
-      coaching: !!this.coach && !this.coach.complete,
+      coaching: !!this.coach?.visible,
     });
   }
 }

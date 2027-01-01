@@ -198,7 +198,15 @@ export class Effects {
     life = 0.75
   ): void {
     if (this.callouts.length > 14) this.callouts.shift();
-    this.callouts.push({ text, x, y, t: 0, life, color, size });
+    // Words said close together climb over one another instead of piling up.
+    let at = y;
+    for (let i = this.callouts.length - 1; i >= 0; i--) {
+      const c = this.callouts[i];
+      if (c.t > 0.45 || Math.abs(c.x - x) > (c.size + size) * 2) continue;
+      const other = c.y - (c.t / c.life) * 20;
+      if (Math.abs(other - at) < Math.max(c.size, size)) at = other - size - 2;
+    }
+    this.callouts.push({ text, x, y: at, t: 0, life, color, size });
   }
 
   update(dt: number): void {
