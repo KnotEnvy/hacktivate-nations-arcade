@@ -39,7 +39,7 @@ const IDLE: DriveInput = { steer: 0, throttle: false, brake: false, drift: false
 export class SpeedRacerGame extends BaseGame {
   manifest: GameManifest = {
     id: 'speed-racer',
-    title: 'Speed Racer',
+    title: 'Coastline Turbo',
     thumbnail: '/games/speed-racer/speed-racer-thumb.svg',
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 130,

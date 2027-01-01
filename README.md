@@ -1,10 +1,10 @@
 # Hacktivate Nation Arcade
 
-One arcade profile takes you from a round of Mini Golf to Speed Racer or Dungeon Crawl. Games share coins, unlocks and leaderboards, so changing cabinets doesn’t mean starting over.
+One arcade profile takes you from a round of Mini Golf to Coastline Turbo or Dungeon Crawl. Games share coins, unlocks and leaderboards, so changing cabinets doesn’t mean starting over.
 
 <p>
   <img src="public/games/mini-golf/mini-golf-thumb.svg" width="112" alt="Mini Golf cabinet art">
-  <img src="public/games/speed-racer/speed-racer-thumb.svg" width="112" alt="Speed Racer cabinet art">
+  <img src="public/games/speed-racer/speed-racer-thumb.svg" width="112" alt="Coastline Turbo cabinet art">
   <img src="public/games/dungeon-crawl/dungeon-crawl-thumb.svg" width="112" alt="Dungeon Crawl cabinet art">
 </p>
 

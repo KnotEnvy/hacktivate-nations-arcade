@@ -1,4 +1,4 @@
-# Asteroids: how to play
+# Rockfall: how to play
 
 Turn with Left/Right or A/D, thrust with Up or W, fire with Space. Nothing slows
 the ship but your own engine. Shift (or K) warps to the clearest spot, then has

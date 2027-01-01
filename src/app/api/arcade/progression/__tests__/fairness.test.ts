@@ -274,7 +274,7 @@ describe('a session that makes sense', () => {
     const result = await send(run({ gameId: 'speed-racer', metrics: {} }), database);
 
     expect(result.status).toBe(409);
-    expect(result.body.error).toMatch(/Speed Racer.*unlocked/i);
+    expect(result.body.error).toMatch(/Coastline Turbo.*unlocked/i);
     expect(committed(database)).toEqual([]);
   });
 

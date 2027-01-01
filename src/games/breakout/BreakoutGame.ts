@@ -140,7 +140,7 @@ function fmt(n: number): string {
 export class BreakoutGame extends BaseGame {
   manifest: GameManifest = {
     id: 'breakout',
-    title: 'Mini Breakout',
+    title: 'Neon Bricks',
     thumbnail: '/games/breakout/breakout-thumb.svg',
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 60,

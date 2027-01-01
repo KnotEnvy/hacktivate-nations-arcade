@@ -4,6 +4,6 @@
   <circle cx="220" cy="230" r="12" fill="#475569"/>
   <circle cx="290" cy="270" r="16" fill="#475569"/>
   <rect x="0" y="420" width="512" height="92" fill="rgba(0,0,0,0.9)"/>
-  <text x="256" y="455" text-anchor="middle" font-size="24" font-weight="bold" fill="#06B6D4">ASTEROIDS</text>
+  <text x="256" y="455" text-anchor="middle" font-size="24" font-weight="bold" fill="#06B6D4">ROCKFALL</text>
   <text x="256" y="485" text-anchor="middle" font-size="18" font-weight="bold" fill="#94A3B8">COMING SOON</text>
 </svg>
