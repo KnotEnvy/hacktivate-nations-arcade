@@ -14,7 +14,6 @@ import {
 import type { Earning } from '@/lib/earnings';
 import type {
   PlayerStateUpsertInput,
-  ProfileUpsertInput,
   SupabaseArcadeService,
   TrustedChallengeSyncInput,
   TrustedSessionMetrics,
@@ -33,7 +32,8 @@ const UNLOCK_WAIT_MS = 24 * 60 * 60 * 1000;
 export type OutboxOperation =
   | {
       kind: 'profile-sync';
-      payload: ProfileUpsertInput;
+      /** Entries from older versions also carry a name, which is not sent. */
+      payload: { id: string; avatar: string };
     }
   | {
       kind: 'player-state-sync';
@@ -478,7 +478,7 @@ export class SupabaseSyncOutbox {
     });
     switch (entry.kind) {
       case 'profile-sync':
-        return service.upsertProfile(entry.payload, { accessToken });
+        return service.updateAvatar(entry.payload.id, entry.payload.avatar, { accessToken });
       case 'player-state-sync':
         return service.upsertPlayerState(entry.payload, { accessToken });
       case 'trusted-challenge-sync':

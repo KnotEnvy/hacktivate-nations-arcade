@@ -4,7 +4,7 @@ import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
 
 const makeServiceMock = () =>
   ({
-    upsertProfile: jest.fn().mockResolvedValue({}),
+    updateAvatar: jest.fn().mockResolvedValue(undefined),
     upsertPlayerState: jest.fn().mockResolvedValue({}),
     syncChallengesTrusted: jest.fn().mockResolvedValue({ synced: 1 }),
     recordTrustedGameSession: jest
@@ -64,11 +64,11 @@ describe('SupabaseSyncOutbox', () => {
 
     outbox.enqueue({
       kind: 'profile-sync',
-      payload: { id: 'user-1', username: 'First' },
+      payload: { id: 'user-1', avatar: 'First' },
     });
     outbox.enqueue({
       kind: 'profile-sync',
-      payload: { id: 'user-1', username: 'Second' },
+      payload: { id: 'user-1', avatar: 'Second' },
     });
     outbox.enqueue({
       kind: 'trusted-achievement-claim',
@@ -100,7 +100,7 @@ describe('SupabaseSyncOutbox', () => {
     expect(items).toHaveLength(4);
     expect(items.find(item => item.kind === 'profile-sync')?.payload).toEqual({
       id: 'user-1',
-      username: 'Second',
+      avatar: 'Second',
     });
     expect(
       items.find(item => item.kind === 'trusted-achievement-claim')?.payload

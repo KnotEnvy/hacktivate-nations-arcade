@@ -6,7 +6,7 @@
 
 1. Confirm which project you are connected to, get the owner's approval, and verify a database backup.
 2. Try the change on a disposable project first.
-3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006`, `007` and `008` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them. `009` is applied after the code is deployed (see below).
+3. In the SQL Editor, apply whichever of `002`, `003`, `004`, `005`, `006`, `007`, `008` and `010` are missing, in that order. There is no `supabase/migrations` folder, so `supabase db push` won't apply them. `009` is applied after the code is deployed (see below).
 4. Run the permission check below.
 
 `005` (rewards, XP, unlock fix) keeps all data and is safe to run again. Run it again after any rerun of `003` or `004`, which restore older functions.
@@ -77,6 +77,60 @@ The public leaderboards are off unless the server variable `ARCADE_PUBLIC_LEADER
 grant select on public.leaderboard_scores, public.leaderboards_view to anon, authenticated;
 ```
 
+### Old achievements and usernames (`010`)
+
+`010` needs `005`, changes no existing row, deletes nothing and is safe to run again. **Apply it before deploying the code.** It works with either release, and with `009` applied or not. Without it the app works as before, old achievements stay unpaid, names are not checked, and the server log asks for it.
+
+**Old achievements.** From 16 April 2026 until `005`, an achievement earned in a run was recorded without its coins. `010` adds the server-only function `pay_owed_achievements` and the server-only table `achievement_back_pay`, one row per payment. The new code calls the function when a player signs in or finishes a run; it pays each such row today's price once, in coins only, and the player sees one notice until they close it. An achievement that no longer exists is closed at 0.
+
+An empty `reward_awarded` does not by itself mean unpaid. Older releases paid at the time and never filled it in, so only rows with no `progress` and a set `unlocked_at` are owed. Coins already on hold in `settings.heldRewards` are paid from there, not twice. Before applying, this shows who is owed (it only reads):
+
+```sql
+select user_id, count(*) as achievements
+from public.achievements
+where reward_awarded is null and progress is null and unlocked_at is not null
+group by 1 order by 2 desc;
+```
+
+The most one account can receive is 50,385 coins, the price of all 167 achievements the earlier releases had.
+
+**Usernames.** `username_allowed` refuses slurs, sexual and hateful words and names posing as staff. It is the only copy of the rule: the forms ask it, and a trigger on `profiles` enforces it. A new account with a refused name becomes "Player"; changing to one is refused. Names from before are not touched, and those players can still play, save and change their name. To list them (it only reads):
+
+```sql
+select id, username, created_at
+from public.profiles where not public.username_allowed(username);
+```
+
+To change the words, edit the lists in `010`, run its tests, and run the file again:
+
+```bash
+PG_TOOLS=<folder with pg and @embedded-postgres installed> node --test supabase/tests/*.test.mjs
+```
+
+To give a real member of staff a refused name such as "Admin", with the owner's approval:
+
+```sql
+begin;
+alter table public.profiles disable trigger profiles_check_username;
+update public.profiles set username = 'Admin' where id = '<their id>';
+alter table public.profiles enable trigger profiles_check_username;
+commit;
+```
+
+To undo it, run this. Coins already paid stay paid, and are not paid again if `010` is applied later, because the achievement rows say so. Export `achievement_back_pay` first if you want the record.
+
+```sql
+-- Undo 010
+begin;
+drop trigger if exists profiles_check_username on public.profiles;
+drop function if exists public.check_profile_username();
+drop function if exists public.username_allowed(text);
+drop function if exists public.pay_owed_achievements(uuid, jsonb);
+drop table if exists public.achievement_back_pay;
+notify pgrst, 'reload schema';
+commit;
+```
+
 ### First free game
 
 A new player picks one of the six free games, and the server writes it once to `player_state.unlocked_games` and `settings.firstGame`. It needs no SQL. An account that already holds anything (a game, a tier above the first, coins, XP or a finished run) is never asked and keeps Endless Runner. Someone who closes the tab before choosing is given nothing and is asked again at the next sign-in.
@@ -119,7 +173,7 @@ from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prosecdef order by 1;
 ```
 
-Expect thirteen rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_arcade_session_paid`, `commit_trusted_game_session`, `grant_arcade_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (twelve before `008`, ten before `007`; `009` adds none). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`.
+Expect fourteen rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`, `claim_trusted_challenge`, `commit_arcade_session`, `commit_arcade_session_checked`, `commit_arcade_session_paid`, `commit_trusted_game_session`, `grant_arcade_achievements`, `pay_owed_achievements`, `record_leaderboard_score`, `save_game`, `track_game_save_revision`, `upsert_game_save` and `upsert_leaderboard_score` (thirteen before `010`, twelve before `008`, ten before `007`; `009` adds none). Every value should be false except `signed_in` for `save_game` and `upsert_game_save`. `username_allowed` is not in this list: it reads no data and anyone may call it, on purpose.
 
 ## Deploying
 
@@ -129,4 +183,4 @@ Expect thirteen rows: `apply_trusted_unlock_purchase`, `assign_daily_challenges`
 - If a real key was ever exposed, rotate it.
 - **Before inviting anyone outside the team, set up custom SMTP** in Supabase Auth, with a verified sending domain. Without it, hosted Supabase sends email only to members of the project's organization (others get "Email address not authorized") and only about two messages an hour, on every plan. Sign-up confirmation, magic links and invites all depend on it. Then raise the Auth email rate limit and prove each email arrives at an outside address. See [Send emails with custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
 - Passing sign-in tests on a local Supabase does not prove hosted Auth: email delivery, redirect addresses, rate limits and session settings differ. Repeat them on the hosted test project.
-- Before promoting, check by hand on a preview that uses a disposable project: one finished game pays once and survives a reload, an unlock purchase survives a reload, a queued offline result replays once, a second account doesn't inherit the first one's queue or saves, a guest who buys a second game and signs up finds both games, the coins and the bests once each, a guest who signs in to an existing account changes nothing there without choosing to, two devices that both changed a save are asked which to keep, and direct browser writes to the read-only tables are refused.
+- Before promoting, check by hand on a preview that uses a disposable project: one finished game pays once and survives a reload, an unlock purchase survives a reload, a queued offline result replays once, a second account doesn't inherit the first one's queue or saves, a guest who buys a second game and signs up finds both games, the coins and the bests once each, a guest who signs in to an existing account changes nothing there without choosing to, two devices that both changed a save are asked which to keep, a refused username is asked for again at sign-up and in Profile, and direct browser writes to the read-only tables are refused.

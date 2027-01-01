@@ -9,6 +9,7 @@ import { setSaveOwner } from '@/games/shared/save/GameSave';
 import { raiseAccountBests } from '@/services/bestSaves';
 import { onSlotSaved } from '@/games/shared/save/saveSlot';
 import { readDevice, writeDevice } from '@/lib/deviceStorage';
+import { signUpName } from '@/lib/signUpName';
 import { loadDailyChallenges, showDailyChallenges } from '@/services/dailyChallengeSync';
 import {
   EMPTY_SAVE_STATUS,
@@ -19,6 +20,7 @@ import {
   type SaveStatus,
 } from '@/services/GameSaveSync';
 import type {
+  BackPay,
   SupabaseArcadeService,
   TrustedProgressionRequestError,
   TrustedWalletMutationResult,
@@ -34,8 +36,12 @@ import type { AchievementService } from '@/services/AchievementService';
 import type { ChallengeService } from '@/services/ChallengeService';
 import type { CurrencyService } from '@/services/CurrencyService';
 import { UserService, type UserStats } from '@/services/UserServices';
+import { useBackPay } from './useBackPay';
 
 const LOCAL_OWNER_KEY = 'hacktivate-session-owner';
+
+/** 'refused': the name cannot be used. 'failed': try again. */
+export type RenameOutcome = 'saved' | 'refused' | 'failed';
 
 type UnlockSyncOverrides = {
   unlockedTiers?: number[];
@@ -75,6 +81,8 @@ interface UseArcadeSupabaseSyncOptions {
     options?: SaveUnlockOptions
   ) => void;
   resetLocalState: () => void;
+  /** The account's name was changed here. */
+  onRenamed?: () => void;
 }
 
 interface UseArcadeSupabaseSyncResult {
@@ -103,6 +111,11 @@ interface UseArcadeSupabaseSyncResult {
    * could not be asked.
    */
   chooseFirstGame: (gameId: string) => Promise<string | null>;
+  renamePlayer: (name: string) => Promise<RenameOutcome>;
+  /** Old achievements were paid and the player has not closed the notice. */
+  backPay: BackPay | null;
+  showBackPay: (backPay: BackPay) => void;
+  dismissBackPay: () => void;
   /** The account's best score in each game it has played. */
   accountBests: Record<string, number>;
   /** Counts the times the account's saves have been brought to this device. */
@@ -130,6 +143,7 @@ export function useArcadeSupabaseSync({
   saveUnlockState,
   resetLocalState,
   syncEventsRef,
+  onRenamed,
 }: UseArcadeSupabaseSyncOptions): UseArcadeSupabaseSyncResult {
   const [syncOutbox] = useState(() => new SupabaseSyncOutbox());
   const [supabaseService, setSupabaseService] = useState<SupabaseArcadeService | null>(null);
@@ -158,6 +172,11 @@ export function useArcadeSupabaseSync({
   const [hydrateAttempt, setHydrateAttempt] = useState(0);
   const [accountBests, setAccountBests] = useState<Record<string, number>>({});
   const [savesVersion, setSavesVersion] = useState(0);
+
+  const { backPay, askBackPay, showAllBackPay, showBackPay, dismissBackPay } = useBackPay(
+    session,
+    supabaseService
+  );
 
   const gameSaveSync = useMemo(
     () => (session?.user.id ? new GameSaveSync(session.user.id) : null),
@@ -218,21 +237,13 @@ export function useArcadeSupabaseSync({
         const profileData = userService.getProfile();
 
         void supabaseService
-          .upsertProfile(
-            {
-              id: session.user.id,
-              username: profileData.username,
-              avatar: profileData.avatar,
-            },
-            { accessToken }
-          )
+          .updateAvatar(session.user.id, profileData.avatar, { accessToken })
           .catch(error => {
             console.warn('Supabase profile sync failed:', error);
             enqueueSyncOnly({
               kind: 'profile-sync',
               payload: {
                 id: session.user.id,
-                username: profileData.username,
                 avatar: profileData.avatar,
               },
             });
@@ -252,6 +263,26 @@ export function useArcadeSupabaseSync({
       });
     },
     [currencyService, runWhileHydrating, userService]
+  );
+
+  const renamePlayer = useCallback(
+    async (name: string): Promise<RenameOutcome> => {
+      if (!supabaseService || !session?.access_token) return 'failed';
+      const owner = session.user.id;
+      try {
+        const username = await supabaseService.renameProfile(owner, name, {
+          accessToken: session.access_token,
+        });
+        if (username === null) return 'refused';
+        if (readDevice(LOCAL_OWNER_KEY) === owner) userService.updateProfile({ username });
+        onRenamed?.();
+        return 'saved';
+      } catch (error) {
+        console.warn('Changing the name failed:', error);
+        return 'failed';
+      }
+    },
+    [onRenamed, session, supabaseService, userService]
   );
 
   const pushGameSave = useCallback(
@@ -687,21 +718,21 @@ export function useArcadeSupabaseSync({
       isHydratingRef.current = true;
       try {
         const userId = session.user.id;
-        const fallbackUsername =
-          session.user.user_metadata?.preferred_username ||
-          `Player-${session.user.id.slice(0, 6)}`;
+        const fallbackUsername = signUpName(session.user);
         const [
           profileRow,
           playerStateRow,
           walletRow,
           achievementRows,
           challengeRows,
+          owed,
         ] = await Promise.all([
           supabaseService.fetchProfile(userId, { accessToken }),
           supabaseService.fetchPlayerState(userId, { accessToken }),
           supabaseService.fetchWallet(userId, { accessToken }),
           supabaseService.fetchAchievements(userId, { accessToken }),
           loadDailyChallenges(supabaseService, userId, accessToken),
+          askBackPay(supabaseService, accessToken),
         ]);
 
         if (!active) return;
@@ -719,11 +750,7 @@ export function useArcadeSupabaseSync({
             joinedAt: profileRow.created_at ? new Date(profileRow.created_at) : nextProfile.joinedAt,
           };
         } else {
-          nextProfile = {
-            ...nextProfile,
-            username: fallbackUsername,
-          };
-          await supabaseService.upsertProfile(
+          const created = await supabaseService.createProfile(
             {
               id: userId,
               username: fallbackUsername,
@@ -731,6 +758,7 @@ export function useArcadeSupabaseSync({
             },
             { accessToken }
           );
+          nextProfile = { ...nextProfile, username: created.username };
         }
 
         let hydratedPlayerState = playerStateRow;
@@ -792,10 +820,13 @@ export function useArcadeSupabaseSync({
 
         // A run or purchase confirmed while this loaded has the newer figure.
         const newest = balancesRef.current === balancesBefore;
-        if (newest) currencyService.setBalance(hydratedWallet.balance, { loaded: true });
+        // The wallet may have been read just before the payment.
+        const balance = owed?.backPay ? owed.balance : hydratedWallet.balance;
+        if (newest) currencyService.setBalance(balance, { loaded: true });
+        if (owed?.backPay) showAllBackPay(owed.backPay);
         nextProfile = {
           ...nextProfile,
-          totalCoins: newest ? hydratedWallet.balance : currencyService.getCurrentCoins(),
+          totalCoins: newest ? balance : currencyService.getCurrentCoins(),
         };
 
         if (achievementRows.length > 0) {
@@ -845,11 +876,13 @@ export function useArcadeSupabaseSync({
     };
   }, [
     achievementService,
+    askBackPay,
     challengeService,
     currencyService,
     hydrateAttempt,
     saveUnlockState,
     session,
+    showAllBackPay,
     supabaseService,
     unlocksRef,
     userService,
@@ -893,6 +926,10 @@ export function useArcadeSupabaseSync({
     refreshAccount,
     accountProblem,
     chooseFirstGame,
+    renamePlayer,
+    backPay,
+    showBackPay,
+    dismissBackPay,
     accountBests,
     savesVersion,
     retryPendingSyncs,

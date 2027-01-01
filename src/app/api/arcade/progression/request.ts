@@ -40,6 +40,9 @@ export type ProgressionAction =
       queuedMs: number;
     }
   | { action: 'daily-challenges' }
+  /** Pay achievements from before the server paid for them. */
+  | { action: 'back-pay' }
+  | { action: 'back-pay-seen'; upTo: number }
   | { action: 'claim-achievements'; achievementIds: string[] }
   | { action: 'sync-challenges' }
   | { action: 'claim-challenge'; challenge: ValidatedChallengeSync }
@@ -102,6 +105,14 @@ export const parseProgressionRequest = (body: unknown): ProgressionAction => {
     }
     case 'daily-challenges':
       return { action: 'daily-challenges' };
+    case 'back-pay':
+      return { action: 'back-pay' };
+    case 'back-pay-seen': {
+      const { upTo } = body;
+      return typeof upTo === 'number' && Number.isSafeInteger(upTo) && upTo > 0
+        ? { action: 'back-pay-seen', upTo }
+        : reject('upTo must be a receipt number.');
+    }
     case 'claim-achievements': {
       const ids = body.achievementIds;
       if (!Array.isArray(ids) || ids.length > MAX_ACHIEVEMENT_IDS || !ids.every(isId)) {

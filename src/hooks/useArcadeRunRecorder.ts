@@ -24,7 +24,7 @@ import type { GuestRun, RecordedRun } from '@/services/guest/guestStore';
 import type { ChallengeService } from '@/services/ChallengeService';
 import type { CurrencyService } from '@/services/CurrencyService';
 import { onRunDecided } from '@/services/runReceipts';
-import type { TrustedWalletMutationResult } from '@/services/SupabaseArcadeService';
+import type { BackPay, TrustedWalletMutationResult } from '@/services/SupabaseArcadeService';
 import type { Delivery, OutboxOperation } from '@/services/SupabaseSyncOutbox';
 import { UserService } from '@/services/UserServices';
 
@@ -44,6 +44,8 @@ export interface ArcadeRunRecorderOptions {
   refreshAccount: () => Promise<boolean>;
   notify: (type: 'achievement' | 'challenge' | 'levelup', title: string, message: string) => void;
   playSound: (sound: SoundName) => void;
+  /** Old achievements were paid along with a run. */
+  onBackPay?: (backPay: BackPay) => void;
   /** A guest is playing: runs stay in this browser. */
   guest?: boolean;
   keepGuestRun?: (run: GuestRun) => RecordedRun;
@@ -95,6 +97,7 @@ export function useArcadeRunRecorder({
   refreshAccount,
   notify,
   playSound,
+  onBackPay,
   guest = false,
   keepGuestRun,
 }: ArcadeRunRecorderOptions) {
@@ -251,6 +254,7 @@ export function useArcadeRunRecorder({
       unlockAchievements(result.achievementIds ?? [], reward =>
         result.level === undefined ? 'Unlocked' : `+${reward} coins`
       );
+      if (result.backPay) onBackPay?.(result.backPay);
       if (result.challenges) updateChallenges(result.challenges);
       result.challengeRewards?.forEach(paid =>
         announceChallenge(paid.challengeId, paid.title, ` - +${paid.reward} coins`)
@@ -269,7 +273,14 @@ export function useArcadeRunRecorder({
         );
       }
     },
-    [announceChallenge, raiseLevel, reconcileTrustedBalance, unlockAchievements, updateChallenges]
+    [
+      announceChallenge,
+      onBackPay,
+      raiseLevel,
+      reconcileTrustedBalance,
+      unlockAchievements,
+      updateChallenges,
+    ]
   );
 
   const addLocalStats = useCallback(
