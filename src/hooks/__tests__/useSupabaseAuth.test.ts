@@ -179,4 +179,47 @@ describe('useSupabaseAuth', () => {
     // What was earned and not yet sent stays for the next sign-in.
     expect(localStorage.getItem('hacktivate-sync-op-v2:user-1:kept')).toBe('{}');
   });
+
+  describe('the name asked for at sign-up', () => {
+    const setup = async (allowed: unknown) => {
+      const signUp = jest.fn().mockResolvedValue({ data: { session: null }, error: null });
+      const rpc = jest.fn().mockResolvedValue(allowed);
+      mockedGetSupabaseBrowserClient.mockReturnValue({
+        auth: {
+          getSession: jest.fn().mockResolvedValue({ data: { session: null }, error: null }),
+          onAuthStateChange: jest.fn(() => ({
+            data: { subscription: { unsubscribe: jest.fn() } },
+          })),
+          signUp,
+        },
+        rpc,
+      } as never);
+      const { result } = renderHook(() => useSupabaseAuth());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      return { result, signUp, rpc };
+    };
+
+    it('makes no account with a refused name, says so kindly, and lets the player try again', async () => {
+      const { result, signUp, rpc } = await setup({ data: false, error: null });
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret', 'rude word'));
+      expect(signUp).not.toHaveBeenCalled();
+      expect(result.current.error).toMatch(/can’t be used here/);
+      expect(result.current.error).not.toContain('rude');
+      expect(result.current.loading).toBe(false);
+
+      rpc.mockResolvedValue({ data: true, error: null });
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret', 'Ada'));
+      expect(signUp).toHaveBeenCalledTimes(1);
+      expect(result.current.error).toBeNull();
+      expect(result.current.emailSentMode).toBe('signup');
+    });
+
+    it('signs up as before when the name cannot be checked, and asks nothing without one', async () => {
+      const { result, signUp, rpc } = await setup({ data: null, error: { code: 'PGRST202' } });
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret', 'Ada'));
+      await act(() => result.current.signUpWithPassword('a@qa.test', 'secret'));
+      expect(signUp).toHaveBeenCalledTimes(2);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+  });
 });

@@ -37,6 +37,7 @@ const auth = {
   resendEmail: jest.fn(),
   clearAuthMessages: jest.fn(),
   signOut: jest.fn(async () => {}),
+  refreshProfile: jest.fn(async () => {}),
 };
 
 jest.mock('@/hooks/useSupabaseAuth', () => ({ useSupabaseAuth: () => auth }));
@@ -131,7 +132,9 @@ describe('ArcadeHub for a guest', () => {
     jest.spyOn(service, 'fetchChallenges').mockResolvedValue([]);
     jest.spyOn(service, 'fetchGameSave').mockResolvedValue(null);
     jest.spyOn(service, 'syncChallengesTrusted').mockResolvedValue({ synced: 0 });
-    jest.spyOn(service, 'upsertProfile').mockResolvedValue({} as never);
+    jest.spyOn(service, 'createProfile').mockResolvedValue({} as never);
+    jest.spyOn(service, 'updateAvatar').mockResolvedValue();
+    jest.spyOn(service, 'fetchBackPay').mockResolvedValue({ balance: 0, backPay: null });
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -185,7 +188,7 @@ describe('ArcadeHub for a guest', () => {
     const service = SupabaseArcadeService.prototype;
     expect(service.fetchPlayerState).not.toHaveBeenCalled();
     expect(service.fetchGameSave).not.toHaveBeenCalled();
-    expect(service.upsertProfile).not.toHaveBeenCalled();
+    expect(service.updateAvatar).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText('locked tier game'));
     expect(screen.getByTestId('account-dialog')).toHaveTextContent('Bubble Pop');

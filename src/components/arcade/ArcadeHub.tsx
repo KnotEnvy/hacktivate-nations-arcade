@@ -25,6 +25,7 @@ import { CompactPlayerBadge, UserProfile } from './UserProfiles';
 import { HubHeader, type ArcadeTab } from './HubHeader';
 import { HubNotifications, type HubNotification } from './HubNotifications';
 import { useKeptFirstGame } from './useKeptFirstGame';
+import { BackPayNotice } from './BackPayNotice';
 import { readGuest } from '@/services/guest/guestStore';
 import { SaveGate } from './SaveGate';
 import { SyncStatus } from './SyncStatus';
@@ -36,7 +37,7 @@ import {
   GuestWallet,
   NeedsAccount,
 } from './guest/GuestPanels';
-import { ArrivalNotice, HeldSaveDialog, HeldSaves, MoveDialog } from './guest/CarryOver';
+import { ArrivalNotice, HeldSaveDialog, HeldSaves, MoveDialog, MovingNotice } from './guest/CarryOver';
 import { useGuestNudge } from './guest/useGuestNudge';
 import { useGuestPlay } from '@/hooks/useGuestPlay';
 import { useGuestCarryOver } from '@/hooks/useGuestCarryOver';
@@ -257,6 +258,7 @@ export function ArcadeHub() {
     resendEmail,
     clearAuthMessages,
     signOut,
+    refreshProfile,
   } = useSupabaseAuth();
 
   useEffect(() => {
@@ -360,6 +362,10 @@ export function ArcadeHub() {
     refreshAccount,
     accountProblem,
     chooseFirstGame,
+    renamePlayer,
+    backPay,
+    showBackPay,
+    dismissBackPay,
     accountBests,
     savesVersion,
     retryPendingSyncs,
@@ -382,6 +388,7 @@ export function ArcadeHub() {
     saveUnlockState,
     resetLocalState,
     syncEventsRef,
+    onRenamed: refreshProfile,
   });
   schedulePlayerSyncRef.current = schedulePlayerSync;
   runWhileHydratingRef.current = runWhileHydrating;
@@ -411,6 +418,7 @@ export function ArcadeHub() {
     refreshAccount,
     notify: addNotification,
     playSound: playUiSound,
+    onBackPay: showBackPay,
     guest: isGuest,
     keepGuestRun: guest.record,
   });
@@ -1263,17 +1271,9 @@ export function ArcadeHub() {
                 onDismiss={tierNudge.close}
               />
             )}
-            {carry.moving !== null && (
-              <p
-                role="status"
-                data-testid="carry-moving"
-                className="rounded-control border border-line bg-surface px-4 py-3 text-sm text-ink-muted"
-              >
-                Moving your progress into this account: {carry.moving} to go. You can keep
-                playing; it carries on where it left off if you close the page.
-              </p>
-            )}
+            {carry.moving !== null && <MovingNotice left={carry.moving} />}
             {keptFirst.notice}
+            <BackPayNotice backPay={backPay} onDismiss={dismissBackPay} />
             {carry.arrival && (
               <ArrivalNotice arrival={carry.arrival} onDismiss={carry.dismissArrival} />
             )}
@@ -1469,7 +1469,7 @@ export function ArcadeHub() {
             )}
             {activeTab === 'profile' && !isGuest && (
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.6fr)]">
-                <UserProfile userService={userService} />
+                <UserProfile userService={userService} onRename={session ? renamePlayer : undefined} />
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                   <DailyChallenges challengeService={challengeService} />
                   <AchievementPanel achievementService={achievementService} />

@@ -141,6 +141,19 @@ const arrivalWords = ({ stuck, figures }: Arrival): string => {
   return `${what}, ${counted(coins, 'coin')} and ${counted(achievements, 'achievement')} have arrived.`;
 };
 
+export function MovingNotice({ left }: { left: number }) {
+  return (
+    <p
+      role="status"
+      data-testid="carry-moving"
+      className="rounded-control border border-line bg-surface px-4 py-3 text-sm text-ink-muted"
+    >
+      Moving your progress into this account: {left} to go. You can keep playing; it carries on
+      where it left off if you close the page.
+    </p>
+  );
+}
+
 /** The one message a move ends with. */
 export function ArrivalNotice({
   arrival,

@@ -79,6 +79,7 @@ const setup = (record: jest.Mock) => {
     }),
     notify: jest.fn(),
     playSound: jest.fn(),
+    onBackPay: jest.fn(),
   };
   const hook = renderHook(() => useArcadeRunRecorder(options));
   const signInAs = (id: string) => {
@@ -134,6 +135,22 @@ describe('useArcadeRunRecorder', () => {
       ])
     );
     expect(notify.mock.calls.filter(([type]) => type === 'achievement')).toHaveLength(1);
+  });
+
+  test('passes on what old achievements were paid along with a run, with no pop-ups for them', async () => {
+    const backPay = { coins: 450, achievements: 6, upTo: 3 };
+    const { hook, onBackPay, notify, currencyService, userService } = setup(
+      jest.fn().mockResolvedValue({ balance: 560, rewardAwarded: 110, level: 1, experience: 110, backPay })
+    );
+    act(() => hook.result.current.recordRun('runner', gameData));
+    await waitFor(() => expect(onBackPay).toHaveBeenCalledWith(backPay));
+    expect(currencyService.getCurrentCoins()).toBe(560);
+    // Experience for the run's own 110 coins, none for the 450.
+    expect(userService.getProfile()).toMatchObject({
+      level: 1,
+      experience: UserService.experienceForRun(110, gameData.timePlayedMs ?? 0, 1),
+    });
+    expect(notify).not.toHaveBeenCalled();
   });
 
   test('queues the run and estimates it when the server cannot be reached', async () => {

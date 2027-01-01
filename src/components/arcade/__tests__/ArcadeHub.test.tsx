@@ -2,7 +2,7 @@
 // when the account changes under a running one.
 
 import { useEffect } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { announceRun } from '@/services/runReceipts';
 import {
   SupabaseArcadeService,
@@ -41,6 +41,7 @@ const auth = {
   resendEmail: jest.fn(),
   clearAuthMessages: jest.fn(),
   signOut: jest.fn(async () => {}),
+  refreshProfile: jest.fn(async () => {}),
 };
 const signIn = (id: string) => ({
   access_token: `token-${id}`,
@@ -154,7 +155,10 @@ describe('ArcadeHub', () => {
     jest.spyOn(service, 'fetchChallenges').mockResolvedValue([]);
     jest.spyOn(service, 'fetchGameSave').mockResolvedValue(null);
     jest.spyOn(service, 'syncChallengesTrusted').mockResolvedValue({ synced: 0 });
-    jest.spyOn(service, 'upsertProfile').mockResolvedValue({} as never);
+    jest.spyOn(service, 'createProfile').mockResolvedValue({} as never);
+    jest.spyOn(service, 'updateAvatar').mockResolvedValue();
+    jest.spyOn(service, 'fetchBackPay').mockResolvedValue({ balance: 500, backPay: null });
+    jest.spyOn(service, 'markBackPaySeen').mockResolvedValue();
     // The server never answers a run, as when the tab closes first.
     jest.spyOn(service, 'recordTrustedGameSession').mockReturnValue(new Promise(() => {}));
   });
@@ -375,6 +379,41 @@ describe('ArcadeHub', () => {
     await screen.findByText('Coin Collector');
   };
   const notices = () => screen.queryAllByRole('button', { name: 'Dismiss notification' });
+
+  test('coins owed for old achievements are told once, in one notice', async () => {
+    jest.spyOn(service, 'fetchBackPay').mockResolvedValue({
+      balance: 950,
+      backPay: { coins: 450, achievements: 6, upTo: 7 },
+    });
+    await open();
+    const notice = await screen.findByTestId('back-pay');
+    expect(notice).toHaveTextContent(
+      'You were owed 450 coins for 6 achievements earned earlier. They are in your balance now.'
+    );
+    fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('back-pay')).toBeNull();
+    expect(service.markBackPaySeen).toHaveBeenCalledWith(7, expect.anything());
+  });
+
+  test('a player changes their name in Profile', async () => {
+    const renameProfile = jest
+      .spyOn(service, 'renameProfile')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('Bo');
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Open player profile' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change name' }));
+    const input = screen.getByLabelText('Username');
+    fireEvent.change(input, { target: { value: 'nope' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await screen.findByText(/That name can’t be used here/, {}, { timeout: 5000 });
+    fireEvent.change(input, { target: { value: 'Bo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await screen.findByText('Your name was changed.', {}, { timeout: 5000 });
+    expect(screen.getAllByText('Bo').length).toBeGreaterThan(0);
+    expect(renameProfile).toHaveBeenLastCalledWith('u1', 'Bo', expect.anything());
+    expect(auth.refreshProfile).toHaveBeenCalledTimes(1);
+  });
 
   test('rewards that arrive together are all shown, a few at a time', async () => {
     jest.useFakeTimers();

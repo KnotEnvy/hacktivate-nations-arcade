@@ -21,7 +21,7 @@ export class TrustedProgressionRequestError extends Error {
   }
 }
 
-export interface ProfileUpsertInput {
+export interface ProfileCreateInput {
   id: string;
   username?: string | null;
   avatar?: string | null;
@@ -115,8 +115,18 @@ export type SaveGameResult =
   /** Nothing was written: the stored save is not the one this was based on. */
   | { status: 'conflict'; server: CloudSave };
 
+/** Coins paid late for old achievements. They are in the balance already. */
+export interface BackPay {
+  coins: number;
+  achievements: number;
+  /** The newest payment in it: say this one was seen and it is not told again. */
+  upTo: number;
+}
+
 export interface TrustedWalletMutationResult {
   balance: number;
+  /** Old achievements were paid along with this run. */
+  backPay?: BackPay | null;
   rewardAwarded?: number;
   achievementIds?: string[];
   duplicate?: boolean;
@@ -166,25 +176,70 @@ export class SupabaseArcadeService {
     return options?.accessToken ? createSupabaseAccessTokenClient(options.accessToken) : this.client;
   }
 
-  async upsertProfile(input: ProfileUpsertInput, options?: SupabaseRequestOptions) {
-    const client = this.getClient(options);
-    const { data, error } = await client
+  /**
+   * Make the caller's profile if there is none, and answer with what is stored:
+   * the server may have made it already, and the database keeps a name it
+   * refuses as "Player".
+   */
+  async createProfile(input: ProfileCreateInput, options?: SupabaseRequestOptions) {
+    const name = typeof input.username === 'string' ? input.username.trim() : '';
+    const { error } = await this.getClient(options)
       .from('profiles')
       .upsert(
         {
           id: input.id,
-          // The database rejects longer values.
-          username: (input.username ?? 'Player').slice(0, 64),
+          // By character, so an emoji is never cut in half.
+          username: Array.from(name).slice(0, 32).join('') || 'Player',
           avatar: input.avatar?.slice(0, 512) ?? null,
           updated_at: new Date().toISOString(),
         },
-        { onConflict: 'id' }
-      )
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
+    throwOnError(error, 'createProfile');
+
+    const profile = await this.fetchProfile(input.id, options);
+    if (!profile) throw new Error('[Supabase] createProfile: no profile was stored.');
+    return profile;
+  }
+
+  /** Change only the avatar. A name sent along could undo a change made elsewhere. */
+  async updateAvatar(userId: string, avatar: string, options?: SupabaseRequestOptions) {
+    const { error } = await this.getClient(options)
+      .from('profiles')
+      .update({ avatar: avatar.slice(0, 512), updated_at: new Date().toISOString() })
+      .eq('id', userId);
+    throwOnError(error, 'updateAvatar');
+  }
+
+  /** The name now stored, or null when the database refuses this one. */
+  async renameProfile(
+    userId: string,
+    username: string,
+    options?: SupabaseRequestOptions
+  ): Promise<string | null> {
+    const { data, error } = await this.getClient(options)
+      .from('profiles')
+      .update({ username: username.trim(), updated_at: new Date().toISOString() })
+      .eq('id', userId)
       .select()
       .single();
+    if (error?.message.includes('username_refused')) return null;
+    throwOnError(error, 'renameProfile');
+    if (!data) throw new Error('[Supabase] renameProfile: there is no such profile.');
+    return data.username;
+  }
 
-    throwOnError(error, 'upsertProfile');
-    return data;
+  /**
+   * Whether a new account may have this name. True when that cannot be asked:
+   * the database checks again, and no name may stop a sign-up.
+   */
+  async usernameAllowed(username: string): Promise<boolean> {
+    try {
+      const { data, error } = await this.client.rpc('username_allowed', { _name: username });
+      return Boolean(error) || data !== false;
+    } catch {
+      return true;
+    }
   }
 
   async fetchProfile(userId: string, options?: SupabaseRequestOptions) {
@@ -532,6 +587,18 @@ export class SupabaseArcadeService {
       playerState: Database['public']['Tables']['player_state']['Row'];
       wallet: Database['public']['Tables']['wallets']['Row'];
     }>({ action: 'bootstrap' }, options);
+  }
+
+  /** Pay what old achievements are owed; what the player has not seen yet. */
+  async fetchBackPay(options?: SupabaseRequestOptions) {
+    return this.postTrustedProgression<{ balance: number; backPay: BackPay | null }>(
+      { action: 'back-pay' },
+      options
+    );
+  }
+
+  async markBackPaySeen(upTo: number, options?: SupabaseRequestOptions): Promise<void> {
+    await this.postTrustedProgression({ action: 'back-pay-seen', upTo }, options);
   }
 
   async recordTrustedGameSession(

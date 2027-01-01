@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { signUpName } from '@/lib/signUpName';
 import type { Database } from '@/lib/supabase.types';
 import type { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
 
@@ -14,6 +15,8 @@ type AuthRuntime = {
   service: SupabaseArcadeService;
 };
 
+const USERNAME_REFUSED =
+  'That username can’t be used here. Please pick another one, or leave it empty.';
 const PROFILE_PROBLEM = 'Your profile could not be loaded. Your progress is not affected.';
 
 interface UseSupabaseAuthState {
@@ -112,7 +115,7 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
       const username = fallbackName || 'Player';
 
       try {
-        const created = await service.upsertProfile({
+        const created = await service.createProfile({
           id: userId,
           username,
         }, accessToken ? { accessToken } : undefined);
@@ -139,10 +142,7 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         const syncProfile = (nextSession: Session) => {
           const user = nextSession.user;
           activeUserIdRef.current = user.id;
-          const fallback =
-            user.user_metadata?.preferred_username ||
-            `Player-${user.id.slice(0, 6)}`;
-          void loadProfile(user.id, fallback, nextSession.access_token);
+          void loadProfile(user.id, signUpName(user), nextSession.access_token);
         };
 
         const { data, error: sessionError } = await supabase.auth.getSession();
@@ -257,10 +257,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         setSession(data.session);
         if (data.session?.user) {
           activeUserIdRef.current = data.session.user.id;
-          const fallback =
-            data.session.user.user_metadata?.preferred_username ||
-            `Player-${data.session.user.id.slice(0, 6)}`;
-          await loadProfile(data.session.user.id, fallback, data.session.access_token);
+          const { user } = data.session;
+          await loadProfile(user.id, signUpName(user), data.session.access_token);
         }
       }
       setLoading(false);
@@ -287,6 +285,13 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
       setPendingEmail(email);
       setLoading(true);
       setError(null);
+      // Asked first, so the player can pick again before there is an account.
+      if (username && !(await arcadeServiceRef.current?.usernameAllowed(username) ?? true)) {
+        setError(USERNAME_REFUSED);
+        setPendingEmail(null);
+        setLoading(false);
+        return;
+      }
       const { data, error: signUpError } = await supabase.auth.signUp({
         email,
         password,
@@ -308,10 +313,8 @@ export function useSupabaseAuth(): UseSupabaseAuthState {
         }
         if (data.session?.user) {
           activeUserIdRef.current = data.session.user.id;
-          const fallback =
-            data.session.user.user_metadata?.preferred_username ||
-            `Player-${data.session.user.id.slice(0, 6)}`;
-          await loadProfile(data.session.user.id, fallback, data.session.access_token);
+          const { user } = data.session;
+          await loadProfile(user.id, signUpName(user), data.session.access_token);
         }
       }
       setLoading(false);
