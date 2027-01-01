@@ -26,9 +26,17 @@ import {
   ownedGameIds,
   starterGameOf,
 } from '@/lib/unlocks';
+import { markBackPaySeen, payOwedAchievements, unseenBackPay, type BackPay } from './backPay';
 import { ensureDailyChallenges } from './dailySet';
 import {
+  isMissingFunction,
+  isMissingTable,
+  reportMissingMigration,
+  type DbError,
+} from './database';
+import {
   addHeldRewards,
+  heldAchievementIds,
   isEmpty,
   readHeldRewards,
   releaseHeldRewards,
@@ -47,17 +55,9 @@ type User = {
   email?: string;
   user_metadata?: { preferred_username?: string; username?: string; avatar?: string };
 };
-type DbError = { message: string; code?: string };
 
 const jsonError = (message: string, status: number) =>
   NextResponse.json({ error: message }, { status });
-
-/** For the owner, in the server log. Players are told in plain words. */
-const reportMissingMigration = (what: string, migration = '005') =>
-  console.error(
-    `[progression] ACTION NEEDED: this database lacks migration ${migration}. ${what} ` +
-      'See DOCS/SUPABASE-PRODUCTION-RUNBOOK.md.'
-  );
 
 /** The unlock costs something else now: the player has to agree to that. */
 const priceChanged = (cost: number) =>
@@ -71,23 +71,17 @@ const fail = (step: string, error: DbError): never => {
   throw new Error(`${step}: ${error.code ?? ''} ${error.message}`);
 };
 
-/** The function is not there yet: 005 has not been applied. */
-const isMissingFunction = (error: DbError | null) =>
-  error?.code === 'PGRST202' || error?.code === '42883';
-
-/** The table is not there yet. */
-const isMissingTable = (error: DbError | null) =>
-  error?.code === 'PGRST205' || error?.code === '42P01';
-
 const firstRow = <TRow>(data: TRow | TRow[] | null): TRow | null =>
   Array.isArray(data) ? (data[0] ?? null) : data;
 
-const getDisplayName = (user: User) =>
-  String(
-    user.user_metadata?.preferred_username ||
-      user.user_metadata?.username ||
-      `Player-${user.id.slice(0, 6)}`
-  ).slice(0, 32);
+/** The database has the last word: it turns an offensive name into "Player". */
+const getDisplayName = ({ id, user_metadata: given }: User) => {
+  const name = [given?.preferred_username, given?.username]
+    .map(value => (typeof value === 'string' ? value.trim() : ''))
+    .find(Boolean);
+  // By character: half an emoji cannot be stored.
+  return name ? Array.from(name).slice(0, 32).join('') : `Player-${id.slice(0, 6)}`;
+};
 
 const parseBearerToken = (request: Request): string | null => {
   const header = request.headers.get('authorization');
@@ -298,6 +292,7 @@ const commitWithoutMigration = async (
       ...plan.settings,
       processedSessionMutationIds: plan.state.settings.processedSessionMutationIds,
       heldRewards: addHeldRewards(readHeldRewards(settings), unpaid),
+      ...heldAchievementIds(settings, achievementIds),
     } as unknown as Json,
     _challenge_progress_payload: changed.map(update => ({
       challengeId: update.challengeId,
@@ -336,7 +331,8 @@ const recordSession = async (
   user: User,
   sent: TrustedGameSessionInput & { clientMutationId: string },
   { arrival, queuedMs }: { arrival: Arrival | null; queuedMs: number },
-  rows: Rows
+  rows: Rows,
+  backPay: BackPay | null
 ) => {
   const playedAt = new Date(Date.now() - queuedMs);
   // A day's first contact can be a run (a tab left open over midnight, or an
@@ -424,6 +420,7 @@ const recordSession = async (
       level: result.level,
       experience: result.experience,
       bonusCoins: result.bonusCoins ?? 0,
+      ...(backPay && { backPay }),
       ...(!duplicate && plan.challengesClosed && { challengesClosed: true }),
       ...(!duplicate &&
         (session.score < sent.score || session.pickups < sent.pickups) && { alreadyPaid: true }),
@@ -667,8 +664,20 @@ export async function POST(request: Request) {
             { status: 409 }
           );
         }
-        return await recordSession(client, user, action.session, action, rows);
+        // Paid before the run, so the balance it answers with has both.
+        const owed = await payOwedAchievements(client, user.id);
+        return await recordSession(client, user, action.session, action, rows, owed);
       }
+      case 'back-pay': {
+        await payOwedAchievements(client, user.id);
+        const backPay = await unseenBackPay(client, user.id);
+        // Another device may have been paid since these rows were read.
+        const { balance } = backPay ? await ensureWalletRow(client, user.id) : wallet;
+        return NextResponse.json({ balance, backPay });
+      }
+      case 'back-pay-seen':
+        await markBackPaySeen(client, user.id, action.upTo);
+        return NextResponse.json({});
       case 'daily-challenges': {
         const now = new Date();
         return NextResponse.json({

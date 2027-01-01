@@ -46,6 +46,21 @@ export const addHeldRewards = (held: HeldRewards, run: HeldRewards): HeldRewards
   ],
 });
 
+/**
+ * Which achievements are in the hold, kept after it is paid: 010 reads this, to
+ * leave them out when it pays what nobody has. A hold begun without the list
+ * never gets one, because it would not be complete.
+ */
+export const heldAchievementIds = (
+  settings: unknown,
+  ids: string[]
+): { heldAchievementIds?: string[] } => {
+  const before = isPlainObject(settings) ? settings : {};
+  const known = before.heldAchievementIds;
+  if (!Array.isArray(known)) return 'heldRewards' in before ? {} : { heldAchievementIds: ids };
+  return { heldAchievementIds: Array.from(new Set([...known.map(String), ...ids])) };
+};
+
 export const isEmpty = (held: HeldRewards): boolean =>
   held.coins === 0 && held.experience === 0 && held.challenges.length === 0;
 

@@ -227,6 +227,20 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      /** 010. What was paid for achievements from before the server paid. */
+      achievement_back_pay: {
+        Row: {
+          id: number;
+          user_id: string;
+          coins: number;
+          achievements: number;
+          paid_at: string;
+          seen_at: string | null;
+        };
+        Insert: never;
+        Update: { seen_at: string };
+        Relationships: [];
+      };
       leaderboard_scores: {
         Row: {
           id: string;
@@ -341,6 +355,16 @@ export interface Database {
           _paid: Json;
         };
         Returns: Database['public']['Functions']['commit_arcade_session']['Returns'];
+      };
+      /** 010. `_rewards` is the price of every achievement there is. */
+      pay_owed_achievements: {
+        Args: { _user_id: string; _rewards: Json };
+        Returns: Json;
+      };
+      /** 010. False for an offensive name, or one that poses as staff. */
+      username_allowed: {
+        Args: { _name: string };
+        Returns: boolean;
       };
       /** 007. Returns how many assignments it added. */
       assign_daily_challenges: {
