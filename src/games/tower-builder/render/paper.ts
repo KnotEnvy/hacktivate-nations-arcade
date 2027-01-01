@@ -179,11 +179,12 @@ export function cutText(
   y: number,
   size: number,
   color: string,
-  align: CanvasTextAlign = 'center'
+  align: CanvasTextAlign = 'center',
+  outline = Math.max(3, size * 0.16)
 ): void {
   label(ctx, value, x + 2.5, y + 3, size, INK, align, 900);
   ctx.strokeStyle = INK;
-  ctx.lineWidth = Math.max(3, size * 0.16);
+  ctx.lineWidth = outline;
   ctx.lineJoin = 'round';
   ctx.strokeText(value, x, y);
   label(ctx, value, x, y, size, color, align, 900);

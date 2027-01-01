@@ -203,6 +203,13 @@ function spiritLevel(ctx: Ctx, run: TowerRun, time: number): void {
   ctx.stroke();
 }
 
+/** What the bubble in the tube is measuring. */
+function swayTag(ctx: Ctx, r: Rect, size: number): void {
+  box(ctx, r.x, r.y, r.w, r.h, CREAM, 7, 3);
+  const y = r.y + r.h / 2 + size * 0.36;
+  label(ctx, 'SWAY', r.x + r.w / 2, y, size, INK, 'center', 900);
+}
+
 /** A warning on its own slip of paper, readable over any sky. */
 function slip(
   ctx: Ctx,
@@ -318,9 +325,11 @@ export function drawHud(ctx: Ctx, hud: HudState): void {
   torn(ctx, 614, 10, 176, 74, CREAM, 5);
   label(ctx, 'SCORE', 626, 36, 20, '#6d4d5c', 'left', 900);
   label(ctx, String(hud.shownScore), 778, 70, 32, INK, 'right', 900);
-  ribbon(ctx, run.streak, { x: 614, y: 92, w: 176, h: 32 }, 20);
+  // Under the jib, which runs across at this height.
+  ribbon(ctx, run.streak, { x: 614, y: 114, w: 176, h: 32 }, 20);
 
   spiritLevel(ctx, run, time);
+  swayTag(ctx, { x: 224, y: 22, w: 70, h: 28 }, 20);
   warnings(ctx, run, time);
 
   const face = faces(run);
@@ -373,9 +382,10 @@ export function drawTallHud(ctx: Ctx, hud: HudState, tall: Tall): void {
   ctx.translate(-C.CENTER, -36);
   spiritLevel(ctx, run, time);
   ctx.restore();
+  swayTag(ctx, { x: 350, y: 80, w: 100, h: 36 }, 28);
 
   buffs(run).forEach(([text, color], i) => {
-    const y = 94 + i * 50;
+    const y = 124 + i * 50;
     box(ctx, 282, y, 236, 42, color, 8, 3);
     label(ctx, text, C.CENTER, y + 31, 28, CREAM, 'center', 900);
   });

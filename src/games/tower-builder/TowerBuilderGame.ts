@@ -856,7 +856,8 @@ export class TowerBuilderGame extends BaseGame {
         '#e2534a'
       );
     }
-    this.fx.drawStamps(ctx, this.bannerY());
+    // Upright the banner is in clear sky; sideways it is over the floors.
+    this.fx.drawStamps(ctx, this.bannerY(), !tall);
     ctx.restore();
   }
 

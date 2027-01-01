@@ -1,6 +1,7 @@
 // Confetti, dust, floating points, snap rings and the stamped banners.
 
 import { ParticlePool } from '@/games/shared/fx/juice';
+import { roundRectPath, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import * as C from '../core/constants';
 import { AMBER, CREAM, cutText, type Ctx } from './paper';
@@ -269,13 +270,18 @@ export class Effects {
     for (const p of this.popups) {
       ctx.globalAlpha = Math.min(1, p.life * 2.5);
       const x = Math.max(100, Math.min(C.WIDTH - 100, p.x));
-      cutText(ctx, p.text, x, base - p.h, p.size * this.textScale, p.color);
+      // A heavy edge: the small scores are read over brickwork.
+      const size = Math.max(26, p.size) * this.textScale;
+      cutText(ctx, p.text, x, base - p.h, size, p.color, 'center', size * 0.26);
     }
     ctx.globalAlpha = 1;
   }
 
-  /** The banner, with its title's baseline at `y`. */
-  drawStamps(ctx: Ctx, y: number): void {
+  /**
+   * The banner, with its title's baseline at `y`. `plate` backs it with a dark
+   * card, for a banner that has to sit over the built floors.
+   */
+  drawStamps(ctx: Ctx, y: number, plate = false): void {
     const s = this.stamps[0];
     if (!s) return;
     const calm = getPlayerSettings().reducedMotion;
@@ -285,11 +291,24 @@ export class Effects {
     ctx.globalAlpha = Math.min(1, s.life * 3.5);
     ctx.translate(C.CENTER, y);
     ctx.scale(pop, pop);
-    cutText(ctx, s.title, 0, 0, s.urgent ? 50 : 40, s.color);
-    if (s.sub) {
-      const size = 22 * this.textScale;
-      cutText(ctx, s.sub, 0, 30 * this.textScale, size, CREAM);
+    const title = s.urgent ? 50 : 40;
+    const size = 22 * this.textScale;
+    const drop = 30 * this.textScale;
+    if (plate) {
+      ctx.font = sansFont(title, 900);
+      let w = ctx.measureText(s.title).width;
+      if (s.sub) {
+        ctx.font = sansFont(size, 900);
+        w = Math.max(w, ctx.measureText(s.sub).width);
+      }
+      const top = -title;
+      const foot = s.sub ? drop + size * 0.5 : title * 0.34;
+      ctx.fillStyle = 'rgba(43, 24, 48, 0.86)';
+      roundRectPath(ctx, -w / 2 - 22, top, w + 44, foot - top, 12);
+      ctx.fill();
     }
+    cutText(ctx, s.title, 0, 0, title, s.color);
+    if (s.sub) cutText(ctx, s.sub, 0, drop, size, CREAM);
     ctx.restore();
   }
 }
