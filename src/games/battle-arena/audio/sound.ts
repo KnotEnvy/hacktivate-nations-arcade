@@ -54,6 +54,7 @@ export const RECIPES = {
   },
   drumTip: { layers: [hiss('highpass', 3800, 3000, 0.03, 0.22)] },
   swishBlade: {
+    repeats: true,
     layers: [
       hiss('bandpass', 950, 3000, 0.12, 0.62, { attack: 0.02 }),
       hiss('lowpass', 420, 700, 0.1, 0.3, { attack: 0.03 }),
@@ -66,6 +67,7 @@ export const RECIPES = {
     ],
   },
   swishThrust: {
+    repeats: true,
     layers: [
       hiss('bandpass', 1700, 3400, 0.09, 0.52, { attack: 0.01 }),
       hiss('bandpass', 600, 900, 0.07, 0.26, { attack: 0.01 }),
@@ -79,12 +81,14 @@ export const RECIPES = {
     ],
   },
   swishPunch: {
+    repeats: true,
     layers: [
       hiss('lowpass', 1500, 500, 0.09, 0.62, { attack: 0.01 }),
       tone('sine', 150, 210, 0.07, 0.16),
     ],
   },
   hit: {
+    repeats: true,
     layers: [
       tone('triangle', 330, 150, 0.08, 0.5),
       hiss('bandpass', 1300, 500, 0.06, 0.55),
@@ -114,13 +118,18 @@ export const RECIPES = {
       tone('sine', 190, 90, 0.1, 0.34),
     ],
   },
-  /** A blow taken on the guard: leather and wood, with a little iron in it. */
+  /** A blow taken on the guard: the shield's iron rim, then its wood. */
   guard: {
+    repeats: true,
     layers: [
-      tone('triangle', 255, 150, 0.1, 0.5),
-      tone('sine', 128, 60, 0.14, 0.5),
-      hiss('bandpass', 980, 520, 0.07, 0.5),
-      tone('sine', 742, 731, 0.12, 0.09),
+      // Steel on the rim: partials that clash and are damped at once.
+      tone('triangle', 1330, 1300, 0.08, 0.3),
+      tone('sine', 1910, 1880, 0.07, 0.22),
+      tone('sine', 2730, 2690, 0.045, 0.13),
+      hiss('bandpass', 2300, 1500, 0.035, 0.5),
+      tone('triangle', 255, 150, 0.1, 0.42),
+      tone('sine', 128, 60, 0.13, 0.42),
+      hiss('bandpass', 980, 520, 0.06, 0.36),
     ],
   },
   // Cloth and air, then the feet catching on the sand.
@@ -132,6 +141,7 @@ export const RECIPES = {
   },
   /** One footfall on packed sand. */
   step: {
+    repeats: true,
     layers: [
       hiss('bandpass', 820, 430, 0.05, 0.34),
       tone('sine', 125, 72, 0.05, 0.3),
