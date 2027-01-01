@@ -37,8 +37,8 @@ const POWER_WORDS: Record<PowerKind, string> = {
 
 /** What each thing in the river sounds like underfoot, its pitch and its level. */
 const LANDINGS: Record<PlatformKind, [SfxName, number, number]> = {
-  log: ['wood', 1, 0.8],
-  turtle: ['wood', 1.35, 0.8],
+  log: ['log', 1, 0.62],
+  turtle: ['shell', 1, 0.8],
   lily: ['water', 1, 0.8],
   croc: ['wood', 0.7, 0.8],
   floe: ['wood', 1.8, 0.8],
