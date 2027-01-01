@@ -55,6 +55,21 @@ export class Fx {
   private word: (Timed & { text: string; color: string; size: number }) | null =
     null;
   private white = 0;
+  /** Lacquer on its way to the order, in canvas units. */
+  private beads: (Timed & {
+    x: number;
+    y: number;
+    tx: number;
+    ty: number;
+    color: string;
+  })[] = [];
+  private scorches: (Timed & { x: number; y: number; reach: number })[] = [];
+  /** 1 as a bead lands, fading: the pot ripples and the order card jumps. */
+  splash = 0;
+
+  get shouting(): boolean {
+    return this.word !== null;
+  }
 
   reset(): void {
     this.pool.clear();
@@ -66,6 +81,9 @@ export class Fx {
     this.floats = [];
     this.word = null;
     this.white = 0;
+    this.beads = [];
+    this.scorches = [];
+    this.splash = 0;
   }
 
   update(dt: number): void {
@@ -80,6 +98,41 @@ export class Fx {
     this.floats = age(this.floats);
     if (this.word && (this.word.age += dt) >= this.word.life) this.word = null;
     this.white = Math.max(0, this.white - dt * 2.5);
+    this.scorches = age(this.scorches);
+    this.splash = Math.max(0, this.splash - dt * 4);
+    const flying = age(this.beads);
+    if (flying.length < this.beads.length) this.splash = 1;
+    this.beads = flying;
+  }
+
+  /** A cleared drop leaves for the order after `wait` seconds. */
+  bead(
+    x: number,
+    y: number,
+    tx: number,
+    ty: number,
+    color: string,
+    wait: number
+  ): void {
+    if (getPlayerSettings().reducedMotion || this.beads.length >= 28) return;
+    this.beads.push({ x, y, tx, ty, color, age: -wait, life: 0.46 });
+  }
+
+  /** Lacquer pours over the tray: the order is filled. */
+  rain(): void {
+    if (getPlayerSettings().reducedMotion) return;
+    for (let i = 0; i < 70; i++) {
+      this.pool.spawn({
+        x: TRAY.x + Math.random() * TRAY.size,
+        y: TRAY.y - 30 + Math.random() * 120,
+        vx: (Math.random() - 0.5) * 60,
+        vy: 40 + Math.random() * 260,
+        gravity: 520,
+        size: 4 + Math.random() * 6,
+        color: FLAVOURS[i % FLAVOURS.length].base,
+        life: 0.7 + Math.random() * 0.6,
+      });
+    }
   }
 
   splat(x: number, y: number, color: number): void {
@@ -131,6 +184,22 @@ export class Fx {
 
   beam(at: Pos, vertical: boolean, color: number): void {
     const { x, y } = centre(at);
+    if (!getPlayerSettings().reducedMotion) {
+      for (let i = 0; i < 16; i++) {
+        const along = ((i + Math.random()) / 16) * TRAY.size;
+        const out = (i % 2 ? 1 : -1) * (90 + Math.random() * 230);
+        this.pool.spawn({
+          x: vertical ? x : TRAY.x + along,
+          y: vertical ? TRAY.y + along : y,
+          vx: vertical ? out : (Math.random() - 0.5) * 80,
+          vy: vertical ? (Math.random() - 0.5) * 80 : out,
+          drag: 3,
+          size: 3 + Math.random() * 4,
+          color: i % 3 ? colorOf(color) : '#ffffff',
+          life: 0.22 + Math.random() * 0.22,
+        });
+      }
+    }
     this.beams.push({
       x,
       y,
@@ -144,6 +213,29 @@ export class Fx {
 
   blast(at: Pos, color: number, big = false): void {
     const { x, y } = centre(at);
+    this.scorches.push({
+      x,
+      y,
+      reach: CELL * (big ? 2.4 : 1.45),
+      age: 0,
+      life: 0.9,
+    });
+    const drops = getPlayerSettings().reducedMotion ? 0 : big ? 30 : 18;
+    for (let i = 0; i < drops; i++) {
+      const a = ((i + Math.random() * 0.6) / drops) * Math.PI * 2;
+      const v = (big ? 300 : 220) + Math.random() * (big ? 320 : 200);
+      this.pool.spawn({
+        x: x + Math.cos(a) * 14,
+        y: y + Math.sin(a) * 14,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v - 60,
+        gravity: 420,
+        drag: 2.4,
+        size: 5 + Math.random() * (big ? 8 : 6),
+        color: i % 4 ? colorOf(color) : '#ffd9a0',
+        life: 0.38 + Math.random() * 0.3,
+      });
+    }
     this.rings.push({
       x,
       y,
@@ -186,6 +278,13 @@ export class Fx {
   }
 
   drawStains(ctx: Ctx): void {
+    // A blast leaves the tray dark for a moment.
+    for (const s of this.scorches) {
+      ctx.fillStyle = `rgba(10, 2, 8, ${0.55 * (1 - s.age / s.life)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.reach, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const s of this.stains) {
       ctx.fillStyle = withAlpha(s.color, 0.34 * (1 - s.age / s.life));
       ctx.beginPath();
@@ -224,6 +323,18 @@ export class Fx {
         ctx.fillRect(...band(width));
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(...band(width * 0.36));
+        // The two hot heads racing out along the line.
+        for (const way of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(
+            b.x + (b.vertical ? 0 : way * reach),
+            b.y + (b.vertical ? way * reach : 0),
+            width * 0.62,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
       } else {
         // The row or column it clears, outlined instead of lit.
         ctx.strokeStyle = b.color;
@@ -286,21 +397,17 @@ export class Fx {
       }
       // A flying drop stretches along its path.
       const stretch = 1 + Math.min(1.6, Math.hypot(p.vx, p.vy) / 260);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(Math.atan2(p.vy, p.vx));
       ctx.beginPath();
       ctx.ellipse(
-        0,
-        0,
+        p.x,
+        p.y,
         p.size * stretch * 0.7,
         p.size * 0.6,
-        0,
+        Math.atan2(p.vy, p.vx),
         0,
         Math.PI * 2
       );
       ctx.fill();
-      ctx.restore();
     });
     ctx.globalAlpha = 1;
     if (this.white > 0.01 && flashes) {
@@ -309,30 +416,73 @@ export class Fx {
     }
   }
 
-  drawText(ctx: Ctx): void {
+  /** The word for a hot chain, centred on (x, y). */
+  drawShout(ctx: Ctx, x: number, y: number, maxSize = 80): void {
+    const w = this.word;
+    if (!w) return;
+    const t = w.age / w.life;
+    const pop = getPlayerSettings().reducedMotion
+      ? 1
+      : 1 + Math.max(0, 0.16 - w.age) * 2.6;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = t < 0.75 ? 1 : (1 - t) / 0.25;
+    ctx.translate(x, y);
+    ctx.rotate(-0.03);
+    ctx.scale(pop, pop);
+    ctx.font = displayFont(Math.min(maxSize, w.size), 800);
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = 'rgba(30, 4, 24, 0.92)';
+    ctx.strokeText(w.text, 0, 0, TRAY.size - 24);
+    ctx.fillStyle = w.color;
+    ctx.fillText(w.text, 0, 0, TRAY.size - 24);
+    ctx.restore();
+  }
+
+  /** Lacquer flying to the order, over everything; canvas units. */
+  drawBeads(ctx: Ctx): void {
+    for (const b of this.beads) {
+      if (b.age < 0) continue;
+      const t = b.age / b.life;
+      // Lifts away from the tray, then gathers speed into its target.
+      const at = (k: number) => {
+        const u = k * k * (1.6 - 0.6 * k);
+        return {
+          x: b.x + (b.tx - b.x) * u,
+          y: b.y + (b.ty - b.y) * u - Math.sin(k * Math.PI) * 60,
+        };
+      };
+      // The drop in a pale rim, with two smaller ones following it in.
+      ctx.fillStyle = b.color;
+      for (const [lag, r] of [
+        [0.17, 4],
+        [0.09, 6],
+      ]) {
+        const p = at(Math.max(0, t - lag));
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const head = at(t);
+      ctx.fillStyle = '#fff4e4';
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 13 - t * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 9.5 - t * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  drawText(ctx: Ctx, shout = true): void {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.lineJoin = 'round';
     // The shout sits high and goes down first, so a payout stays readable.
-    const w = this.word;
-    if (w) {
-      const t = w.age / w.life;
-      const pop = getPlayerSettings().reducedMotion
-        ? 1
-        : 1 + Math.max(0, 0.16 - w.age) * 2.6;
-      ctx.save();
-      ctx.globalAlpha = t < 0.75 ? 1 : (1 - t) / 0.25;
-      ctx.translate(TRAY.x + TRAY.size / 2, TRAY.y + TRAY.size * 0.2);
-      ctx.rotate(-0.05);
-      ctx.scale(pop, pop);
-      ctx.font = displayFont(w.size, 800);
-      ctx.lineWidth = 9;
-      ctx.strokeStyle = 'rgba(30, 4, 24, 0.92)';
-      ctx.strokeText(w.text, 0, 0, TRAY.size - 24);
-      ctx.fillStyle = w.color;
-      ctx.fillText(w.text, 0, 0, TRAY.size - 24);
-      ctx.restore();
-    }
+    if (shout)
+      this.drawShout(ctx, TRAY.x + TRAY.size / 2, TRAY.y + TRAY.size * 0.2);
     const climb = getPlayerSettings().reducedMotion ? 0 : 34;
     for (const f of this.floats) {
       const t = f.age / f.life;

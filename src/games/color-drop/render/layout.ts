@@ -39,29 +39,53 @@ export interface Tall {
   moves: Rect;
   /** Baseline of the one-line message above the tray. */
   lineY: number;
-  score: Rect;
+  /** The score in big figures over the tray, where the screen has room. */
+  marquee: Rect | null;
+  /** The copper pot that fills as the order does, on the tallest screens. */
+  pot: Rect | null;
+  /** The score card under the tray, where there is no marquee. */
+  score: Rect | null;
   chain: Rect;
   hint: Rect;
 }
 
+/** Where the copper edge ends, above and below the drops. */
+const EDGE = TALL_RIM * (TALL_CELL / CELL);
+/** The marquee starts under the counters; the message line follows it. */
+const MARQUEE_TOP = 208;
+const LINE_BAND = 64;
+
 export function tallLayout(height: number): Tall {
   const spare = height - 1200;
   const size = TALL_CELL * 8;
+  const scale = TALL_CELL / CELL;
+  const bottom = { y: height - BOTTOM - 12, h: BOTTOM };
+  // What is left for a marquee and a pot once the drops have their width.
+  const room = bottom.y - 8 - EDGE - size - LINE_BAND - MARQUEE_TOP;
+  const roomy = room >= 80;
+  const withPot = room >= 252;
+  const marqueeH = withPot
+    ? Math.max(100, Math.min(150, Math.round(room * 0.34)))
+    : Math.min(140, room);
+  const potH = withPot ? Math.min(250, room - marqueeH - 14) : 0;
+  const slack = roomy ? room - marqueeH - (withPot ? potH + 14 : 0) : 0;
+  const marquee = roomy
+    ? {
+        x: 12,
+        y: MARQUEE_TOP + Math.round(slack * 0.45),
+        w: 776,
+        h: marqueeH,
+      }
+    : null;
   const tray = {
     x: (800 - size) / 2,
-    y: 262 + Math.round(spare * 0.45),
+    y: marquee
+      ? marquee.y + marquee.h + LINE_BAND
+      : 262 + Math.round(spare * 0.45),
     w: size,
     h: size,
   };
-  const scale = TALL_CELL / CELL;
-  const top = { y: 12, h: TOP + Math.min(60, Math.round(spare * 0.2)) };
-  const bottom = {
-    y: Math.min(
-      height - BOTTOM - 12,
-      tray.y + tray.h + 28 + Math.round(spare * 0.3)
-    ),
-    h: BOTTOM,
-  };
+  const top = { y: 12, h: TOP };
   return {
     height,
     tray,
@@ -72,8 +96,14 @@ export function tallLayout(height: number): Tall {
     goal: { x: 192, w: 416, ...top },
     moves: { x: 618, w: 170, ...top },
     lineY: tray.y - 22,
-    score: { x: 12, w: 300, ...bottom },
-    chain: { x: 322, w: 304, ...bottom },
+    marquee,
+    pot: withPot
+      ? { x: 70, y: tray.y + size + EDGE + 12, w: 660, h: potH }
+      : null,
+    score: marquee ? null : { x: 12, w: 300, ...bottom },
+    chain: marquee
+      ? { x: 12, w: 614, ...bottom }
+      : { x: 322, w: 304, ...bottom },
     hint: { x: 636, w: 152, ...bottom },
   };
 }
