@@ -168,6 +168,7 @@ export class BoardRenderer {
   /** Spores drifting over the bed; a pure function of time. */
   drawMotes(ctx: CanvasRenderingContext2D, time: number): void {
     ctx.save();
+    ctx.fillStyle = PAL.bone;
     for (const m of this.motes) {
       const x = wrap(
         m.x + m.vx * time + Math.sin(time * 0.6 + m.phase) * 7,
@@ -176,7 +177,12 @@ export class BoardRenderer {
       const y = wrap(m.y + m.vy * time, BOARD_H);
       const twinkle = 0.6 + 0.4 * Math.sin(time * 1.3 + m.phase * 3);
       ctx.globalAlpha = m.alpha * twinkle;
-      ctx.fillStyle = PAL.bone;
+      // The smallest are a dot either way: a square is one call, not three.
+      if (m.size < 1.3) {
+        const d = m.size * 1.8;
+        ctx.fillRect(BOARD_X + x - d / 2, BOARD_Y + y - d / 2, d, d);
+        continue;
+      }
       ctx.beginPath();
       ctx.arc(BOARD_X + x, BOARD_Y + y, m.size, 0, Math.PI * 2);
       ctx.fill();

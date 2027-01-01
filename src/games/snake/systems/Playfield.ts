@@ -219,28 +219,39 @@ function drawWallHint(ctx: CanvasRenderingContext2D, v: PlayfieldView): void {
         ? BOARD_Y
         : BOARD_Y + (head.y + 0.5) * CELL;
   const reach = CELL * 3;
-  ctx.save();
-  roundRectPath(ctx, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RADIUS);
-  ctx.clip();
+  // Only the part that lies on the bed is painted, so nothing needs a clip.
+  const x0 = Math.max(BOARD_X, wx - reach);
+  const x1 = Math.min(BOARD_X + BOARD_W, wx + reach);
+  const y0 = Math.max(BOARD_Y, wy - reach);
+  const y1 = Math.min(BOARD_Y + BOARD_H, wy + reach);
   if (!getPlayerSettings().flashes) {
+    const half = CELL * 1.5;
     ctx.fillStyle = withAlpha(UI.bad, 0.7);
-    if (along) ctx.fillRect(wx - 2, wy - CELL * 1.5, 4, CELL * 3);
-    else ctx.fillRect(wx - CELL * 1.5, wy - 2, CELL * 3, 4);
-    ctx.restore();
+    if (along) {
+      const top = Math.max(y0, wy - half);
+      const foot = Math.min(y1, wy + half);
+      ctx.fillRect(vec.x > 0 ? wx - 4 : wx, top, 4, foot - top);
+    } else {
+      const left = Math.max(x0, wx - half);
+      const right = Math.min(x1, wx + half);
+      ctx.fillRect(left, vec.y > 0 ? wy - 4 : wy, right - left, 4);
+    }
     return;
   }
   // It warms as the head closes: a third lit two steps out, full at one.
   const near = Math.max(0, Math.min(1, (3 - steps + v.t) / 3));
-  ctx.translate(wx, wy);
   // A round light, squashed flat against the wall.
-  if (along) ctx.scale(0.5, 1);
-  else ctx.scale(1, 0.5);
+  const sx = along ? 0.5 : 1;
+  const sy = along ? 1 : 0.5;
+  ctx.save();
+  ctx.translate(wx, wy);
+  ctx.scale(sx, sy);
   const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
   glow.addColorStop(0, withAlpha(UI.bad, 0.78 * near));
   glow.addColorStop(0.5, withAlpha(UI.bad, 0.3 * near));
   glow.addColorStop(1, withAlpha(UI.bad, 0));
   ctx.fillStyle = glow;
-  ctx.fillRect(-reach, -reach, reach * 2, reach * 2);
+  ctx.fillRect((x0 - wx) / sx, (y0 - wy) / sy, (x1 - x0) / sx, (y1 - y0) / sy);
   ctx.restore();
 }
 

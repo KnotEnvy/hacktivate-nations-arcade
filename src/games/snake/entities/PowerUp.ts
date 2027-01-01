@@ -131,9 +131,8 @@ export class PowerUp {
     halo.addColorStop(0.45, withAlpha(cfg.color, 0.2));
     halo.addColorStop(1, withAlpha(cfg.color, 0));
     ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    // The light fades to nothing at its rim, so a square holds it all.
+    ctx.fillRect(cx - r * 2.5, cy - r * 2.5, r * 5, r * 5);
     // A ring breathing outward from it; it holds still when asked to.
     const breath =
       calm || !flashes ? 0.5 : (idleTime(time) * 0.7 + this.phase) % 1;
