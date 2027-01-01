@@ -1,6 +1,7 @@
 // Everything that moves: water, slope arrows, mechanisms, cup, ball and aim.
 
 import { MARK_COLORS } from '@/games/shared/fx/comfort';
+import { sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import {
   type JumpForecast,
@@ -107,20 +108,41 @@ export function drawWater(ctx: Ctx, hole: Hole, t: number, turned = false): void
   }
 }
 
-function chevron(ctx: Ctx, x: number, y: number, ux: number, uy: number, size: number, alpha: number): void {
-  ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
-  ctx.lineWidth = 2.5;
+/** How strongly the three sets of arrows show: fading in, fading out, full. */
+const FLOW_ALPHA = [0.45, 0.75, 1] as const;
+
+type Flow = [number, number, number, number, number][];
+
+/** Sorts an arrow by how far through its slide it is, so each set is one stroke. */
+function chevron(sets: Flow[], x: number, y: number, ux: number, uy: number, size: number, shown: number): void {
+  if (shown < 0.12) return;
+  sets[shown < 0.45 ? 0 : shown < 0.8 ? 1 : 2].push([x, y, ux, uy, size]);
+}
+
+/** White arrowheads with a dark edge, plain on light felt and on sand. */
+function paintFlow(ctx: Ctx, sets: Flow[]): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x - ux * size - uy * size, y - uy * size + ux * size);
-  ctx.lineTo(x, y);
-  ctx.lineTo(x - ux * size + uy * size, y - uy * size - ux * size);
-  ctx.stroke();
+  sets.forEach((set, level) => {
+    if (!set.length) return;
+    ctx.beginPath();
+    for (const [x, y, ux, uy, size] of set) {
+      ctx.moveTo(x - ux * size - uy * size, y - uy * size + ux * size);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x - ux * size + uy * size, y - uy * size - ux * size);
+    }
+    ctx.strokeStyle = `rgba(22, 30, 8, ${FLOW_ALPHA[level] * 0.7})`;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 255, 255, ${FLOW_ALPHA[level]})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  });
 }
 
 /** Arrows that slide downhill, faster where the ground is steeper. */
 export function drawSlopeFlow(ctx: Ctx, hole: Hole, t: number): void {
+  const sets: Flow[] = [[], [], []];
   for (const s of hole.slopes ?? []) {
     if (s.kind === 'mound') {
       const out = s.push > 0 ? 1 : -1;
@@ -130,13 +152,13 @@ export function drawSlopeFlow(ctx: Ctx, hole: Hole, t: number): void {
         const k = (((t * rate + i * 0.13) % 1) + 1) % 1;
         const f = out > 0 ? 0.2 + k * 0.66 : 0.86 - k * 0.6;
         chevron(
-          ctx,
+          sets,
           s.x + Math.cos(a) * s.r * f,
           s.y + Math.sin(a) * s.r * f,
           Math.cos(a) * out,
           Math.sin(a) * out,
-          5.5,
-          0.75 * Math.sin(k * Math.PI)
+          6,
+          Math.sin(k * Math.PI)
         );
       }
     } else {
@@ -148,18 +170,19 @@ export function drawSlopeFlow(ctx: Ctx, hole: Hole, t: number): void {
         for (let iy = 0.5; iy * 46 < s.rect.h; iy++) {
           const k = ((t * rate + (ix + iy) * 0.21) % 1 + 1) % 1;
           chevron(
-            ctx,
+            sets,
             s.rect.x + ix * 46 + ux * (k - 0.5) * 26,
             s.rect.y + iy * 46 + uy * (k - 0.5) * 26,
             ux,
             uy,
-            6,
-            0.7 * Math.sin(k * Math.PI)
+            6.5,
+            Math.sin(k * Math.PI)
           );
         }
       }
     }
   }
+  paintFlow(ctx, sets);
 }
 
 export function drawTunnels(ctx: Ctx, hole: Hole, theme: Theme, t: number, turned = false): void {
@@ -230,11 +253,11 @@ export function drawBumpers(ctx: Ctx, hole: Hole, theme: Theme, flash: readonly 
 
 function drawSlider(ctx: Ctx, m: Extract<Mechanism, { kind: 'slider' }>, theme: Theme, t: number, turned: boolean): void {
   const c = sliderAt(m, t);
-  // The slot it rides in.
-  ctx.strokeStyle = 'rgba(0,0,0,0.2)';
-  ctx.lineWidth = 3;
+  // The slot it rides in: the path to watch.
+  ctx.strokeStyle = 'rgba(30,14,2,0.6)';
+  ctx.lineWidth = 4.5;
   ctx.lineCap = 'round';
-  ctx.setLineDash([2, 10]);
+  ctx.setLineDash([4, 8]);
   ctx.beginPath();
   ctx.moveTo(m.from.x, m.from.y);
   ctx.lineTo(m.to.x, m.to.y);
@@ -745,6 +768,9 @@ export interface AimState {
   pointer: Vec | null;
 }
 
+/** The mark for the stroke before, on the dial and in words. */
+const LAST_COLOR = '#4ee1ff';
+
 export const powerColor = (p: number): string => (p < 0.4 ? '#ffffff' : p < 0.75 ? '#ffe066' : '#ff9a3c');
 
 /** Direction dots and a power dial. It shows where you point, not where it goes. */
@@ -811,11 +837,14 @@ export function drawAim(ctx: Ctx, ball: Vec, aim: AimState, t: number, turned = 
   }
   if (aim.last !== null) {
     const a = top + aim.last * TAU;
-    ctx.strokeStyle = '#4ee1ff';
-    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(ball.x + Math.cos(a) * (R - 6), ball.y + Math.sin(a) * (R - 6));
-    ctx.lineTo(ball.x + Math.cos(a) * (R + 8), ball.y + Math.sin(a) * (R + 8));
+    ctx.lineTo(ball.x + Math.cos(a) * (R + 9), ball.y + Math.sin(a) * (R + 9));
+    ctx.strokeStyle = 'rgba(20,20,10,0.75)';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.strokeStyle = LAST_COLOR;
+    ctx.lineWidth = 4;
     ctx.stroke();
   }
 
@@ -831,12 +860,14 @@ export function drawPowerTag(ctx: Ctx, ball: Vec, aim: AimState, view: GolfView,
   const ux = dir.x / view.s;
   const uy = dir.y / view.s;
   const tall = view.tall;
-  const w = tall ? 88 : 48;
-  const h = tall ? 54 : 30;
+  // The wide table has no gauge underneath, so the last stroke is named here.
+  const last = !tall && aim.last !== null ? `Last ${Math.round(aim.last * 100)}` : null;
+  const w = tall ? 88 : last ? 82 : 48;
+  const h = tall ? 54 : last ? 52 : 30;
   let x = at.x;
-  let y = at.y - 48;
-  if (tall || uy <= -0.45 || at.y - 52 <= 84) {
-    const gap = tall ? 30 * view.s + w / 2 + 12 : 62;
+  let y = at.y - (last ? 60 : 48);
+  if (tall || uy <= -0.45 || y - h / 2 <= 69) {
+    const gap = tall ? 30 * view.s + w / 2 + 12 : 38 + w / 2;
     // The side the ball is not being sent to.
     let side = ux > 0.2 ? -1 : 1;
     if (at.x + side * (gap + w / 2) > 792 || at.x + side * (gap + w / 2) < 8) side = -side;
@@ -851,5 +882,9 @@ export function drawPowerTag(ctx: Ctx, ball: Vec, aim: AimState, view: GolfView,
   ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`${Math.round(aim.power * 100)}`, x, y + 1);
+  ctx.fillText(`${Math.round(aim.power * 100)}`, x, y + (last ? -10 : 1));
+  if (!last) return;
+  ctx.fillStyle = LAST_COLOR;
+  ctx.font = sansFont(18, 800);
+  ctx.fillText(last, x, y + 14);
 }

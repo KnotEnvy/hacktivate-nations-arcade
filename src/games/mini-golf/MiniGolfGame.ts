@@ -438,6 +438,8 @@ export class MiniGolfGame extends BaseGame {
         return;
       }
       if (len > dead) {
+        // Once the pull starts, the hole's sign is out of the way at once.
+        this.message.time = Math.min(this.message.time, 0.12);
         // The ball goes opposite the pull as it is seen, however the hole lies.
         this.angle = view.tall ? Math.atan2(dx, -dy) : Math.atan2(dy, dx);
         this.setPower(Math.min(1, 0.04 + ((len - dead) / (view.tall ? TALL_DRAG_FULL : DRAG_FULL)) * 0.96));
