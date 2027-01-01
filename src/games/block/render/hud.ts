@@ -9,6 +9,7 @@ import {
   withAlpha,
 } from '@/games/shared/hud/canvasUi';
 import { LINES_PER_LEVEL, MODES, type ModeId } from '../logic/modes';
+import type { Kind } from '../logic/pieces';
 import type { Round } from '../logic/round';
 import type { BlockSave } from '../state/save';
 import type { Tall } from './layout';
@@ -314,6 +315,100 @@ function tallInfo(ctx: Ctx, model: HudModel, tall: Tall, today: number): void {
   ctx.textAlign = 'left';
 }
 
+/** One row of numbers over the glass: mode and level, the score, the clock. */
+function flankInfo(ctx: Ctx, model: HudModel, tall: Tall, today: number): void {
+  const { x, y, w, h } = tall.info;
+  const { round, mode, seconds, timeLeft } = model;
+  const mood = MOODS[(round.level - 1) % MOODS.length];
+  const { combo, afterglow } = round.scorer;
+  plaque(ctx, x, y, w, h, afterglow > 0 ? '#ffd1a1' : mood.lamp);
+  ctx.textAlign = 'left';
+  label(ctx, MODES[mode].name, x + 20, y + 38, mood.lamp, 30);
+  const goal = MODES[mode].lineGoal;
+  label(
+    ctx,
+    goal ? `${Math.max(0, goal - round.lines)} TO GO` : `LEVEL ${round.level}`,
+    x + 20,
+    y + 76,
+    INK,
+    30
+  );
+  ctx.textAlign = 'center';
+  ctx.font = displayFont(54, 800);
+  ctx.fillStyle = model.scorePulse > 0.05 ? '#ffffff' : INK;
+  ctx.fillText(round.score.toLocaleString('en-US'), x + w / 2, y + 66, 330);
+  ctx.textAlign = 'right';
+  ctx.font = monoFont(30, 700);
+  ctx.fillStyle = timeLeft !== null && timeLeft < 15 ? '#ff6b6f' : INK;
+  ctx.fillText(clock(timeLeft ?? seconds), x + w - 20, y + 38);
+  // Under the clock: a running streak, or the score to beat.
+  const streak =
+    afterglow > 0 ? 'AFTERGLOW' : combo > 1 ? `COMBO x${combo}` : '';
+  label(
+    ctx,
+    streak || `Best ${bestLine(mode, model.save, today)}`,
+    x + w - 20,
+    y + 76,
+    afterglow > 0 ? '#ffd1a1' : streak ? INK : MUTED,
+    28
+  );
+  ctx.textAlign = 'left';
+}
+
+/** A short phone: hold and next stand in the bands beside the glass. */
+function drawFlankHud(
+  ctx: Ctx,
+  tiles: Tiles,
+  model: HudModel,
+  today: number,
+  tall: Tall
+): void {
+  const { round } = model;
+  const { hold, next, lamps } = tall;
+  const mood = MOODS[(round.level - 1) % MOODS.length];
+  flankInfo(ctx, model, tall, today);
+
+  ctx.textAlign = 'center';
+  // As large as the band allows: the long bar is four wide, the rest three.
+  const fit = (kind: Kind, most: number): number =>
+    Math.min(most, Math.floor((hold.w - 12) / (kind === 'I' ? 4 : 3)));
+  const hx = hold.x + hold.w / 2;
+  plaque(ctx, hold.x, hold.y, hold.w, hold.h);
+  label(ctx, 'HOLD', hx, hold.y + 38, MUTED, 28);
+  if (round.held) {
+    ctx.globalAlpha = round.holdUsed ? 0.35 : 1;
+    tiles.piece(ctx, round.held, hx, hold.y + 104, fit(round.held, 28));
+    ctx.globalAlpha = 1;
+  }
+
+  // The lamps to the next level climb the band under the hold.
+  plaque(ctx, lamps.x, lamps.y, lamps.w, lamps.h, mood.lamp);
+  const lit = round.lines % LINES_PER_LEVEL;
+  const step = (lamps.h - 40) / (LINES_PER_LEVEL - 1);
+  for (let i = 0; i < LINES_PER_LEVEL; i++) {
+    ctx.fillStyle = i < lit ? mood.lamp : 'rgba(255, 255, 255, 0.13)';
+    ctx.beginPath();
+    ctx.arc(hx, lamps.y + lamps.h - 20 - i * step, i < lit ? 10 : 7, 0, 7);
+    ctx.fill();
+  }
+
+  const nx = next.x + next.w / 2;
+  plaque(ctx, next.x, next.y, next.w, next.h);
+  label(ctx, 'NEXT', nx, next.y + 38, MUTED, 28);
+  const queue = round.queue(5);
+  tiles.piece(ctx, queue[0], nx, next.y + 104, fit(queue[0], 28));
+  ctx.globalAlpha = 0.85;
+  const gap = (next.h - 176) / 4;
+  for (let i = 1; i < queue.length; i++) {
+    tiles.piece(ctx, queue[i], nx, next.y + 134 + i * gap, fit(queue[i], 21));
+  }
+  ctx.globalAlpha = 1;
+
+  const hint = HINTS.find(h => !model.save.learned[h.key]);
+  if (hint) label(ctx, hint.touch, 400, tall.hintY, INK, 36);
+  ctx.textAlign = 'left';
+}
+
 /** The upright cabinet: hold, the numbers and what is next, above the glass. */
 export function drawTallHud(
   ctx: Ctx,
@@ -322,6 +417,10 @@ export function drawTallHud(
   today: number,
   tall: Tall
 ): void {
+  if (tall.flank) {
+    drawFlankHud(ctx, tiles, model, today, tall);
+    return;
+  }
   const { round } = model;
   const { hold, next } = tall;
   ctx.textAlign = 'center';
