@@ -313,6 +313,7 @@ export class BoardRenderer {
     // The maker's mark is too small to read upright.
     if (L.side) this.consoleDress(ctx, L);
     else if (!L.tall) this.makersMark(ctx, L);
+    else if (L.plate) this.nameplate(ctx, L.plate, L);
     this.recess(ctx, L.well, 8);
 
     // The plate the keys sit on.
@@ -358,9 +359,10 @@ export class BoardRenderer {
     const x = c.x + c.w / 2 - w / 2;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    // Engraved and filled: light letters with the cut's shadow under them.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
     tracked(ctx, word, x, c.y + 14, 1.6);
-    ctx.fillStyle = 'rgba(4, 7, 9, 0.72)';
+    ctx.fillStyle = 'rgba(222, 232, 237, 0.84)';
     tracked(ctx, word, x, c.y + 13, 1.6);
     for (const y of [L.keys.easy.y - 8, L.flagSwitch.y - 8]) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -378,8 +380,8 @@ export class BoardRenderer {
    */
   private gridLetters(ctx: CanvasRenderingContext2D, L: FieldLayout): void {
     ctx.save();
-    ctx.font = monoFont(L.cell >= 40 ? 10 : 9, 700);
-    ctx.fillStyle = 'rgba(214, 226, 232, 0.5)';
+    ctx.font = monoFont(L.cell >= 40 ? 11.5 : 10, 700);
+    ctx.fillStyle = 'rgba(222, 232, 237, 0.88)';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     for (let c = 0; c < L.cols; c++) {
@@ -399,6 +401,36 @@ export class BoardRenderer {
     ctx.restore();
   }
 
+  /**
+   * Upright, where the header has grown into the felt above it: the maker's
+   * name engraved along the top, and the size of the field it is set for.
+   */
+  private nameplate(
+    ctx: CanvasRenderingContext2D,
+    p: Rect,
+    L: FieldLayout
+  ): void {
+    const base = p.y + p.h - 15;
+    ctx.save();
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.font = displayFont(29, 800);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    tracked(ctx, 'FIELDMARK SURVEYOR', p.x + 30, base + 2, 3.2);
+    ctx.fillStyle = 'rgba(222, 232, 237, 0.86)';
+    tracked(ctx, 'FIELDMARK SURVEYOR', p.x + 30, base, 3.2);
+    ctx.textAlign = 'right';
+    ctx.font = monoFont(29, 700);
+    ctx.fillStyle = FIELD.lit;
+    ctx.fillText(`${L.cols}×${L.rows}`, p.x + p.w - 30, base);
+    // A groove between the plate and the readouts.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    ctx.fillRect(p.x + 14, p.y + p.h - 2, p.w - 28, 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.fillRect(p.x + 14, p.y + p.h, p.w - 28, 1);
+    ctx.restore();
+  }
+
   /** The maker's name, debossed either side of the face button. */
   private makersMark(ctx: CanvasRenderingContext2D, L: FieldLayout): void {
     const y = L.face.y + 3;
@@ -406,7 +438,7 @@ export class BoardRenderer {
       L.face.x - L.face.r - 4 - (L.minesReadout.x + L.minesReadout.w);
     const gapR = L.timeReadout.x - (L.face.x + L.face.r + 4);
     ctx.save();
-    ctx.font = displayFont(7.5, 800);
+    ctx.font = displayFont(9, 800);
     const words: Array<[string, number, number]> = [
       ['FIELDMARK', L.minesReadout.x + L.minesReadout.w + gapL / 2, gapL],
       ['SURVEYOR', L.face.x + L.face.r + 4 + gapR / 2, gapR],
@@ -415,9 +447,9 @@ export class BoardRenderer {
       const w = trackedWidth(ctx, word, 2.2);
       if (w + 12 > room) continue;
       ctx.textAlign = 'left';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
       tracked(ctx, word, cx - w / 2, y + 1, 2.2);
-      ctx.fillStyle = 'rgba(4, 7, 9, 0.55)';
+      ctx.fillStyle = 'rgba(222, 232, 237, 0.8)';
       tracked(ctx, word, cx - w / 2, y, 2.2);
     }
     ctx.restore();

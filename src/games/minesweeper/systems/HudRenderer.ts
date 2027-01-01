@@ -82,6 +82,8 @@ interface ReadoutType {
   digits: number;
   labelDrop: number;
   digitDrop: number;
+  /** The label along the top, the digits standing on the bottom edge. */
+  stacked?: boolean;
 }
 const READOUT: Record<
   'desk' | 'side' | 'compact' | 'tall' | 'over',
@@ -132,6 +134,15 @@ export interface HudView {
   banner: BannerView | null;
 }
 
+/** The best time's dashes before there is one: plain, not a ghost. */
+const NO_BEST = 'rgba(237, 239, 245, 0.55)';
+/** The upright readout's height before its header grows. */
+const TALL_READOUT = 92;
+/** Grown this much taller, a readout stands its label over its digits. */
+const STACK_AT = 48;
+/** A size key that cannot be pressed mid-run: set back, still readable. */
+const LOCKED = 0.62;
+
 /** On the desk's full-height field the card and the tag are drawn larger. */
 const SIDE_CARD = 1.3;
 const SIDE_TAG = 1.45;
@@ -168,7 +179,17 @@ export class HudRenderer {
         : L.side
           ? 'side'
           : 'desk';
-    const type = READOUT[L.done ? 'over' : size];
+    let type = READOUT[L.done ? 'over' : size];
+    // Upright, a header that has grown has taller readouts: the digits grow
+    // with them, and past a point the label stands over the digits.
+    const spare = L.tall && !L.done ? L.minesReadout.h - TALL_READOUT : 0;
+    if (spare > 0) {
+      const digits = Math.min(108, Math.round(56 + spare * 0.62));
+      type =
+        spare >= STACK_AT
+          ? { label: 28, digits, labelDrop: 0, digitDrop: 0, stacked: true }
+          : { ...type, digits, digitDrop: Math.round(digits * 0.36) };
+    }
     ctx.save();
     ctx.textBaseline = 'alphabetic';
     this.readout(
@@ -204,10 +225,13 @@ export class HudRenderer {
   ): void {
     const mid = r.y + r.h / 2;
     ctx.font = sansFont(type.label, 700);
-    ctx.fillStyle = type === READOUT.desk ? UI.inkFaint : UI.inkMuted;
-    if (type === READOUT.side) ctx.fillStyle = FIELD.lit;
+    ctx.fillStyle = UI.inkMuted;
+    if (type === READOUT.side || type.stacked) ctx.fillStyle = FIELD.lit;
     ctx.textAlign = 'left';
-    tracked(ctx, label, r.x + 10, mid + type.labelDrop, 1.6);
+    // Stacked: the label along the top, the digits standing on the bottom.
+    const labelY = type.stacked ? r.y + 40 : mid + type.labelDrop;
+    const digitY = type.stacked ? r.y + r.h - 18 : mid + type.digitDrop;
+    tracked(ctx, label, r.x + (type.stacked ? 16 : 10), labelY, 1.6);
 
     // Three places, like the dial it replaces; unused leading zeros are
     // printed faint so the value reads at a glance. Over-flagging shows a
@@ -228,7 +252,7 @@ export class HudRenderer {
         ctx.fillStyle = FIELD.lit;
         ctx.globalAlpha = 0.55 + 0.45 * pulse;
       }
-      ctx.fillText(shown[i], x, mid + type.digitDrop);
+      ctx.fillText(shown[i], x, digitY);
       ctx.globalAlpha = 1;
       x += cw;
     }
@@ -320,7 +344,7 @@ export class HudRenderer {
         const latched = id === v.difficulty;
         const locked = v.keysLocked && !latched;
         ctx.save();
-        ctx.globalAlpha = locked ? 0.38 : 1;
+        ctx.globalAlpha = locked ? LOCKED : 1;
         const y = this.slab(
           ctx,
           { ...r, x: r.x + wobble },
@@ -428,10 +452,10 @@ export class HudRenderer {
     const mid = r.y + (r.h - 6) / 2;
     ctx.textAlign = 'center';
     ctx.font = sansFont(28, 700);
-    ctx.fillStyle = UI.inkMuted;
+    ctx.fillStyle = FIELD.lit;
     ctx.fillText('BEST', r.x + r.w / 2, mid - 10);
     ctx.font = monoFont(34, 700);
-    ctx.fillStyle = best === null ? 'rgba(237, 239, 245, 0.2)' : UI.ink;
+    ctx.fillStyle = best === null ? NO_BEST : UI.ink;
     ctx.fillText(
       best === null ? '--.-' : `${best.toFixed(1)}s`,
       r.x + r.w / 2,
@@ -583,7 +607,7 @@ export class HudRenderer {
     const down = o.latched || o.pressed ? 2 : 0;
     const faceH = r.h - 3;
     ctx.save();
-    ctx.globalAlpha = o.locked ? 0.38 : 1;
+    ctx.globalAlpha = o.locked ? LOCKED : 1;
     ctx.fillStyle = '#0a0e10';
     roundRectPath(ctx, r.x, r.y + 3, r.w, faceH, 6);
     ctx.fill();
@@ -841,13 +865,13 @@ export class HudRenderer {
       ctx.fillStyle = FIELD.readout;
       roundRectPath(ctx, r.x, r.y + 1, r.w, h, 6);
       ctx.fill();
-      ctx.font = sansFont(9.5, 700);
-      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(10, 700);
+      ctx.fillStyle = FIELD.lit;
       ctx.textAlign = 'left';
       tracked(ctx, 'BEST', r.x + 9, r.y + 13, 1.6);
       ctx.textAlign = 'right';
       ctx.font = monoFont(15, 700);
-      ctx.fillStyle = best === null ? 'rgba(237, 239, 245, 0.28)' : UI.ink;
+      ctx.fillStyle = best === null ? NO_BEST : UI.ink;
       ctx.fillText(
         best === null ? '--.-' : `${best.toFixed(1)}s`,
         r.x + r.w - 9,
@@ -867,12 +891,12 @@ export class HudRenderer {
     ctx.lineTo(r.x + r.w - 6, r.y + 1 + h + 0.5);
     ctx.stroke();
     ctx.font = sansFont(compact ? 20 : 10, 700);
-    ctx.fillStyle = UI.inkMuted;
+    ctx.fillStyle = FIELD.lit;
     ctx.textAlign = 'left';
     tracked(ctx, 'BEST', r.x + 9, mid + (compact ? 7 : 3.5), 1.6);
     ctx.textAlign = 'right';
     ctx.font = monoFont(compact ? 24 : 15, 700);
-    ctx.fillStyle = best === null ? 'rgba(237, 239, 245, 0.28)' : UI.ink;
+    ctx.fillStyle = best === null ? NO_BEST : UI.ink;
     ctx.fillText(
       best === null ? '--.-' : `${best.toFixed(1)}s`,
       r.x + r.w - 9,

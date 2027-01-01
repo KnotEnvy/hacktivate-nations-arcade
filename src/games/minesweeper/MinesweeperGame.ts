@@ -1322,34 +1322,42 @@ export class MinesweeperGame extends BaseGame {
   }
 
   private hintText(): string {
-    const verb = this.modality === 'mouse' ? 'click' : 'tap';
+    // A phone's words name touches, whatever was last pressed: nobody
+    // holding one has a Space bar, and its board carries no letters to name
+    // a square by.
+    const phone = this.layout.tall || this.touchScreen;
+    const verb = !phone && this.modality === 'mouse' ? 'click' : 'tap';
     const Verb = verb === 'click' ? 'Click' : 'Tap';
-    if (this.layout.tall && this.modality !== 'keyboard') {
+    if (this.layout.tall) {
       if (this.gameState === 'ready') {
-        return `${Verb} to open · hold to flag · the first ${verb} is always safe`;
+        return 'Tap to open · hold to flag · the first tap is always safe';
       }
       if (this.gameState !== 'playing') return '';
-      if (this.flagMode) return `Flag mode: a ${verb} plants a flag`;
+      if (this.flagMode) return 'Flag mode: a tap plants a flag';
       return this.layout.scroll
         ? 'Drag the field to look around · hold a square to flag it'
-        : `${Verb} a number to open around it once it is flagged`;
+        : 'Tap a number to open around it once it is flagged';
     }
+    const keys = !phone && this.modality === 'keyboard';
     if (this.gameState === 'ready') {
-      if (this.modality === 'keyboard') {
+      if (keys) {
         return 'Arrows move · Space opens · F flags · the first tile is always safe';
       }
       if (this.flagMode) {
         return `Flag mode is on · your first ${verb} still opens, safely`;
       }
-      if (this.modality === 'mouse') {
+      if (verb === 'click') {
         return 'Click to reveal · right-click or hold to flag · first click is always safe';
       }
       return 'Tap to reveal · hold to flag · first tap is always safe';
     }
     if (this.gameState === 'playing') {
-      if (this.modality === 'keyboard') {
-        const ref = gridRef(this.cursor.row, this.cursor.col);
-        return `${ref} · Space opens or chords · F flags · arrows move`;
+      if (keys) {
+        // A square is named only where the field shows its letters.
+        const ref = this.layout.side
+          ? `${gridRef(this.cursor.row, this.cursor.col)} · `
+          : '';
+        return `${ref}Space opens or chords · F flags · arrows move`;
       }
       if (this.flagMode) {
         return `Flag mode · ${verb}s plant flags · ${verb} a number to chord`;

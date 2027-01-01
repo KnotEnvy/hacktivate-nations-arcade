@@ -1001,6 +1001,25 @@ describe('the keyboard', () => {
     expect(r.g.flagMode).toBe(false);
   });
 
+  it('names a square only where the field shows its letters', () => {
+    const words = (r: Rig) =>
+      (r.g as unknown as { hintText(): string }).hintText();
+    const REF = /^[A-T]\d{1,2} · /;
+    // Easy stands beside its console, lettered round the rim.
+    const easy = rig({ seed: 2 });
+    key(easy, 'ArrowRight');
+    key(easy, 'Space');
+    expect(easy.g.layout.side).toBe(true);
+    expect(words(easy)).toMatch(REF);
+    // Hard keeps its bands, and a ruler with no letters on it.
+    const hard = rig({ seed: 2, difficulty: 'hard' });
+    key(hard, 'ArrowRight');
+    key(hard, 'Space');
+    expect(hard.g.gameState).toBe('playing');
+    expect(hard.g.layout.side).toBe(false);
+    expect(words(hard)).toMatch(/^Space opens or chords/);
+  });
+
   it('F with nothing targeted throws the flag-mode switch', () => {
     const r = rig();
     key(r, 'KeyF');

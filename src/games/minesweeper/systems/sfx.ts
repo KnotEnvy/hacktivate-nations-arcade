@@ -45,6 +45,14 @@ export const SFX = {
   /** A flag stake seating. */
   flag: {
     layers: [
+      // The latch: a crisp mechanical click ahead of the stake going in.
+      { wave: 'square', freq: 2500, to: 1700, decay: 0.012, gain: 0.2 },
+      {
+        wave: 'noise',
+        decay: 0.012,
+        gain: 0.26,
+        filter: { type: 'highpass', freq: 4500 },
+      },
       { wave: 'sine', freq: 210, to: 90, decay: 0.12, gain: 0.45 },
       {
         wave: 'noise',
@@ -63,8 +71,32 @@ export const SFX = {
       },
     ],
   },
+  /** Lifting one: the latch letting go, then the stake coming free. */
   unflag: {
-    layers: [{ wave: 'sine', freq: 300, to: 620, decay: 0.07, gain: 0.26 }],
+    layers: [
+      { wave: 'square', freq: 1900, to: 2600, decay: 0.012, gain: 0.18 },
+      {
+        wave: 'noise',
+        decay: 0.014,
+        gain: 0.22,
+        filter: { type: 'highpass', freq: 4000 },
+      },
+      {
+        wave: 'sine',
+        freq: 300,
+        to: 620,
+        delay: 0.012,
+        decay: 0.07,
+        gain: 0.26,
+      },
+      {
+        wave: 'noise',
+        delay: 0.05,
+        decay: 0.02,
+        gain: 0.1,
+        filter: { type: 'bandpass', freq: 2400, q: 2 },
+      },
+    ],
   },
   /** The flag-mode relay: two clacks. */
   switch: {

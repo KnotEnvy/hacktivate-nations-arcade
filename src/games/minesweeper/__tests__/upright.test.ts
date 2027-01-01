@@ -14,6 +14,7 @@ import {
   type FieldLayout,
   type Rect,
   type ViewAt,
+  computeLayout,
 } from '../systems/Layout';
 import type { Hint } from '../systems/Solver';
 import type { KeyCursor } from '../systems/KeyCursor';
@@ -402,5 +403,69 @@ describe('the same game on either field', () => {
     const still = playField(600, 'medium', 11);
     expect(playField(1420, 'medium', 11, { turnAt: 1 })).toEqual(still);
     expect(playField(600, 'medium', 11, { turnAt: 4 })).toEqual(still);
+  });
+});
+
+describe('what a phone is told, and the room above its field', () => {
+  const words = (g: Internals) =>
+    (g as unknown as { hintText(): string }).hintText();
+  // A key's name, a mouse's verb, or a square's name such as E5.
+  const NOT_A_TOUCH = /Space|arrow|\bF\b|click|\b[A-T]\d{1,2}\b/i;
+
+  it('names touches only, whatever was pressed last', () => {
+    for (const difficulty of DIFFICULTY_ORDER) {
+      const { g, key, tap } = rig(1580, difficulty);
+      expect(words(g)).toMatch(/^Tap to open/);
+      key('ArrowRight');
+      expect(words(g)).not.toMatch(NOT_A_TOUCH);
+      const at = midSquare(g);
+      tap(cellCentre(g.layout, at.row, at.col));
+      expect(g.gameState).toBe('playing');
+      key('ArrowDown');
+      expect(words(g)).not.toMatch(NOT_A_TOUCH);
+      expect(words(g)).toMatch(/tap|hold|drag/i);
+      tap(middle(g.layout.flagSwitch));
+      expect(words(g)).toBe('Flag mode: a tap plants a flag');
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('grows the header into the felt above the field, never past it', () => {
+    for (const height of [...HEIGHTS, 1699]) {
+      for (const difficulty of DIFFICULTY_ORDER) {
+        const { g } = rig(height, difficulty);
+        const L = g.layout;
+        expect(L.header.y).toBeGreaterThanOrEqual(8);
+        expect(L.header.h).toBeGreaterThanOrEqual(124);
+        for (const r of [L.minesReadout, L.timeReadout]) {
+          expect(r.h).toBeGreaterThanOrEqual(92);
+          expect(r.y + r.h).toBeLessThanOrEqual(L.header.y + L.header.h);
+          if (L.plate)
+            expect(r.y).toBeGreaterThanOrEqual(L.plate.y + L.plate.h);
+        }
+        // The face stays in the header, clear of both readouts.
+        expect(L.face.y - L.face.r).toBeGreaterThanOrEqual(
+          L.header.y + (L.plate?.h ?? 0)
+        );
+        expect(L.face.y + L.face.r).toBeLessThanOrEqual(
+          L.header.y + L.header.h
+        );
+        expect(L.face.x - L.face.r).toBeGreaterThan(
+          L.minesReadout.x + L.minesReadout.w
+        );
+        expect(L.face.x + L.face.r).toBeLessThan(L.timeReadout.x);
+        jest.restoreAllMocks();
+      }
+    }
+    // A long phone has felt to spare over Easy: a nameplate, lettered to be
+    // read, and readouts that have grown with it.
+    const long = rig(1699, 'easy').g.layout;
+    expect(long.plate).not.toBeNull();
+    expect(long.plate!.h).toBeGreaterThanOrEqual(2 * TEXT);
+    expect(long.minesReadout.h).toBeGreaterThan(140);
+    // The run over, the shrunken picture keeps its plain header.
+    expect(computeLayout(9, 9, 800, 1699, true, undefined, true).plate).toBe(
+      null
+    );
   });
 });

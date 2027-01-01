@@ -83,6 +83,8 @@ export interface FieldLayout {
   side: boolean;
   /** Side only: where the guidance is written, wrapped, in the console. */
   note: Rect | null;
+  /** Upright, with felt to spare above: the nameplate along the header. */
+  plate: Rect | null;
   /** The phone arrangement: large type and keys, no hint line. */
   compact: boolean;
   /** The upright-phone stack. */
@@ -158,6 +160,10 @@ const TALL = {
   mapKeys: 150,
   maxCell: 88,
   note: 80,
+  /** The most the header grows up into the felt above the instrument. */
+  lift: 170,
+  /** Of that, the strip along the top that carries the nameplate. */
+  plate: 58,
 };
 
 export const isTall = (height: number): boolean => height > CANVAS_H;
@@ -221,19 +227,38 @@ function tallLayout(
     w: winW + margin * 2,
     h: winH + margin * 2,
   };
-  const housing: Rect = { x: SIDE_GUTTER, y: top, w: inner, h: housingH };
-  const header: Rect = { x: SIDE_GUTTER, y: top, w: inner, h: headerH };
+  // The field stays toward the thumb; where that leaves felt above the
+  // instrument, its header grows up into it: a nameplate along the top, and
+  // taller readouts with a larger face between them.
+  const lift = done ? 0 : Math.min(TALL.lift, Math.max(0, top - gap));
+  const plateH = lift >= TALL.plate ? TALL.plate : 0;
+  const housing: Rect = {
+    x: SIDE_GUTTER,
+    y: top - lift,
+    w: inner,
+    h: housingH + lift,
+  };
+  const header: Rect = {
+    x: SIDE_GUTTER,
+    y: top - lift,
+    w: inner,
+    h: headerH + lift,
+  };
+  const plate: Rect | null = plateH
+    ? { x: header.x, y: header.y, w: header.w, h: plateH }
+    : null;
   const readoutW = 268;
-  const readoutH = 92;
+  const readoutY = header.y + plateH + (plateH ? 6 : 18);
+  const readoutH = header.y + header.h - 14 - readoutY;
   const minesReadout: Rect = {
     x: header.x + 16,
-    y: header.y + 18,
+    y: readoutY,
     w: readoutW,
     h: readoutH,
   };
   const timeReadout: Rect = {
     x: header.x + header.w - 16 - readoutW,
-    y: header.y + 18,
+    y: readoutY,
     w: readoutW,
     h: readoutH,
   };
@@ -272,6 +297,7 @@ function tallLayout(
   return {
     side: false,
     note: null,
+    plate,
     compact: true,
     tall: true,
     done,
@@ -287,7 +313,11 @@ function tallLayout(
     header,
     housing,
     footer,
-    face: { x: width / 2, y: header.y + headerH / 2 + 2, r: 52 },
+    face: {
+      x: width / 2,
+      y: readoutY + readoutH / 2 + 2,
+      r: 52 + Math.min(30, Math.round((readoutH - 92) * 0.4)),
+    },
     minesReadout,
     timeReadout,
     keys,
@@ -434,6 +464,7 @@ export function computeLayout(
   return {
     side: false,
     note: null,
+    plate: null,
     compact,
     tall: false,
     done: false,
@@ -528,6 +559,7 @@ function sideLayout(
   return {
     side: true,
     note,
+    plate: null,
     compact: false,
     tall: false,
     done: false,
