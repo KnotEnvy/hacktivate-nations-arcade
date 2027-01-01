@@ -304,8 +304,8 @@ const SCENES: Record<
 };
 
 /** The corners of a stood or lifted field, and the edges things wrap across. */
-function frame(ctx: Ctx, f: Rect, rgb: string): void {
-  pen(ctx, rgb, 0.2, 1.5);
+function frame(ctx: Ctx, f: Rect, rgb: string, edge = 0.2): void {
+  pen(ctx, rgb, edge, 1.5);
   ctx.setLineDash([2, 10]);
   ctx.strokeRect(f.x + 1, f.y + 1, f.w - 2, f.h - 2);
   ctx.setLineDash([]);
@@ -406,6 +406,8 @@ export class Backdrop {
     if (getPlayerSettings().highContrast) {
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, layout.w, layout.h);
+      // the field's edge stays marked: things wrap across it
+      if (layout.tall) frame(ctx, layout.field, '255, 255, 255', 0.6);
       return;
     }
     const kind = waveDef(world.wave).kind;
