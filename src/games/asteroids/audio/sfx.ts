@@ -1,6 +1,7 @@
 // Vector-era noises: square-wave shots, filtered-noise rock, a sonar that
 // quickens as the sector empties.
 import { createRng } from '@/games/shared/fx/juice';
+import type { LoopOptions, LoopRecipe } from '@/services/sfxLoop';
 import type { SfxOptions, SfxRecipe } from '@/services/sfxSynth';
 import type { GameEvent } from '../sim/types';
 import type { World } from '../sim/world';
@@ -9,15 +10,12 @@ const shot: SfxRecipe = {
   layers: [{ wave: 'square', freq: 940, to: 230, decay: 0.07, gain: 0.13 }],
 };
 
-const thrust: SfxRecipe = {
+/** The drive, for as long as it burns. */
+export const THRUST: LoopRecipe = {
   layers: [
-    {
-      wave: 'noise',
-      attack: 0.02,
-      decay: 0.11,
-      gain: 0.2,
-      filter: { type: 'lowpass', freq: 380 },
-    },
+    { wave: 'noise', gain: 0.6, filter: { type: 'bandpass', freq: 520, q: 0.7 }, throb: { hz: 23, depth: 0.25 } },
+    { wave: 'noise', gain: 0.7, filter: { type: 'lowpass', freq: 260 } },
+    { wave: 'triangle', freq: 88, gain: 0.16, throb: { hz: 23, depth: 0.4 } },
   ],
 };
 
@@ -139,13 +137,14 @@ const huge: SfxRecipe = {
 
 interface Audio {
   playSfx(recipe: SfxRecipe, options?: SfxOptions): void;
+  playLoop?(recipe: LoopRecipe, options?: LoopOptions): void;
 }
 
 const pan = (x: number) => Math.max(-0.8, Math.min(0.8, (x - 400) / 500));
 
 export class Sound {
   private readonly rng = createRng(5);
-  private thrustClock = 0;
+  private burn = 0;
   private callClock = 0;
   private pingClock = 1;
 
@@ -169,10 +168,11 @@ export class Sound {
   /** The sounds that run for as long as something is true. */
   loop(dt: number, w: World): void {
     if (w.phase !== 'wave') return;
-    this.thrustClock -= dt;
-    if (w.ship.alive && w.ship.thrusting && this.thrustClock <= 0) {
-      this.thrustClock = 0.09;
-      this.play(thrust);
+    // The note rises while the drive is held open.
+    const burning = w.ship.alive && w.ship.thrusting;
+    this.burn = burning ? Math.min(1, this.burn + dt * 1.6) : 0;
+    if (burning) {
+      this.audio?.playLoop?.(THRUST, { volume: 0.5, rate: 0.85 + this.burn * 0.35, pan: pan(w.ship.x) * 0.6 });
     }
     this.callClock -= dt;
     const caller = w.saucers[0];
