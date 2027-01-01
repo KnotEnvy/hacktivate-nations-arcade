@@ -82,10 +82,10 @@ export interface Rect {
 export interface BattleFrame {
   height: number;
   /**
-   * The scene keeps the 4:3 page's coordinates, scaled by `s` about the
-   * middle of the page and set down with its top at `y`.
+   * The scene keeps the 4:3 page's coordinates, scaled by `s` and set down
+   * with its top at `y`; `cx` is the scene's x that lands mid-page.
    */
-  stage: { y: number; s: number };
+  stage: { y: number; s: number; cx: number };
   readout: Rect;
   grid: Grid;
   flee: Rect;
@@ -95,23 +95,37 @@ export interface BattleFrame {
 /** How much of the 4:3 page is scene: the sky down to the foes' health. */
 export const STAGE_H = 284;
 
-export function battleFrame(height: number): BattleFrame {
+/** Who is in the fight, for how closely the scene can frame them. */
+export interface Cast {
+  heroes: number;
+  foes: number;
+}
+
+export function battleFrame(height: number, cast: Cast = { heroes: 4, foes: 4 }): BattleFrame {
   const extra = Math.max(0, height - 1300);
-  const s = Math.min(1.15, 1 + extra / 1800);
+  const least = Math.min(1.15, 1 + extra / 1800);
   const partyH = Math.round(Math.min(180, 136 + extra * 0.16));
   const readoutH = height >= 1380 ? 150 : 118;
   const gap = 8;
   /** The slips above the board that show what falls next. */
   const next = 32;
-  const stageH = Math.round(STAGE_H * s);
+  const stageH = Math.round(STAGE_H * least);
   const room = height - stageH - readoutH - next - partyH - 3 * gap;
   const cell = Math.min(130, Math.floor(room / ROWS));
   const partyY = height - gap - partyH;
   const gridY = partyY - gap - cell * ROWS;
   const readoutY = gridY - next - readoutH;
+  // The scene may close in on a small fight, as far as the room above the
+  // board allows, so long as everyone in it stays on the page.
+  const left = heroSpot(cast.heroes - 1).x - 70;
+  const right = FOE_X[Math.min(4, cast.foes) - 1][Math.min(4, cast.foes) - 1] + 88;
+  const close = Math.min(1.5, 800 / (right - left), (readoutY - gap) / STAGE_H);
+  const s = Math.max(least, close);
+  const half = 400 / s;
+  const cx = close > least ? Math.max(half, Math.min(800 - half, (left + right) / 2)) : 400;
   return {
     height,
-    stage: { y: Math.max(0, readoutY - gap - stageH), s },
+    stage: { y: Math.max(0, readoutY - gap - Math.round(STAGE_H * s)), s, cx },
     readout: { x: 8, y: readoutY, w: 784, h: readoutH },
     grid: { x: 400 - (COLS * cell) / 2, y: gridY, cell },
     flee: { x: 8, y: 6, w: 140, h: 112 },

@@ -25,6 +25,7 @@ import {
   poly,
   settle,
   sheet,
+  stampScale,
   still,
   tag,
   tagSheet,
@@ -79,6 +80,7 @@ export function boardJobs(elements: readonly Element[]): Job[] {
     () => settle(boardMat()),
     ...strips.map(([w, h, tone]) => () => settle(tagSheet(w, h, tone))),
     ...elements.flatMap(e => [56, 62].map(size => () => settle(runeSheet({ e, k: 'plain' }, contrast, size)))),
+    ...elements.map(e => () => settle(runeSheet({ e, k: 'plain' }, contrast, 62, true))),
   ];
 }
 
@@ -94,15 +96,36 @@ function segment(dx: number, dy: number, color: string, cell: number) {
     const over = 0.1;
     const from: Point = [a[0] - (b[0] - a[0]) * over, a[1] - (b[1] - a[1]) * over];
     const to: Point = [b[0] + (b[0] - a[0]) * over, b[1] + (b[1] - a[1]) * over];
-    brush(g, [from, a, b, to], 17 * k, alpha(color, 0.55), 5 + dx * 3 + dy, 0.9);
-    brush(g, [from, a, b, to], 7 * k, '#fff1d2', 9 + dx + dy * 3, 0);
+    // Wet ink, the colour burning along it, and a white-hot thread down the middle.
+    brush(g, [from, a, b, to], 25 * k, 'rgba(7,5,11,0.86)', 3 + dx * 5 + dy, 1);
+    brush(g, [from, a, b, to], 15 * k, color, 5 + dx * 3 + dy, 0.9);
+    brush(g, [from, a, b, to], 6 * k, '#fff4dc', 9 + dx + dy * 3, 0);
   });
 }
 
-function drawTile(ctx: Ctx, tile: Tile, x: number, y: number, size: number, revealed: boolean, zoom: number): void {
+/** The brush's burning tip: a flame in the colour of the rune it stands on. */
+function flame(color: string) {
+  return sheet(`flame:${color}`, 48, 64, g => {
+    const tongue = (w: number, top: number, fill: string) => {
+      g.fillStyle = fill;
+      g.beginPath();
+      g.moveTo(24, top);
+      g.bezierCurveTo(24 + w * 0.5, top + 14, 24 + w, 34, 24 + w * 0.82, 46);
+      g.bezierCurveTo(24 + w * 0.6, 60, 24 - w * 0.6, 60, 24 - w * 0.82, 46);
+      g.bezierCurveTo(24 - w, 32, 24 - w * 0.3, 26, 24, top);
+      g.fill();
+    };
+    tongue(19, 2, 'rgba(7,5,11,0.7)');
+    tongue(16, 6, color);
+    tongue(10.5, 20, '#ffd27a');
+    tongue(5.5, 33, '#fff6e2');
+  });
+}
+
+function drawTile(ctx: Ctx, tile: Tile, x: number, y: number, size: number, revealed: boolean, zoom: number, hot = false): void {
   const contrast = getPlayerSettings().highContrast;
   const k = tile.k === 'dark' && revealed ? 'plain' : tile.k;
-  ctx.drawImage(runeSheet({ e: tile.e, k }, contrast, size), x - size / 2, y - size / 2, size, size);
+  ctx.drawImage(runeSheet({ e: tile.e, k }, contrast, size, hot && k !== 'lamp' && k !== 'blot'), x - size / 2, y - size / 2, size, size);
   if (tile.k === 'dark' && revealed) {
     circle(ctx, x, y, size * 0.4, 'rgba(8,6,14,0.35)');
   }
@@ -119,7 +142,7 @@ export function drawBoard(ctx: Ctx, screen: BattleScreen, host: Host, shown: Sho
   const clock = host.clock;
   const m = slip(grid);
   for (let x = 0; x < COLS; x++) {
-    glyph(ctx, s.next[x], grid.x + (x + 0.5) * grid.cell, grid.y - 13.5 * m, 6 * m, alpha(ELEMENT_INFO[s.next[x]].color, 0.75));
+    glyph(ctx, s.next[x], grid.x + (x + 0.5) * grid.cell, grid.y - 13.5 * m, 6 * m, alpha(ELEMENT_INFO[s.next[x]].color, 0.9));
   }
 
   if (s.gust && !screen.playback) {
@@ -156,7 +179,7 @@ export function drawBoard(ctx: Ctx, screen: BattleScreen, host: Host, shown: Sho
     }
     const dim = path.length >= ink && !on && !enclosed.has(cell);
     if (dim) ctx.globalAlpha = 0.5;
-    drawTile(ctx, tile, c.x, c.y - drop, Math.round((on ? 62 : 56) * zoom), revealed, zoom);
+    drawTile(ctx, tile, c.x, c.y - drop, Math.round((on ? 62 : 56) * zoom), revealed, zoom, on);
     ctx.globalAlpha = 1;
   });
   ctx.restore();
@@ -176,32 +199,46 @@ export function drawPath(ctx: Ctx, screen: BattleScreen, host: Host): void {
     const color = ELEMENT_INFO[s.tiles[path[i]].e].color;
     ctx.drawImage(segment(dx, dy, color, grid.cell), (a.x + b.x) / 2 - box / 2, (a.y + b.y) / 2 - box / 2, box, box);
   }
+  // Where the brush first touched: a dab of ink with a pale ring in it.
   const start = cellCentre(path[0], grid);
-  ctx.strokeStyle = INK.paper;
-  ctx.lineWidth = 2.5 * zoom;
-  ctx.beginPath();
-  ctx.arc(start.x, start.y, 9 * zoom, 0, Math.PI * 2);
-  ctx.stroke();
+  const dab = Math.ceil(30 * zoom);
+  const mark = sheet(`dab:${dab}`, dab, dab, g => {
+    blot(g, dab / 2, dab / 2, 12.5 * zoom, 12.5 * zoom, 'rgba(7,5,11,0.86)', 4, 0.1);
+    g.strokeStyle = INK.paper;
+    g.lineWidth = 2.5 * zoom;
+    g.beginPath();
+    g.arc(dab / 2, dab / 2, 8 * zoom, 0, Math.PI * 2);
+    g.stroke();
+  });
+  ctx.drawImage(mark, start.x - dab / 2, start.y - dab / 2, dab, dab);
 
   const end = cellCentre(path[path.length - 1], grid);
   const { input } = host;
   if (screen.mode === 'drag' && path.length < inkLimit(s)) {
     // The wet tail that follows the finger between runes.
-    ctx.strokeStyle = 'rgba(255,236,200,0.45)';
-    ctx.lineWidth = 6 * zoom;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(end.x, end.y);
     const dx = input.x - end.x;
     const dy = input.y - end.y;
     const len = Math.hypot(dx, dy);
     const k = len > 66 * zoom ? (66 * zoom) / len : 1;
-    ctx.lineTo(end.x + dx * k, end.y + dy * k);
-    ctx.stroke();
+    ctx.lineCap = 'round';
+    for (const [width, ink] of [[13, 'rgba(7,5,11,0.7)'], [5, 'rgba(255,236,200,0.6)']] as const) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = width * zoom;
+      ctx.beginPath();
+      ctx.moveTo(end.x, end.y);
+      ctx.lineTo(end.x + dx * k, end.y + dy * k);
+      ctx.stroke();
+    }
     ctx.lineCap = 'butt';
   }
-  glow(ctx, end.x, end.y, 34 * zoom, INK.lamp, 0.9);
-  circle(ctx, end.x, end.y, 6 * zoom, INK.lampHot);
+  const tip = s.tiles[path[path.length - 1]];
+  const fire = tip.k === 'lamp' ? INK.lamp : ELEMENT_INFO[tip.e].color;
+  glow(ctx, end.x, end.y, 40 * zoom, fire, 0.9);
+  // The flame leans and breathes; with Reduce motion on the clock stands still.
+  const lick = 1 + 0.09 * Math.sin(host.clock * 17);
+  const w = 34 * zoom;
+  const h = 46 * zoom * lick;
+  ctx.drawImage(flame(fire), end.x - w / 2, end.y + 12 * zoom - h, w, h);
 }
 
 export function drawGuide(ctx: Ctx, screen: BattleScreen, host: Host): void {
@@ -298,7 +335,7 @@ const INTENT_WORD: Record<IntentKind, string> = {
 };
 
 /** What a foe is about to do: its mark, how hard, whom, and dots for how long. */
-export function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: number, big = false): void {
+export function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: number, big = false, span: readonly [number, number] = [4, 796]): void {
   const intent = intentOf(foe);
   const soon = foe.wait <= 1;
   const harm = intentDamage(s, foe);
@@ -307,7 +344,7 @@ export function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: 
   const f = big ? 1.3 : 1;
   const w = Math.round((harm ? (aim ? 104 : 84) : 52 + word.length * 11) * f);
   // A foe at the very edge keeps its whole sign on the page.
-  const left = big ? Math.max(4, Math.min(796 - w, x - w / 2)) : x - w / 2;
+  const left = big ? Math.max(span[0], Math.min(span[1] - w, x - w / 2)) : x - w / 2;
   const h = Math.round(38 * f);
   tag(ctx, left, y, w, h, soon ? 'lit' : 'dark');
   if (soon) markBox(ctx, 'danger', left, y, w, h, 2);
@@ -322,15 +359,32 @@ export function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: 
 
 // --- the stage ---------------------------------------------------------------
 
+/** "fears" and the rune feared, as one painted slip: it is on screen all fight. */
+function fearSheet(e: Element, chip: number, wordW: number, big: boolean, hot: boolean) {
+  const contrast = getPlayerSettings().highContrast;
+  const w = wordW + (wordW ? 6 : 0) + chip;
+  return sheet(`fears:${e}:${chip}:${wordW}:${hot}:${contrast}`, w + 4, chip + 4, g => {
+    if (wordW) text(g, 'fears', 2, 2 + chip / 2 + (big ? 9 : 7), { size: big ? 26 : 19, weight: 700, color: '#d9cfba' });
+    g.drawImage(runeSheet({ e, k: 'plain' }, contrast, chip, hot), 2 + w - chip, 2, chip, chip);
+  });
+}
+
 const foeScale = (foe: Foe): number => stageScale(foe.id);
 
 /** Height of a creature's head above its feet, for markers over it. */
 const foeTall = (foe: Foe): number => (ENEMIES[foe.id].boss ? 190 : 92 * foeScale(foe));
 
 /** The lamplit stage over its backdrop, in the 4:3 page's coordinates. */
-export function drawStageLight(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly Spot[]): void {
+export function drawStageLight(
+  g: Ctx,
+  screen: BattleScreen,
+  shown: Shown,
+  spots: readonly Spot[],
+  /** How far the painting runs on above the stage, and where its moon hangs. */
+  above: { band: number; moon: Light } = { band: 0, moon: { x: 402, y: 56, r: 170 } }
+): void {
   const s = screen.state;
-  const lights: Light[] = [{ x: 402, y: 56, r: 170 }];
+  const lights: Light[] = [above.moon];
   s.heroes.forEach((_, i) => {
     const at = heroSpot(i);
     if (shown.heroes[i].hp <= 0) return;
@@ -347,13 +401,20 @@ export function drawStageLight(g: Ctx, screen: BattleScreen, shown: Shown, spots
     const tall = foeTall(foe);
     lights.push({ x: at.x, y: at.y - tall * 0.5, r: tall * 0.9 + 46 });
   });
-  darkness(g, 0, 0, 800, 268, 0.62, lights);
+  if (above.band) {
+    g.save();
+    g.translate(0, -above.band);
+    darkness(g, 0, 0, 800, 268 + above.band, 0.54, lights.map(l => ({ ...l, y: l.y + above.band })));
+    g.restore();
+  } else darkness(g, 0, 0, 800, 268, 0.54, lights);
   // A cold breath behind each foe, so black ink reads against black night.
   shown.foes.forEach((foe, i) => {
     const at = spots[i];
     const tall = foeTall(foe);
-    glow(g, at.x, at.y - tall * 0.55, tall * 0.85, '#8fa8d8', 0.34);
-    blot(g, at.x, at.y + 3, tall * 0.42, 8, 'rgba(0,0,0,0.45)', 3, 0.1);
+    glow(g, at.x, at.y - tall * 0.55, tall * 1.05, '#8fa8d8', 0.5);
+    // Mist on the ground, so dark feet stand on something paler.
+    blot(g, at.x, at.y - 2, tall * 0.8, 15, 'rgba(150,176,222,0.11)', 5, 0.18);
+    blot(g, at.x, at.y + 3, tall * 0.42, 8, 'rgba(0,0,0,0.5)', 3, 0.1);
   });
   s.heroes.forEach((_, i) => blot(g, heroSpot(i).x, heroSpot(i).y + 3, 34, 7, 'rgba(0,0,0,0.45)', i + 2, 0.1));
 }
@@ -366,8 +427,14 @@ function drawScenery(g: Ctx, screen: BattleScreen, shown: Shown, spots: readonly
   drawBoardGround(g, BOARD);
   for (let i = 0; i < 4; i++) {
     const at = slotBox(i);
-    if (i < s.heroes.length) tag(g, at.x, at.y, 200, 124, 'dark');
-    else drawEmptySlot(g, i);
+    if (i < s.heroes.length) {
+      tag(g, at.x, at.y, 200, 124, 'dark');
+      // The skill's button at rest, rimmed in its bearer's colour.
+      tag(g, at.x + 4, at.y + 86, 192, 34, 'dark');
+      g.strokeStyle = alpha(ELEMENT_INFO[s.heroes[i].element].color, 0.5);
+      g.lineWidth = 1.5;
+      g.strokeRect(at.x + 7, at.y + 89, 186, 28);
+    } else drawEmptySlot(g, i);
   }
 }
 
@@ -426,7 +493,7 @@ export function hpBar(ctx: Ctx, x: number, y: number, w: number, hp: number, max
   ctx.fillRect(x + 1, y + 1, fill, 2);
 }
 
-export function drawFoeHud(ctx: Ctx, screen: BattleScreen, foe: Foe, at: Spot, targeted: boolean, count: number, big = false): void {
+export function drawFoeHud(ctx: Ctx, screen: BattleScreen, foe: Foe, at: Spot, targeted: boolean, count: number, big = false, span: readonly [number, number] = [0, 800]): void {
   const def = ENEMIES[foe.id];
   const w = def.boss ? 200 : count === 1 ? 150 : big ? 96 : 84;
   const x = at.x - w / 2;
@@ -435,14 +502,30 @@ export function drawFoeHud(ctx: Ctx, screen: BattleScreen, foe: Foe, at: Spot, t
     ctx.fillRect(x - 2, 238, w + 4, 14);
   }
   hpBar(ctx, x, 240, w, foe.hp, foe.maxHp, '#e0665a');
-  // The number sits under the bar, never on it.
+  // The number sits under the bar, never on it; beside it, the rune this foe
+  // fears, as the same stone that lies on the board.
   const value = String(Math.ceil(foe.hp));
-  const half = value.length * (big ? 8.5 : 6.6);
-  const wide = def.weak ? (big ? 34 : 30) : 0;
+  const digits = value.length * (big ? 17 : 13.2);
+  const chip = def.weak ? (big ? 36 : 24) : 0;
+  // The word too, where the foes stand far enough apart for it.
+  const word = def.weak && (count <= 2 || def.boss) ? 'fears' : '';
+  const wordW = word ? (big ? 70 : 50) : 0;
+  const total = digits + (word ? 8 + wordW : 0) + (chip ? 6 + chip : 0);
+  // A foe at the edge keeps its whole line on the page.
+  const left = Math.max(span[0] + 6, Math.min(span[1] - total - 6, at.x - total / 2));
+  const rowH = big ? 31 : 22;
   ctx.fillStyle = 'rgba(8,6,14,0.82)';
-  ctx.fillRect(at.x - half - wide / 2 - 5, 253, half * 2 + wide + 10, big ? 30 : 21);
-  text(ctx, value, at.x - wide / 2, big ? 278 : 271, { size: big ? 28 : 22, weight: 800, align: 'center', mono: true, color: targeted ? INK.lampHot : INK.paper });
-  if (def.weak) glyph(ctx, def.weak, at.x + half + (big ? 2 : 3), big ? 268 : 263, big ? 11.5 : 9.5);
+  ctx.fillRect(left - 6, 253, total + 12, rowH);
+  text(ctx, value, left, big ? 278 : 271, { size: big ? 28 : 22, weight: 800, mono: true, color: targeted ? INK.lampHot : INK.paper });
+  if (def.weak) {
+    // It burns while the stroke being drawn opens on that colour.
+    const first = screen.path.length ? screen.state.tiles[screen.path[0]] : null;
+    const opens = targeted && first !== null && first.k !== 'lamp' && first.e === def.weak;
+    const cy = 253 + rowH / 2;
+    if (opens) glow(ctx, left + total - chip / 2, cy, chip * 1.2, ELEMENT_INFO[def.weak].color, 0.9);
+    const w = wordW + (word ? 6 : 0) + chip;
+    ctx.drawImage(fearSheet(def.weak, chip, wordW, big, opens), left + total - w - 2, cy - chip / 2 - 2, w + 4, chip + 4);
+  }
 
   let cx = x;
   const y = big ? 224 : 227;
@@ -563,7 +646,8 @@ function drawSlot(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown, i: n
 
   const ready = !screen.playback && skillReady(s, i);
   const aiming = screen.aiming === i;
-  tag(ctx, at.x + 4, at.y + 86, 192, 34, aiming || hot ? 'lit' : ready ? 'light' : 'dark');
+  // At rest the button is part of the page; only a change of tone is painted.
+  if (aiming || hot || ready) tag(ctx, at.x + 4, at.y + 86, 192, 34, aiming || hot ? 'lit' : 'light');
   if (ready && !aiming) {
     ctx.strokeStyle = alpha(info.color, blink(0.55 + 0.45 * Math.sin(host.clock * 5)));
     ctx.lineWidth = 3;
@@ -574,11 +658,14 @@ function drawSlot(ctx: Ctx, screen: BattleScreen, host: Host, shown: Shown, i: n
   if (!host.input.touch) text(ctx, `${i + 1}`, at.x + 16, at.y + 110, { size: 20, weight: 800, mono: true, color, shadow: !dark });
   text(ctx, aiming ? 'Pick a rune' : def.skill.name, at.x + (host.input.touch ? 16 : 36), at.y + 110, { size: 20, weight: 800, color, shadow: !dark });
   if (!ready && !aiming) {
-    // The lantern filling, as a wick along the foot of the button.
+    // The lantern filling: its colour rises across the button, over a wick.
+    const full = Math.min(1, now.charge / h.need);
+    ctx.fillStyle = alpha(info.color, 0.2);
+    ctx.fillRect(at.x + 8, at.y + 90, 184 * full, 26);
     ctx.fillStyle = '#3a3348';
     ctx.fillRect(at.x + 12, at.y + 115, 176, 4);
     ctx.fillStyle = info.color;
-    ctx.fillRect(at.x + 12, at.y + 115, 176 * Math.min(1, now.charge / h.need), 4);
+    ctx.fillRect(at.x + 12, at.y + 115, 176 * full, 4);
   }
 }
 
@@ -605,7 +692,15 @@ export function turnCost(screen: BattleScreen): string {
 
 function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
   const { reading } = screen;
-  if (screen.playback) return;
+  if (screen.playback) {
+    // The stroke just brushed, stamped where its promise stood.
+    const { told } = screen;
+    if (!told) return;
+    tag(ctx, 10, 8, 384, 68, 'dark');
+    text(ctx, told.title, 22, 37, { size: Math.round(24 * stampScale(told.age)), weight: 800, color: INK.lampHot });
+    text(ctx, told.effects, 22, 64, { size: 20, weight: 600 });
+    return;
+  }
   if (reading) {
     const woken = reading.lines.filter(l => l.wakes).length;
     tag(ctx, 10, 8, 384, screen.inkNote ? 122 : 96, 'dark');
@@ -640,6 +735,42 @@ function drawReadout(ctx: Ctx, screen: BattleScreen, host: Host): void {
       after = rune + 26;
     }
   }
+}
+
+/** Ink thrown out by blows, the numbers they leave, and the lanterns' win. */
+export function drawImpacts(ctx: Ctx, screen: BattleScreen, grow = 1): void {
+  const { fx } = screen;
+  for (const r of fx.rings) {
+    const t = r.age / r.life;
+    ctx.globalAlpha = 1 - t;
+    ctx.strokeStyle = r.color;
+    ctx.lineWidth = Math.max(1.5, r.r * 0.1 * (1 - t));
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.r * (0.5 + 0.5 * (1 - (1 - t) ** 3)), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  fx.particles.forEach((p, t) => {
+    ctx.globalAlpha = Math.min(1, t * 1.6);
+    circle(ctx, p.x, p.y, p.size, p.color);
+  });
+  ctx.globalAlpha = 1;
+  for (const f of fx.floaters) {
+    ctx.globalAlpha = Math.min(1, f.life * 2.4);
+    const size = Math.round((Math.max(grow > 1 ? 28 : 0, f.size * grow) * stampScale(f.age)) / 2) * 2;
+    text(ctx, f.value, f.x, f.y, { size, weight: 800, color: f.color, align: 'center' });
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** The last foe is down: lamplight swells out from the party. */
+export function drawWin(ctx: Ctx, screen: BattleScreen): void {
+  const t = screen.fx.won;
+  if (t === null) return;
+  const at = screen.place(heroSpot(0).x - 30, heroSpot(0).y - 70);
+  const k = screen.frame?.stage.s ?? 1;
+  // On a still page the light is simply there, at its full reach.
+  const swell = getPlayerSettings().reducedMotion ? 1 : Math.min(1, t / 0.5);
+  glow(ctx, at.x, at.y, (150 + 330 * swell) * k, INK.lamp, flashAlpha(0.5) * Math.min(1, t * 5) * Math.max(0.35, 1 - t / 2));
 }
 
 /** The stroke a turned great foe still feels, on screen until it falls. */
@@ -704,17 +835,8 @@ export function drawBattle(
   drawInk(ctx, screen);
   drawReadout(ctx, screen, host);
   drawRule(ctx, shown, screen.state.brush, host.clock);
-
-  fx.particles.forEach((p, t) => {
-    ctx.globalAlpha = Math.min(1, t * 1.6);
-    circle(ctx, p.x, p.y, p.size, p.color);
-  });
-  ctx.globalAlpha = 1;
-  for (const f of fx.floaters) {
-    ctx.globalAlpha = Math.min(1, f.life * 2.4);
-    text(ctx, f.value, f.x, f.y, { size: f.size, weight: 800, color: f.color, align: 'center' });
-  }
-  ctx.globalAlpha = 1;
+  drawWin(ctx, screen);
+  drawImpacts(ctx, screen);
   ctx.restore();
 
   for (const b of buttons) {

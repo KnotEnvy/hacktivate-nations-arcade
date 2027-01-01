@@ -7,8 +7,8 @@ import { blot, brush, circle, poly, sheet, type Ctx, type Point, sheetDensity } 
 import { finish } from './rig';
 
 const BODY = '#0c0a12';
-const WASH = 'rgba(58,48,86,0.55)';
-const RIM = '#6c5f94';
+const WASH = 'rgba(84,70,130,0.6)';
+const RIM = '#9488c6';
 
 /** Eye positions per look, drawn live so creatures can blink and glare. */
 export const EYES: Record<EnemyLook, Array<[number, number, number]>> = {

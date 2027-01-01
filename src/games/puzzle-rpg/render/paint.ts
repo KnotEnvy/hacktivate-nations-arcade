@@ -354,6 +354,10 @@ export function glow(
   ctx.restore();
 }
 
+/** A stamp lands a little large and settles; a still page shows it settled. */
+export const stampScale = (age: number): number =>
+  getPlayerSettings().reducedMotion ? 1 : 1 + 0.4 * Math.max(0, 1 - Math.max(0, age) / 0.16) ** 2;
+
 export interface Light {
   x: number;
   y: number;
