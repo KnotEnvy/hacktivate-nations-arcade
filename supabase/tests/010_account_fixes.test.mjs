@@ -1,5 +1,6 @@
 // How to run: see postgres.mjs.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { after, before, test } from 'node:test';
 import { as, sqlFile, startPostgres } from './postgres.mjs';
 import { ALLOWED, REFUSED } from './usernames.mjs';
@@ -294,4 +295,48 @@ test('anyone may ask about a name; the list of words is not readable', async () 
       and has_function_privilege('authenticated', p.oid, 'execute') order by 1`);
   assert.deepEqual(rows.map(r => r.proname), ['save_game', 'upsert_game_save']);
   assert.equal(Number((await one(db, `select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef`)).count), 14);
+});
+
+// ---- What the runbook tells the owner to run ---------------------------------
+
+const runbook = fs.readFileSync(new URL('../../DOCS/SUPABASE-PRODUCTION-RUNBOOK.md', import.meta.url), 'utf8');
+const block = words => {
+  const found = [...runbook.matchAll(/```sql\n([\s\S]*?)```/g)].map(match => match[1]).filter(sql => sql.includes(words));
+  assert.equal(found.length, 1, `one SQL block with "${words}"`);
+  return found[0];
+};
+
+test('the runbook lists who is owed and which names are refused', async () => {
+  const { db } = await server.database([...BEFORE_005, ...REST]);
+  const owed = await addPlayer(db);
+  await recordOld(db, owed, ['first_jump', 'combo_master']);
+  const rude = await addPlayer(db, { username: 'Shithead' });
+  assert.deepEqual((await db.query(block('as achievements'))).rows, [{ user_id: owed, achievements: '2' }]);
+  await db.query(sqlFile('010'));
+  assert.deepEqual((await db.query(block('not public.username_allowed'))).rows.map(r => r.id), [rude]);
+});
+
+test('the runbook gives a member of staff their name, and the rule stays on', async () => {
+  const { db } = await server.database(ALL);
+  const id = await addPlayer(db);
+  await db.query(block('disable trigger').replace('<their id>', id));
+  assert.equal((await one(db, 'select username from profiles where id = $1', [id])).username, 'Admin');
+  const other = await addPlayer(db);
+  await assert.rejects(db.query(`update profiles set username = 'Admin' where id = $1`, [other]), /username_refused/);
+});
+
+test('the runbook undoes 010; coins stay paid, and are not paid again when it comes back', async () => {
+  const { db } = await server.database(ALL);
+  const id = await addPlayer(db);
+  await recordOld(db, id, ['first_jump']);
+  await pay(db, id);
+  const paid = await wallet(db, id);
+  await db.query(block('-- Undo 010'));
+  const left = await db.query(`select proname from pg_proc where proname in
+    ('username_allowed', 'pay_owed_achievements', 'check_profile_username')`);
+  assert.equal(left.rows.length, 0);
+  await db.query(`update profiles set username = 'Admin' where id = $1`, [id]);
+  await db.query(sqlFile('010'));
+  assert.equal((await pay(db, id)).coins, 0);
+  assert.deepEqual(await wallet(db, id), paid);
 });
