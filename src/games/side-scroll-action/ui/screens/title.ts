@@ -6,7 +6,7 @@ import { BONE, INK, SODIUM } from '../../render/palette';
 import type { Screen } from '../menu';
 import type { UiModel } from '../model';
 import { portrait, stageView } from '../portraits';
-import { button, footer, MUTED, scrapCount } from '../widgets';
+import { button, footer, scrapCount } from '../widgets';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -100,9 +100,13 @@ export function titleScreen(m: UiModel): Screen {
 
       scrapCount(ctx, VIEW_W - 24, 40, m.save.scrap);
       ctx.textAlign = 'right';
-      ctx.font = monoFont(20, 700);
-      ctx.fillStyle = MUTED;
-      ctx.fillText('BANKED SCRAP', VIEW_W - 24, 66);
+      ctx.font = monoFont(22, 800);
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = INK;
+      ctx.strokeText('BANKED SCRAP', VIEW_W - 24, 68);
+      ctx.fillStyle = BONE;
+      ctx.fillText('BANKED SCRAP', VIEW_W - 24, 68);
       footer(ctx, m.touch ? 'Tap to choose' : 'Arrows choose, SPACE confirms');
     },
   };

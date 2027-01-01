@@ -194,6 +194,31 @@ describe('turning the phone', () => {
 });
 
 describe('the big moments', () => {
+  it('names a pickup above the lesson held in the sky, never across it', () => {
+    const { game, h } = setup(1340);
+    const inner = game as unknown as { act(id: string): void; fx: Effects };
+    inner.act('mode:campaign');
+    inner.act('stage:yard');
+    inner.act('go');
+    // Past the stage's title card, which holds the first lesson back.
+    step(h, 220);
+    const world = game.snapshot().world!;
+    const { top } = layoutFor(1340);
+    const lessonY = top + 110;
+    // A plate picked up right where the lesson stands.
+    inner.fx.handle(
+      { type: 'pickup', tag: 'health', x: world.cam.x + 400, y: lessonY - top + world.cam.y + 22, x2: 0, y2: 0, value: 1 },
+      world
+    );
+    jest.mocked(h.ctx.fillText).mockClear();
+    game.render(h.ctx);
+    const calls = jest.mocked(h.ctx.fillText).mock.calls;
+    expect(calls.some(c => c[0] === 'Run')).toBe(true);
+    const named = calls.find(c => c[0] === '+ PLATE')!;
+    // The word's baseline, back in screen space, sits clear over the lesson's box.
+    expect(named[2] - world.cam.y + top).toBeLessThan(lessonY - 28);
+  });
+
   it('lets the weightier card hold the screen', () => {
     const phase = card('phase', 'PHASE 2');
     expect(outranks(card('down', 'SCRAPPED'), phase)).toBe(true);

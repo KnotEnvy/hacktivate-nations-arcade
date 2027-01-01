@@ -8,7 +8,7 @@ import { ALLY, BONE, INK } from '../../render/palette';
 import type { Item, Screen } from '../menu';
 import type { UiModel } from '../model';
 import { stageView } from '../portraits';
-import { button, footer, frame, heading, lock, MUTED, wrap } from '../widgets';
+import { button, footer, frame, heading, lock, MUTED, OFF, wrap } from '../widgets';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -32,7 +32,7 @@ export function medal(ctx: Ctx, x: number, y: number, letter: string, won: boole
   ctx.stroke();
   ctx.textAlign = 'center';
   ctx.font = monoFont(20, 800);
-  ctx.fillStyle = won ? INK : '#a98f84';
+  ctx.fillStyle = won ? INK : OFF;
   ctx.fillText(letter, x, y + 7);
 }
 

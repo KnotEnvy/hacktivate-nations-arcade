@@ -10,7 +10,9 @@ import type { Item } from './menu';
 
 type Ctx = CanvasRenderingContext2D;
 
-export const MUTED = '#d9b7a4';
+export const MUTED = '#f0d5c3';
+/** Words on something that cannot be pressed: quieter, never faint. */
+export const OFF = '#cdb2a6';
 export const EDGE = '#8a4a2e';
 
 export function panel(ctx: Ctx, x: number, y: number, w: number, h: number): void {
@@ -103,14 +105,14 @@ export function button(
       const tx = options.center ? x + w / 2 : x + (tall ? 22 : 16);
       ctx.textAlign = options.center ? 'center' : 'left';
       ctx.font = displayFont(size);
-      ctx.fillStyle = dim ? '#a98f84' : BONE;
+      ctx.fillStyle = dim ? OFF : BONE;
       const labelY = options.sub ? y + h / 2 - 4 : y + h / 2 + (tall ? size * 0.36 : 8);
       // Upright, a long label closes up rather than running under its mark.
       const room = w - (tx - x) - (marked ? 70 : 14);
       ctx.fillText(label, tx, labelY, tall ? (options.center ? w - 20 : room) : undefined);
       if (options.sub) {
         ctx.font = sansFont(tall ? 28 : 20, 600);
-        ctx.fillStyle = dim ? '#a98f84' : MUTED;
+        ctx.fillStyle = dim ? OFF : MUTED;
         ctx.fillText(options.sub, tx, y + h / 2 + (tall ? 34 : 24));
       }
       if (!marked) return;

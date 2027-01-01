@@ -18,7 +18,9 @@ import { gear } from './shots';
 
 type Ctx = CanvasRenderingContext2D;
 
-const LABEL = '#e8c6b2';
+const LABEL = BONE;
+/** Amber, lifted so the word reads on the dark plate. */
+const CARRIED_INK = '#ffd266';
 
 /** Room for the health row, left of the score ticket. */
 const HEALTH_W = 380;
@@ -80,7 +82,7 @@ function weapon(ctx: Ctx, world: World, keyHint: string): void {
   gauge(ctx, world, 0, 0);
   ctx.restore();
   ctx.textAlign = 'center';
-  ctx.font = monoFont(28, 800);
+  ctx.font = monoFont(30, 800);
   ctx.fillStyle = slot.overheated ? DANGER : LABEL;
   ctx.fillText(slot.overheated ? 'VENT' : 'HEAT', 64, 192);
 
@@ -96,7 +98,7 @@ function weapon(ctx: Ctx, world: World, keyHint: string): void {
 
   const other = p.slots[p.active === 0 ? 1 : 0];
   if (other) {
-    ctx.font = monoFont(28, 800);
+    ctx.font = monoFont(30, 800);
     ctx.fillStyle = LABEL;
     ctx.fillText(keyHint, 118, 192);
     ctx.save();
@@ -118,9 +120,9 @@ function score(ctx: Ctx, world: World, hud: HudState): void {
   gear(ctx, 760, 46, 16, 0, AMBER);
 
   plate(ctx, 520, 88, 268, 88);
-  ctx.font = monoFont(28, 800);
+  ctx.font = monoFont(30, 800);
   const rows: Array<[string, number, string]> = [
-    ['CARRIED', world.stats.scrap - world.scrapBanked, AMBER],
+    ['CARRIED', world.stats.scrap - world.scrapBanked, CARRIED_INK],
     ['BANKED', hud.banked, BONE],
   ];
   rows.forEach(([label, value, color], i) => {

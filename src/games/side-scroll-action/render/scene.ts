@@ -37,32 +37,39 @@ const KEYS: Record<Prompt['action'], [string, string]> = {
 /** A lesson stays up this long once read; after that it is in the way. */
 const LESSON = 4;
 
-/** The key cap and the words for one lesson, centred on x. */
-function lesson(ctx: Ctx, q: Prompt, touch: boolean, x: number, y: number, size: number, alpha: number): Box {
+/** How one lesson is set out: its words, and the box they take, centred on x. */
+function setLesson(ctx: Ctx, q: Prompt, touch: boolean, x: number, y: number, size: number) {
   let key = KEYS[q.action][touch ? 1 : 0];
   let text = q.text;
   // On touch the cap is the button's own name, so do not say it twice.
   if (touch && text.toUpperCase().startsWith(key)) [key, text] = [text.toUpperCase(), ''];
-  const tall = size + 24;
+  const h = size + 24;
   ctx.font = monoFont(size, 800);
   const kw = ctx.measureText(key).width + 22;
   ctx.font = sansFont(size, 700);
   const w = text ? kw + ctx.measureText(text).width + 30 : kw + 18;
-  const left = Math.max(8, x - w / 2);
+  const box: Box = { x: Math.max(8, x - w / 2), y: y - h / 2, w, h };
+  return { key, text, kw, size, box };
+}
+
+/** The key cap and the words for one lesson. */
+function lesson(ctx: Ctx, set: ReturnType<typeof setLesson>, alpha: number): Box {
+  const { key, text, kw, size, box } = set;
+  const mid = box.y + box.h / 2;
   ctx.globalAlpha = alpha;
-  plate(ctx, left, y - tall / 2, w, tall);
+  plate(ctx, box.x, box.y, box.w, box.h);
   ctx.fillStyle = BONE;
-  ctx.fillRect(left + 9, y - tall / 2 + 9, kw, tall - 18);
+  ctx.fillRect(box.x + 9, box.y + 9, kw, box.h - 18);
   ctx.textAlign = 'center';
   ctx.font = monoFont(size, 800);
   ctx.fillStyle = INK;
-  ctx.fillText(key, left + 9 + kw / 2, y + size * 0.36);
+  ctx.fillText(key, box.x + 9 + kw / 2, mid + size * 0.36);
   ctx.textAlign = 'left';
   ctx.font = sansFont(size, 700);
   ctx.fillStyle = BONE;
-  ctx.fillText(text, left + kw + 20, y + size * 0.36);
+  ctx.fillText(text, box.x + kw + 20, mid + size * 0.36);
   ctx.globalAlpha = 1;
-  return { x: left, y: y - tall / 2, w, h: tall };
+  return box;
 }
 
 /** While aim is locked: feet planted, and a sight along the chosen line. */
@@ -148,7 +155,8 @@ export class SceneRenderer {
       if (!this.lessons.has(i)) this.lessons.set(i, world.time);
       const left = LESSON - (world.time - this.lessons.get(i)!);
       if (left <= 0) return;
-      stood.push(lesson(ctx, q, touch, q.x, q.y, 20, Math.max(0, Math.min(1, (300 - Math.abs(d)) / 80, left * 2))));
+      const alpha = Math.max(0, Math.min(1, (300 - Math.abs(d)) / 80, left * 2));
+      stood.push(lesson(ctx, setLesson(ctx, q, touch, q.x, q.y, 20), alpha));
     });
     return stood;
   }
@@ -225,18 +233,25 @@ export class SceneRenderer {
     if (p.locked && !p.dead) aimGuide(ctx, p);
 
     drawBullets(ctx, world);
+    // Upright, the lesson is held on the screen while the words float in the
+    // world: its box is carried into the world so they climb clear of it.
+    const now = teaching && layout.tall ? this.current(world, fx.card !== null) : null;
+    const held = now
+      ? setLesson(ctx, now.q, touch, VIEW_W / 2, Math.max(layout.top + 110, 262), 32)
+      : null;
+    if (held) {
+      const camY = Math.round(world.cam.y * 2) / 2;
+      signs.push({ ...held.box, x: held.box.x + camX, y: held.box.y - layout.top + camY });
+    }
     fx.draw(ctx, camX, layout.tall, signs);
     outline(ctx, world);
     ctx.restore();
     fx.drawFlash(ctx, VIEW_W, layout.height);
 
-    if (teaching && layout.tall) {
-      // Held up in the open sky, never over the action.
-      const now = this.current(world, fx.card !== null);
-      if (now) {
-        this.started(world, now.q);
-        lesson(ctx, now.q, touch, VIEW_W / 2, Math.max(layout.top + 110, 262), 32, now.alpha);
-      }
+    // Held up in the open sky, never over the action.
+    if (now && held) {
+      this.started(world, now.q);
+      lesson(ctx, held, now.alpha);
     }
   }
 }

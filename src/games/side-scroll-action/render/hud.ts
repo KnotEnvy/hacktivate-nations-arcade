@@ -141,7 +141,7 @@ function dial(ctx: Ctx, world: World, keyHint: string): void {
   gauge(ctx, world, cx, cy);
   ctx.textAlign = 'center';
   ctx.font = monoFont(20, 800);
-  ctx.fillStyle = slot.overheated ? DANGER : '#d9b7a4';
+  ctx.fillStyle = slot.overheated ? DANGER : BONE;
   ctx.fillText(slot.overheated ? 'VENT' : 'HEAT', cx, cy + 37);
 
   ctx.textAlign = 'left';
@@ -156,8 +156,8 @@ function dial(ctx: Ctx, world: World, keyHint: string): void {
 
   const other = p.slots[p.active === 0 ? 1 : 0];
   if (other) {
-    ctx.font = monoFont(20, 700);
-    ctx.fillStyle = '#c9a695';
+    ctx.font = monoFont(20, 800);
+    ctx.fillStyle = BONE;
     ctx.fillText(keyHint, 102, 127);
     ctx.save();
     ctx.globalAlpha = 0.75;
@@ -172,7 +172,7 @@ function scrap(ctx: Ctx, carried: number, banked: number): void {
   plate(ctx, VIEW_W - 196, 76, 182, 54);
   ctx.font = monoFont(20, 800);
   const rows: Array<[string, number, string]> = [
-    ['CARRIED', carried, AMBER],
+    ['CARRIED', carried, '#ffd266'],
     ['BANKED', banked, BONE],
   ];
   rows.forEach(([label, value, color], i) => {
