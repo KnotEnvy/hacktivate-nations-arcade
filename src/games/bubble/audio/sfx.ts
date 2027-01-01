@@ -31,7 +31,7 @@ export const SFX = {
       },
     ],
   },
-  bounce: { layers: [blip(880, 640, 0.05, 0.16)] },
+  bounce: { layers: [blip(760, 520, 0.065, 0.3), blip(300, 220, 0.05, 0.2)] },
   stick: { layers: [blip(300, 170, 0.1, 0.35), hiss(900, 0.03, 0.12)] },
   pop: {
     layers: [blip(520, 1250, 0.07, 0.34), hiss(3400, 0.035, 0.22, 0.01)],
