@@ -27,6 +27,7 @@ const achievement = (
 export const definition: GameDefinition = {
   id: ID,
   ownTitle: true,
+  upright: true,
   controls: [
     { action: 'Skate', keys: 'Arrows or WASD', touch: 'Stick' },
     {
@@ -45,11 +46,13 @@ export const definition: GameDefinition = {
   touch: {
     stick: 'full',
     buttons: [
-      // The pad cannot change its words by screen, so these carry both
-      { code: 'Space', label: 'Shoot · OK' },
-      { code: 'KeyX', label: 'Pass · Back' },
+      // The pad cannot change its words by screen, so two of these carry both
+      // jobs. This order sits them two by two on a phone held upright, with
+      // Shoot and Pass on the thumb's side.
       { code: 'KeyZ', label: 'Poke' },
+      { code: 'Space', label: 'Shoot/OK' },
       { code: 'KeyC', label: 'Sprint' },
+      { code: 'KeyX', label: 'Pass/Back' },
     ],
   },
   gamepad: { 5: 'KeyC' },

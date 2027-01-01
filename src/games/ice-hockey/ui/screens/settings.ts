@@ -74,43 +74,60 @@ export class SettingsScreen extends MenuScreen {
     ];
   }
 
+  /** Upright each row's choices go under its name, thumb-wide. */
+  private layout() {
+    const { tall, height } = this.app;
+    if (!tall) return { top: 90, step: 84, h: 52, drop: 0 };
+    const step = Math.min(220, (height - 140) / 5);
+    const top = 134 + (height - 140 - step * 5) / 2;
+    return { top, step, h: Math.min(130, step - 52), drop: 44 };
+  }
+
   protected build(): Button[] {
-    return this.rows().flatMap((row, r) =>
-      row.options.map((option, i) => ({
+    const { tall } = this.app;
+    const at = this.layout();
+    return this.rows().flatMap((row, r) => {
+      const wide = (776 - (row.options.length - 1) * 14) / row.options.length;
+      return row.options.map((option, i) => ({
         id: `${r}-${i}`,
-        x: 412 + i * 124,
-        y: 90 + r * 84,
-        w: 112,
-        h: 52,
+        x: tall ? 12 + i * (wide + 14) : 412 + i * 124,
+        y: at.top + at.drop + r * at.step,
+        w: tall ? wide : 112,
+        h: at.h,
         label: option.name,
-        size: 20,
+        size: tall ? 34 : 20,
         on: option.on,
         act: () => {
           option.pick();
           this.app.save();
           this.refresh();
         },
-      }))
-    );
+      }));
+    });
   }
 
   protected paint(ctx: Ctx): void {
-    heading(ctx, 'SETTINGS');
+    const { tall } = this.app;
+    const at = this.layout();
+    heading(ctx, 'SETTINGS', undefined, tall);
     this.rows().forEach((row, r) => {
-      const y = 90 + r * 84;
-      text(ctx, row.title, 26, y + 16, {
-        font: displayFont(22, 700),
+      const y = at.top + r * at.step;
+      text(ctx, row.title, tall ? 16 : 26, y + (tall ? 20 : 16), {
+        font: displayFont(tall ? 34 : 22, 700),
         align: 'left',
         halo: 4,
+        max: tall ? 340 : undefined,
       });
-      text(ctx, row.note, 26, y + 42, {
-        font: sansFont(20, 700),
+      text(ctx, row.note, tall ? 784 : 26, y + (tall ? 22 : 42), {
+        font: sansFont(tall ? 28 : 20, 700),
         color: INK.creamDim,
-        align: 'left',
-        max: 370,
+        align: tall ? 'right' : 'left',
+        max: tall ? 410 : 370,
         halo: 4,
       });
     });
+    // Upright, the pad under the picture names its own buttons.
+    if (tall) return;
     text(
       ctx,
       this.app.touch

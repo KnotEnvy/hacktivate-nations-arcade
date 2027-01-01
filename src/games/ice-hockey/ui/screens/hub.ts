@@ -47,10 +47,26 @@ export class HubScreen extends MenuScreen {
     return new TitleScreen(this.app);
   }
 
+  /**
+   * Upright the table sits over the fixture, and the buttons at the foot: one
+   * row of them when the picture is short.
+   */
+  private layout() {
+    const { height } = this.app;
+    const short = height < 900;
+    const play = height - (short ? 122 : 248);
+    const fixtureH = Math.max(170, Math.min(320, 180 + (height - 940) * 0.3));
+    const fixtureY = play - 12 - fixtureH;
+    const rowH = Math.min(66, (fixtureY - 12 - 134 - 56) / 8);
+    return { short, play, fixtureY, fixtureH, rowH };
+  }
+
   protected build(): Button[] {
     const { app } = this;
     const season = this.season;
     const fixture = nextFixture(season);
+    const tall = app.tall;
+    const at = this.layout();
     if (!fixture) {
       return [
         {
@@ -59,6 +75,7 @@ export class HubScreen extends MenuScreen {
           y: 432,
           w: 336,
           h: 68,
+          ...(tall ? { x: 100, y: at.play, w: 600, h: 112, size: 44 } : null),
           label: 'NEW SEASON',
           primary: true,
           act: () => {
@@ -77,6 +94,15 @@ export class HubScreen extends MenuScreen {
         y: 410,
         w: 336,
         h: 68,
+        ...(tall
+          ? {
+              x: 12,
+              y: at.play,
+              w: at.short ? 372 : 776,
+              h: 112,
+              size: at.short ? 34 : 46,
+            }
+          : null),
         label: paused ? 'RESUME MATCH' : 'PLAY MATCH',
         sub: paused
           ? `${periodName(paused.period)} ${clockText(paused.clock)}, ${paused.score[0]}-${paused.score[1]}`
@@ -92,6 +118,11 @@ export class HubScreen extends MenuScreen {
         h: 56,
         label: 'TACTICS',
         size: 20,
+        ...(tall
+          ? at.short
+            ? { x: 394, y: at.play, w: 192, h: 112, size: 28 }
+            : { x: 12, y: at.play + 124, w: 383, h: 112, size: 36 }
+          : null),
         disabled: !!paused,
         act: () => app.go(new TacticsScreen(app)),
       },
@@ -104,6 +135,11 @@ export class HubScreen extends MenuScreen {
         label: 'TRAINING',
         sub: `${season.points} point${season.points === 1 ? '' : 's'}`,
         size: 20,
+        ...(tall
+          ? at.short
+            ? { x: 596, y: at.play, w: 192, h: 112, size: 28 }
+            : { x: 405, y: at.play + 124, w: 383, h: 112, size: 36 }
+          : null),
         disabled: !!paused,
         act: () => app.go(new TrainingScreen(app)),
       },
@@ -145,6 +181,12 @@ export class HubScreen extends MenuScreen {
 
   protected paint(ctx: Ctx): void {
     const season = this.season;
+    if (this.app.tall) {
+      heading(ctx, 'QUAYSIDE LEAGUE', 'Top four go through', true);
+      this.tallTable(ctx, season);
+      this.tallFixture(ctx, season);
+      return;
+    }
     heading(ctx, 'QUAYSIDE LEAGUE');
     this.table(ctx, season);
     sign(ctx, 440, 70, 352, 494, { r: 14 });
@@ -244,6 +286,115 @@ export class HubScreen extends MenuScreen {
     text(ctx, 'Top four go through', 219, 546, {
       font: sansFont(20, 700),
       color: INK.creamDim,
+    });
+  }
+
+  private tallTable(ctx: Ctx, season: Season): void {
+    const { rowH } = this.layout();
+    const top = 134;
+    sign(ctx, 12, top, 776, 56 + rowH * 8, { r: 14 });
+    const columns: Array<[string, number]> = [
+      ['P', 432],
+      ['W', 500],
+      ['T', 568],
+      ['L', 636],
+      ['PTS', 728],
+    ];
+    const head = { font: sansFont(28, 800), color: INK.creamDim };
+    for (const [label, x] of columns) text(ctx, label, x, top + 28, head);
+    standings(season).forEach((row, i) => {
+      const team = teamById(row.team);
+      const y = top + 48 + rowH * (i + 0.5);
+      if (row.team === season.team) {
+        ctx.fillStyle = 'rgba(180, 255, 57, 0.18)';
+        ctx.fillRect(20, y - rowH / 2 + 1, 760, rowH - 2);
+        ctx.fillStyle = INK.you;
+        ctx.fillRect(20, y - rowH / 2 + 1, 7, rowH - 2);
+      }
+      const font = sansFont(30, 800);
+      text(ctx, String(i + 1), 52, y, { font });
+      drawCrest(ctx, team, 104, y, Math.min(23, rowH / 2 - 2));
+      text(ctx, team.name.split(' ').slice(-1)[0], 140, y, {
+        font,
+        align: 'left',
+        max: 260,
+      });
+      [row.played, row.wins, row.ties, row.losses].forEach((v, k) => {
+        text(ctx, String(v), columns[k][1], y, { font: sansFont(30, 700) });
+      });
+      text(ctx, String(row.points), 728, y, {
+        font: sansFont(32, 800),
+        color: INK.you,
+      });
+    });
+    // The playoff line.
+    const cut = top + 48 + rowH * 4;
+    ctx.strokeStyle = INK.cream;
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(22, cut);
+    ctx.lineTo(778, cut);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  private tallFixture(ctx: Ctx, season: Season): void {
+    const { fixtureY: y, fixtureH: h } = this.layout();
+    sign(ctx, 12, y, 776, h, { r: 14 });
+    const fixture = nextFixture(season);
+    // Four lines, spread through whatever height the panel has.
+    const line = (i: number) => y + (h / 4) * (i + 0.5) + (i ? 0 : 2);
+    const badge = Math.min(74, h / 2 - 24);
+    if (!fixture) {
+      const champion = season.champion ? teamById(season.champion) : null;
+      const won = season.champion === season.team;
+      text(ctx, won ? 'CHAMPIONS!' : 'SEASON OVER', 490, line(0), {
+        font: displayFont(40, 800),
+        color: won ? INK.you : INK.cream,
+      });
+      if (!champion) return;
+      drawCrest(ctx, champion, 110, y + h / 2, badge);
+      text(ctx, champion.name, 490, line(1), {
+        font: displayFont(34, 800),
+        max: 560,
+      });
+      text(ctx, 'lift the Harbour Cup', 490, line(2), {
+        font: sansFont(30, 700),
+        color: INK.creamDim,
+      });
+      return;
+    }
+    const them = teamById(fixture.opponent);
+    const [a, b] = seriesScore(season);
+    const pair = finalists(season);
+    const mine = pair?.[0] === season.team ? a : b;
+    const title =
+      fixture.stage === 'regular'
+        ? `ROUND ${season.round + 1} OF ${ROUNDS}`
+        : fixture.stage === 'semi'
+          ? 'SEMI-FINAL'
+          : `CUP FINAL ${season.round + 1}, SERIES ${mine}-${a + b - mine}`;
+    const league = DIFFICULTIES[season.difficulty].name;
+    drawCrest(ctx, them, 100, y + h / 2, badge);
+    text(ctx, `${title}  -  ${league}`, 486, line(0), {
+      font: displayFont(28, 800),
+      color: INK.creamDim,
+      max: 580,
+    });
+    text(ctx, them.name, 486, line(1), {
+      font: displayFont(36, 800),
+      max: 580,
+    });
+    text(ctx, `${them.styleLabel}: ${them.tell}`, 486, line(2), {
+      font: sansFont(28, 700),
+      color: '#8fd8ff',
+      max: 580,
+    });
+    const star = starOf(them);
+    text(ctx, `Watch #${star.number} ${star.name}`, 486, line(3), {
+      font: sansFont(30, 800),
+      max: 580,
     });
   }
 

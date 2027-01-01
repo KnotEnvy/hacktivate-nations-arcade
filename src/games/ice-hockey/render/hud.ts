@@ -22,9 +22,10 @@ import {
   sansFont,
   sign,
   text,
+  wrap,
   type Ctx,
 } from './kit';
-import { toScreenX, toScreenY, type View } from './view';
+import { BOTTOM_BAND, TOP_BAND, toScreen, type View } from './view';
 
 export const periodName = (period: number): string =>
   period === 1
@@ -37,7 +38,13 @@ export const periodName = (period: number): string =>
           ? 'OT'
           : `OT${period - 3}`;
 
-export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
+export function drawScoreboard(
+  ctx: Ctx,
+  m: Match,
+  compact: boolean,
+  /** Scale of the number that has just changed. */
+  pulse = 1
+): void {
   const h = compact ? 52 : 66;
   const x = compact ? 130 : 170;
   const w = 800 - x * 2;
@@ -60,8 +67,11 @@ export function drawScoreboard(ctx: Ctx, m: Match, compact: boolean): void {
     // Colour bar tying the side to its jerseys.
     ctx.fillStyle = team.primary;
     ctx.fillRect(at(92) - 26, h - 3, 52, 3);
+    const last = m.goals[m.goals.length - 1];
+    const size = last?.side === side && m.phase === 'goal' ? pulse : 1;
     text(ctx, String(m.score[side]), at(compact ? 158 : 150), mid + 1, {
-      font: displayFont(compact ? 32 : 40, 800),
+      font: displayFont(Math.round((compact ? 32 : 40) * size), 800),
+      color: size > 1.02 ? INK.you : INK.cream,
     });
   }
 
@@ -119,7 +129,9 @@ export function drawIceMarks(
   ctx: Ctx,
   m: Match,
   cmd: Command,
-  time: number
+  time: number,
+  /** Radians that keep words and markers upright on a turned rink. */
+  turn = 0
 ): void {
   if (m.controlled < 0 || m.phase === 'goal' || m.phase === 'over') return;
   const s = m.skaters[m.controlled];
@@ -130,7 +142,7 @@ export function drawIceMarks(
     if (s.charge >= 0 && inShootingZone(s)) {
       aimLine(ctx, m, s, cmd);
     } else {
-      setMark(ctx, m, s, time);
+      setMark(ctx, m, s, time, turn);
       const mate = pickReceiver(
         m,
         s,
@@ -143,15 +155,18 @@ export function drawIceMarks(
 
   // The chevron over your head.
   const bob = Math.sin(idleTime(time) * 6) * 2;
-  const y = s.y - 34 + bob;
+  const y = -34 + bob;
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(turn);
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(s.x - 10, y - 9);
-  ctx.lineTo(s.x, y + 3);
-  ctx.lineTo(s.x + 10, y - 9);
-  ctx.lineTo(s.x + 4, y - 9);
-  ctx.lineTo(s.x, y - 4);
-  ctx.lineTo(s.x - 4, y - 9);
+  ctx.moveTo(-10, y - 9);
+  ctx.lineTo(0, y + 3);
+  ctx.lineTo(10, y - 9);
+  ctx.lineTo(4, y - 9);
+  ctx.lineTo(0, y - 4);
+  ctx.lineTo(-4, y - 9);
   ctx.closePath();
   ctx.lineWidth = 4.5;
   ctx.strokeStyle = INK.outline;
@@ -162,16 +177,23 @@ export function drawIceMarks(
   if (s.charge >= 0) {
     const power = Math.min(1, 0.3 + (s.charge / CHARGE_TIME) * 0.7);
     ctx.fillStyle = INK.outline;
-    roundRect(ctx, s.x - 24, y - 23, 48, 11, 5);
+    roundRect(ctx, -24, y - 23, 48, 11, 5);
     ctx.fill();
     ctx.fillStyle =
       power >= 1 ? '#ff5d5d' : power > 0.65 ? '#ffffff' : '#7fe3ff';
-    ctx.fillRect(s.x - 21, y - 20, 42 * power, 5);
+    ctx.fillRect(-21, y - 20, 42 * power, 5);
   }
+  ctx.restore();
 }
 
 /** A team-mate waiting with his stick back, and the lane to him open. */
-function setMark(ctx: Ctx, m: Match, carrier: Skater, time: number): void {
+function setMark(
+  ctx: Ctx,
+  m: Match,
+  carrier: Skater,
+  time: number,
+  turn: number
+): void {
   for (const s of m.skaters) {
     if (s.side !== carrier.side || s === carrier || !s.active) continue;
     if (s.plan.kind !== 'set') continue;
@@ -186,10 +208,14 @@ function setMark(ctx: Ctx, m: Match, carrier: Skater, time: number): void {
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
-    text(ctx, 'OPEN', s.x, s.y + r + 11, {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(turn);
+    text(ctx, 'OPEN', 0, r + 11, {
       font: displayFont(16, 800),
       halo: 4,
     });
+    ctx.restore();
   }
 }
 
@@ -247,13 +273,15 @@ const EDGE = { left: 24, right: 776, top: 96, bottom: 560 };
 /** Arrows at the edge for team-mates and the puck the camera has left out. */
 export function drawOffscreen(ctx: Ctx, m: Match, view: View): void {
   if (view.zoom === 1) return;
+  const tall = view.turned;
+  const foot = tall ? view.height - BOTTOM_BAND : EDGE.bottom;
   const mark = (wx: number, wy: number, color: string, label: string) => {
-    const x = toScreenX(view, wx);
-    const y = toScreenY(view, wy);
-    if (x > -6 && x < 806 && y > 20 && y < 606) return;
+    const { x, y } = toScreen(view, wx, wy);
+    const head = tall ? TOP_BAND - 40 : 20;
+    if (x > -6 && x < 806 && y > head && y < view.height + 6) return;
     // Pin to the edge, on the line from the middle of the picture.
     const ex = Math.max(EDGE.left, Math.min(EDGE.right, x));
-    const ey = Math.max(EDGE.top, Math.min(EDGE.bottom, y));
+    const ey = Math.max(tall ? TOP_BAND + 30 : EDGE.top, Math.min(foot, y));
     const a = Math.atan2(y - ey, x - ex);
     ctx.save();
     ctx.translate(ex, ey);
@@ -275,7 +303,7 @@ export function drawOffscreen(ctx: Ctx, m: Match, view: View): void {
     ctx.restore();
     if (label) {
       text(ctx, label, ex - Math.cos(a) * 20, ey - Math.sin(a) * 20, {
-        font: displayFont(22, 800),
+        font: displayFont(tall ? 30 : 22, 800),
         halo: 5,
       });
     }
@@ -318,18 +346,24 @@ export function drawCall(
   sub: string,
   age: number,
   accent: string,
-  big: boolean
+  big: boolean,
+  /** Where it sits, and how much bigger than on a 4:3 picture. */
+  at: { y: number; scale: number } = { y: big ? 146 : 130, scale: 1 }
 ): { x: number; y: number } {
   const grow = Math.min(1, age * 7);
   const size = big ? 74 : 38;
-  const y = big ? 146 : 130;
+  const { y } = at;
   ctx.save();
   ctx.translate(400, y);
+  ctx.scale(at.scale, at.scale);
   const swell = getPlayerSettings().reducedMotion ? 1 : 0.6 + grow * 0.4;
   ctx.scale(swell, swell);
   ctx.globalAlpha = grow;
   ctx.font = displayFont(size, 800);
-  const w = Math.max(ctx.measureText(title).width + 70, sub ? 360 : 200);
+  const w = Math.min(
+    780 / at.scale,
+    Math.max(ctx.measureText(title).width + 70, sub ? 360 : 200)
+  );
   const h = size + (sub ? 46 : 18);
   sign(ctx, -w / 2, -size / 2 - 9, w, h, { r: 14 });
   ctx.fillStyle = accent;
@@ -345,4 +379,97 @@ export function drawCall(
   ctx.restore();
   ctx.globalAlpha = 1;
   return { x: 400 - w / 2, y: y - size / 2 - 9 };
+}
+
+// ------------------------------------------------- the upright phone ----- //
+// Lettering here is 28 units or more: 11 px on a 320 px phone.
+
+/** The score across the top of a tall picture. */
+export function drawTallScoreboard(ctx: Ctx, m: Match, pulse = 1): void {
+  sign(ctx, 6, 4, 788, TOP_BAND - 8, { r: 14 });
+  for (const side of [0, 1] as const) {
+    const team = m.teams[side].team;
+    const at = (d: number) => (side === 0 ? 6 + d : 794 - d);
+    drawCrest(ctx, team, at(46), 48, 32);
+    text(ctx, team.short, at(140), 34, { font: displayFont(34, 800) });
+    const { shots } = m.stats[side];
+    text(ctx, `${shots} SHOT${shots === 1 ? '' : 'S'}`, at(140), 68, {
+      font: sansFont(28, 800),
+      color: INK.creamDim,
+    });
+    ctx.fillStyle = team.primary;
+    ctx.fillRect(at(140) - 46, TOP_BAND - 11, 92, 6);
+    // The number that has just changed jumps.
+    const last = m.goals[m.goals.length - 1];
+    const size = last?.side === side && m.phase === 'goal' ? pulse : 1;
+    text(ctx, String(m.score[side]), at(258), 51, {
+      font: displayFont(Math.round(66 * size), 800),
+      color: size > 1.02 ? INK.you : INK.cream,
+    });
+  }
+  text(ctx, clockText(m.clock), 400, 36, {
+    font: monoFont(44, 700),
+    color: m.clock < 10 && m.phase === 'play' ? INK.bad : INK.cream,
+  });
+  text(ctx, periodName(m.period), 400, 72, {
+    font: displayFont(30, 700),
+    color: INK.creamDim,
+  });
+  for (const p of m.penalties) {
+    const px = p.side === 0 ? 6 : 514;
+    sign(ctx, px, TOP_BAND, 280, 44, { r: 8, fill: 'rgba(60, 12, 24, 0.95)' });
+    text(
+      ctx,
+      `BOX #${m.skaters[p.skater].profile.number}  ${clockText(p.left)}`,
+      px + 140,
+      TOP_BAND + 23,
+      { font: monoFont(28, 700) }
+    );
+  }
+}
+
+/** A line of help along the foot of a tall picture, from `x` rightwards. */
+export function drawTallHint(
+  ctx: Ctx,
+  value: string,
+  height: number,
+  x = 6
+): void {
+  const y = height - BOTTOM_BAND;
+  const w = 794 - x;
+  const font = sansFont(28, 800);
+  ctx.font = font;
+  const lines = wrap(ctx, value, w - 30).slice(0, 2);
+  sign(ctx, x, y + 2, w, BOTTOM_BAND - 8, { r: 10 });
+  const first = y + 38 - (lines.length - 1) * 16;
+  lines.forEach((line, i) =>
+    text(ctx, line, x + w / 2, first + i * 32, { font, max: w - 20 })
+  );
+}
+
+/** Who you are and what is left in your legs, and the one line of help. */
+export function drawTallFoot(
+  ctx: Ctx,
+  m: Match,
+  height: number,
+  hint: string | null
+): void {
+  const y = height - BOTTOM_BAND;
+  const s = m.skaters[m.controlled];
+  if (s) {
+    sign(ctx, 6, y + 2, 256, BOTTOM_BAND - 8, { r: 10 });
+    const surname = s.profile.name.split(' ').slice(-1)[0].toUpperCase();
+    text(ctx, `${s.profile.number} ${surname}`, 18, y + 24, {
+      font: displayFont(28, 700),
+      align: 'left',
+      max: 232,
+    });
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(18, y + 48, 232, 16);
+    ctx.fillStyle = s.stamina < 30 ? '#ffffff' : INK.you;
+    ctx.fillRect(18, y + 48, 2.32 * s.stamina, 16);
+    ctx.fillStyle = INK.navy;
+    for (let i = 1; i < 5; i++) ctx.fillRect(18 + i * 46.4, y + 48, 3, 16);
+  }
+  if (hint) drawTallHint(ctx, hint, height, 272);
 }

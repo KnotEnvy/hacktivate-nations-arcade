@@ -6,7 +6,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { createRng } from '@/games/shared/fx/juice';
 import type { GameManifest, RunPhase } from '@/lib/types';
 import { Soundscape } from './audio/soundscape';
-import { zoomFor } from './render/view';
+import { uprightZoom, zoomFor } from './render/view';
 import { profileStore, type Profile } from './season/save';
 import { noMetrics, type App, type Metrics, type Screen } from './ui/app';
 import { Controls } from './ui/input';
@@ -70,7 +70,14 @@ export class IceHockeyGame extends BaseGame {
       metrics: () => this.metrics,
       touch: () => this.touch,
       small: () => this.small,
-      zoom: () => zoomFor(this.profile.settings.camera, this.small),
+      height: () => this.canvas.height,
+      framing: () => {
+        const { camera } = this.profile.settings;
+        const height = this.canvas.height;
+        return height > 600
+          ? { zoom: uprightZoom(camera, height), height }
+          : { zoom: zoomFor(camera, this.small), height };
+      },
       over: () => !this.isRunning,
     };
     const seed = () => Math.floor(this.rng() * 1e9);
@@ -90,8 +97,14 @@ export class IceHockeyGame extends BaseGame {
       get small() {
         return live.small();
       },
-      get zoom() {
-        return live.zoom();
+      get height() {
+        return live.height();
+      },
+      get tall() {
+        return live.height() > 600;
+      },
+      get framing() {
+        return live.framing();
       },
       save: () => {
         profileStore.store(this.profile);

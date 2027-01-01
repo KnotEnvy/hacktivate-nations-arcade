@@ -175,7 +175,11 @@ export class Effects {
       const lit = this.lamps[side] > 0;
       // With flashes off the lamp is simply on: no throb, glow or beams.
       const { flashes, reducedMotion } = getPlayerSettings();
-      const pulse = !lit ? 0 : flashes && !reducedMotion ? 0.6 + 0.4 * Math.sin(this.time * 14) : 1;
+      const pulse = !lit
+        ? 0
+        : flashes && !reducedMotion
+          ? 0.6 + 0.4 * Math.sin(this.time * 14)
+          : 1;
       if (lit) {
         const g = ctx.createRadialGradient(x, CY, 4, x, CY, 150);
         g.addColorStop(0, `rgba(255, 40, 40, ${screenFlash(0.55) * pulse})`);
@@ -206,10 +210,16 @@ export class Effects {
     }
   }
 
+  /** The horn: both lamps lit and the boards shaking. */
+  horn(): void {
+    this.lamps[0] = this.lamps[1] = 1.8;
+    this.shake.add(0.35);
+  }
+
   /** A white-hot blink over the whole picture at the moment of a goal. */
-  drawFlash(ctx: Ctx): void {
+  drawFlash(ctx: Ctx, height = 600): void {
     if (this.flash <= 0) return;
     ctx.fillStyle = `rgba(255, 246, 226, ${screenFlash(this.flash * 0.7)})`;
-    ctx.fillRect(0, 0, 800, 600);
+    ctx.fillRect(0, 0, 800, height);
   }
 }

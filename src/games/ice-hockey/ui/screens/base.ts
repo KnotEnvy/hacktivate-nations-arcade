@@ -8,6 +8,8 @@ import { Menu, type Button } from '../menu';
 export abstract class MenuScreen implements Screen {
   protected readonly menu: Menu;
   private buttons: Button[] | null = null;
+  /** The picture the buttons were laid out for. */
+  private laidOut = 0;
   protected dim = 0.8;
 
   constructor(protected readonly app: App) {
@@ -23,7 +25,7 @@ export abstract class MenuScreen implements Screen {
     );
   }
 
-  /** The screen's buttons; rebuilt after anything changes. */
+  /** The screen's buttons; rebuilt after anything changes, or a turn. */
   protected abstract build(): Button[];
   protected abstract paint(ctx: Ctx): void;
 
@@ -37,18 +39,20 @@ export abstract class MenuScreen implements Screen {
   }
 
   private list(): Button[] {
-    if (!this.buttons) {
+    const { height, tall } = this.app;
+    if (!this.buttons || this.laidOut !== height) {
+      this.laidOut = height;
       this.buttons = this.build();
       const previous = this.back();
       if (previous) {
         this.buttons.push({
           id: 'back',
-          x: 14,
-          y: 14,
-          w: 108,
-          h: 40,
+          x: tall ? 12 : 14,
+          y: tall ? 12 : 14,
+          w: tall ? 170 : 108,
+          h: tall ? 112 : 40,
           label: 'BACK',
-          size: 20,
+          size: tall ? 34 : 20,
           act: () => this.app.go(this.back()!),
         });
       }
@@ -67,10 +71,11 @@ export abstract class MenuScreen implements Screen {
   }
 
   render(ctx: Ctx): void {
-    this.app.backdrop.draw(ctx, this.dim);
+    this.app.backdrop.draw(ctx, this.dim, this.app.height);
     this.paint(ctx);
     this.menu.draw(ctx, this.list());
-    if (this.app.touch) padKey(ctx, this.back() !== null);
+    // Upright, the pad sits right under the picture and says it itself.
+    if (this.app.touch && !this.app.tall) padKey(ctx, this.back() !== null);
   }
 }
 
@@ -86,13 +91,25 @@ function padKey(ctx: Ctx, canGoBack: boolean): void {
   if (canGoBack) text(ctx, 'PASS: BACK', 788, 46, style);
 }
 
-export function heading(ctx: Ctx, title: string, sub?: string): void {
-  text(ctx, title, 400, 36, { font: displayFont(30, 800), halo: 6 });
+export function heading(
+  ctx: Ctx,
+  title: string,
+  sub?: string,
+  /** Upright: bigger, and clear of the BACK button in the corner. */
+  tall = false
+): void {
+  const x = tall ? 492 : 400;
+  text(ctx, title, x, tall ? 52 : 36, {
+    font: displayFont(tall ? 44 : 30, 800),
+    halo: 6,
+    max: tall ? 590 : undefined,
+  });
   if (sub) {
-    text(ctx, sub, 400, 66, {
-      font: sansFont(20, 700),
+    text(ctx, sub, x, tall ? 100 : 66, {
+      font: sansFont(tall ? 28 : 20, 700),
       color: INK.creamDim,
       halo: 4,
+      max: tall ? 590 : undefined,
     });
   }
 }

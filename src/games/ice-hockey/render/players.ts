@@ -117,10 +117,11 @@ export function drawReflection(
   ctx: Ctx,
   x: number,
   y: number,
-  color: string
+  color: string,
+  turn = 0
 ): void {
   ctx.globalAlpha = 0.1;
-  oval(ctx, x, y + 23, 11, 9, color);
+  oval(ctx, x - Math.sin(turn) * 23, y + Math.cos(turn) * 23, 11, 9, color);
   ctx.globalAlpha = 1;
 }
 
@@ -383,7 +384,8 @@ function number(
   value: number,
   x: number,
   y: number,
-  jersey: Jersey
+  jersey: Jersey,
+  turn: number
 ): void {
   const pale = jersey.body === '#f7f9fc';
   ctx.font = displayFont(10, 800);
@@ -392,16 +394,21 @@ function number(
   ctx.lineJoin = 'round';
   ctx.lineWidth = 2.8;
   ctx.strokeStyle = pale ? '#ffffff' : INK.outline;
-  ctx.strokeText(String(value), x, y);
+  ctx.save();
+  ctx.translate(x, y);
+  if (turn) ctx.rotate(turn);
+  ctx.strokeText(String(value), 0, 0);
   ctx.fillStyle = pale ? INK.navy : '#ffffff';
-  ctx.fillText(String(value), x, y);
+  ctx.fillText(String(value), 0, 0);
+  ctx.restore();
 }
 
 export function drawSkater(
   ctx: Ctx,
   s: Skater,
   jersey: Jersey,
-  pose: Pose = CALM
+  pose: Pose = CALM,
+  turn = 0
 ): void {
   const speed = Math.hypot(s.vx, s.vy);
   const drive = s.braking > 0 ? 0 : Math.min(1, speed / 105);
@@ -465,17 +472,22 @@ export function drawSkater(
     s.profile.number,
     s.x - Math.cos(angle) * 9.5,
     s.y - Math.sin(angle) * 9.5,
-    jersey
+    jersey,
+    turn
   );
 
   if (s.stun > 0.15) {
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = INK.outline;
     ctx.lineWidth = 1;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(turn);
     for (let i = 0; i < 3; i++) {
       const a = s.stun * 9 + (i * TAU) / 3;
-      star(ctx, s.x + Math.cos(a) * 14, s.y - 17 + Math.sin(a) * 5, 4.4);
+      star(ctx, Math.cos(a) * 14, -17 + Math.sin(a) * 5, 4.4);
     }
+    ctx.restore();
   }
 }
 
@@ -498,7 +510,8 @@ export function drawGoalie(
   ctx: Ctx,
   g: Goalie,
   jersey: Jersey,
-  pose: GoaliePose = STANCE
+  pose: GoaliePose = STANCE,
+  turn = 0
 ): void {
   const { up, down } = goalieHalves(g);
   const out = attackDir(g.side);
@@ -595,7 +608,7 @@ export function drawGoalie(
   disc(ctx, mx - 2, -3, 1.6, 'rgba(255, 255, 255, 0.55)');
   ctx.restore();
 
-  number(ctx, jersey.goalie, g.x - out * 13, g.y, jersey);
+  number(ctx, jersey.goalie, g.x - out * 13, g.y, jersey, turn);
 }
 
 export function drawPuck(
