@@ -21,20 +21,20 @@ const brass = (notes: Array<[number, number, number]>, gain = 0.22): SfxRecipe =
 
 /** The ball on its way, fed every frame while it rolls. */
 export const LOOPS = {
-  // Weight on hard maple: a low rumble, the grain of the boards, and the
-  // finger holes coming round.
+  // Weight on hard maple: a low rumble, and the grain of the boards, with
+  // only the slowest turning in it: any faster beat is heard as a flutter.
   roll: {
     layers: [
-      { wave: 'noise', gain: 0.62, filter: { type: 'lowpass', freq: 210, q: 1 }, throb: { hz: 6.5, depth: 0.3 } },
-      { wave: 'noise', gain: 0.8, filter: { type: 'bandpass', freq: 460, q: 0.9 }, throb: { hz: 13, depth: 0.45 } },
-      { wave: 'sine', freq: 96, gain: 0.12, throb: { hz: 6.5, depth: 0.5 } },
+      { wave: 'noise', gain: 0.7, filter: { type: 'lowpass', freq: 210, q: 1 } },
+      { wave: 'noise', gain: 0.6, filter: { type: 'lowpass', freq: 430, q: 0.9 }, throb: { hz: 1.7, depth: 0.1 } },
+      { wave: 'sine', freq: 96, gain: 0.1, throb: { hz: 2.9, depth: 0.15 } },
     ],
   },
   // The same ball in a hard, hollow channel.
   trough: {
     layers: [
-      { wave: 'noise', gain: 0.9, filter: { type: 'bandpass', freq: 310, q: 3.4 }, throb: { hz: 9, depth: 0.4 } },
-      { wave: 'triangle', freq: 112, gain: 0.12, throb: { hz: 9, depth: 0.6 } },
+      { wave: 'noise', gain: 0.9, filter: { type: 'bandpass', freq: 310, q: 2.6 }, throb: { hz: 2.3, depth: 0.12 } },
+      { wave: 'triangle', freq: 112, gain: 0.12, throb: { hz: 3.1, depth: 0.2 } },
     ],
   },
 } satisfies Record<string, LoopRecipe>;
@@ -75,8 +75,8 @@ export const SFX = {
       ...clack(390, 0.22, 0.2),
     ],
   },
-  pin: { layers: clack(600, 0, 0.42) },
-  pinLow: { layers: clack(440, 0, 0.42) },
+  pin: { repeats: true, layers: clack(600, 0, 0.42) },
+  pinLow: { repeats: true, layers: clack(440, 0, 0.42) },
   deck: { layers: clack(260, 0, 0.38) },
   gutter: {
     layers: [
