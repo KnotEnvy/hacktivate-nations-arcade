@@ -50,14 +50,17 @@ export function rules(ctx: Ctx, cx: number, y: number, half: number): void {
   ctx.fillRect(cx - half + 14, y + 5, half * 2 - 28, 1);
 }
 
+/** `k` letters the whole card larger, for a phone held upright. */
 export function titleCard(
   ctx: Ctx,
   over: string,
   title: string,
   under: string,
   alpha: number,
-  cy = 262
+  cy = 262,
+  k = 1
 ): void {
+  const wide = Math.min(760, 620 * k);
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   const g = ctx.createLinearGradient(0, 0, 800, 0);
@@ -66,11 +69,13 @@ export function titleCard(
   g.addColorStop(0.78, 'rgba(6, 6, 14, 0.82)');
   g.addColorStop(1, 'rgba(6, 6, 14, 0)');
   ctx.fillStyle = g;
-  ctx.fillRect(0, cy - 68, 800, 136);
-  rules(ctx, 400, cy - 62, 230);
-  caps(ctx, over, 400, cy - 28, 20, FADED, 5, 700);
-  caps(ctx, title, 400, cy + 16, fitSize(ctx, title, 40, 620));
-  caps(ctx, under, 400, cy + 49, 21, IVORY, 2.5, 600);
-  rules(ctx, 400, cy + 60, 230);
+  ctx.fillRect(0, cy - 68 * k, 800, 136 * k);
+  rules(ctx, 400, cy - 62 * k, 230 * k);
+  caps(ctx, over, 400, cy - 28 * k, 20 * k, FADED, 5, 700);
+  const size = fitSize(ctx, title, 40 * k, wide);
+  caps(ctx, title, 400, cy + 16 * k, size);
+  const small = k > 1 ? fitSize(ctx, under, 21 * k, wide) : 21;
+  caps(ctx, under, 400, cy + 49 * k, small, IVORY, 2.5, 600);
+  rules(ctx, 400, cy + 60 * k, 230 * k);
   ctx.restore();
 }

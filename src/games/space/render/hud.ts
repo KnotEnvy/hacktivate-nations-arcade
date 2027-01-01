@@ -6,7 +6,8 @@ import { stageFor, WAVES_PER_STAGE } from '../data/stages';
 import { bossHealth } from '../sim/bosses';
 import type { World } from '../sim/world';
 import { disc, poly } from './layer';
-import { caps, FADED, IVORY, titleCard } from './type';
+import { WIDE, type Layout } from './layout';
+import { caps, FADED, fitSize, IVORY, titleCard } from './type';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -82,12 +83,11 @@ function bombIcon(ctx: Ctx, x: number, y: number): void {
   ctx.fillRect(x - 6, y - 1, 12, 3);
 }
 
-function bossBar(ctx: Ctx, w: World): void {
+function bossBar(ctx: Ctx, w: World, y = 62, size = 20): void {
   const b = w.boss;
   if (!b || w.phase !== 'boss') return;
   const x = 210;
-  const y = 62;
-  caps(ctx, b.name, 400, y - 7, 20, IVORY, 4);
+  caps(ctx, b.name, 400, y - 7, size, IVORY, 4);
   ctx.fillStyle = 'rgba(6, 4, 10, 0.75)';
   ctx.fillRect(x - 3, y - 1, 386, 14);
   ctx.fillStyle = '#ff7b86';
@@ -108,7 +108,191 @@ function bossBar(ctx: Ctx, w: World): void {
   }
 }
 
-export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
+/** Letters on a panel: 28 units is 11 CSS px on a 320 px phone. */
+export const TALL_TEXT = 28;
+
+/** A hull-metal strip, ruled along the side that faces the sky. */
+function panel(ctx: Ctx, y: number, h: number, ruleAt: number): void {
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, '#0d1222');
+  g.addColorStop(1, '#06080f');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, y, VIEW.w, h);
+  ctx.fillStyle = IVORY;
+  ctx.fillRect(0, ruleAt, VIEW.w, 2);
+  ctx.fillStyle = 'rgba(243, 238, 222, 0.28)';
+  ctx.fillRect(0, ruleAt === y ? y + 6 : ruleAt - 5, VIEW.w, 1);
+  for (let x = 20; x < VIEW.w; x += 76) {
+    disc(
+      ctx,
+      x,
+      ruleAt === y ? y + 12 : ruleAt - 11,
+      2,
+      'rgba(243, 238, 222, 0.22)'
+    );
+  }
+}
+
+const stageLine = (w: World): string =>
+  w.phase === 'boss' || w.phase === 'boss-warning'
+    ? `STAGE ${w.stage} \u00b7 FLAGSHIP`
+    : `STAGE ${w.stage} \u00b7 WAVE ${w.wave + 1}/${WAVES_PER_STAGE}`;
+
+const timers = (w: World): Array<[string, number, string]> =>
+  (
+    [
+      ['SHIELD', w.player.shield, '#9cc4ff'],
+      ['RAPID', w.player.rapid, '#fff6a0'],
+      ['BOOST', w.player.speed, '#9fe6ff'],
+    ] as Array<[string, number, string]>
+  ).filter(([, time]) => time > 0);
+
+/** The thumb's patch of the deck: corner marks, so it reads as a place. */
+function dragPad(ctx: Ctx, y: number, h: number): void {
+  const x = 120;
+  const w = VIEW.w - x * 2;
+  const arm = 30;
+  ctx.strokeStyle = 'rgba(143, 230, 255, 0.3)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (const [cx, cy, dx, dy] of [
+    [x, y, 1, 1],
+    [x + w, y, -1, 1],
+    [x + w, y + h, -1, -1],
+    [x, y + h, 1, -1],
+  ]) {
+    ctx.moveTo(cx + arm * dx, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + arm * dy);
+  }
+  // the four ways it steers
+  const mx = 400;
+  const my = y + h / 2;
+  for (const [dx, dy] of [
+    [-1, 0],
+    [1, 0],
+  ]) {
+    const tx = mx + dx * (w / 2 - 44);
+    ctx.moveTo(tx - dx * 14, my - 14 + dy);
+    ctx.lineTo(tx, my);
+    ctx.lineTo(tx - dx * 14, my + 14);
+  }
+  ctx.stroke();
+}
+
+/** The score and stage over the sky, the ship's state under it. */
+function drawPanels(
+  ctx: Ctx,
+  w: World,
+  touch: boolean,
+  layout: Layout
+): void {
+  const p = w.player;
+  const { top, fieldH, h } = layout;
+  const foot = top + fieldH;
+  panel(ctx, 0, top, top - 2);
+  panel(ctx, foot, h - foot, foot);
+  ctx.textBaseline = 'alphabetic';
+
+  const first = Math.round((top - 104) / 2) + 46;
+  const second = first + 40;
+  ctx.font = monoFont(46, 800);
+  left(ctx, String(w.score).padStart(7, '0'), 16, first, IVORY);
+  ctx.font = monoFont(TALL_TEXT, 700);
+  left(ctx, stageLine(w), 16, second, FADED);
+
+  ctx.textAlign = 'right';
+  ctx.font = monoFont(36, 800);
+  ctx.fillStyle = UI.coin;
+  ctx.fillText(String(w.coins), VIEW.w - 16, first - 4);
+  const coinsAt = VIEW.w - 32 - ctx.measureText(String(w.coins)).width;
+  coinGlyph(ctx, coinsAt, first - 16, 13);
+  ctx.font = monoFont(TALL_TEXT, 700);
+  ctx.fillStyle = UI.coin;
+  ctx.fillText('SALVAGE', coinsAt - 22, first - 5);
+  if (w.combo > 1) {
+    ctx.font = monoFont(32, 800);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffc9a0';
+    ctx.fillText(`x${w.combo}`, VIEW.w - 16, second);
+    const long = 90 * Math.max(0, w.comboClock / 2);
+    ctx.fillRect(VIEW.w - 16 - long, second + 6, long, 4);
+  }
+
+  const row = foot + 16;
+  for (let i = 0; i < p.maxHull; i++) {
+    ctx.save();
+    ctx.translate(16 + i * 37, row);
+    ctx.scale(1.8, 1.8);
+    plate(ctx, 0, 0, i < p.hull, p.hull === 1);
+    ctx.restore();
+  }
+  for (let i = 0; i < p.bombs; i++) {
+    ctx.save();
+    ctx.translate(VIEW.w - 28 - i * 28, row + 22);
+    ctx.scale(1.5, 1.5);
+    bombIcon(ctx, 0, 0);
+    ctx.restore();
+  }
+
+  const base = row + 72;
+  ctx.font = monoFont(TALL_TEXT, 800);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = IVORY;
+  const pips = VIEW.w - 16 - GUNS.maxLevel * 24;
+  ctx.fillText(p.path.toUpperCase(), pips - 10, base);
+  for (let i = 0; i < GUNS.maxLevel; i++) {
+    const x = pips + i * 24;
+    if (i < p.level) {
+      ctx.fillStyle = '#8fe6ff';
+      ctx.fillRect(x, base - 24, 17, 28);
+    } else {
+      ctx.strokeStyle = 'rgba(243, 238, 222, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, base - 24, 17, 28);
+    }
+  }
+  ctx.textAlign = 'left';
+  let x = 16;
+  for (const [name, time, color] of timers(w)) {
+    const label = `${name} ${Math.ceil(time)}`;
+    ctx.font = monoFont(TALL_TEXT, 800);
+    ctx.fillStyle = color;
+    ctx.fillText(label, x, base);
+    x += ctx.measureText(label).width + 24;
+  }
+
+  // a thumb down here steers without hiding the ship
+  const pad = h - base - 38;
+  if (touch && pad >= 60) {
+    dragPad(ctx, base + 24, pad);
+    if (w.stage === 1 && w.wave === 0) {
+      caps(
+        ctx,
+        'DRAG HERE TO FLY',
+        400,
+        base + 34 + pad / 2,
+        TALL_TEXT,
+        'rgba(185, 179, 162, 0.8)',
+        4,
+        700
+      );
+    }
+  }
+
+  ctx.save();
+  ctx.translate(0, top);
+  bossBar(ctx, w, 46, TALL_TEXT);
+  ctx.restore();
+}
+
+export function drawHud(
+  ctx: Ctx,
+  w: World,
+  touch: boolean,
+  layout: Layout = WIDE
+): void {
+  if (layout.tall) return drawPanels(ctx, w, touch, layout);
   const p = w.player;
   scrim(ctx, 0, 84, true);
   scrim(ctx, VIEW.h - 70, 70, false);
@@ -118,15 +302,7 @@ export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
   left(ctx, String(w.score).padStart(7, '0'), 16, 36, IVORY);
   // bigger on phones, where the whole picture is half size
   ctx.font = monoFont(touch ? 21 : 16, 700);
-  left(
-    ctx,
-    w.phase === 'boss' || w.phase === 'boss-warning'
-      ? `STAGE ${w.stage} \u00b7 FLAGSHIP`
-      : `STAGE ${w.stage} \u00b7 WAVE ${w.wave + 1}/${WAVES_PER_STAGE}`,
-    16,
-    touch ? 62 : 58,
-    FADED
-  );
+  left(ctx, stageLine(w), 16, touch ? 62 : 58, FADED);
 
   if (w.combo > 1) {
     ctx.font = monoFont(22, 800);
@@ -173,14 +349,8 @@ export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
   }
 
   let y = VIEW.h - 46;
-  const timers: Array<[string, number, string]> = [
-    ['SHIELD', p.shield, '#9cc4ff'],
-    ['RAPID', p.rapid, '#fff6a0'],
-    ['BOOST', p.speed, '#9fe6ff'],
-  ];
   ctx.font = monoFont(touch ? 20 : 14, 800);
-  for (const [name, left_, color] of timers) {
-    if (left_ <= 0) continue;
+  for (const [name, left_, color] of timers(w)) {
     ctx.fillStyle = color;
     ctx.fillText(`${name} ${Math.ceil(left_)}`, VIEW.w - 16, y);
     y -= touch ? 25 : 19;
@@ -191,34 +361,48 @@ export function drawHud(ctx: Ctx, w: World, touch: boolean): void {
 const TITLE_READ = 1.3;
 const TITLE_LIFT = 0.5;
 
-export function drawCard(ctx: Ctx, w: World, card: Card): void {
+export function drawCard(
+  ctx: Ctx,
+  w: World,
+  card: Card,
+  layout: Layout = WIDE
+): void {
   const stage = stageFor(w.stage);
   const alpha = Math.min(card.t * 5, (card.seconds - card.t) * 3);
+  // upright, the card keeps its height in the field and is lettered larger
+  const k = layout.tall ? 1.4 : 1;
+  const down = layout.tall ? layout.top + 262 * (layout.k - 1) : 0;
+  ctx.save();
+  ctx.translate(0, down);
   if (card.kind === 'stage') {
     // Says its piece, then lifts off the sightline before the first squadron
     const leaving = Math.max(
       0,
       Math.min(1, (card.t - TITLE_READ) / TITLE_LIFT)
     );
-    if (leaving >= 1) return;
-    titleCard(
-      ctx,
-      reelName(w.stage),
-      stage.name.toUpperCase(),
-      `WAVE 1: ${stage.waves[0].title.toUpperCase()}`,
-      Math.min(card.t * 5, 1 - leaving),
-      262 - leaving * 170
-    );
+    if (leaving < 1) {
+      titleCard(
+        ctx,
+        reelName(w.stage),
+        stage.name.toUpperCase(),
+        `WAVE 1: ${stage.waves[0].title.toUpperCase()}`,
+        Math.min(card.t * 5, 1 - leaving),
+        262 - leaving * 170,
+        k
+      );
+    }
+    ctx.restore();
     return;
   }
-  ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   if (card.kind === 'wave') {
-    caps(ctx, `WAVE ${w.wave + 1}`, 400, 130, 20, FADED, 6, 700);
-    caps(ctx, stage.waves[w.wave].title.toUpperCase(), 400, 164, 28);
+    const title = stage.waves[w.wave].title.toUpperCase();
+    caps(ctx, `WAVE ${w.wave + 1}`, 400, 130, 20 * k, FADED, 6, 700);
+    const size = layout.tall ? fitSize(ctx, title, 28 * k, 760) : 28;
+    caps(ctx, title, 400, 164 + (k - 1) * 30, size);
   } else if (card.kind === 'boss') {
     // hazard bands frame the warning, so it reads without colour
-    for (const y of [186, 326]) {
+    for (const y of [262 - 76 * k, 262 + 64 * k]) {
       ctx.fillStyle = 'rgba(120, 16, 30, 0.9)';
       ctx.fillRect(0, y, VIEW.w, 16);
       ctx.fillStyle = IVORY;
@@ -238,7 +422,9 @@ export function drawCard(ctx: Ctx, w: World, card: Card): void {
       'WARNING \u00b7 FLAGSHIP',
       stage.bossName,
       'HOLD THE LINE',
-      alpha
+      alpha,
+      262,
+      k
     );
   } else {
     caps(
@@ -246,7 +432,7 @@ export function drawCard(ctx: Ctx, w: World, card: Card): void {
       w.boss?.phase === 3 ? 'SHE IS COMING APART' : 'ARMOUR BREACHED',
       400,
       108,
-      20
+      20 * k
     );
   }
   ctx.restore();
@@ -277,20 +463,29 @@ export function drawHint(
   ctx: Ctx,
   touch: boolean,
   learned: Learned,
-  alpha: number
+  alpha: number,
+  layout: Layout = WIDE
 ): void {
   if (alpha <= 0) return;
   ctx.save();
   ctx.globalAlpha = Math.min(1, alpha);
   const lines = hintLines(touch, learned);
+  const { tall, k } = layout;
+  const step = tall ? 42 : 30;
+  const span = (lines.length - 1) * step;
+  // upright, the larger stage card above them sets how high they may start
+  const first = tall
+    ? Math.max(436 * k - span, 262 * k + 130)
+    : 436 - span;
   lines.forEach((line, i) => {
     const info = i === lines.length - 1;
+    const size = info ? (touch ? 22 : 17) : touch ? 24 : 19;
     caps(
       ctx,
       line,
       400,
-      436 - (lines.length - 1 - i) * 30,
-      info ? (touch ? 22 : 17) : touch ? 24 : 19,
+      first + i * step,
+      tall ? TALL_TEXT : size,
       info ? FADED : IVORY,
       info ? 1.5 : 2,
       info ? 600 : 700

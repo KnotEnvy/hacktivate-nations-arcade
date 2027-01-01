@@ -21,6 +21,8 @@ const SHARD = 2;
 const FIRE = 3;
 const RING = 4;
 const BOMBER = 5;
+/** Score pops are lettered this much larger on a tall canvas. */
+const TALL_LETTERS = 1.35;
 
 const TONES: Record<PopupTone, [string, number]> = {
   score: ['#f4f1e6', 20],
@@ -293,34 +295,36 @@ export class Effects {
     }
   }
 
-  draw(ctx: Ctx): void {
+  /** `k` spreads positions down a tall sky; every piece keeps its shape. */
+  draw(ctx: Ctx, k = 1): void {
     // Reduce motion keeps the fireball and the bombers, and drops the smoke,
     // sparks, shards and rings that fly off.
     const still = getPlayerSettings().reducedMotion;
     this.pool.forEach((p, t) => {
       if (still && p.kind !== FIRE && p.kind !== BOMBER) return;
+      const y = p.y * k;
       if (p.kind === SMOKE && this.smoke) {
         const s = p.size * (1.7 - t);
         ctx.globalAlpha = Math.min(1, t * 1.4);
-        ctx.drawImage(this.smoke.canvas, p.x - s / 2, p.y - s / 2, s, s);
+        ctx.drawImage(this.smoke.canvas, p.x - s / 2, y - s / 2, s, s);
       } else if (p.kind === FIRE && this.fire) {
         const s = p.size * (1.35 - t * 0.55);
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = t;
-        ctx.drawImage(this.fire.canvas, p.x - s / 2, p.y - s / 2, s, s);
+        ctx.drawImage(this.fire.canvas, p.x - s / 2, y - s / 2, s, s);
         ctx.globalCompositeOperation = 'source-over';
       } else if (p.kind === SPARK) {
         ctx.globalAlpha = t;
         ctx.strokeStyle = p.color;
         ctx.lineWidth = p.size * t + 0.5;
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
+        ctx.moveTo(p.x, y);
+        ctx.lineTo(p.x - p.vx * 0.035, y - p.vy * k * 0.035);
         ctx.stroke();
       } else if (p.kind === SHARD) {
         ctx.globalAlpha = Math.min(1, t * 2);
         ctx.save();
-        ctx.translate(p.x, p.y);
+        ctx.translate(p.x, y);
         ctx.rotate(p.rotation);
         poly(ctx, [
           [-p.size, -p.size * 0.4],
@@ -335,21 +339,21 @@ export class Effects {
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 1 + t * 5;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 - t * t) + 4, 0, Math.PI * 2);
+        ctx.arc(p.x, y, p.size * (1 - t * t) + 4, 0, Math.PI * 2);
         ctx.stroke();
       } else if (p.kind === BOMBER) {
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = 'rgba(255, 226, 190, 0.5)';
-        ctx.fillRect(p.x - 3, p.y + 20, 6, 120);
+        ctx.fillRect(p.x - 3, y + 20, 6, 120);
         poly(ctx, [
-          [p.x, p.y - 34],
-          [p.x + 9, p.y - 6],
-          [p.x + 36, p.y + 14],
-          [p.x + 8, p.y + 14],
-          [p.x, p.y + 24],
-          [p.x - 8, p.y + 14],
-          [p.x - 36, p.y + 14],
-          [p.x - 9, p.y - 6],
+          [p.x, y - 34],
+          [p.x + 9, y - 6],
+          [p.x + 36, y + 14],
+          [p.x + 8, y + 14],
+          [p.x, y + 24],
+          [p.x - 8, y + 14],
+          [p.x - 36, y + 14],
+          [p.x - 9, y - 6],
         ]);
         ctx.fillStyle = '#0d1420';
         ctx.fill();
@@ -361,27 +365,28 @@ export class Effects {
     ctx.globalAlpha = 1;
   }
 
-  drawPopups(ctx: Ctx): void {
+  drawPopups(ctx: Ctx, k = 1): void {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const p of this.popups) {
-      const [color, size] = TONES[p.tone];
+      const [color, base] = TONES[p.tone];
+      const size = k > 1 ? base * TALL_LETTERS : base;
       const punch = p.t < 0.12 && !getPlayerSettings().reducedMotion;
       const pop = punch ? 1 + (0.12 - p.t) * 3 : 1;
       ctx.globalAlpha = Math.min(1, (1.1 - p.t) * 2.5);
       ctx.font = displayFont(Math.round(size * pop), 800);
       ctx.fillStyle = 'rgba(8, 6, 14, 0.8)';
-      ctx.fillText(p.text, p.x + 1.5, p.y + 1.5);
+      ctx.fillText(p.text, p.x + 1.5, p.y * k + 1.5);
       ctx.fillStyle = color;
-      ctx.fillText(p.text, p.x, p.y);
+      ctx.fillText(p.text, p.x, p.y * k);
     }
     ctx.globalAlpha = 1;
   }
 
-  drawFlash(ctx: Ctx): void {
+  drawFlash(ctx: Ctx, height: number = VIEW.h): void {
     const alpha = screenFlash(this.flash);
     if (alpha <= 0.01) return;
     ctx.fillStyle = `rgba(${this.flashRgb}, ${alpha})`;
-    ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+    ctx.fillRect(0, 0, VIEW.w, height);
   }
 }

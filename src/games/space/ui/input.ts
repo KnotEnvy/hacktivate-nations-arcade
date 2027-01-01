@@ -43,7 +43,13 @@ export class Input {
     this.lastPointer = { ...this.tracker.pointerPosition() };
   }
 
-  read(source: InputSource, dt: number): Intent {
+  /** The canvas changed shape: a held finger's old spot means nothing now. */
+  liftFinger(): void {
+    this.finger = null;
+  }
+
+  /** `stretch` is how far the picture is spread down, as a finger sees it. */
+  read(source: InputSource, dt: number, stretch = 1): Intent {
     const t = this.tracker;
     t.update(source, CODES, dt);
     const held = (codes: string[]) => codes.some(c => t.isDown(c));
@@ -55,7 +61,7 @@ export class Input {
     const same = touches.find(o => o.id === this.finger?.id);
     if (same && this.finger) {
       dragX = (same.x - this.finger.x) * DRAG_GAIN;
-      dragY = (same.y - this.finger.y) * DRAG_GAIN;
+      dragY = ((same.y - this.finger.y) * DRAG_GAIN) / stretch;
     }
     const lead = same ?? touches[0];
     this.finger = lead ? { id: lead.id, x: lead.x, y: lead.y } : null;

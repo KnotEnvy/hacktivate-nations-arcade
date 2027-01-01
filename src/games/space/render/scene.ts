@@ -1,4 +1,5 @@
-// Draws the world as it stands. Reads only.
+// Draws the world as it stands. Reads only. `k` spreads positions down an
+// upright phone's taller sky (render/layout.ts); it is 1 everywhere else.
 import { VIEW } from '../data/constants';
 import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -6,6 +7,7 @@ import { coreArmoured, partX, partY, whaleSegments } from '../sim/bosses';
 import type { Boss, Enemy, PickupKind } from '../sim/types';
 import type { World } from '../sim/world';
 import { dab, disc, poly, stamp, type Point } from './layer';
+import { onScreen } from './layout';
 import type { SpriteSheet } from './sprites';
 
 type Ctx = CanvasRenderingContext2D;
@@ -66,11 +68,13 @@ const DECKS: Array<[Point[], string]> = [
   ],
 ];
 
-function drawHulk(ctx: Ctx, w: World): void {
+function drawHulk(ctx: Ctx, w: World, k: number): void {
   const h = w.hulk;
   if (!h) return;
   ctx.save();
-  ctx.translate(h.x, h.y);
+  ctx.translate(h.x, h.y * k);
+  // spread with the sky, so its guns stay seated on its decks
+  ctx.scale(1, k);
   const g = ctx.createLinearGradient(-180, -80, 160, 90);
   g.addColorStop(0, '#6b5a55');
   g.addColorStop(0.5, '#3a2f33');
@@ -138,30 +142,32 @@ function drawHulk(ctx: Ctx, w: World): void {
   ctx.restore();
 }
 
-function drawHazards(ctx: Ctx, w: World, time: number): void {
+function drawHazards(ctx: Ctx, w: World, time: number, k: number): void {
+  const floor = VIEW.h * k;
   for (const h of w.hazards) {
     const left = h.x - h.width / 2;
+    const fromY = h.fromY * k;
     if (h.warn > 0) {
       const on = Math.floor(time * 10) % 2;
       ctx.fillStyle = `rgba(255, 90, 120, ${blink(on ? 0.17 : 0.09, 0.13)})`;
-      ctx.fillRect(left, h.fromY, h.width, VIEW.h - h.fromY);
+      ctx.fillRect(left, fromY, h.width, floor - fromY);
       ctx.fillStyle = '#ffd3dc';
-      for (let y = h.fromY; y < VIEW.h; y += 22) {
+      for (let y = fromY; y < floor; y += 22) {
         ctx.fillRect(left, y, 2, 11);
         ctx.fillRect(left + h.width - 2, y, 2, 11);
       }
       // Warning chevrons at the foot, so it never relies on colour.
       poly(ctx, [
-        [h.x - 14, VIEW.h - 34],
-        [h.x + 14, VIEW.h - 34],
-        [h.x, VIEW.h - 14],
+        [h.x - 14, floor - 34],
+        [h.x + 14, floor - 34],
+        [h.x, floor - 14],
       ]);
       ctx.fill();
       continue;
     }
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = 'rgba(120, 150, 255, 0.35)';
-    ctx.fillRect(left, h.fromY, h.width, VIEW.h - h.fromY);
+    ctx.fillRect(left, fromY, h.width, floor - fromY);
     for (const [wide, color] of [
       [12, 'rgba(190, 210, 255, 0.8)'],
       [4, '#ffffff'],
@@ -169,8 +175,8 @@ function drawHazards(ctx: Ctx, w: World, time: number): void {
       ctx.strokeStyle = color;
       ctx.lineWidth = wide;
       ctx.beginPath();
-      ctx.moveTo(h.x, h.fromY);
-      for (let y = h.fromY + 30; y < VIEW.h + 30; y += 30) {
+      ctx.moveTo(h.x, fromY);
+      for (let y = fromY + 30; y < floor + 30; y += 30) {
         const jag = Math.sin(y * 0.7 + idleTime(time) * 60);
         ctx.lineTo(h.x + jag * h.width * 0.28, y);
       }
@@ -300,11 +306,11 @@ export function pickupGlyph(ctx: Ctx, kind: PickupKind): void {
   }
 }
 
-function drawPickups(ctx: Ctx, w: World): void {
+function drawPickups(ctx: Ctx, w: World, k: number): void {
   for (const item of w.items) {
     const pulse = 1 + Math.sin(idleTime(item.t) * 6) * 0.07;
     ctx.save();
-    ctx.translate(item.x, item.y);
+    ctx.translate(item.x, item.y * k);
     ctx.scale(pulse, pulse);
     dab(ctx, 0, 0, 30, '255, 250, 230', 0.25);
     // a parachute crate: octagon with a bright rim
@@ -349,10 +355,20 @@ function eliteMark(ctx: Ctx, e: Enemy, time: number): void {
   }
 }
 
-function drawEnemy(ctx: Ctx, art: SpriteSheet, e: Enemy, time: number): void {
+/** An aim kept as the sprite's turn from straight down, as the screen shows it. */
+const aimed = (angle: number, k: number): number =>
+  onScreen(angle + Math.PI / 2, k) - Math.PI / 2;
+
+function drawEnemy(
+  ctx: Ctx,
+  art: SpriteSheet,
+  e: Enemy,
+  time: number,
+  k: number
+): void {
   const layer = art.enemy[e.kind];
   ctx.save();
-  ctx.translate(e.x, e.y);
+  ctx.translate(e.x, e.y * k);
 
   if (e.kind === 'diver' && e.mode === 1) {
     // the lancer's aim line: exactly where it is about to go
@@ -362,7 +378,7 @@ function drawEnemy(ctx: Ctx, art: SpriteSheet, e: Enemy, time: number): void {
     ctx.lineDashOffset = -idleTime(time) * 80;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo((e.aimX - e.x) * 1.25, (e.aimY - e.y) * 1.25);
+    ctx.lineTo((e.aimX - e.x) * 1.25, (e.aimY - e.y) * 1.25 * k);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -375,14 +391,18 @@ function drawEnemy(ctx: Ctx, art: SpriteSheet, e: Enemy, time: number): void {
   ctx.scale(scale, scale);
   if (e.kind === 'spinner') ctx.rotate(e.angle);
   else if (e.kind === 'diver') {
-    ctx.rotate(e.mode === 2 ? Math.atan2(e.vy, e.vx) - Math.PI / 2 : e.angle);
+    ctx.rotate(
+      e.mode === 2
+        ? Math.atan2(e.vy * k, e.vx) - Math.PI / 2
+        : aimed(e.angle, k)
+    );
   } else if (e.kind === 'mine') ctx.rotate(e.angle * 0.6);
   else if (e.kind === 'sine' || e.kind === 'drone' || e.kind === 'basic') {
     ctx.rotate(Math.max(-0.35, Math.min(0.35, -e.vx / 320)));
   }
   flashed(ctx, e.flash, () => stamp(ctx, layer, 0, 0));
   if (e.kind === 'turret') {
-    ctx.rotate(e.angle);
+    ctx.rotate(aimed(e.angle, k));
     flashed(ctx, e.flash, () => stamp(ctx, art.turretGun, 0, 0));
   }
   ctx.restore();
@@ -415,47 +435,60 @@ function drawEnemy(ctx: Ctx, art: SpriteSheet, e: Enemy, time: number): void {
   ctx.restore();
 }
 
-function drawBoss(ctx: Ctx, art: SpriteSheet, b: Boss, time: number): void {
+function drawBoss(
+  ctx: Ctx,
+  art: SpriteSheet,
+  b: Boss,
+  time: number,
+  k: number
+): void {
+  const by = b.y * k;
   if (b.kind === 'stormwhale') {
-    const segments = whaleSegments(b);
+    const segments = whaleSegments(b).map(s => ({ x: s.x, y: s.y * k }));
+    const head = { x: b.x, y: by };
     for (let i = segments.length - 1; i >= 0; i--) {
       const at = segments[i];
-      const ahead = i ? segments[i - 1] : b;
-      const k = 1 - i * 0.07;
+      const ahead = i ? segments[i - 1] : head;
+      const taper = 1 - i * 0.07;
       ctx.save();
       ctx.translate(at.x, at.y);
       ctx.rotate(Math.atan2(ahead.y - at.y, ahead.x - at.x) - Math.PI / 2);
-      ctx.scale(k, k);
+      ctx.scale(taper, taper);
       flashed(ctx, b.core.flash, () => stamp(ctx, art.segment, 0, 0));
       ctx.restore();
     }
   }
-  if (b.kind === 'gatekeeper') {
-    ctx.strokeStyle = 'rgba(255, 130, 180, 0.35)';
-    ctx.lineWidth = 2;
+  // spread down a tall sky the queen's claws hang clear of her hull, so there
+  // they are shown on their arms
+  if (b.kind === 'gatekeeper' || (b.kind === 'queen' && k > 1)) {
+    const tether = b.kind === 'gatekeeper';
+    ctx.strokeStyle = tether
+      ? 'rgba(255, 130, 180, 0.35)'
+      : 'rgba(112, 122, 62, 0.9)';
+    ctx.lineWidth = tether ? 2 : 9;
     for (const p of b.parts) {
       if (p.hp <= 0) continue;
       ctx.beginPath();
-      ctx.moveTo(b.x, b.y);
-      ctx.lineTo(partX(b, p), partY(b, p));
+      ctx.moveTo(b.x, by);
+      ctx.lineTo(partX(b, p), partY(b, p) * k);
       ctx.stroke();
     }
   }
 
   flashed(ctx, b.kind === 'stormwhale' ? b.core.flash : 0, () =>
-    stamp(ctx, art.boss[b.kind], b.x, b.y)
+    stamp(ctx, art.boss[b.kind], b.x, by)
   );
 
   const breath = Math.sin(idleTime(time) * (2 + b.phase * 2));
   const beat = 1 + breath * 0.05 * b.phase;
   if (b.kind !== 'gatekeeper' && b.kind !== 'stormwhale') {
     flashed(ctx, b.core.flash, () =>
-      stamp(ctx, art.core[b.kind], b.x, b.y + 6, 144 * beat, 144 * beat)
+      stamp(ctx, art.core[b.kind], b.x, (b.y + 6) * k, 144 * beat, 144 * beat)
     );
   } else {
     const size = (b.kind === 'gatekeeper' ? 118 : 86) * beat;
     flashed(ctx, b.core.flash, () =>
-      stamp(ctx, art.core[b.kind], b.x, b.y, size, size)
+      stamp(ctx, art.core[b.kind], b.x, by, size, size)
     );
   }
   if (coreArmoured(b)) {
@@ -464,14 +497,14 @@ function drawBoss(ctx: Ctx, art: SpriteSheet, b: Boss, time: number): void {
     for (let i = 0; i < 4; i++) {
       const a = idleTime(time) * 0.8 + (i * Math.PI) / 2;
       ctx.beginPath();
-      ctx.arc(b.x, b.y + 4, b.core.r + 6, a, a + 0.9);
+      ctx.arc(b.x, (b.y + 4) * k, b.core.r + 6, a, a + 0.9);
       ctx.stroke();
     }
   }
 
   for (const p of b.parts) {
     const x = partX(b, p);
-    const y = partY(b, p);
+    const y = partY(b, p) * k;
     if (p.hp <= 0) {
       dab(ctx, x, y, 26, '20, 10, 10', 0.9);
       const fire = 14 + Math.sin(idleTime(time) * 20 + p.id) * 4;
@@ -500,15 +533,21 @@ function drawBoss(ctx: Ctx, art: SpriteSheet, b: Boss, time: number): void {
   }
 }
 
-function drawPlayer(ctx: Ctx, art: SpriteSheet, w: World, time: number): void {
+function drawPlayer(
+  ctx: Ctx,
+  art: SpriteSheet,
+  w: World,
+  time: number,
+  k: number
+): void {
   if (w.phase === 'dying' || w.phase === 'over') return;
   const p = w.player;
   for (const wing of w.wingmen) {
-    dab(ctx, wing.x, wing.y + 13, 8, '90, 220, 255', 0.8);
-    stamp(ctx, art.escort, wing.x, wing.y);
+    dab(ctx, wing.x, wing.y * k + 13, 8, '90, 220, 255', 0.8);
+    stamp(ctx, art.escort, wing.x, wing.y * k);
   }
   ctx.save();
-  ctx.translate(p.x, p.y);
+  ctx.translate(p.x, p.y * k);
 
   const boost = p.speed > 0 ? 1.7 : 1;
   const flicker = 0.85 + Math.sin(idleTime(time) * 47) * 0.15;
@@ -578,29 +617,29 @@ function drawPlayer(ctx: Ctx, art: SpriteSheet, w: World, time: number): void {
   ctx.restore();
 }
 
-function drawShots(ctx: Ctx, art: SpriteSheet, w: World): void {
+function drawShots(ctx: Ctx, art: SpriteSheet, w: World, k: number): void {
   for (const s of w.shots) {
     ctx.save();
-    ctx.translate(s.x, s.y);
-    ctx.rotate(Math.atan2(s.vy, s.vx));
+    ctx.translate(s.x, s.y * k);
+    ctx.rotate(Math.atan2(s.vy * k, s.vx));
     stamp(ctx, art.shot[s.kind], 0, 0);
     ctx.restore();
   }
 }
 
 /** Always drawn last among the craft, so nothing hides a bullet. */
-function drawFoeShots(ctx: Ctx, art: SpriteSheet, w: World): void {
+function drawFoeShots(ctx: Ctx, art: SpriteSheet, w: World, k: number): void {
   for (const s of w.foeShots) {
     const layer = art.foe[s.style];
     if (s.style === 'dart') {
       ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.rotate(Math.atan2(s.vy, s.vx));
+      ctx.translate(s.x, s.y * k);
+      ctx.rotate(Math.atan2(s.vy * k, s.vx));
       stamp(ctx, layer, 0, 0);
       ctx.restore();
     } else {
-      const k = 1 + Math.sin(idleTime(s.t) * 14) * 0.08;
-      stamp(ctx, layer, s.x, s.y, 44 * k, 44 * k);
+      const beat = 1 + Math.sin(idleTime(s.t) * 14) * 0.08;
+      stamp(ctx, layer, s.x, s.y * k, 44 * beat, 44 * beat);
     }
   }
 }
@@ -609,16 +648,17 @@ export function drawBattle(
   ctx: Ctx,
   art: SpriteSheet,
   w: World,
-  time: number
+  time: number,
+  k = 1
 ): void {
-  drawHulk(ctx, w);
-  drawHazards(ctx, w, time);
-  drawPickups(ctx, w);
+  drawHulk(ctx, w, k);
+  drawHazards(ctx, w, time, k);
+  drawPickups(ctx, w, k);
   for (const e of w.enemies) {
-    if (e.delay <= 0) drawEnemy(ctx, art, e, time);
+    if (e.delay <= 0) drawEnemy(ctx, art, e, time, k);
   }
   if (w.boss) {
-    if (w.phase !== 'boss-down') drawBoss(ctx, art, w.boss, time);
+    if (w.phase !== 'boss-down') drawBoss(ctx, art, w.boss, time, k);
     else {
       // breaking up: it shudders and tips while the charges go off
       ctx.save();
@@ -626,32 +666,33 @@ export function drawBattle(
       const shudder = Math.sin(time * 70) * 4 * getPlayerSettings().screenShake;
       ctx.translate(idleTime(shudder), sink * 22);
       ctx.globalAlpha = Math.max(0, 1 - sink * 0.7);
-      drawBoss(ctx, art, w.boss, time);
+      drawBoss(ctx, art, w.boss, time, k);
       ctx.restore();
     }
   }
-  drawShots(ctx, art, w);
-  drawPlayer(ctx, art, w, time);
-  drawFoeShots(ctx, art, w);
+  drawShots(ctx, art, w, k);
+  drawPlayer(ctx, art, w, time, k);
+  drawFoeShots(ctx, art, w, k);
 }
 
 /** High contrast: the ship ringed, what hurts cornered, what pays dashed. */
-export function drawMarks(ctx: Ctx, w: World): void {
+export function drawMarks(ctx: Ctx, w: World, k = 1): void {
   if (!getPlayerSettings().highContrast) return;
   if (w.phase !== 'dying' && w.phase !== 'over') {
-    mark(ctx, 'player', w.player.x, w.player.y, 34, 36);
+    mark(ctx, 'player', w.player.x, w.player.y * k, 34, 36);
   }
-  for (const item of w.items) mark(ctx, 'pickup', item.x, item.y, 27);
+  for (const item of w.items) mark(ctx, 'pickup', item.x, item.y * k, 27);
   for (const e of w.enemies) {
-    if (e.delay <= 0) mark(ctx, 'danger', e.x, e.y, e.r + 6);
+    if (e.delay <= 0) mark(ctx, 'danger', e.x, e.y * k, e.r + 6);
   }
   if (w.boss && w.phase !== 'boss-down') {
     const b = w.boss;
-    mark(ctx, 'danger', b.x, b.y, b.core.r + 10);
+    mark(ctx, 'danger', b.x, b.y * k, b.core.r + 10);
     for (const p of b.parts) {
-      if (p.hp > 0) mark(ctx, 'danger', partX(b, p), partY(b, p), p.r + 4);
+      if (p.hp > 0)
+        mark(ctx, 'danger', partX(b, p), partY(b, p) * k, p.r + 4);
     }
   }
   for (const s of w.foeShots)
-    mark(ctx, 'danger', s.x, s.y, s.r + 6, s.r + 6, 2);
+    mark(ctx, 'danger', s.x, s.y * k, s.r + 6, s.r + 6, 2);
 }

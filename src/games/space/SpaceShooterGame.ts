@@ -20,6 +20,7 @@ import {
   type Learned,
 } from './render/hud';
 import { makeLayer, stamp, type Layer } from './render/layer';
+import { layoutFor, type Layout } from './render/layout';
 import { drawBattle, drawMarks } from './render/scene';
 import { drawDebrief, drawEnd, drawHangar } from './render/screens';
 import { paintSprites, type SpriteSheet } from './render/sprites';
@@ -29,8 +30,8 @@ import { gradeStage, World } from './sim/world';
 import { Input, type Intent } from './ui/input';
 import {
   cardAt,
+  debriefButtonFor,
   inside,
-  debriefButton,
   LAUNCH,
   moveSelection,
 } from './ui/menu';
@@ -74,6 +75,7 @@ export class SpaceShooterGame extends BaseGame {
   private screenPhase: Phase = 'wave';
   private screenTime = 0;
   private selected = LAUNCH;
+  private layout: Layout = layoutFor(VIEW.h);
 
   constructor(private readonly options: SpaceShooterOptions = {}) {
     super();
@@ -99,6 +101,19 @@ export class SpaceShooterGame extends BaseGame {
     this.begin();
   }
 
+  /**
+   * The canvas can change shape mid-run. Only the picture changes: the field,
+   * and everything in it, stays as it was.
+   */
+  private fitScreen(): Layout {
+    const next = layoutFor(this.canvas.height);
+    if (next !== this.layout) {
+      this.layout = next;
+      this.input.liftFinger();
+    }
+    return next;
+  }
+
   private begin(): void {
     this.input.prime(this.services.input);
     // Touch devices fire on their own: the pad has no fire button.
@@ -120,7 +135,8 @@ export class SpaceShooterGame extends BaseGame {
     const world = this.world;
     this.time += dt;
     this.sound.update(dt);
-    const intent = this.input.read(this.services.input, dt);
+    const { k } = this.fitScreen();
+    const intent = this.input.read(this.services.input, dt, k);
 
     this.screenTime += dt;
 
@@ -168,8 +184,8 @@ export class SpaceShooterGame extends BaseGame {
 
   private debrief(intent: Intent): void {
     if (this.screenTime < DEBRIEF_LOCK) return;
-    const tapped =
-      intent.tap && inside(debriefButton, intent.tap.x, intent.tap.y);
+    const button = debriefButtonFor(this.canvas.height);
+    const tapped = intent.tap && inside(button, intent.tap.x, intent.tap.y);
     if (intent.confirm || tapped || this.screenTime > DEBRIEF_AUTO) {
       this.world.finishDebrief();
       this.sound.menu('move');
@@ -179,7 +195,8 @@ export class SpaceShooterGame extends BaseGame {
   private hangar(intent: Intent): void {
     if (this.screenTime < HANGAR_LOCK) return;
     if (intent.hover) {
-      const over = cardAt(intent.hover.x, intent.hover.y);
+      const { x, y } = intent.hover;
+      const over = cardAt(x, y, this.canvas.height);
       if (over >= 0) this.selected = over;
     }
     if (intent.dx || intent.dy) {
@@ -188,7 +205,7 @@ export class SpaceShooterGame extends BaseGame {
     }
     let chosen = intent.confirm ? this.selected : -1;
     if (intent.tap) {
-      const hit = cardAt(intent.tap.x, intent.tap.y);
+      const hit = cardAt(intent.tap.x, intent.tap.y, this.canvas.height);
       if (hit >= 0) chosen = this.selected = hit;
     }
     if (intent.back) chosen = LAUNCH;
@@ -259,11 +276,20 @@ export class SpaceShooterGame extends BaseGame {
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const world = this.world;
     const settings = getPlayerSettings();
+    const layout = this.fitScreen();
+    const { h, tall, top, fieldH, k } = layout;
 
     ctx.save();
     this.effects.shake.apply(ctx);
-    this.backdrop.draw(ctx, settings.flashes);
-    dimScenery(ctx, -40, -40, VIEW.w + 80, VIEW.h + 80);
+    this.backdrop.draw(ctx, settings.flashes, h);
+    dimScenery(ctx, -40, -40, VIEW.w + 80, h + 80);
+    if (tall) {
+      // the field, between the panels: off it is off the screen, as on 4:3
+      ctx.beginPath();
+      ctx.rect(0, top, VIEW.w, fieldH);
+      ctx.clip();
+      ctx.translate(0, top);
+    }
     // Advice goes under the ships and their fire, so it never hides either
     if (
       world.stage === 1 &&
@@ -272,45 +298,51 @@ export class SpaceShooterGame extends BaseGame {
       world.phase !== 'hangar'
     ) {
       const fade = Math.min(HINT_SECONDS - this.time, (this.time - 1.4) * 3);
-      drawHint(ctx, this.input.touch, this.learned, fade);
+      drawHint(ctx, this.input.touch, this.learned, fade, layout);
     }
-    drawBattle(ctx, this.art, world, this.time);
-    drawMarks(ctx, world);
-    this.effects.draw(ctx);
-    this.effects.drawPopups(ctx);
+    drawBattle(ctx, this.art, world, this.time, k);
+    drawMarks(ctx, world, k);
+    this.effects.draw(ctx, k);
+    this.effects.drawPopups(ctx, k);
     ctx.restore();
 
-    stamp(ctx, this.vignette, VIEW.w / 2, VIEW.h / 2);
+    stamp(ctx, this.vignette, VIEW.w / 2, top + fieldH / 2, VIEW.w, fieldH);
     if (this.grain) {
       const still = settings.reducedMotion;
       const frame = still ? 0 : Math.floor(this.time * 12);
       const ox = (frame * 97) % 256;
       const oy = (frame * 61) % 256;
       for (let x = -ox; x < VIEW.w; x += 256) {
-        for (let y = -oy; y < VIEW.h; y += 256) {
+        for (let y = -oy; y < h; y += 256) {
           ctx.drawImage(this.grain.canvas, x, y, 256, 256);
         }
       }
     }
-    this.effects.drawFlash(ctx);
+    this.effects.drawFlash(ctx, h);
 
     const touch = this.input.touch;
     if (world.phase === 'debrief') {
-      drawDebrief(ctx, world, gradeStage(world.stats), this.screenTime, touch);
+      const grade = gradeStage(world.stats);
+      drawDebrief(ctx, world, grade, this.screenTime, touch, h);
     } else if (world.phase === 'hangar') {
-      drawHangar(ctx, world, this.selected, touch);
+      drawHangar(ctx, world, this.selected, touch, h);
     } else {
-      drawHud(ctx, world, touch);
-      if (this.card) drawCard(ctx, world, this.card);
+      drawHud(ctx, world, touch, layout);
+      if (this.card) drawCard(ctx, world, this.card, layout);
     }
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
-    this.backdrop.draw(ctx, false);
-    dimScenery(ctx, 0, 0, VIEW.w, VIEW.h);
-    drawBattle(ctx, this.art, this.world, this.time);
-    stamp(ctx, this.vignette, VIEW.w / 2, VIEW.h / 2);
-    drawEnd(ctx, this.world);
+    const { h, top, k } = this.fitScreen();
+    this.backdrop.draw(ctx, false, h);
+    dimScenery(ctx, 0, 0, VIEW.w, h);
+    ctx.save();
+    ctx.translate(0, top);
+    drawBattle(ctx, this.art, this.world, this.time, k);
+    ctx.restore();
+    // over the whole picture: there are no panels to hide a step at its edge
+    stamp(ctx, this.vignette, VIEW.w / 2, h / 2, VIEW.w, h);
+    drawEnd(ctx, this.world, h);
   }
 
   finishRun(): void {
