@@ -21,7 +21,7 @@ const chime = (freqs: number[], step: number, gain = 0.3): SfxRecipe => ({
 /** A small hard ball on felt, fed every frame while it rolls. */
 export const ROLL: LoopRecipe = {
   layers: [
-    { wave: 'noise', gain: 0.42, filter: { type: 'lowpass', freq: 380, q: 0.5 } },
+    { wave: 'noise', gain: 0.8, filter: { type: 'lowpass', freq: 400, q: 0.5 } },
     { wave: 'noise', gain: 0.4, filter: { type: 'lowpass', freq: 150, q: 0.8 }, throb: { hz: 4.3, depth: 0.15 } },
     { wave: 'sine', freq: 92, gain: 0.05 },
   ],

@@ -530,7 +530,7 @@ export class MiniGolfGame extends BaseGame {
       if (speed > 12 && this.ball.air <= 0 && this.ball.pipe < 0 && !this.ball.rest) {
         this.services.audio?.playLoop?.(ROLL, {
           // Dies away softly at the very end of the roll.
-          volume: Math.min(1, speed / 70) * Math.min(0.7, 0.16 + speed / 850),
+          volume: Math.min(1, speed / 45) * Math.min(0.6, 0.27 + speed / 1400),
           rate: 0.7 + speed / 620,
           pan: (this.view.at(this.ball.x, this.ball.y).x - 400) / 600,
         });
