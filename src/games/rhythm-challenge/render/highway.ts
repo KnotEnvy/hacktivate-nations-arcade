@@ -701,13 +701,14 @@ export class Highway {
     const { layout, palette } = view;
     const x = laneCenter(layout, lane);
     const down = view.down[lane];
-    const y = 548 + (down ? 3 : 0);
+    // Short, and close under the shapes, to leave the verdict its own room.
+    const y = 531 + (down ? 2 : 0);
     ctx.fillStyle = palette.over;
-    ctx.fillRect(x - 19, y - 14, 38, 34);
+    ctx.fillRect(x - 19, y, 38, 28);
     ctx.fillStyle = down ? laneInk(palette, lane) : PAPER_WHITE;
-    ctx.fillRect(x - 17, y - 12, 34, down ? 30 : 27);
-    type(ctx, keyLabel(view.keys[lane]), x, y + 7, {
-      size: 17,
+    ctx.fillRect(x - 17, y + 2, 34, down ? 24 : 21);
+    type(ctx, keyLabel(view.keys[lane]), x, y + 18, {
+      size: 16,
       weight: 800,
       color: down ? PAPER_WHITE : palette.over,
       align: 'center',
@@ -836,12 +837,12 @@ export class Highway {
     const { layout, palette } = view;
     const miss = popup.judgement === 'miss';
     const perfect = popup.judgement === 'perfect';
-    const size = miss ? 18 : perfect ? 31 : 26;
+    const size = miss ? 18 : perfect ? 28 : 24;
     const half = miss ? 48 : 108;
     const k = miss ? 1 : this.swell(popup);
     ctx.save();
     ctx.globalAlpha = popup.age > 0.4 ? (WORD_LIFE - popup.age) / 0.15 : 1;
-    ctx.translate(layout.x + layout.w * 2, 594);
+    ctx.translate(layout.x + layout.w * 2, 587);
     ctx.scale(k, k);
     ctx.fillStyle = PAPER_WHITE;
     polygon(ctx, [
