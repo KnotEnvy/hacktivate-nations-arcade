@@ -2,8 +2,10 @@
 // face over a dark underside, a gloss that is crisp on the cold cobalt rows
 // and gives way to a hotter glow on the magenta ones, and a neon tube inside
 // it, one length of tube per hit point. A hit puts one length out, steps the
-// tint darker and shows one of the pre-rolled cracks. A shuttle tile wears
-// arrowheads; steel tiles are brushed grey with rivets.
+// tint darker and shows one of the pre-rolled cracks, which forks and chips
+// the edge it started from. A tile that takes more than one hit is set in a
+// steel frame with a bolt at each end. A shuttle tile wears arrowheads; steel
+// tiles are brushed grey with rivets.
 //
 // A tile depends only on (colour, size, hp, max hp, kind), so each look is
 // painted once, at the screen's own scale, and stamped after that.
@@ -45,6 +47,10 @@ export class BrickRenderer {
   sy = 1;
   private sprites = new Map<string, HTMLCanvasElement | null>();
   private scale = 1;
+  /** This frame's damaged tiles and where each was drawn. */
+  private hurt: Brick[] = [];
+  private hurtX: number[] = [];
+  private hurtY: number[] = [];
 
   private sprite(b: Brick, h: number, scale: number): HTMLCanvasElement | null {
     const k = `${b.color}|${b.w.toFixed(1)}|${h.toFixed(1)}|${b.hp}|${b.maxHp}|${b.armored}|${b.drift > 0}`;
@@ -105,10 +111,13 @@ export class BrickRenderer {
     roundRectPath(g, x + 2, y + 1.5, w - 4, face * 0.46, 3);
     g.fill();
 
-    g.strokeStyle = rgba(blend(b.color, '#ffffff', 0.3), 0.95 - 0.16 * dmg);
-    g.lineWidth = 1.3;
-    roundRectPath(g, x + 0.65, y + 0.65, w - 1.3, face - 1.3, 3.5);
-    g.stroke();
+    if (b.maxHp > 1) this.paintFrame(g, x, y, b, face);
+    else {
+      g.strokeStyle = rgba(blend(b.color, '#ffffff', 0.3), 0.95);
+      g.lineWidth = 1.3;
+      roundRectPath(g, x + 0.65, y + 0.65, w - 1.3, face - 1.3, 3.5);
+      g.stroke();
+    }
 
     this.paintTube(g, x, y, b, face, heat);
     if (b.drift > 0) {
@@ -129,6 +138,43 @@ export class BrickRenderer {
     }
   }
 
+  /** The steel frame of a tile that takes more than one hit. */
+  private paintFrame(
+    g: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    b: Brick,
+    face: number
+  ): void {
+    const { w } = b;
+    const steel = g.createLinearGradient(0, y, 0, y + face);
+    steel.addColorStop(0, '#fbfcff');
+    steel.addColorStop(0.42, '#b4bdd2');
+    steel.addColorStop(0.58, '#78819a');
+    steel.addColorStop(1, '#dde3f0');
+    g.strokeStyle = steel;
+    g.lineWidth = 2.6;
+    roundRectPath(g, x + 1.3, y + 1.3, w - 2.6, face - 2.6, 3);
+    g.stroke();
+    // A dark line parts the steel from the glass it holds.
+    g.strokeStyle = 'rgba(8, 6, 26, 0.6)';
+    g.lineWidth = 1;
+    roundRectPath(g, x + 3.1, y + 3.1, w - 6.2, face - 6.2, 2);
+    g.stroke();
+    if (b.drift > 0) return;
+    // A bolt at each end.
+    for (const bx of [x + 7.2, x + w - 7.2]) {
+      g.fillStyle = '#1b2033';
+      g.beginPath();
+      g.arc(bx, y + face / 2, 2.3, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#e9edf8';
+      g.beginPath();
+      g.arc(bx - 0.4, y + face / 2 - 0.4, 1.3, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
   /** The tube inside the glass: one length per hit point, lit while it lasts. */
   private paintTube(
     g: CanvasRenderingContext2D,
@@ -140,7 +186,7 @@ export class BrickRenderer {
   ): void {
     const n = b.maxHp;
     const gap = 4;
-    const inset = b.drift > 0 ? 15 : 12;
+    const inset = b.drift > 0 ? 15 : b.maxHp > 1 ? 13 : 12;
     const run = b.w - inset * 2;
     const len = (run - gap * (n - 1)) / n;
     const th = Math.max(3, Math.round(face * 0.2));
@@ -277,6 +323,8 @@ export class BrickRenderer {
     }
     const { reducedMotion: calm, screenShake, flashes } = getPlayerSettings();
     let alpha = 1;
+    const hurt = this.hurt;
+    hurt.length = 0;
     ctx.save();
     for (const b of bricks) {
       if (!b.alive) continue;
@@ -301,7 +349,11 @@ export class BrickRenderer {
       if (!s) this.paintTile(ctx, x, y, b, h);
       else if (real) drawStamp(ctx, real, s, x - PAD, y - PAD);
       else ctx.drawImage(s, x - PAD, y - PAD);
-      if (b.hp < b.maxHp) this.drawCracks(ctx, b, x, y);
+      if (b.hp < b.maxHp) {
+        this.hurtX[hurt.length] = x;
+        this.hurtY[hurt.length] = y;
+        hurt.push(b);
+      }
       if (animate && b.flash > 0) {
         roundRectPath(ctx, x, y, b.w, h, 4);
         if (flashes) {
@@ -316,31 +368,79 @@ export class BrickRenderer {
         }
       }
     }
+    if (hurt.length > 0) {
+      if (alpha !== 1) ctx.globalAlpha = 1;
+      this.drawCracks(ctx, false);
+      this.drawCracks(ctx, true);
+    }
     ctx.restore();
   }
 
-  private drawCracks(
-    ctx: CanvasRenderingContext2D,
-    b: Brick,
-    x: number,
-    y: number
-  ): void {
-    const n = Math.min(b.cracks.length, b.maxHp - b.hp);
-    if (n <= 0) return;
+  /**
+   * Every damaged tile's cracks, glass or steel, in three strokes for the
+   * whole wall: the chips out of the edges, a dark bed, the bright line.
+   * Each crack forks once, so that even the first one shows across a tile.
+   */
+  private drawCracks(ctx: CanvasRenderingContext2D, steel: boolean): void {
     const sy = this.sy;
-    ctx.lineWidth = 1;
-    ctx.lineJoin = 'miter';
-    for (const [color, off] of [
-      [b.armored ? 'rgba(255, 255, 255, 0.35)' : 'rgba(6, 4, 20, 0.7)', 1],
-      [b.armored ? 'rgba(10, 12, 20, 0.85)' : 'rgba(255, 255, 255, 0.9)', 0],
+    const { hurt, hurtX, hurtY } = this;
+    let any = false;
+    for (const b of hurt) {
+      if (b.armored === steel) any = true;
+    }
+    if (!any) return;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // A taller tile (an upright phone) wants a heavier line.
+    const fat = Math.sqrt(sy);
+
+    // Chips: the edge is broken where each crack starts.
+    ctx.fillStyle = steel ? 'rgba(10, 12, 20, 0.9)' : '#070518';
+    ctx.beginPath();
+    for (let j = 0; j < hurt.length; j++) {
+      const b = hurt[j];
+      if (b.armored !== steel) continue;
+      const n = Math.min(b.cracks.length, b.maxHp - b.hp);
+      for (let i = 0; i < n; i++) {
+        const [p, q] = b.cracks[i].points;
+        const x = hurtX[j] + p.x;
+        const y = hurtY[j] + p.y * sy;
+        const into = q.y > p.y ? 1 : -1;
+        ctx.moveTo(x - 4.5, y);
+        ctx.lineTo(x + 4.5, y);
+        ctx.lineTo(x + (q.x - p.x) * 0.4, y + into * 5.5 * fat);
+        ctx.closePath();
+      }
+    }
+    ctx.fill();
+
+    for (const [color, width, off] of [
+      [steel ? 'rgba(255, 255, 255, 0.4)' : 'rgba(6, 4, 20, 0.8)', 3.4, 0.6],
+      [steel ? 'rgba(10, 12, 20, 0.9)' : 'rgba(255, 255, 255, 0.96)', 1.5, 0],
     ] as const) {
       ctx.strokeStyle = color;
+      ctx.lineWidth = width * fat;
       ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const pts = b.cracks[i].points;
-        ctx.moveTo(x + pts[0].x, y + pts[0].y * sy + off);
-        for (let k = 1; k < pts.length; k++) {
-          ctx.lineTo(x + pts[k].x, y + pts[k].y * sy + off);
+      for (let j = 0; j < hurt.length; j++) {
+        const b = hurt[j];
+        if (b.armored !== steel) continue;
+        const x = hurtX[j];
+        const y = hurtY[j];
+        const n = Math.min(b.cracks.length, b.maxHp - b.hp);
+        for (let i = 0; i < n; i++) {
+          const pts = b.cracks[i].points;
+          ctx.moveTo(x + pts[0].x, y + pts[0].y * sy + off);
+          for (let k = 1; k < pts.length; k++) {
+            ctx.lineTo(x + pts[k].x, y + pts[k].y * sy + off);
+          }
+          // The fork: the second leg mirrored about the first bend.
+          if (pts.length > 2) {
+            ctx.moveTo(x + pts[1].x, y + pts[1].y * sy + off);
+            ctx.lineTo(
+              x + 2 * pts[1].x - pts[2].x,
+              y + (pts[1].y + (pts[2].y - pts[1].y) * 0.8) * sy + off
+            );
+          }
         }
       }
       ctx.stroke();

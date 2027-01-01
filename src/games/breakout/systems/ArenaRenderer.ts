@@ -18,6 +18,7 @@ import {
   VIEW_H,
   VIEW_W,
 } from '../constants';
+import { blink, idleTime } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { RailSide } from './physics';
 import { rgba } from './color';
@@ -60,11 +61,51 @@ export class ArenaRenderer {
   level = 1;
   private art: HTMLCanvasElement | null = null;
   private key = '';
+  private ember: HTMLCanvasElement | null = null;
+  private emberKey = '';
 
   /** Forget the painted court; the next frame paints it again. */
   build(): void {
     this.art = null;
     this.key = '';
+    this.ember = null;
+    this.emberKey = '';
+  }
+
+  /**
+   * The last ball: a soft red light along the line the ball must not cross.
+   * It breathes slowly; with Reduce motion on, or flashes off, it is steady.
+   */
+  drawLastBall(ctx: CanvasRenderingContext2D, time: number): void {
+    const H = VIEW_H * this.sy;
+    const reach = Math.round(64 * Math.sqrt(this.sy));
+    const w = ARENA.right - ARENA.left;
+    const paint = (g: CanvasRenderingContext2D): void => {
+      const glow = g.createLinearGradient(0, H - reach, 0, H);
+      glow.addColorStop(0, 'rgba(255, 70, 84, 0)');
+      glow.addColorStop(0.6, 'rgba(255, 70, 84, 0.2)');
+      glow.addColorStop(1, 'rgba(255, 70, 84, 0.55)');
+      g.fillStyle = glow;
+      g.fillRect(ARENA.left, H - reach, w, reach);
+      g.fillStyle = 'rgba(255, 120, 128, 0.85)';
+      g.fillRect(ARENA.left, H - 3, w, 3);
+    };
+    const k = blink(0.8 + 0.2 * Math.sin(idleTime(time) * 2.6), 0.8);
+    const real = realMatrix(ctx);
+    ctx.save();
+    ctx.globalAlpha = k;
+    if (real) {
+      const scale = stampScale(real);
+      const key = `${scale}|${this.sy}`;
+      if (key !== this.emberKey) {
+        this.emberKey = key;
+        this.ember = makeStamp(ARENA.left, H - reach, w, reach, scale, paint);
+      }
+    }
+    if (real && this.ember) {
+      drawStamp(ctx, real, this.ember, ARENA.left, H - reach);
+    } else paint(ctx);
+    ctx.restore();
   }
 
   private get light(): string {

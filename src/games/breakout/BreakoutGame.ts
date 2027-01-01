@@ -1011,6 +1011,9 @@ export class BreakoutGame extends BaseGame {
       this.arena.drawFlashes(ctx, this.railFlashes);
     }
     this.arena.drawLap(ctx, this.stateTime - SLOWMO_TIME, this.lapStrength());
+    if (this.lives === 1 && this.gameState !== 'gameover') {
+      this.arena.drawLastBall(ctx, this.gameTime);
+    }
     // Clip to the court so a set dropping in comes from behind the far rail
     // and never crosses into the band.
     ctx.save();
