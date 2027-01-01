@@ -24,28 +24,31 @@ const notes = (
 /** Boots scraping along for as long as the slide is held. */
 export const SCRAPE: LoopRecipe = {
   layers: [
-    { wave: 'noise', gain: 0.3, filter: { type: 'bandpass', freq: 980, q: 0.9 }, throb: { hz: 17, depth: 0.3 } },
+    { wave: 'noise', gain: 0.3, filter: { type: 'lowpass', freq: 980 }, throb: { hz: 17, depth: 0.2 } },
     { wave: 'noise', gain: 0.3, filter: { type: 'lowpass', freq: 300 } },
   ],
 };
 
 export const SFX = {
   jump: {
+    repeats: true,
     layers: [
-      { wave: 'square', freq: 260, to: 640, decay: 0.14, gain: 0.15 },
-      // The push off the ground under the spring.
-      { wave: 'triangle', freq: 150, to: 330, decay: 0.11, gain: 0.24 },
-      { wave: 'noise', decay: 0.07, gain: 0.12, filter: { type: 'bandpass', freq: 900, to: 2200, q: 0.8 } },
+      // A sole pushing off, with a short soft spring over it.
+      { wave: 'noise', decay: 0.05, gain: 0.26, filter: { type: 'bandpass', freq: 700, to: 1300, q: 0.8 } },
+      { wave: 'triangle', freq: 165, to: 265, decay: 0.1, gain: 0.34 },
+      { wave: 'triangle', freq: 330, to: 470, decay: 0.085, gain: 0.17 },
     ],
   },
   /** One footfall: soft, since a run has thousands. */
   step: {
+    repeats: true,
     layers: [
       { wave: 'noise', decay: 0.045, gain: 0.2, filter: { type: 'bandpass', freq: 780, to: 420, q: 0.8 } },
       { wave: 'sine', freq: 150, to: 88, decay: 0.05, gain: 0.2 },
     ],
   },
   land: {
+    repeats: true,
     layers: [
       { wave: 'noise', decay: 0.11, gain: 0.34, filter: { type: 'lowpass', freq: 820, to: 300 } },
       { wave: 'sine', freq: 165, to: 58, decay: 0.13, gain: 0.44 },
@@ -56,7 +59,7 @@ export const SFX = {
   },
   slide: {
     layers: [
-      { wave: 'noise', attack: 0.05, decay: 0.34, gain: 0.32, filter: { type: 'bandpass', freq: 2100, to: 420, q: 0.9 } },
+      { wave: 'noise', attack: 0.05, decay: 0.34, gain: 0.25, filter: { type: 'bandpass', freq: 1350, to: 380, q: 0.9 } },
       { wave: 'noise', attack: 0.02, decay: 0.16, gain: 0.26, filter: { type: 'lowpass', freq: 600, to: 220 } },
     ],
   },
