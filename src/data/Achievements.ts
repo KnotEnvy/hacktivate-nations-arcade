@@ -436,7 +436,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_first_brick',
         title: 'Brick Breaker',
-        description: 'Break your first brick in Breakout',
+        description: 'Break your first brick in Neon Bricks',
         icon: '🧱',
         gameId: 'breakout',
         category: 'progression',
@@ -447,7 +447,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_level_clear',
         title: 'Level Clearer',
-        description: 'Clear your first level in Breakout',
+        description: 'Clear your first level in Neon Bricks',
         icon: '✨',
         gameId: 'breakout',
         category: 'progression',
@@ -458,7 +458,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_power_user',
         title: 'Power User',
-        description: 'Collect 5 power-ups in Breakout',
+        description: 'Collect 5 power-ups in Neon Bricks',
         icon: '🔋',
         gameId: 'breakout',
         category: 'collection',
@@ -469,7 +469,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'breakout_demolisher',
         title: 'Demolisher',
-        description: 'Break 100 bricks total in Breakout',
+        description: 'Break 100 bricks total in Neon Bricks',
         icon: '💥',
         gameId: 'breakout',
         category: 'skill',
@@ -697,7 +697,7 @@ export const ACHIEVEMENTS: Achievement[] = [
       {
         id: 'speedracer_first_blood',
         title: 'First Blood',
-        description: 'Destroy 1 enemy in Speed Racer',
+        description: 'Destroy 1 enemy in Coastline Turbo',
         icon: '🚗',
         gameId: 'speed-racer',
         category: 'gameplay',

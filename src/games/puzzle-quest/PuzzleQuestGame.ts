@@ -71,7 +71,7 @@ const emptyMetrics = () => ({
 export class PuzzleQuestGame extends BaseGame {
   manifest: GameManifest = {
     id: 'puzzle-quest',
-    title: 'Puzzle Quest',
+    title: 'The Gilded Psalter',
     thumbnail: '/games/puzzle-quest/puzzle-quest-thumb.webp',
     inputSchema: ['keyboard', 'touch'],
     assetBudgetKB: 180,

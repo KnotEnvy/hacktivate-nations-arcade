@@ -55,7 +55,7 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-describe('Puzzle Quest in the cabinet', () => {
+describe('The Gilded Psalter in the cabinet', () => {
   it('opens a quest with the keyboard alone', () => {
     const h = boot();
     press(h, 'Space');

@@ -2,7 +2,7 @@
 import { TrustedProgressionRequestError } from '@/services/SupabaseArcadeService';
 import { SupabaseSyncOutbox } from '@/services/SupabaseSyncOutbox';
 
-const REASON = 'Speed Racer is not unlocked on this account.';
+const REASON = 'Coastline Turbo is not unlocked on this account.';
 const notUnlocked = () => new TrustedProgressionRequestError(REASON, 409, 'not_unlocked');
 
 const run = (id: string) => ({

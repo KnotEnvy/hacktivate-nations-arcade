@@ -103,7 +103,7 @@ const GAME_ICONS: Record<string, string> = {
   runner: 'RUN',
   snake: 'SNK',
   minesweeper: 'MIN',
-  breakout: 'BRK',
+  breakout: 'NBR',
   memory: 'MEM',
   tapdodge: 'TAP',
   puzzle: 'PUZ',
@@ -113,10 +113,10 @@ const GAME_ICONS: Record<string, string> = {
   bubble: 'BUB',
   bowling: 'BWL',
   space: 'SPC',
-  asteroids: 'AST',
+  asteroids: 'RKF',
   'frog-hop': 'FRG',
   'platform-adventure': 'ADV',
-  'speed-racer': 'SPD',
+  'speed-racer': 'CST',
 };
 
 const GAME_LIST = PLAYABLE_GAME_CATALOG

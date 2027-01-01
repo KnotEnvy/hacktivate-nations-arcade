@@ -184,7 +184,7 @@ describe('useArcadeRunRecorder', () => {
   });
 
   test('keeps a run for later when the server does not have the unlock yet', async () => {
-    const reason = 'Speed Racer is not unlocked on this account.';
+    const reason = 'Coastline Turbo is not unlocked on this account.';
     const record = jest
       .fn()
       .mockRejectedValue(new TrustedProgressionRequestError(reason, 409, 'not_unlocked'));

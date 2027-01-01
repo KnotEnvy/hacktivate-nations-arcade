@@ -7,6 +7,7 @@ import { getGameDefinition } from '@/games/definitions';
 import type { GameManifest, RunEnding } from '@/lib/types';
 import { formatCoins } from '@/lib/utils';
 import { ComfortSettings } from './ComfortSettings';
+import { TITLE_MARQUEES } from './TitleMarquee';
 
 const formatDuration = (ms: number): string => {
   const totalSeconds = Math.max(0, Math.round(ms / 1000));
@@ -84,6 +85,7 @@ export function ReadyOverlay({
 }) {
   const definition = getGameDefinition(manifest.id);
   const controls = definition?.controls ?? [];
+  const Marquee = TITLE_MARQUEES[manifest.id];
   return (
     <div className={`${BACKDROP} items-center bg-canvas-deep/55`}>
       <div
@@ -91,7 +93,14 @@ export function ReadyOverlay({
       >
         <div>
           <h3 className="font-display text-2xl font-bold text-ink">
-            {manifest.title}
+            {Marquee ? (
+              <>
+                <Marquee />
+                <span className="sr-only">{manifest.title}</span>
+              </>
+            ) : (
+              manifest.title
+            )}
           </h3>
           <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-ink-muted">
             {manifest.description}

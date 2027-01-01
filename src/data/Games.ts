@@ -43,7 +43,7 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   },
   {
     id: 'breakout',
-    title: 'Mini Breakout',
+    title: 'Neon Bricks',
     thumbnail: '/games/breakout/breakout-thumb.svg',
     inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 60,
@@ -167,7 +167,7 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   },
   {
     id: 'asteroids',
-    title: 'Asteroids',
+    title: 'Rockfall',
     thumbnail: '/games/asteroids/asteroids-thumb.svg',
     inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 120,
@@ -202,7 +202,7 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   },
   {
     id: 'speed-racer',
-    title: 'Speed Racer',
+    title: 'Coastline Turbo',
     thumbnail: '/games/speed-racer/speed-racer-thumb.svg',
     inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 130,
@@ -240,7 +240,7 @@ export const AVAILABLE_GAMES: GameManifest[] = [
   },
   {
     id: 'puzzle-quest',
-    title: 'Puzzle Quest',
+    title: 'The Gilded Psalter',
     thumbnail: '/games/puzzle-quest/puzzle-quest-thumb.webp',
     inputSchema: ['keyboard', 'touch', 'gamepad'],
     assetBudgetKB: 180,

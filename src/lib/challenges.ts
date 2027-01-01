@@ -203,7 +203,7 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
   {
     templateId: 'speedracer_distance_haul',
     title: 'Long Haul',
-    description: 'Travel 5,000m in a single Speed Racer run',
+    description: 'Travel 5,000m in a single Coastline Turbo run',
     type: 'daily',
     gameId: 'speed-racer',
     target: 5000,
@@ -213,7 +213,7 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
   {
     templateId: 'speedracer_demolisher',
     title: 'Demolisher',
-    description: 'Destroy 20 enemies in a single Speed Racer run',
+    description: 'Destroy 20 enemies in a single Coastline Turbo run',
     type: 'daily',
     gameId: 'speed-racer',
     target: 20,
@@ -223,7 +223,7 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
   {
     templateId: 'speedracer_top_speed',
     title: 'Pedal to the Metal',
-    description: 'Reach top speed in Speed Racer',
+    description: 'Reach top speed in Coastline Turbo',
     type: 'daily',
     gameId: 'speed-racer',
     target: 640,
@@ -233,7 +233,7 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
   {
     templateId: 'speedracer_bridge_burner',
     title: 'Section Hopper',
-    description: 'Clear 3 sections in one Speed Racer run',
+    description: 'Clear 3 sections in one Coastline Turbo run',
     type: 'daily',
     gameId: 'speed-racer',
     target: 3,
@@ -253,7 +253,7 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
   {
     templateId: 'speedracer_combo_chain',
     title: 'Chain Reaction',
-    description: 'Reach a x4 combo in Speed Racer',
+    description: 'Reach a x4 combo in Coastline Turbo',
     type: 'daily',
     gameId: 'speed-racer',
     target: 4,
@@ -271,8 +271,8 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
     ['minesweeper_digger', 'Careful Steps', 'Open 150 squares in Minesweeper', 'cells_cleared', 'sum', 150, 200],
   ]),
   ...gameTasks('breakout', [
-    ['breakout_bricks', 'Demolition', 'Break 60 bricks in Mini Breakout', 'bricks_broken', 'sum', 60, 200],
-    ['breakout_catcher', 'Safe Hands', 'Catch 5 power-ups in Mini Breakout', 'powerups_collected', 'sum', 5, 200],
+    ['breakout_bricks', 'Demolition', 'Break 60 bricks in Neon Bricks', 'bricks_broken', 'sum', 60, 200],
+    ['breakout_catcher', 'Safe Hands', 'Catch 5 power-ups in Neon Bricks', 'powerups_collected', 'sum', 5, 200],
   ]),
   ...gameTasks('memory', [
     ['memory_tables', 'Table Turner', 'Clear 3 tables in one Memory Match run', 'levels_completed', 'max', 3, 250],
@@ -311,8 +311,8 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
     ['space_waves', 'Hold the Line', 'Clear 2 waves in one Space Shooter run', 'waves_completed', 'max', 2, 250],
   ]),
   ...gameTasks('asteroids', [
-    ['asteroids_rocks', 'Rock Breaker', 'Break 40 rocks in one Asteroids run', 'ast_rocks', 'max', 40, 250],
-    ['asteroids_sectors', 'Deeper Out', 'Clear 2 sectors in one Asteroids run', 'ast_waves', 'max', 2, 300],
+    ['asteroids_rocks', 'Rock Breaker', 'Break 40 rocks in one Rockfall run', 'ast_rocks', 'max', 40, 250],
+    ['asteroids_sectors', 'Deeper Out', 'Clear 2 sectors in one Rockfall run', 'ast_waves', 'max', 2, 300],
   ]),
   ...gameTasks('frog-hop', [
     ['frog_rescue', 'Home Safe', 'Bring 4 frogs home in one Frog Hop run', 'frogsRescued', 'max', 4, 250],
@@ -331,8 +331,8 @@ export const DAILY_CHALLENGE_TEMPLATES: ReadonlyArray<ChallengeTemplate> = [
     ['shooter_practice', 'Range Day', 'Spend 5 minutes in Target Shooter', 'time_played', 'sum', 300, 200],
   ]),
   ...gameTasks('puzzle-quest', [
-    ['quest_score', 'Good Fight', 'Score 1,200 in one Puzzle Quest sitting', 'score', 'max', 1200, 250],
-    ['quest_time', 'On the Road', 'Play Puzzle Quest for 10 minutes', 'time_played', 'sum', 600, 200],
+    ['quest_score', 'Good Fight', 'Score 1,200 in one sitting of The Gilded Psalter', 'score', 'max', 1200, 250],
+    ['quest_time', 'On the Road', 'Play The Gilded Psalter for 10 minutes', 'time_played', 'sum', 600, 200],
   ]),
   ...gameTasks('ice-hockey', [
     ['hockey_win', 'Two Points', 'Win an Ice Hockey match', 'ih_wins', 'max', 1, 300],

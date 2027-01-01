@@ -23,7 +23,7 @@ export interface AsteroidsOptions {
 export class AsteroidsGame extends BaseGame {
   manifest: GameManifest = {
     id: 'asteroids',
-    title: 'Asteroids',
+    title: 'Rockfall',
     thumbnail: '/games/asteroids/asteroids-thumb.svg',
     inputSchema: ['keyboard'],
     assetBudgetKB: 120,
