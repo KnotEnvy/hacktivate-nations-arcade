@@ -353,7 +353,17 @@ export function drawIntentTag(ctx: Ctx, s: BattleState, foe: Foe, x: number, y: 
   else text(ctx, word, left + 40 * f, y + 26 * f, { size: big ? 28 : 20, weight: 800, color: soon ? INK.paper : INK.paperDim });
   if (aim) glyph(ctx, aim.element, left + w - 15 * f, y + h / 2, 11 * f);
   if (!soon) {
-    for (let i = 0; i < foe.wait; i++) circle(ctx, x - (foe.wait - 1) * 6 * f + i * 12 * f, y + h + 3, 3.4 * f, INK.paper);
+    // The turns it waits, as pale pips with ink round them: one painted slip.
+    const n = foe.wait;
+    const pw = Math.ceil((n * 12 + 4) * f);
+    const ph = Math.ceil(12 * f);
+    const pips = sheet(`pips:${n}:${f}`, pw, ph, g => {
+      for (let i = 0; i < n; i++) {
+        circle(g, (8 + i * 12) * f, ph / 2, 5.2 * f, 'rgba(8,6,14,0.9)');
+        circle(g, (8 + i * 12) * f, ph / 2, 3.4 * f, INK.paper);
+      }
+    });
+    ctx.drawImage(pips, x - (n - 1) * 6 * f - 8 * f, y + h + 3 - ph / 2, pw, ph);
   }
 }
 
@@ -479,7 +489,11 @@ function drawFoe(ctx: Ctx, screen: BattleScreen, host: Host, foe: Foe, at: Spot,
 
 export function shield(ctx: Ctx, x: number, y: number, n: number, color: string, big = false): number {
   poly(ctx, [[x, y - 8], [x + 13, y - 8], [x + 12, y + 1], [x + 6.5, y + 8], [x + 1, y + 1]], color);
-  text(ctx, String(n), x + 17, y + (big ? 10 : 7), { size: big ? 28 : 20, weight: 800, color });
+  // A dark edge: these stand over lit sky as often as over ink.
+  ctx.strokeStyle = 'rgba(8,6,14,0.9)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  text(ctx, String(n), x + 17, y + (big ? 10 : 7), { size: big ? 28 : 20, weight: 800, color, edge: true });
   return 25 + String(n).length * (big ? 16 : 11);
 }
 
@@ -533,7 +547,7 @@ export function drawFoeHud(ctx: Ctx, screen: BattleScreen, foe: Foe, at: Spot, t
   if (foe.shield > 0) cx += shield(ctx, cx, y, foe.shield, '#f0d9a0', big);
   if (foe.veil > 0) {
     intentIcon(ctx, 'veil', cx + 9, y, big ? 11 : 9, '#cfe8ff');
-    text(ctx, String(foe.veil), cx + 21, y + (big ? 10 : 7), { size: big ? 28 : 20, weight: 800, color: '#cfe8ff' });
+    text(ctx, String(foe.veil), cx + 21, y + (big ? 10 : 7), { size: big ? 28 : 20, weight: 800, color: '#cfe8ff', edge: true });
     cx += big ? 42 : 36;
   }
   if (foe.burn > 0) {
@@ -757,7 +771,7 @@ export function drawImpacts(ctx: Ctx, screen: BattleScreen, grow = 1): void {
   for (const f of fx.floaters) {
     ctx.globalAlpha = Math.min(1, f.life * 2.4);
     const size = Math.round((Math.max(grow > 1 ? 28 : 0, f.size * grow) * stampScale(f.age)) / 2) * 2;
-    text(ctx, f.value, f.x, f.y, { size, weight: 800, color: f.color, align: 'center' });
+    text(ctx, f.value, f.x, f.y, { size, weight: 800, color: f.color, align: 'center', edge: true });
   }
   ctx.globalAlpha = 1;
 }

@@ -77,16 +77,27 @@ export class Effects {
   fading: Array<{ foe: Foe; spot: Spot; age: number }> = [];
   banner: { text: string; life: number } | null = null;
   rings: Ring[] = [];
+  /** How much larger this page writes its numbers, for keeping them apart. */
+  grow = 1;
   /** Seconds since the last foe fell and the lanterns took the field. */
   won: number | null = null;
   /** Flourishes roll their own dice: the game's are for the fights. */
   private readonly roll = createRng(7919);
 
   float(sx: number, sy: number, value: string, color: string, size = 18): void {
-    const { x, y } = this.place(sx, sy);
-    // Stack numbers that would land on each other.
-    const near = this.floaters.filter(f => Math.abs(f.x - x) < 30 && f.life > 0.55).length;
-    this.floaters.push({ x, y: y - near * 17, value, color, size, life: 0.95, age: 0 });
+    const at = this.place(sx, sy);
+    // A number that would land on another goes above it, a full line clear.
+    const { grow } = this;
+    const wide = (f: { value: string; size: number }) => f.value.length * Math.max(grow > 1 ? 28 : 0, f.size * grow) * 0.31;
+    const tall = (f: { size: number }) => Math.max(grow > 1 ? 28 : 0, f.size * grow);
+    let y = at.y;
+    const mine = { value, size };
+    for (const f of this.floaters) {
+      if (f.life <= 0.4 || Math.abs(f.x - at.x) >= wide(f) + wide(mine)) continue;
+      y = Math.min(y, f.y - Math.max(tall(f), tall(mine)) * 0.86);
+    }
+    const x = at.x;
+    this.floaters.push({ x, y, value, color, size, life: 0.95, age: 0 });
     if (this.floaters.length > 24) this.floaters.shift();
   }
 

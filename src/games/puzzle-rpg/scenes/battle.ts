@@ -123,6 +123,7 @@ export class BattleScreen extends Screen {
     const cast = { heroes: heroes.length, foes: crowd ? 4 : Math.max(1, foes.filter(f => f.hp > 0).length) };
     this.frame = this.host.tall ? battleFrame(this.host.tall, cast) : null;
     this.fx.grid = this.grid;
+    this.fx.grow = this.frame ? 1.35 : 1;
     this.fx.place = (x, y) => this.place(x, y);
   }
 
