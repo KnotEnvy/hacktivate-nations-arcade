@@ -206,7 +206,7 @@ export function drawSelectTall(
     ? { x: 12, y: 76, w: 776, h: room - 224 }
     : { x: 12, y: 76, w: 250, h: room };
   const cx = stage.x + stage.w / 2;
-  const floor = stage.y + stage.h * 0.88;
+  const floor = stage.y + stage.h * 0.84;
   slab(ctx, stage.x, stage.y, stage.w, stage.h, '#e8cf9c', false, 14);
   ctx.save();
   ctx.beginPath();
@@ -225,7 +225,7 @@ export function drawSelectTall(
   ctx.fillStyle = '#fff4d8';
   ctx.fill();
   // Room above the head for a raised blade and the salute.
-  const scale = Math.min(stage.h / 122, stage.w / 82);
+  const scale = Math.min(stage.h / 128, stage.w / 82);
   ctx.beginPath();
   ctx.ellipse(cx, floor - 4, scale * 40, scale * 11, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(48, 22, 44, 0.24)';
