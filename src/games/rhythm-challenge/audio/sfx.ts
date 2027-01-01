@@ -2,25 +2,25 @@
 import { frequencyOf } from '../content/theory';
 import type { SfxRecipe } from '@/services/sfxSynth';
 
-/** A woodblock-and-paper tap at the given pitch. */
+/** A woodblock-and-paper tap at the given pitch, loud enough to sit with the band. */
 export const hitRecipe = (midi: number, strong: boolean): SfxRecipe => ({
   layers: [
     {
       wave: 'triangle',
       freq: frequencyOf(midi),
-      decay: 0.07,
-      gain: strong ? 0.22 : 0.15,
+      decay: 0.09,
+      gain: strong ? 0.32 : 0.24,
     },
     {
       wave: 'sine',
       freq: frequencyOf(midi + 12),
-      decay: 0.04,
-      gain: strong ? 0.12 : 0.06,
+      decay: 0.045,
+      gain: strong ? 0.16 : 0.1,
     },
     {
       wave: 'noise',
-      decay: 0.018,
-      gain: 0.12,
+      decay: 0.025,
+      gain: strong ? 0.3 : 0.22,
       filter: { type: 'bandpass', freq: 3800, q: 1.2 },
     },
   ],
@@ -35,6 +35,8 @@ export const MISS: SfxRecipe = {
       gain: 0.14,
       filter: { type: 'lowpass', freq: 900 },
     },
+    // A knock a phone speaker can play: the two above are mostly too low for it.
+    { wave: 'triangle', freq: 233, to: 165, decay: 0.12, gain: 0.24 },
   ],
 };
 

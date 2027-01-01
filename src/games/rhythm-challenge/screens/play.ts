@@ -78,6 +78,8 @@ const SETTLE = 0.03;
 const MARKS = [10, 25, 50, 100];
 /** After a rewind, how far past the old spot strikes are still forgiven. */
 const REPLAY_SLACK = 0.2;
+/** Heard further behind the beat than this, in seconds, a loud tap drags. */
+const HIT_LAG_LIMIT = 0.1;
 
 export class PlayScreen implements Screen {
   readonly name = 'play' as const;
@@ -675,7 +677,7 @@ export class PlayScreen implements Screen {
           if (app.settings.hitSounds) {
             app.rig.sfx(
               hitRecipe(this.noteFor(v.lane), v.judgement === 'perfect'),
-              0.55,
+              this.offset() > HIT_LAG_LIMIT ? 0.3 : 0.85,
               0.995 + app.random() * 0.01,
               (v.lane - 1.5) * 0.25
             );
@@ -688,7 +690,7 @@ export class PlayScreen implements Screen {
     }
     if (missed) {
       if (this.clockTime - this.lastMissSound > 0.12) {
-        app.rig.sfx(MISS, 0.45);
+        app.rig.sfx(MISS, 0.7);
         this.lastMissSound = this.clockTime;
       }
       app.rig.duckLead(true);
