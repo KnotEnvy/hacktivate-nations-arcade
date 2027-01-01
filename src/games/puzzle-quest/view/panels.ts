@@ -189,6 +189,12 @@ export const relicSpot = (i: number): { x: number; y: number } => ({
   y: 380 + Math.floor(i / 4) * 36,
 });
 
+/** Where a fighter's picture hangs on its leaf. */
+export const portraitRect = (side: 'hero' | 'enemy', enemyId: string): { x: number; y: number; w: number; h: number } =>
+  side === 'hero'
+    ? { x: LEFT.x + 10, y: 44, w: 152, h: 150 }
+    : { x: RIGHT.x + 6, y: 58, w: 160, h: 146 - compact(enemyId) };
+
 export function heroPanel(c: Ctx, p: HeroPanel): void {
   const klass = CLASSES[p.classId];
   page(c, LEFT.x, LEFT.y, LEFT.w, LEFT.h, 11);

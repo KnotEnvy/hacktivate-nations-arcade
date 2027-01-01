@@ -388,7 +388,8 @@ export function plaque(
   h: number,
   focused: boolean,
   enabled = true,
-  base = VELLUM
+  base = VELLUM,
+  rest = '#b7a983'
 ): void {
   c.save();
   c.fillStyle = 'rgba(10,5,2,0.45)';
@@ -397,7 +398,7 @@ export function plaque(
   // High contrast: a card that cannot be used stays pale, so its red and brown
   // words read, and says so with a broken edge instead.
   const broken = !enabled && getPlayerSettings().highContrast;
-  c.fillStyle = enabled ? (focused ? '#fbf3da' : base) : broken ? '#d8cca6' : '#b7a983';
+  c.fillStyle = enabled ? (focused ? '#fbf3da' : base) : broken ? '#d8cca6' : rest;
   roundRectPath(c, x, y, w, h, 7);
   c.fill();
   c.lineWidth = focused ? 3.5 : 2;

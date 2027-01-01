@@ -24,6 +24,39 @@ interface Mote {
   color: string;
 }
 
+/** A spell poured over the window: flames, ink or rings of its colour. */
+export type Flood = 'fire' | 'ink' | 'tide' | 'leaf';
+
+interface Wash {
+  kind: Flood;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  t: number;
+}
+
+/** A brush stroke across a wounded face, or a gilt rule along a long match. */
+interface Stroke {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  color: string;
+  width: number;
+  t: number;
+}
+
+interface Seal {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+}
+
+const FLOOD_TIME = 0.9;
+const STROKE_TIME = 0.45;
+
 interface Floater {
   x: number;
   y: number;
@@ -43,6 +76,12 @@ export class Fx {
   private readonly floaters: Floater[] = Array.from({ length: 24 }, () => ({
     x: 0, y: 0, value: '', color: '#fff', size: 18, t: 9,
   }));
+  private readonly strokes: Stroke[] = Array.from({ length: 6 }, () => ({
+    x0: 0, y0: 0, x1: 0, y1: 0, color: '#fff', width: 8, t: 9,
+  }));
+  private wash: Wash | null = null;
+  private wax: Seal | null = null;
+  private stroke = 0;
   private mote = 0;
   private floater = 0;
   private spread = 0;
@@ -107,6 +146,41 @@ export class Fx {
     }
   }
 
+  flood(kind: Flood, x: number, y: number, w: number, h: number): void {
+    this.wash = { kind, x, y, w, h, t: 0 };
+  }
+
+  /** A painted line from (x0, y0) to (x1, y1). */
+  paint(x0: number, y0: number, x1: number, y1: number, color: string, width: number): void {
+    const s = this.strokes[this.stroke];
+    this.stroke = (this.stroke + 1) % this.strokes.length;
+    Object.assign(s, { x0, y0, x1, y1, color, width, t: 0 });
+  }
+
+  /** The wax that binds a beast, pressed onto its picture. */
+  seal(x: number, y: number, r: number): void {
+    this.wax = { x, y, r, t: 0 };
+  }
+
+  /** Gold leaf shaken down over the whole page. */
+  rain(width: number): void {
+    const n = calm() ? 10 : 70;
+    for (let i = 0; i < n; i++) {
+      this.particles.spawn({
+        x: ((i * 131) % width) + 6,
+        y: -10 - ((i * 47) % 140),
+        vx: ((i * 29) % 70) - 35,
+        vy: 230 + ((i * 53) % 260),
+        gravity: 180,
+        life: 1.5,
+        size: (4 + (i % 3) * 1.5) * this.scale,
+        spin: 5 + (i % 5),
+        color: i % 3 ? GOLD_LIGHT : '#d7a73c',
+        kind: FLAKE,
+      });
+    }
+  }
+
   /** A spark that arcs from a cleared gem to whoever gains from it. */
   stream(x0: number, y0: number, x1: number, y1: number, color: string): void {
     const m = this.motes[this.mote];
@@ -132,17 +206,168 @@ export class Fx {
     f.y = y + stacked * (size + 2);
     f.value = value;
     f.color = color;
-    f.size = size;
+    f.size = Math.round(size * Math.min(1.35, this.scale));
     f.t = 0;
   }
 
   update(dt: number): void {
     this.particles.update(dt);
     for (const m of this.motes) if (m.t < m.dur) m.t += dt;
+    for (const s of this.strokes) if (s.t < STROKE_TIME) s.t += dt;
+    if (this.wash && (this.wash.t += dt) >= FLOOD_TIME) this.wash = null;
+    if (this.wax && (this.wax.t += dt) >= 4) this.wax = null;
     for (const f of this.floaters) if (f.t < 1.1) f.t += dt;
   }
 
+  private drawWash(c: Ctx): void {
+    const wash = this.wash;
+    if (!wash) return;
+    const { x, y, w, h, t, kind } = wash;
+    const k = t / FLOOD_TIME;
+    const still = calm();
+    const grow = still ? 1 : Math.sin(Math.min(1, k * 2.2) * (Math.PI / 2));
+    const fade = k < 0.55 ? 1 : (1 - k) / 0.45;
+    if (kind === 'fire') {
+      // Two skins of flame rising off the foot of the window.
+      for (const [reach, color, alpha] of [
+        [0.38, '#d9391f', 0.72],
+        [0.22, '#ffb547', 0.84],
+      ] as const) {
+        c.globalAlpha = alpha * fade;
+        c.fillStyle = color;
+        c.beginPath();
+        const n = 11;
+        for (let i = 0; i < n; i++) {
+          const cx = x + ((i + 0.5) * w) / n;
+          const flicker = still ? 1 : 1 + 0.16 * Math.sin(t * 34 + i * 2.1);
+          const tall = h * reach * (0.55 + (0.45 * ((i * 7) % 5)) / 4) * grow * flicker;
+          const half = w / n / 1.35;
+          const lean = (i % 2 ? 1 : -1) * half * (still ? 0.5 : 0.5 + 0.35 * Math.sin(t * 19 + i));
+          const foot = y + h;
+          c.moveTo(cx - half, foot);
+          c.bezierCurveTo(cx - half * 1.3, foot - tall * 0.42, cx + lean * 0.2, foot - tall * 0.52, cx + lean, foot - tall);
+          c.bezierCurveTo(cx + lean * 0.1, foot - tall * 0.6, cx + half * 1.5, foot - tall * 0.34, cx + half, foot);
+        }
+        c.fill();
+      }
+    } else if (kind === 'ink') {
+      // Blots dropped on the page, each with its spatter.
+      c.globalAlpha = 0.72 * fade;
+      c.fillStyle = '#8e46d0';
+      c.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const cx = x + w * (0.14 + ((i * 0.37) % 0.74));
+        const cy = y + h * (0.16 + ((i * 0.53) % 0.7));
+        const r = w * (0.06 + (i % 3) * 0.018) * grow;
+        // A ragged edge: a wet drop, not a bubble.
+        const edge = (j: number) => r * (0.78 + ((j * 7 + i * 3) % 5) * 0.14);
+        c.moveTo(cx + edge(0), cy);
+        for (let j = 1; j <= 11; j++) {
+          const a = (j / 11) * Math.PI * 2;
+          const mid = a - Math.PI / 11;
+          const out = edge(j % 11) * 1.28;
+          c.quadraticCurveTo(cx + Math.cos(mid) * out, cy + Math.sin(mid) * out, cx + Math.cos(a) * edge(j % 11) * 0.82, cy + Math.sin(a) * edge(j % 11) * 0.82);
+        }
+        for (let j = 0; j < 5; j++) {
+          const a = j * 1.26 + i;
+          const far = r * (1.35 + (j % 2) * 0.35);
+          const dot = r * (0.16 + (j % 3) * 0.05);
+          c.moveTo(cx + Math.cos(a) * far + dot, cy + Math.sin(a) * far);
+          c.arc(cx + Math.cos(a) * far, cy + Math.sin(a) * far, dot, 0, Math.PI * 2);
+        }
+      }
+      c.strokeStyle = '#ecd2ff';
+      c.lineWidth = 5;
+      c.stroke();
+      c.fill();
+    } else {
+      // Water or sap rings spreading from the middle.
+      c.strokeStyle = kind === 'tide' ? '#8cc4ff' : '#a6e27c';
+      for (let i = 0; i < 3; i++) {
+        const u = still ? 0.35 + i * 0.25 : Math.max(0, k * 1.5 - i * 0.18);
+        if (u <= 0 || u >= 1) continue;
+        c.globalAlpha = (1 - u) * 0.95;
+        c.lineWidth = 16 * (1 - u) + 4;
+        c.beginPath();
+        c.arc(x + w / 2, y + h / 2, u * w * 0.62, 0, Math.PI * 2);
+        c.stroke();
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
+  private drawStrokes(c: Ctx): void {
+    for (const s of this.strokes) {
+      if (s.t >= STROKE_TIME) continue;
+      const k = s.t / STROKE_TIME;
+      const grow = calm() ? 1 : Math.min(1, k * 4);
+      const x1 = s.x0 + (s.x1 - s.x0) * grow;
+      const y1 = s.y0 + (s.y1 - s.y0) * grow;
+      const len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0) || 1;
+      const nx = (-(s.y1 - s.y0) / len) * s.width;
+      const ny = ((s.x1 - s.x0) / len) * s.width;
+      const mx = (s.x0 + x1) / 2;
+      const my = (s.y0 + y1) / 2;
+      c.globalAlpha = k > 0.6 ? (1 - k) / 0.4 : 1;
+      c.beginPath();
+      c.moveTo(s.x0, s.y0);
+      c.quadraticCurveTo(mx + nx, my + ny, x1, y1);
+      c.quadraticCurveTo(mx - nx * 0.35, my - ny * 0.35, s.x0, s.y0);
+      c.fillStyle = s.color;
+      c.fill();
+      c.strokeStyle = LEAD;
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+
+  private drawSeal(c: Ctx): void {
+    const wax = this.wax;
+    if (!wax) return;
+    // Pressed down from above, then it stays.
+    const k = calm() ? 1 : Math.min(1, wax.t / 0.22);
+    const r = wax.r * (1.8 - 0.8 * k * k);
+    c.globalAlpha = k;
+    c.beginPath();
+    for (let i = 0; i <= 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const b = a - Math.PI / 14;
+      const x = wax.x + Math.cos(a) * r;
+      const y = wax.y + Math.sin(a) * r;
+      if (i === 0) c.moveTo(x, y);
+      else c.quadraticCurveTo(wax.x + Math.cos(b) * r * 1.22, wax.y + Math.sin(b) * r * 1.22, x, y);
+    }
+    c.fillStyle = '#9e1b12';
+    c.fill();
+    c.strokeStyle = LEAD;
+    c.lineWidth = 3;
+    c.stroke();
+    c.beginPath();
+    c.arc(wax.x, wax.y, r * 0.68, 0, Math.PI * 2);
+    c.fillStyle = '#c4361f';
+    c.fill();
+    c.strokeStyle = GOLD_LIGHT;
+    c.lineWidth = 3;
+    c.stroke();
+    // A four-petalled stamp.
+    c.fillStyle = GOLD_LIGHT;
+    c.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const px = wax.x + Math.cos(a) * r * 0.25;
+      const py = wax.y + Math.sin(a) * r * 0.25;
+      c.moveTo(px + r * 0.19, py);
+      c.arc(px, py, r * 0.19, 0, Math.PI * 2);
+    }
+    c.fill();
+    c.globalAlpha = 1;
+  }
+
   draw(c: Ctx): void {
+    this.drawWash(c);
+    this.drawStrokes(c);
+    this.drawSeal(c);
     this.particles.forEach((p, t) => {
       c.globalAlpha = Math.min(1, t * 2.2);
       c.fillStyle = p.color;
@@ -152,24 +377,25 @@ export class Fx {
         c.fill();
         return;
       }
+      if (p.kind === FLAKE) {
+        // Gold leaf turns over and glints; flashes off keeps it face up. One
+        // call a flake, so a shower of it costs little.
+        const face = getPlayerSettings().flashes ? Math.abs(Math.cos(p.rotation * 2)) : 1;
+        c.fillRect(p.x - p.size / 2, p.y - (p.size / 2) * face, p.size, p.size * face);
+        return;
+      }
       c.save();
       c.translate(p.x, p.y);
       c.rotate(p.rotation);
-      if (p.kind === FLAKE) {
-        // Gold leaf turns over and glints; flashes off keeps it face up.
-        const face = getPlayerSettings().flashes ? Math.abs(Math.cos(p.rotation * 2)) : 1;
-        c.fillRect(-p.size / 2, (-p.size / 2) * face, p.size, p.size * face);
-      } else {
-        c.beginPath();
-        c.moveTo(-p.size, p.size * 0.6);
-        c.lineTo(p.size * 0.9, p.size * 0.4);
-        c.lineTo(-p.size * 0.1, -p.size);
-        c.closePath();
-        c.fill();
-        c.strokeStyle = LEAD;
-        c.lineWidth = 1;
-        c.stroke();
-      }
+      c.beginPath();
+      c.moveTo(-p.size, p.size * 0.6);
+      c.lineTo(p.size * 0.9, p.size * 0.4);
+      c.lineTo(-p.size * 0.1, -p.size);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = LEAD;
+      c.lineWidth = 1;
+      c.stroke();
       c.restore();
     });
     for (const m of this.motes) {
@@ -206,5 +432,8 @@ export class Fx {
     this.particles.clear();
     for (const m of this.motes) m.t = m.dur;
     for (const f of this.floaters) f.t = 9;
+    for (const s of this.strokes) s.t = 9;
+    this.wash = null;
+    this.wax = null;
   }
 }

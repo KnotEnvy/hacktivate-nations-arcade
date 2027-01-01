@@ -14,7 +14,7 @@ import { icon, plaque } from '../render/ornaments';
 import { miniature } from '../render/portraits';
 import { heading } from '../render/quill';
 import { paragraph, text } from '../render/text';
-import { ALARM_INK, GOLD, GOLD_DARK, INK, INK_SOFT, LAPIS_DEEP, VERMILION } from '../render/theme';
+import { ALARM_INK, GOLD, GOLD_DARK, INK, INK_SOFT, LAPIS_DEEP, VELLUM_LIGHT, VERMILION } from '../render/theme';
 import type { Point, Rect } from './layout';
 import { appetite, costRow, healthBar, nearestSpells, closeness, page, relicMedal, seals, type EnemyPanel, type HeroPanel, type SpellCard } from './panels';
 
@@ -63,6 +63,12 @@ export function tallFace(r: Rect, mirrored: boolean): Point {
   return { x: portrait.x + portrait.w / 2, y: portrait.y + portrait.h * 0.45 };
 }
 
+/** The picture of a fighter on the upright page. */
+export const tallPortrait = (r: Rect, mirrored: boolean): Rect => slots(r, mirrored).portrait;
+
+/** The upright page draws its figures larger in their frames. */
+const FIGURE = 1.2;
+
 /** Where a finger opens the relic notes. */
 export function tallRelicTap(r: Rect): Rect {
   const { portrait, roomy } = slots(r, false);
@@ -74,7 +80,7 @@ export function tallHero(c: Ctx, r: Rect, p: HeroPanel): void {
   const { portrait, side, roomy, bar } = slots(r, false);
   page(c, r.x, r.y, r.w, r.h, 11);
   if (roomy) heading(c, klass.name, r.x + r.w / 2, r.y + 28, 32, 'red', r.w - 30);
-  miniature(c, p.classId, portrait.x, portrait.y, portrait.w, portrait.h, p.mood, p.pose);
+  miniature(c, p.classId, portrait.x, portrait.y, portrait.w, portrait.h, p.mood, p.pose, FIGURE);
   healthBar(c, bar.x, bar.y, bar.w, p.shown, p.time, bar.h);
   COLORS.forEach((color, i) => {
     const at = pot(r, i);
@@ -131,7 +137,7 @@ export function tallEnemy(c: Ctx, r: Rect, p: EnemyPanel): void {
   const name = p.elite ? `Gilded ${def.name}` : def.name;
   if (roomy) heading(c, name, r.x + r.w / 2, r.y + 28, 32, def.boss ? 'red' : 'ink', r.w - 30);
   else text(c, name, side.x, r.y + 33, { weight: 800, color: def.boss ? ALARM_INK : INK, maxWidth: side.w });
-  miniature(c, p.enemyId, portrait.x, portrait.y, portrait.w, portrait.h, p.mood, { ...p.pose, alpha: 1 - p.fade });
+  miniature(c, p.enemyId, portrait.x, portrait.y, portrait.w, portrait.h, p.mood, { ...p.pose, alpha: 1 - p.fade }, FIGURE);
   if (p.elite) {
     c.strokeStyle = '#ffe389';
     c.lineWidth = 3;
@@ -226,16 +232,16 @@ function costs(c: Ctx, cost: Cost, mana: Record<Color, number>, x: number, y: nu
   for (const color of COLORS) {
     const need = cost[color];
     if (need === undefined) continue;
-    c.drawImage(gemSprite(color).canvas, at, y - 25, 30, 30);
-    text(c, String(need), at + 33, y, { mono: true, color: mana[color] >= need ? INK : ALARM_INK });
-    at += 74;
+    c.drawImage(gemSprite(color).canvas, at, y - 28, 34, 34);
+    text(c, String(need), at + 37, y, { size: 32, mono: true, color: mana[color] >= need ? INK : ALARM_INK });
+    at += 80;
   }
 }
 
 export function tallSpellCard(c: Ctx, r: Rect, card: SpellCard, focused: boolean): void {
   const spell = SPELLS[card.spellId];
   const { x, y, w, h } = r;
-  plaque(c, x, y, w, h, focused || card.aiming, card.usable);
+  plaque(c, x, y, w, h, focused || card.aiming, card.usable, VELLUM_LIGHT, '#dccb9f');
   if (!card.usable && !card.note) {
     // The card fills with ink as the pots do.
     let have = 0;
@@ -255,7 +261,7 @@ export function tallSpellCard(c: Ctx, r: Rect, card: SpellCard, focused: boolean
     roundRectPath(c, x + 2, y + 2, w - 4, h - 4, 7);
     c.stroke();
   }
-  const spent = COLORS.filter(color => card.cost[color] !== undefined).length * 74;
+  const spent = COLORS.filter(color => card.cost[color] !== undefined).length * 80;
   const tail = spell.quick ? 0 : 24;
   if (h < 140) {
     const first = y + Math.round(h * 0.4);
@@ -264,12 +270,12 @@ export function tallSpellCard(c: Ctx, r: Rect, card: SpellCard, focused: boolean
     if (!spell.quick) icon(c, 'hourglass', x + w - head - 20, first - 10, 22, ALARM_INK);
     if (card.note) text(c, card.note, x + w - 12, first, { weight: 800, color: ALARM_INK, align: 'right' });
     else costs(c, card.cost, card.mana, x + w - spent - 6, first);
-    text(c, spell.text, x + w / 2, y + h - Math.round(h * 0.17), { weight: 500, align: 'center', maxWidth: w - 16 });
+    text(c, spell.text, x + w / 2, y + h - Math.round(h * 0.17), { size: 30, weight: 700, align: 'center', maxWidth: w - 16 });
     return;
   }
-  text(c, spell.name, x + w / 2, y + 38, { size: 31, weight: 800, align: 'center', maxWidth: w - 60 });
+  text(c, spell.name, x + w / 2, y + 40, { size: 35, weight: 800, align: 'center', maxWidth: w - 60 });
   if (!spell.quick) icon(c, 'hourglass', x + w - 24, y + 28, 24, ALARM_INK);
-  if (card.note) text(c, card.note, x + w / 2, y + 76, { weight: 800, color: ALARM_INK, align: 'center' });
-  else costs(c, card.cost, card.mana, x + (w - spent + 8) / 2, y + 76);
-  paragraph(c, spell.text, x + w / 2, y + 108, w - 20, { weight: 500, align: 'center' }, 31);
+  if (card.note) text(c, card.note, x + w / 2, y + 79, { weight: 800, color: ALARM_INK, align: 'center' });
+  else costs(c, card.cost, card.mana, x + (w - spent + 8) / 2, y + 79);
+  paragraph(c, spell.text, x + w / 2, y + 113, w - 20, { size: 30, weight: 700, align: 'center' }, 31);
 }
