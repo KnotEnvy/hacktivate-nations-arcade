@@ -43,8 +43,9 @@ const swarm: SfxRecipe = {
 const tick: SfxRecipe = {
   repeats: true,
   layers: [
-    { wave: 'triangle', freq: 620, to: 260, decay: 0.045, gain: 0.34 },
-    { wave: 'noise', decay: 0.025, gain: 0.3, filter: { type: 'bandpass', freq: 1700, q: 1 } },
+    { wave: 'sine', freq: 270, to: 140, decay: 0.07, gain: 0.32 },
+    { wave: 'triangle', freq: 540, to: 250, decay: 0.045, gain: 0.22 },
+    { wave: 'noise', decay: 0.03, gain: 0.3, filter: { type: 'lowpass', freq: 1500 } },
   ],
 };
 
