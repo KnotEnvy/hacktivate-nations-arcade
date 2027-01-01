@@ -30,18 +30,24 @@ export const RECIPES = {
     dash: recipe(noise(0.2, 'highpass', 700, 0.3, { attack: 0.01 }, 4200), tone('sine', 420, 0.12, 0.1, { to: 900 })),
     swingBlade: often(noise(0.14, 'bandpass', 900, 0.34, { attack: 0.02 }, 3600)),
     swingFist: often(noise(0.08, 'lowpass', 800, 0.24, { attack: 0.015 }, 1600)),
-    bite: recipe(noise(0.05, 'bandpass', 2400, 0.42), tone('sine', 175, 0.14, 0.5, { to: 52 }), noise(0.13, 'bandpass', 760, 0.4, { delay: 0.012 }, 340), tone('square', 190, 0.09, 0.16, { to: 80 }), ...crystal(1760, 0.18, 0.1)),
+    bite: often(noise(0.045, 'bandpass', 1900, 0.38, {}, 1100), tone('sine', 175, 0.15, 0.55, { to: 52 }), tone('triangle', 330, 0.09, 0.4, { to: 185 }), noise(0.13, 'lowpass', 900, 0.42, { delay: 0.012 }, 340), tone('sine', 1320, 0.06, 0.06)),
     punchHit: recipe(tone('sine', 190, 0.15, 0.62, { to: 48 }), noise(0.035, 'bandpass', 1700, 0.5), noise(0.12, 'lowpass', 900, 0.45, { delay: 0.008 }, 260)),
     clash: recipe(noise(0.05, 'highpass', 3000, 0.3), tone('square', 1320, 0.12, 0.12, { to: 1180 }), tone('triangle', 2093, 0.22, 0.14), tone('triangle', 2637, 0.16, 0.09)),
     // A blow stopped by armour: the plate gives, then rings dully.
-    clank: recipe(noise(0.04, 'bandpass', 1500, 0.34), tone('sine', 140, 0.1, 0.34, { to: 62 }), noise(0.11, 'bandpass', 640, 0.34, { delay: 0.015 }, 380), tone('square', 330, 0.1, 0.1, { to: 300 }), tone('triangle', 495, 0.16, 0.1)),
+    clank: often(noise(0.035, 'bandpass', 2000, 0.42), tone('triangle', 1130, 0.1, 0.24, { to: 1112 }), tone('sine', 1690, 0.08, 0.17, { to: 1670 }), tone('sine', 2440, 0.05, 0.09), tone('sine', 140, 0.1, 0.34, { to: 62 }), noise(0.1, 'bandpass', 640, 0.28, { delay: 0.015 }, 380), tone('triangle', 410, 0.1, 0.12)),
     parry: recipe(noise(0.06, 'highpass', 4000, 0.3), ...crystal(1568, 0.45, 0.24), ...crystal(2349, 0.35, 0.14, 0.03)),
     hurt: recipe(noise(0.16, 'lowpass', 1400, 0.4), tone('sawtooth', 220, 0.22, 0.24, { to: 90 })),
     die: recipe(tone('sawtooth', 196, 0.9, 0.22, { to: 49 }), tone('sine', 98, 1.1, 0.3, { to: 45 }), noise(0.8, 'lowpass', 900, 0.2, {}, 120)),
     guardAlert: recipe(tone('sawtooth', 147, 0.22, 0.14, { attack: 0.03, to: 175 }), tone('square', 294, 0.12, 0.05, { delay: 0.06 })),
     windup: recipe(tone('triangle', 330, 0.12, 0.16, { attack: 0.18, to: 660 }), noise(0.08, 'bandpass', 2600, 0.1, { attack: 0.12 })),
     // Armour folding onto stone, before the crystal lets go of him.
-    guardFall: recipe(tone('sine', 120, 0.34, 0.5, { delay: 0.05, to: 40 }), noise(0.16, 'bandpass', 900, 0.5, {}, 360), noise(0.07, 'bandpass', 1300, 0.3, { delay: 0.13 }), noise(0.09, 'bandpass', 700, 0.3, { delay: 0.22 }, 420), noise(0.4, 'highpass', 1800, 0.18, {}, 600), ...crystal(523, 0.5, 0.15), ...crystal(392, 0.6, 0.13, 0.08)),
+    // Armour and all going down on the stone: knees, then the rest, plates last. Only a breath of crystal after it.
+    guardFall: recipe(
+        tone('sine', 150, 0.26, 0.6, { to: 44 }), noise(0.22, 'lowpass', 800, 0.6, {}, 180), noise(0.05, 'bandpass', 1300, 0.3),
+        tone('sine', 112, 0.3, 0.62, { delay: 0.2, to: 38 }), noise(0.26, 'lowpass', 620, 0.6, { delay: 0.2 }, 130),
+        tone('triangle', 612, 0.07, 0.16, { delay: 0.22 }), tone('triangle', 873, 0.05, 0.12, { delay: 0.24 }), tone('triangle', 706, 0.05, 0.09, { delay: 0.33 }),
+        noise(0.06, 'bandpass', 1100, 0.24, { delay: 0.34 }), tone('sine', 523, 0.4, 0.045, { delay: 0.3 }),
+    ),
     bossRise: recipe(tone('sawtooth', 73, 1.1, 0.24, { attack: 0.25 }), tone('sawtooth', 110, 0.9, 0.14, { attack: 0.35 }), noise(0.9, 'lowpass', 300, 0.3, { attack: 0.3 })),
     bossFall: recipe(tone('sine', 82, 1.6, 0.5, { to: 30 }), noise(1.2, 'lowpass', 1800, 0.4, {}, 100), ...crystal(659, 1.2, 0.18, 0.25), ...crystal(988, 1.1, 0.14, 0.45)),
     gem: recipe(...crystal(880, 0.4, 0.26)),
