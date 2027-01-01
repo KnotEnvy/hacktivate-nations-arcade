@@ -4,6 +4,7 @@ import { PressTracker } from '@/games/shared/input/PressTracker';
 import type { GameManifest } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
 import { PAD_X, ROW_Y, WIDTH } from './content/layout';
+import type { PlatformKind } from './content/places';
 import { Effects } from './render/effects';
 import { drawBanner, drawCleared, drawDeck, drawFarewell, drawHint, drawHud } from './render/hud';
 import { Scene } from './render/scene';
@@ -32,6 +33,15 @@ const POWER_WORDS: Record<PowerKind, string> = {
   time: '+10 seconds',
   shield: 'Bubble shield',
   speed: 'Quick legs',
+};
+
+/** What each thing in the river sounds like underfoot, its pitch and its level. */
+const LANDINGS: Record<PlatformKind, [SfxName, number, number]> = {
+  log: ['log', 1, 0.62],
+  turtle: ['shell', 1, 0.8],
+  lily: ['water', 1, 0.8],
+  croc: ['wood', 0.7, 0.8],
+  floe: ['wood', 1.8, 0.8],
 };
 
 export class FrogHopGame extends BaseGame {
@@ -171,8 +181,8 @@ export class FrogHopGame extends BaseGame {
           this.sound('ground', 1, 0.7, event.x);
           fx.dust(event.x, event.y, this.sim.place.id === 'frost' ? '#ffffff' : '#e8d8b0');
         } else {
-          const rate = event.on === 'turtle' ? 1.35 : event.on === 'croc' ? 0.7 : event.on === 'floe' ? 1.8 : 1;
-          this.sound(event.on === 'lily' ? 'water' : 'wood', rate, 0.8, event.x);
+          const [thump, rate, volume] = LANDINGS[event.on];
+          this.sound(thump, rate, volume, event.x);
           const raft = this.sim.support(event.x, this.sim.frog.row);
           if (raft) fx.dip(raft.id);
           fx.ripple(event.x, event.y + 8, 2);
