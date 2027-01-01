@@ -235,6 +235,34 @@ describe('GameLibrary', () => {
     expect(screen.getByTestId('game-unlock-both-space')).toBeDisabled();
   });
 
+  it('says a game was unlocked only when it was unlocked from its card', () => {
+    const owned = { unlockedTiers: [0, 2], currentCoins: 5000 };
+    const { props, rerender } = renderLibrary(owned);
+    const card = () => within(screen.getByTestId('game-card-space'));
+
+    fireEvent.click(screen.getByTestId('game-unlock-space'));
+    rerender(<GameLibrary {...props} unlockedGames={['runner', 'space']} currentCoins={0} />);
+    expect(card().getByText('Unlocked')).toBeInTheDocument();
+    expect(screen.getByTestId('game-card-space')).toHaveClass('card-unlocked');
+  });
+
+  it('stays quiet about a game that arrives some other way', () => {
+    const { props, rerender } = renderLibrary({ unlockedTiers: [0, 2], currentCoins: 5000 });
+
+    rerender(<GameLibrary {...props} unlockedGames={['runner', 'space']} />);
+    expect(screen.getByTestId('game-card-space')).toHaveAttribute('data-status', 'playable');
+    expect(within(screen.getByTestId('game-card-space')).queryByText('Unlocked')).toBeNull();
+  });
+
+  it('shows how far the coins go toward a price still out of reach', () => {
+    renderLibrary({ unlockedTiers: [0, 2], currentCoins: 1250 });
+    const need = within(screen.getByTestId('game-card-space')).getByRole('button', {
+      name: /Need 5,000 coins/,
+    });
+    expect(need).toBeDisabled();
+    expect(need.style.getPropertyValue('--meter')).toBe('25%');
+  });
+
   it('fetches ahead only for the game it leads with', () => {
     jest.useFakeTimers();
     const onWarm = jest.fn();

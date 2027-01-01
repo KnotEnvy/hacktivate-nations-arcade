@@ -132,7 +132,11 @@ export function GameCard({
             // contrast rather than relying on the token palette.
             <Tag
               tone="quiet"
-              className="border-white/20 bg-black/65 text-white/90 backdrop-blur-sm"
+              className={cn(
+                'border-white/20 bg-black/65 text-white/90 backdrop-blur-sm',
+                // The narrowest cards have room for one pill: the price or lock.
+                status !== 'playable' && status !== 'coming-soon' && 'max-[359px]:hidden'
+              )}
             >
               {game.category}
             </Tag>

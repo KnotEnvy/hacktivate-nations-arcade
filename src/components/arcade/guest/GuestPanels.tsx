@@ -47,9 +47,10 @@ export function GuestNotice({
     <section
       aria-label="Playing as a guest"
       data-testid="guest-notice"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface px-4 py-3"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-control border border-line bg-surface px-4 py-3"
     >
-      <div className="min-w-0 flex-1 basis-64 space-y-1.5 text-sm leading-relaxed text-ink-muted">
+      {/* Smaller on a phone, so the first game is still on the first screen. */}
+      <div className="min-w-0 flex-1 basis-64 space-y-1.5 text-sm leading-relaxed text-ink-muted max-sm:text-xs">
         {kept ? (
           <p>
             <span className="font-semibold text-ink">Playing as a guest.</span> Your coins, best
