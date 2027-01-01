@@ -66,6 +66,15 @@ export const BUFF_COLORS: Record<PotionBuff, string> = {
   stoneskin: '#9aa5b5',
 };
 
+/**
+ * Dark backing for words that would otherwise lie straight on lit stone. Like
+ * the panel, it thins when something stands under it.
+ */
+export function plate(ctx: CanvasRenderingContext2D, world: WorldView, x: number, y: number, w: number, h: number): void {
+  ctx.fillStyle = `rgba(10, 7, 5, ${somethingUnder(world, x, y, w, h) ? 0.36 : 0.72})`;
+  ctx.fillRect(x, y, w, h);
+}
+
 /** Messages are written with key names; a finger gets the button to tap. */
 function forTouch(text: string): string {
   return text
@@ -80,7 +89,8 @@ function forTouch(text: string): string {
 export function slotList(s: HudState): Slot[] {
   const slots: Slot[] = [];
   if (!s.inTown) {
-    slots.push({ code: 'KeyC', key: 'C', icon: 'boot', color: '#b39bff', frac: s.dashFrac });
+    // Shift and C both dash; the title and the tips say Shift, so the slot does too.
+    slots.push({ code: 'KeyC', key: 'SHIFT', icon: 'boot', color: '#b39bff', frac: s.dashFrac });
     if (s.classId) {
       const def = CLASSES[s.classId];
       slots.push({ code: 'KeyQ', key: 'Q', icon: def.icon, color: def.color, frac: s.abilityFrac });
@@ -186,11 +196,15 @@ export class HudRenderer {
     if (s.buffs.size > 0) {
       let x = 14;
       for (const [buff, remaining] of s.buffs) {
+        const name = buff.toUpperCase();
+        ctx.font = font(20);
+        const wide = Math.max(48, measure(ctx, name, 20));
+        plate(ctx, s.world, x - 6, y - 5, wide + 12, 36);
         bar(ctx, x, y, 48, 9, remaining / PICKUPS.POTION_DURATION, BUFF_COLORS[buff]);
-        label(ctx, buff.toUpperCase(), x, y + 25, { size: 20, color: BUFF_COLORS[buff] });
-        x += 96;
+        label(ctx, name, x, y + 25, { size: 20, color: BUFF_COLORS[buff] });
+        x += Math.max(96, wide + 20);
       }
-      y += 34;
+      y += 38;
     }
     if (s.relics.size > 0 || s.veiledRelics.length > 0) {
       let x = 22;
@@ -214,6 +228,8 @@ export class HudRenderer {
     if (s.combo > 1) {
       const pop = Math.max(0, Math.min(1, (s.comboTimer - (COMBAT.COMBO_WINDOW - 0.25)) / 0.25));
       const hot = s.combo >= COMBAT.MAX_COMBO && (s.steady || Math.floor(s.gameTime * 4) % 2 === 0);
+      ctx.font = font(27, true);
+      plate(ctx, s.world, 8, y - 4, Math.max(112, measure(ctx, `x${s.combo} COMBO`, 27)) + 12, 42);
       label(ctx, `x${s.combo} COMBO`, 14, y + 20, {
         size: 22 + Math.round(5 * pop),
         bold: true,

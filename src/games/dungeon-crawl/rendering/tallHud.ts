@@ -8,7 +8,7 @@ import { RELICS } from '../data/relics';
 import { bar, frame, label, measure, wrap, font } from '../ui/draw';
 import type { UiHits } from '../ui/hits';
 import { drawIcon } from '../ui/icons';
-import { BUFF_COLORS, HudState, slotList } from './HudRenderer';
+import { BUFF_COLORS, HudState, plate, slotList } from './HudRenderer';
 import { somethingUnder } from './sightlines';
 import { SLOTS } from './view';
 
@@ -65,10 +65,14 @@ function statusRow(ctx: CanvasRenderingContext2D, s: HudState, y: number): void 
   let x = 14;
   for (const [buff, remaining] of s.buffs) {
     const color = BUFF_COLORS[buff as PotionBuff];
-    label(ctx, buff.toUpperCase(), x, y + 22, { size: TALL_TEXT, color });
+    const name = buff.toUpperCase();
+    ctx.font = font(TALL_TEXT);
+    const wide = Math.max(130, measure(ctx, name, TALL_TEXT));
+    plate(ctx, s.world, x - 6, y - 4, wide + 12, 38);
+    label(ctx, name, x, y + 22, { size: TALL_TEXT, color });
     ctx.fillStyle = color;
     ctx.fillRect(x, y + 26, 130 * Math.max(0, Math.min(1, remaining / PICKUPS.POTION_DURATION)), 4);
-    x += 150;
+    x += Math.max(150, wide + 20);
   }
   const end = s.combo > 1 ? 630 : 790;
   const relics: Array<{ icon: string; color: string; count: number }> = [];
@@ -87,6 +91,9 @@ function statusRow(ctx: CanvasRenderingContext2D, s: HudState, y: number): void 
   }
   if (s.combo > 1) {
     const hot = s.combo >= COMBAT.MAX_COMBO && (s.steady || Math.floor(s.gameTime * 4) % 2 === 0);
+    ctx.font = font(TALL_TEXT, true);
+    const wide = Math.max(144, measure(ctx, `x${s.combo} COMBO`, TALL_TEXT));
+    plate(ctx, s.world, 788 - wide - 6, y - 4, wide + 12, 38);
     label(ctx, `x${s.combo} COMBO`, 788, y + 22, {
       size: TALL_TEXT,
       bold: true,
