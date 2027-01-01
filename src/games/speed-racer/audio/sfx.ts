@@ -28,25 +28,25 @@ export const LOOPS = {
   // the rush of the road.
   engine: {
     layers: [
-      { wave: 'sawtooth', freq: 74, gain: 0.3, filter: { type: 'lowpass', freq: 560, q: 1.1 }, throb: { hz: 18.5, depth: 0.45 } },
-      { wave: 'sawtooth', freq: 74.9, gain: 0.24, filter: { type: 'lowpass', freq: 680 } },
+      { wave: 'sawtooth', freq: 74, gain: 0.3, filter: { type: 'lowpass', freq: 470, q: 0.9 }, throb: { hz: 18.5, depth: 0.45 } },
+      { wave: 'sawtooth', freq: 74.9, gain: 0.24, filter: { type: 'lowpass', freq: 540 } },
       { wave: 'triangle', freq: 148.5, gain: 0.2, throb: { hz: 37, depth: 0.3 } },
-      { wave: 'noise', gain: 0.16, filter: { type: 'bandpass', freq: 620, q: 0.6 } },
+      { wave: 'noise', gain: 0.17, filter: { type: 'lowpass', freq: 640 } },
     ],
   },
   // Rubber, not metal: a band of noise with two soft tones chattering inside it.
   skid: {
     layers: [
-      { wave: 'noise', gain: 0.42, filter: { type: 'bandpass', freq: 1250, q: 3.2 }, throb: { hz: 27, depth: 0.35 } },
-      { wave: 'triangle', freq: 690, gain: 0.1, throb: { hz: 27, depth: 0.6 } },
-      { wave: 'triangle', freq: 833, gain: 0.07, throb: { hz: 31, depth: 0.6 } },
-      { wave: 'noise', gain: 0.14, filter: { type: 'lowpass', freq: 420 } },
+      { wave: 'noise', gain: 0.5, filter: { type: 'lowpass', freq: 980, q: 2.4 }, throb: { hz: 27, depth: 0.25 } },
+      { wave: 'sine', freq: 655, gain: 0.1, throb: { hz: 27, depth: 0.5 } },
+      { wave: 'sine', freq: 790, gain: 0.07, throb: { hz: 31, depth: 0.5 } },
     ],
   },
 } satisfies Record<string, LoopRecipe>;
 
 export const SFX = {
   gun: {
+    repeats: true,
     layers: [
       { wave: 'square', freq: 520, to: 130, decay: 0.05, gain: 0.1 },
       { wave: 'triangle', freq: 210, to: 78, decay: 0.085, gain: 0.34 },

@@ -196,12 +196,13 @@ export class SpeedRacerGame extends BaseGame {
     const load = p.boosting ? 1.06 : p.drifting ? 0.95 : 1;
     this.services.audio.playLoop?.(LOOPS.engine, {
       rate: (0.45 + p.speed / 500) * load,
-      volume: (p.boosting ? 0.27 : 0.14 + p.speed / 6000) * Math.min(1, p.speed / 150),
+      volume: (p.boosting ? 0.2 : 0.105 + p.speed / 8000) * Math.min(1, p.speed / 150),
     });
     if (p.drifting || p.spin > 0) {
       this.services.audio.playLoop?.(LOOPS.skid, {
-        rate: 0.94 + Math.min(2.4, p.charge) * 0.09 + Math.sin(this.clock * 9) * 0.03,
-        volume: 0.62,
+        // The note bends with the slide and never sits still.
+        rate: 0.92 + Math.min(2.4, p.charge) * 0.08 + Math.sin(this.clock * 9) * 0.03 + Math.sin(this.clock * 3.7) * 0.05,
+        volume: 0.33,
         pan: p.x * 0.4,
       });
     }
