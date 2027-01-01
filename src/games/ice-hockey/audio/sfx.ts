@@ -86,9 +86,9 @@ export const SFX = {
   },
   pad: {
     layers: [
-      { wave: 'sine', freq: 165, to: 64, decay: 0.15, gain: 0.95 },
-      { wave: 'triangle', freq: 330, to: 170, decay: 0.06, gain: 0.3 },
-      { wave: 'noise', decay: 0.075, gain: 0.66, filter: { type: 'bandpass', freq: 900, q: 0.9 } },
+      { wave: 'sine', freq: 165, to: 70, decay: 0.24, gain: 1 },
+      { wave: 'triangle', freq: 330, to: 170, decay: 0.09, gain: 0.38 },
+      { wave: 'noise', decay: 0.1, gain: 0.72, filter: { type: 'bandpass', freq: 900, q: 0.9 } },
     ],
   },
   glove: {

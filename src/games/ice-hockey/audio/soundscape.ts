@@ -48,12 +48,12 @@ export class Soundscape {
         this.play('groan', 0.7);
         break;
       case 'save':
-        this.play(e.held ? 'glove' : 'pad', 0.9, e.x);
+        this.play(e.held ? 'glove' : 'pad', e.held ? 0.9 : 1, e.x);
         this.play('cheer', 0.55);
         break;
       case 'block':
       case 'tip':
-        this.play('pad', 0.8, e.x, 1.25);
+        this.play('pad', 0.61, e.x, 1.25);
         break;
       case 'check':
         this.play('hit', 0.55 + e.power * 0.45, e.x);
