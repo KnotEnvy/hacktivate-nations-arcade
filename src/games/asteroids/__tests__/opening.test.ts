@@ -20,6 +20,7 @@ function banner(w: World): number[] {
   drawBanner(
     {
       text: (_: string, __: number, y: number) => ys.push(y),
+      line: () => {},
     } as unknown as Beam,
     w
   );

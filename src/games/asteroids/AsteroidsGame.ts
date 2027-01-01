@@ -3,18 +3,23 @@ import { createRng } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest } from '@/lib/types';
 import { Sound } from './audio/sfx';
+import { Backdrop } from './render/backdrop';
+import type { Beam } from './render/beam';
 import { Effects } from './render/effects';
 import { drawBanner, drawHints, drawHud, type Learned } from './render/hud';
+import { layoutFor, type Layout } from './render/layout';
 import { Phosphor } from './render/phosphor';
 import { drawCraft, drawMarks, drawScene } from './render/scene';
 import { drawEnd, drawRefit } from './render/screens';
 import { World } from './sim/world';
 import { Input, type Intent } from './ui/input';
-import { cardRects, inside } from './ui/layout';
+import { cardsFor, inside } from './ui/layout';
 
 /** Refit cards ignore presses briefly, so a held trigger cannot pick one. */
 const REFIT_LOCK = 0.6;
 const WARP_BUFFER = 0.1;
+/** Turning the phone stands the field on end; the run waits for the eye. */
+const TURN_HOLD = 1;
 
 export interface AsteroidsOptions {
   seed?: number;
@@ -34,6 +39,7 @@ export class AsteroidsGame extends BaseGame {
 
   private world!: World;
   private readonly phosphor = new Phosphor();
+  private readonly backdrop = new Backdrop();
   private readonly effects = new Effects();
   private readonly input = new Input();
   private sound!: Sound;
@@ -47,6 +53,11 @@ export class AsteroidsGame extends BaseGame {
   /** First-sector hints go as each thing is done. */
   private learned: Learned = untaught();
   private aborted = false;
+  private layout: Layout = layoutFor(600);
+  private turnHold = 0;
+  /** The run has moved: the shell sizes a phone's canvas after init, and that
+   * first shape is not a turn. */
+  private flown = false;
 
   constructor(private readonly options: AsteroidsOptions = {}) {
     super();
@@ -79,12 +90,31 @@ export class AsteroidsGame extends BaseGame {
     this.warpQueued = 0;
     this.aborted = false;
     this.learned = untaught();
+    this.layout = layoutFor(this.canvas.height);
+    this.turnHold = 0;
+    this.flown = false;
     this.consume();
     this.sync();
   }
 
+  /**
+   * The canvas can change shape mid-run. Only the picture changes: the field,
+   * and everything in it, stays as it was.
+   */
+  private fitScreen(): Layout {
+    const next = layoutFor(this.canvas.height);
+    if (next !== this.layout) {
+      if (next.turned !== this.layout.turned && this.flown) {
+        this.turnHold = TURN_HOLD;
+      }
+      this.layout = next;
+    }
+    return next;
+  }
+
   protected onUpdate(rawDt: number): void {
     const dt = Math.min(rawDt, 1 / 30);
+    this.fitScreen();
     const world = this.world;
     this.time += dt;
     const intent = this.input.read(this.services.input, dt);
@@ -96,6 +126,7 @@ export class AsteroidsGame extends BaseGame {
 
     this.consume();
     this.effects.update(dt);
+    if (this.turnHold <= 0) this.backdrop.update(dt, world);
     this.sound.loop(dt, world);
     this.phosphor.advance(dt);
     this.sync();
@@ -113,6 +144,10 @@ export class AsteroidsGame extends BaseGame {
     if (fire) this.learned.fired = true;
     if (warp) this.learned.warped = true;
     if (this.autoFire) intent.play.fire = true;
+    if (this.turnHold > 0) {
+      this.turnHold -= dt;
+      return;
+    }
     if (intent.play.warp) this.warpQueued = WARP_BUFFER;
     const step = this.effects.hitStop.filter(dt);
     if (step <= 0) {
@@ -121,6 +156,7 @@ export class AsteroidsGame extends BaseGame {
     }
     intent.play.warp = this.warpQueued > 0;
     this.warpQueued = 0;
+    this.flown = true;
     this.world.step(step, intent.play);
   }
 
@@ -133,7 +169,9 @@ export class AsteroidsGame extends BaseGame {
       this.sound.move();
     }
     const over = (at: { x: number; y: number } | null) =>
-      at ? cardRects.findIndex(r => inside(r, at.x, at.y)) : -1;
+      at
+        ? cardsFor(this.canvas.height).findIndex(r => inside(r, at.x, at.y))
+        : -1;
     const hovered = over(intent.hover);
     if (hovered >= 0 && hovered < count) this.selected = hovered;
     if (this.refitTime < REFIT_LOCK) return;
@@ -187,53 +225,76 @@ export class AsteroidsGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const world = this.world;
+    const layout = this.fitScreen();
     ctx.save();
     if (getPlayerSettings().screenShake) this.effects.shake.apply(ctx);
     this.phosphor.present(
       ctx,
-      beam => {
-        drawScene(beam, world, this.time);
-        this.effects.draw(beam);
-      },
-      beam => {
-        if (world.phase !== 'upgrade') {
+      {
+        ground: under => this.backdrop.draw(under, layout, world),
+        moving: beam => {
+          drawScene(beam, world, this.time);
+          this.effects.draw(beam);
+        },
+        still: beam => {
+          if (world.phase === 'upgrade') return;
           drawCraft(beam, world, this.time);
           drawMarks(beam, world);
-        }
-        this.effects.drawPopups(beam);
-        if (world.phase === 'upgrade') {
-          drawRefit(
-            beam,
-            world,
-            this.selected,
-            this.refitTime >= REFIT_LOCK,
-            this.touch
-          );
-          return;
-        }
-        drawHud(beam, world, this.touch, this.autoFire);
-        drawBanner(beam, world);
-        if (world.wave === 1)
-          drawHints(beam, world, this.touch, this.autoFire, this.learned);
-      }
+        },
+        over: beam => this.drawReadouts(beam, layout),
+      },
+      layout
     );
     ctx.restore();
-    this.effects.drawFlash(ctx);
+    this.effects.drawFlash(ctx, layout);
+  }
+
+  private drawReadouts(beam: Beam, layout: Layout): void {
+    const world = this.world;
+    this.effects.drawPopups(beam, layout);
+    if (world.phase === 'upgrade') {
+      drawRefit(
+        beam,
+        world,
+        this.selected,
+        this.refitTime >= REFIT_LOCK,
+        this.touch,
+        layout
+      );
+      return;
+    }
+    drawHud(beam, world, this.touch, this.autoFire, layout);
+    drawBanner(beam, world, layout);
+    if (world.wave === 1)
+      drawHints(
+        beam,
+        world,
+        this.touch,
+        this.autoFire,
+        this.learned,
+        layout
+      );
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    const layout = this.fitScreen();
     this.phosphor.present(
       ctx,
-      () => {},
-      beam => {
-        const c = beam.ctx;
-        c.save();
-        c.globalCompositeOperation = 'source-over';
-        c.fillStyle = 'rgba(1, 6, 4, 0.86)';
-        c.fillRect(0, 0, 800, 600);
-        c.restore();
-        drawEnd(beam, this.world, this.aborted);
-      }
+      {
+        ground: under => this.backdrop.draw(under, layout, this.world),
+        moving: () => {},
+        still: () => {},
+        over: beam => {
+          const c = beam.ctx;
+          c.save();
+          c.globalCompositeOperation = 'source-over';
+          c.fillStyle = 'rgba(1, 6, 4, 0.86)';
+          c.fillRect(0, 0, layout.w, layout.h);
+          c.restore();
+          drawEnd(beam, this.world, this.aborted, layout);
+        },
+      },
+      layout
     );
   }
 

@@ -102,15 +102,21 @@ function drawRock(beam: Beam, rock: Rock, w: World, time: number): void {
     );
     return;
   }
+  const points = outline(rock);
+  // a small stone is all outline: a body would only bloom into a blob
+  const small = rock.size === 'small';
+  if (!small) {
+    const tint = rock.kind === 'crystal' ? INK.crystal : INK.rock;
+    beam.fill(points, rock.x, rock.y, rock.angle, tint, 0.04);
+  }
   if (rock.trait !== 'plain') drawTrait(beam, rock, w, time);
   const color = struck(rock.flash)
     ? '#ffffff'
     : rock.kind === 'crystal'
       ? INK.crystal
       : INK.rock;
-  const points = outline(rock);
   const heavy =
-    rock.kind === 'monolith' ? 2.8 : rock.size === 'large' ? 2.3 : 1.9;
+    rock.kind === 'monolith' ? 3 : rock.size === 'large' ? 2.6 : small ? 1.8 : 2.1;
   beam.shape(points, rock.x, rock.y, rock.angle, color, true, heavy);
   if (rock.kind === 'crystal') {
     // facets: a shape cue as well as a colour
@@ -165,19 +171,46 @@ function drawRock(beam: Beam, rock: Rock, w: World, time: number): void {
     }
     return;
   }
-  if (rock.size === 'large' && rock.trait === 'plain') {
-    // a crater, so big rocks read as solid
-    const c = points[0];
-    beam.shape(
-      ring(5, rock.r * 0.18),
-      rock.x + c[0] * 0.1,
-      rock.y + rock.r * 0.2,
-      rock.angle,
-      color,
-      true,
-      1
-    );
-  }
+  if (rock.trait === 'plain' && !small) drawFacets(beam, rock, points, color);
+}
+
+/**
+ * The inner edges of a cut stone, fainter than its outline so that the outline
+ * stays the thing to steer clear of. Taken from the rock's own shape, so each
+ * one keeps its cut as it tumbles.
+ */
+function drawFacets(
+  beam: Beam,
+  rock: Rock,
+  points: Point[],
+  color: string
+): void {
+  const ctx = beam.ctx;
+  const cos = Math.cos(rock.angle);
+  const sin = Math.sin(rock.angle);
+  const place = ([px, py]: Point): Point => [
+    rock.x + px * cos - py * sin,
+    rock.y + px * sin + py * cos,
+  ];
+  const turn = rock.shape[1] * 11;
+  const apex: Point = [
+    Math.cos(turn) * rock.r * 0.32,
+    Math.sin(turn) * rock.r * 0.32,
+  ];
+  const ridge: Point = [-apex[0] * 0.9, -apex[1] * 0.9];
+  ctx.beginPath();
+  const edge = (from: Point, to: Point) => {
+    const [ax, ay] = place(from);
+    const [bx, by] = place(to);
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+  };
+  points.forEach((point, i) => {
+    if (i % 3 === 0) edge(apex, point);
+    else if (i % 3 === 2) edge(ridge, point);
+  });
+  edge(apex, ridge);
+  beam.ink(color, 1.1, 0.42);
 }
 
 const SAUCER_LINES: Record<Saucer['kind'], Point[][]> = {
@@ -239,10 +272,11 @@ const SAUCER_LINES: Record<Saucer['kind'], Point[][]> = {
   ],
 };
 
-function drawSaucer(beam: Beam, s: Saucer): void {
+function drawSaucerHull(beam: Beam, s: Saucer): void {
   const color = struck(s.flash) ? '#ffffff' : INK.saucer;
+  beam.fill(SAUCER_LINES[s.kind][0], s.x, s.y, 0, INK.saucer, 0.1);
   for (const run of SAUCER_LINES[s.kind]) {
-    beam.shape(run, s.x, s.y, 0, color, false);
+    beam.shape(run, s.x, s.y, 0, color, false, 2);
   }
   if (s.kind === 'drifter') {
     for (let i = -1; i <= 1; i++) {
@@ -253,6 +287,10 @@ function drawSaucer(beam: Beam, s: Saucer): void {
   if (s.kind === 'thief' && s.loot) {
     beam.text(POWERS[s.loot].letter, s.x, s.y - 28, 20, INK.power);
   }
+}
+
+function drawSaucer(beam: Beam, s: Saucer): void {
+  beam.standing(s.x, s.y, upright => drawSaucerHull(upright, s));
   // a stalker wears a second ring
   if (s.stalker) beam.circle(s.x, s.y, s.r + 7, INK.foe, 1.4);
   if (s.telegraph > 0) {
@@ -272,7 +310,8 @@ function drawMothership(beam: Beam, w: World, time: number): void {
   if (!m) return;
   const color = struck(m.flash) ? '#ffffff' : INK.saucer;
   const r = MOTHERSHIP.r;
-  beam.shape(ring(6, r), m.x, m.y, 0, color, true, 2.6);
+  beam.fill(ring(6, r), m.x, m.y, 0, INK.saucer, 0.07);
+  beam.shape(ring(6, r), m.x, m.y, 0, color, true, 3);
   beam.shape(ring(6, r * 0.66), m.x, m.y, Math.PI / 6, color);
   const outer = ring(6, r);
   const inner = ring(6, r * 0.66, Math.PI / 6);
@@ -286,20 +325,17 @@ function drawMothership(beam: Beam, w: World, time: number): void {
     beam.circle(m.x, m.y, pulse, INK.foe, 2.4);
     beam.circle(m.x, m.y, pulse * 0.45, INK.foe, 2);
   } else {
-    beam.line(
-      [
-        [m.x - 14, m.y - 6],
-        [m.x + 14, m.y - 6],
-      ],
-      color
-    );
-    beam.line(
-      [
-        [m.x - 14, m.y + 6],
-        [m.x + 14, m.y + 6],
-      ],
-      color
-    );
+    beam.standing(m.x, m.y, upright => {
+      for (const dy of [-6, 6]) {
+        upright.line(
+          [
+            [m.x - 14, m.y + dy],
+            [m.x + 14, m.y + dy],
+          ],
+          color
+        );
+      }
+    });
   }
   for (const node of m.nodes) {
     const at = nodeAt(m, node);
@@ -395,8 +431,10 @@ function drawDrop(beam: Beam, d: Drop): void {
   if (d.life < 3 && offBeat(8, d.life)) return;
   const fading = d.life < 3 && !flashing() ? 0.55 + d.life * 0.15 : 1;
   const bob = fading * (1 + Math.sin(idleTime(d.t) * 5) * 0.08);
-  beam.shape(hexagon(19), d.x, d.y, 0, INK.power, true, 1.7, bob);
-  beam.text(POWERS[d.kind].letter, d.x, d.y, 20, INK.text);
+  beam.standing(d.x, d.y, upright => {
+    upright.shape(hexagon(19), d.x, d.y, 0, INK.power, true, 1.7, bob);
+    upright.text(POWERS[d.kind].letter, d.x, d.y, 20, INK.text);
+  });
 }
 
 /** Blinking while nothing can touch it. */
@@ -430,19 +468,25 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
     );
   }
   if (p.thrusting) {
-    const long = 15 + Math.random() * 10 + w.upgrades.burner * 4;
-    beam.shape(
-      [
-        [-8, -5],
-        [-long, 0],
-        [-8, 5],
-      ],
-      p.x,
-      p.y,
-      p.angle,
-      INK.flame,
-      false
-    );
+    const long = 18 + Math.random() * 14 + w.upgrades.burner * 4;
+    for (const [wide, reach] of [
+      [6, long],
+      [3, long * 0.6],
+    ]) {
+      beam.shape(
+        [
+          [-8, -wide],
+          [-reach, 0],
+          [-8, wide],
+        ],
+        p.x,
+        p.y,
+        p.angle,
+        INK.flame,
+        false,
+        2
+      );
+    }
   }
   if (p.braking) {
     for (const side of [-1, 1]) {
@@ -500,9 +544,12 @@ function drawIncoming(beam: Beam, i: Incoming, time: number): void {
     );
   }
   if (i.what === 'meteor') return;
-  for (const run of SAUCER_LINES[i.what]) {
-    beam.shape(run, edge + dir * 52, i.y, 0, color, false, 1.2, 0.8, 0.7);
-  }
+  const lines = SAUCER_LINES[i.what];
+  beam.standing(edge + dir * 52, i.y, upright => {
+    for (const run of lines) {
+      upright.shape(run, edge + dir * 52, i.y, 0, color, false, 1.2, 0.8, 0.7);
+    }
+  });
 }
 
 /** A ring that closes on a ship that has stayed put too long. */

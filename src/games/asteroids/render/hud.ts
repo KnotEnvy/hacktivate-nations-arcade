@@ -9,8 +9,10 @@ import { warpCooldown } from '../sim/ship';
 import type { World } from '../sim/world';
 import type { Beam, Point } from './beam';
 import { ICONS } from './icons';
+import { layoutFor, type Layout } from './layout';
 import { INK } from './palette';
 import { SHIP_LINES } from './scene';
+import { textWidth } from './vectorFont';
 
 const FIRST_ELITE_WAVE = CYCLE.length + 1;
 
@@ -59,12 +61,136 @@ function gauge(
   }
 }
 
+const wide = layoutFor(VIEW.h);
+
+/** The smallest letters an upright phone reads: 11 CSS px at 320 wide. */
+export const TALL_TEXT = 28;
+
+/** What the closing ring is asking for, or null. */
+function order(w: World): string | null {
+  // the closing ring says where; this says what to do about it
+  const blink =
+    !getPlayerSettings().flashes || Math.floor(w.waveClock * 4) % 2 === 0;
+  if (w.jammed) return 'GUNS JAMMED';
+  if (w.loitering >= WARN_AT && blink) {
+    return w.spinning ? 'STOP SPINNING' : 'KEEP MOVING';
+  }
+  return null;
+}
+
+const powers = (w: World): Array<[string, number]> =>
+  (
+    [
+      ['SHIELD', w.ship.shield],
+      ['SPREAD', w.ship.spread],
+      ['RAPID', w.ship.rapid],
+    ] as Array<[string, number]>
+  ).filter(([, left]) => left > 0);
+
+/** The refits fitted so far, as their icons, centred on x. */
+function refits(
+  beam: Beam,
+  w: World,
+  x: number,
+  y: number,
+  scale: number,
+  gap: number
+): void {
+  const fitted = UPGRADES.filter(u => w.upgrades[u.id] > 0);
+  fitted.forEach((u, i) => {
+    const at = x - ((fitted.length - 1) * gap) / 2 + i * gap;
+    for (const run of ICONS[u.id]) {
+      beam.shape(run, at, y, 0, INK.dim, false, 1, scale);
+    }
+  });
+}
+
+/** Upright: two rows over the field and two under it, in large letters. */
+function drawTallHud(
+  beam: Beam,
+  w: World,
+  layout: Layout,
+  autoFire: boolean
+): void {
+  const p = w.ship;
+  const { top, bottom, field } = layout;
+  const first = top.y + (top.h - 96) / 2 + 22;
+  const second = first + 52;
+
+  beam.text(String(w.score), 16, first, 40, INK.text, 'left');
+  beam.text(`SECTOR ${w.wave}`, layout.w - 16, first, 32, INK.text, 'right');
+
+  const shown = Math.min(w.lives, 5);
+  for (let i = 0; i < shown; i++) {
+    const x = 28 + i * 28;
+    beam.shape(
+      SHIP_LINES,
+      x,
+      second,
+      -Math.PI / 2,
+      INK.ship,
+      true,
+      1.8,
+      0.78
+    );
+  }
+  let after = 28 + shown * 28;
+  if (w.lives > shown) {
+    const more = `+${w.lives - shown}`;
+    beam.text(more, after, second, TALL_TEXT, INK.ship, 'left');
+    after += textWidth(more, TALL_TEXT) + 12;
+  }
+  const title = waveDef(w.wave).title;
+  beam.text(title, layout.w - 16, second, TALL_TEXT, INK.dim, 'right');
+
+  if (w.combo > 1) {
+    // between the ships and the sector's name, if it fits
+    const chain = `CHAIN X${w.combo}`;
+    const room = layout.w - 32 - textWidth(title, TALL_TEXT) - after;
+    if (textWidth(chain, TALL_TEXT) <= room) {
+      beam.text(chain, after + 8, second, TALL_TEXT, INK.power, 'left');
+    } else {
+      beam.text(`X${w.combo}`, after + 8, second, TALL_TEXT, INK.power, 'left');
+    }
+    beam.line(
+      [
+        [after + 8, second + 22],
+        [after + 8 + 110 * Math.max(0, w.comboClock / 2), second + 22],
+      ],
+      INK.power,
+      false,
+      2.6
+    );
+  }
+
+  const call = order(w);
+  if (call) beam.text(call, layout.w / 2, field.y + 40, 34, INK.foe);
+
+  // three timers may stack here, 30 apart, and must all stay on the canvas
+  const row = bottom.y + Math.max(20, (bottom.h - 88) / 2 + 18);
+  const ready = p.warpClock <= 0;
+  const ink = ready ? INK.ship : INK.dim;
+  beam.text(ready ? 'WARP READY' : 'WARP', 16, row, TALL_TEXT, ink, 'left');
+  gauge(beam, 16, row + 30, 1 - p.warpClock / warpCooldown(w), ink);
+  if (autoFire) {
+    beam.text('AUTO-FIRE', 152, row + 36, TALL_TEXT, INK.dim, 'left');
+  }
+  powers(w).forEach(([name, left], i) => {
+    const label = `${name} ${Math.ceil(left)}`;
+    beam.text(label, layout.w - 16, row + i * 30, 26, INK.power, 'right');
+  });
+  // clear of the gauge's column and the timers'
+  refits(beam, w, 480, row + 36, 0.42, 26);
+}
+
 export function drawHud(
   beam: Beam,
   w: World,
   touch: boolean,
-  autoFire = false
+  autoFire = false,
+  layout: Layout = wide
 ): void {
+  if (layout.tall) return drawTallHud(beam, w, layout, autoFire);
   const p = w.ship;
   beam.text(String(w.score), 16, 28, touch ? 28 : 24, INK.text, 'left');
   lives(beam, w.lives);
@@ -84,15 +210,8 @@ export function drawHud(
     );
   }
 
-  // the closing ring says where; this says what to do about it
-  const blink =
-    !getPlayerSettings().flashes || Math.floor(w.waveClock * 4) % 2 === 0;
-  if (w.jammed) {
-    beam.text('GUNS JAMMED', 400, 32, 24, INK.foe);
-  } else if (w.loitering >= WARN_AT && blink) {
-    const order = w.spinning ? 'STOP SPINNING' : 'KEEP MOVING';
-    beam.text(order, 400, 32, 24, INK.foe);
-  }
+  const call = order(w);
+  if (call) beam.text(call, 400, 32, 24, INK.foe);
 
   if (autoFire) beam.text('AUTO-FIRE', 16, VIEW.h - 68, 18, INK.dim, 'left');
 
@@ -114,14 +233,8 @@ export function drawHud(
   );
 
   // power timers stack up from the bottom right, named and counting
-  const timers: Array<[string, number]> = [
-    ['SHIELD', p.shield],
-    ['SPREAD', p.spread],
-    ['RAPID', p.rapid],
-  ];
   let y = VIEW.h - 22;
-  for (const [name, left] of timers) {
-    if (left <= 0) continue;
+  for (const [name, left] of powers(w)) {
     beam.text(
       `${name} ${Math.ceil(left)}`,
       VIEW.w - 16,
@@ -133,14 +246,7 @@ export function drawHud(
     y -= 28;
   }
 
-  // the refits fitted so far, as their icons
-  const fitted = UPGRADES.filter(u => w.upgrades[u.id] > 0);
-  fitted.forEach((u, i) => {
-    const x = 400 - (fitted.length - 1) * 15 + i * 30;
-    for (const run of ICONS[u.id]) {
-      beam.shape(run, x, VIEW.h - 22, 0, INK.dim, false, 1, 0.42);
-    }
-  });
+  refits(beam, w, 400, VIEW.h - 22, 0.42, 30);
 }
 
 const MIXED: Record<Extra, string> = {
@@ -154,10 +260,20 @@ const MIXED: Record<Extra, string> = {
  * The sector's name while the field is still empty, and the verdict as it
  * closes. Nothing that can hurt is ever on screen behind the announcement.
  */
-export function drawBanner(beam: Beam, w: World): void {
+export function drawBanner(
+  beam: Beam,
+  w: World,
+  layout: Layout = wide
+): void {
+  const { tall, field } = layout;
+  // a tall field takes the same lines, larger and further apart
+  const down = (y: number) => (tall ? field.y + 70 + (y - 120) * 1.35 : y);
+  const large = (size: number) =>
+    tall ? Math.max(TALL_TEXT, Math.round(size * 1.2)) : size;
+
   if (w.phase === 'clear') {
-    beam.text('SECTOR CLEAR', 400, 226, 36, INK.text);
-    beam.text(`BONUS ${w.wave * 500}`, 400, 272, 22, INK.dim);
+    beam.text('SECTOR CLEAR', 400, down(226), large(36), INK.text);
+    beam.text(`BONUS ${w.wave * 500}`, 400, down(272), large(22), INK.dim);
     return;
   }
   if (w.phase !== 'wave' || w.briefing <= 0) return;
@@ -168,28 +284,61 @@ export function drawBanner(beam: Beam, w: World): void {
     Math.min(1, (total - w.briefing - Math.min(1.4, total - 0.6)) / 0.4)
   );
   if (leaving >= 1) return;
-  const lift = leaving * 90;
+  const lift = leaving * (tall ? 120 : 90);
   const def = waveDef(w.wave);
   const alpha = Math.min(1, w.briefing * 3) * (1 - leaving);
   const loop = loopOf(w.wave);
+  const heading = loop
+    ? `SECTOR ${w.wave} - LAP ${loop + 1}`
+    : `SECTOR ${w.wave}`;
   beam.text(
-    loop ? `SECTOR ${w.wave} - LAP ${loop + 1}` : `SECTOR ${w.wave}`,
+    heading,
     400,
-    120 - lift,
-    22,
+    down(120) - lift,
+    large(22),
     INK.dim,
     'center',
     alpha
   );
-  beam.text(def.title, 400, 166 - lift, 40, INK.text, 'center', alpha);
-  beam.text(def.brief, 400, 210 - lift, 22, INK.dim, 'center', alpha);
+  beam.text(
+    def.title,
+    400,
+    down(166) - lift,
+    large(40),
+    INK.text,
+    'center',
+    alpha
+  );
+  beam.text(
+    def.brief,
+    400,
+    down(210) - lift,
+    large(22),
+    INK.dim,
+    'center',
+    alpha
+  );
+  // a rule either side of the sector's number, drawn out with the title
+  for (const side of [-1, 1]) {
+    const from = 400 + side * (textWidth(heading, large(22)) / 2 + 24);
+    beam.line(
+      [
+        [from, down(120) - lift],
+        [from + side * 70, down(120) - lift],
+      ],
+      INK.dim,
+      false,
+      1.6,
+      alpha
+    );
+  }
   const mixed = mixFor(def.kind, loop).map(e => MIXED[e]);
   if (mixed.length) {
     beam.text(
       `PLUS ${mixed.join(' AND ')}`,
       400,
-      244 - lift,
-      22,
+      down(244) - lift,
+      large(22),
       INK.foe,
       'center',
       alpha
@@ -199,8 +348,8 @@ export function drawBanner(beam: Beam, w: World): void {
     beam.text(
       'ELITE ROCKS FROM HERE ON',
       400,
-      376,
-      22,
+      tall ? field.y + field.h * 0.66 : 376,
+      large(22),
       INK.foe,
       'center',
       alpha
@@ -243,18 +392,22 @@ export function drawHints(
   w: World,
   touch: boolean,
   autoFire: boolean,
-  learned: Learned
+  learned: Learned,
+  layout: Layout = wide
 ): void {
   if (w.phase !== 'wave') return;
   const alpha = Math.min(1, (HINT_SECONDS - w.waveClock) / 2);
   if (alpha <= 0) return;
   const lines = hintLines(touch, autoFire, learned);
+  const { tall, field } = layout;
+  const foot = tall ? field.y + field.h - 64 : 486;
+  const step = tall ? 44 : 38;
   lines.forEach((line, i) => {
     beam.text(
       line,
       400,
-      486 - (lines.length - 1 - i) * 38,
-      touch ? 22 : 19,
+      foot - (lines.length - 1 - i) * step,
+      tall ? TALL_TEXT : touch ? 22 : 19,
       INK.text,
       'center',
       alpha

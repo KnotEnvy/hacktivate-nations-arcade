@@ -9,7 +9,49 @@ export type Point = [number, number];
 export type Align = 'left' | 'center' | 'right';
 
 export class Beam {
-  constructor(readonly ctx: Ctx) {}
+  constructor(
+    readonly ctx: Ctx,
+    /** What something with a right way up must be turned by; see `standing`. */
+    readonly face = 0
+  ) {}
+
+  /** Runs `paint` with whatever is at (x, y) the right way up on screen. */
+  standing(x: number, y: number, paint: (beam: Beam) => void): void {
+    if (!this.face) return paint(this);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(this.face);
+    ctx.translate(-x, -y);
+    paint(new Beam(ctx));
+    ctx.restore();
+  }
+
+  /** A faint body under an outline, so a shape reads as solid. */
+  fill(
+    points: readonly Point[],
+    x: number,
+    y: number,
+    angle: number,
+    color: string,
+    alpha: number
+  ): void {
+    const ctx = this.ctx;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    ctx.beginPath();
+    points.forEach(([px, py], i) => {
+      const tx = x + px * cos - py * sin;
+      const ty = y + px * sin + py * cos;
+      if (i) ctx.lineTo(tx, ty);
+      else ctx.moveTo(tx, ty);
+    });
+    ctx.closePath();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 
   /** Strokes whatever path is current. */
   ink(color: string, width = 1.7, alpha = 1): void {
