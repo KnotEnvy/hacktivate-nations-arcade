@@ -12,7 +12,9 @@ const RECIPES = {
     layers: [
       { wave: 'noise', decay: 0.14, attack: 0.02, gain: 1, filter: { type: 'bandpass', freq: 750, to: 2400, q: 0.9 } },
       { wave: 'noise', decay: 0.12, attack: 0.02, gain: 0.6, filter: { type: 'bandpass', freq: 320, to: 620, q: 0.9 } },
-      { wave: 'triangle', freq: 1900, to: 2350, attack: 0.02, decay: 0.09, gain: 0.05 },
+      // The edge singing as it passes.
+      { wave: 'triangle', freq: 1560, to: 2240, attack: 0.03, decay: 0.15, gain: 0.13 },
+      { wave: 'sine', freq: 2130, to: 2980, attack: 0.03, decay: 0.12, gain: 0.08 },
     ],
   },
   /** A boot on flagstones, with the grit under it. */
