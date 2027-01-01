@@ -436,6 +436,8 @@ for (const id of only.length ? only : GAMES) {
       ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS)],
       ...['-c:v', 'mjpeg', '-i', 'pipe:0', '-an', '-c:v', 'libvpx'],
       // About 100 KB each: one plays large on the front page, six small in the chooser.
+      // The slow, careful encoder: one of these plays large.
+      ...['-deadline', 'best', '-cpu-used', '0', '-auto-alt-ref', '1', '-lag-in-frames', '16'],
       ...['-b:v', BITRATE, '-crf', '24', '-pix_fmt', 'yuv420p', video],
     ],
     { input: Buffer.concat(frames.map(bytes)), maxBuffer: 1 << 26 }
