@@ -1,6 +1,6 @@
 # Hacktivate Nation Arcade
 
-One arcade profile takes you from a round of Mini Golf to Coastline Turbo or Dungeon Crawl. Games share coins, unlocks and leaderboards, so changing cabinets doesn’t mean starting over.
+One arcade profile takes you from a round of Mini Golf to Coastline Turbo or Dungeon Crawl. Games share coins, unlocks and achievements, so changing cabinets doesn’t mean starting over.
 
 <p>
   <img src="public/games/mini-golf/mini-golf-thumb.svg" width="112" alt="Mini Golf cabinet art">
@@ -10,7 +10,7 @@ One arcade profile takes you from a round of Mini Golf to Coastline Turbo or Dun
 
 **[Run the arcade locally](#installation)** · [Browse the game registry](src/games/registry.ts) · [Studio games on itch.io](https://hacktivatenation.itch.io/)
 
-**What’s in the source:** 18 registered mini-games out of 27 catalog entries. The other nine are marked coming soon in the hub. This Next.js and TypeScript project uses Supabase for signed-in play and saved progression; the full hub requires a server, not a static GitHub Pages host.
+**What’s in the source:** 27 playable games. Visitors can play the free ones as guests, with no email. This Next.js and TypeScript project uses Supabase for signed-in play and saved progression; the full hub requires a server, not a static GitHub Pages host.
 
 ## Installation
 
@@ -28,7 +28,7 @@ The arcade runs at `http://localhost:3000`. To look at the menus without Supabas
 
 ## Database
 
-For a new, empty Supabase project, run `supabase/001_init.sql`, `supabase/006_save_revisions.sql`, `supabase/007_daily_challenges.sql` and `supabase/008_paid_earnings.sql` in the SQL Editor, in that order.
+For a new, empty Supabase project, run `supabase/001_init.sql`, `supabase/006_save_revisions.sql`, `supabase/007_daily_challenges.sql`, `supabase/008_paid_earnings.sql` and `supabase/009_private_leaderboards.sql` in the SQL Editor, in that order.
 
 **Never run `001_init.sql` on a project that already has data. It drops every arcade table.** To update an existing project or deploy, follow the [Supabase and deploy runbook](DOCS/SUPABASE-PRODUCTION-RUNBOOK.md).
 

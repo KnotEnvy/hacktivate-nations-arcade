@@ -11,7 +11,7 @@ here. This is the script for a human playtest before the tier is promoted.
 Budget: about 30 minutes for all five, on two inputs.
 
 ## Setup (5 minutes)
-1. On `master`, run `npm ci`. Point `.env.local` at a disposable Supabase project and use a QA account, never production. New accounts own only Endless Runner, so add `snake`, `minesweeper`, `breakout`, `memory` and `tapdodge` to the account's `unlocked_games` in `player_state`.
+1. On `master`, run `npm ci`. Point `.env.local` at a disposable Supabase project and use a QA account, never production. New accounts own only the one free game they pick, so add `snake`, `minesweeper`, `breakout`, `memory` and `tapdodge` to the account's `unlocked_games` in `player_state`.
 2. `npm run dev`, open http://localhost:3000, sign in, open the library.
 3. Test on two inputs: a desktop browser with a mouse + keyboard, and a phone
    (or Chrome DevTools device mode with touch emulation).
