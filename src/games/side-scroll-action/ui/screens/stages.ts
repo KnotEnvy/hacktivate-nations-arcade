@@ -12,7 +12,7 @@ import { button, footer, frame, heading, lock, MUTED, wrap } from '../widgets';
 
 type Ctx = CanvasRenderingContext2D;
 
-const MEDALS: Array<[number, string]> = [
+export const MEDALS: Array<[number, string]> = [
   [MEDAL.swift, 'T'],
   [MEDAL.unbroken, 'U'],
   [MEDAL.hoard, 'B'],

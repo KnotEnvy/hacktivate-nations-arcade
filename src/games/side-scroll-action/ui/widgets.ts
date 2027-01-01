@@ -74,6 +74,8 @@ export interface ButtonOptions {
   checked?: boolean;
   center?: boolean;
   size?: number;
+  /** On an upright phone: larger letters and marks. */
+  tall?: boolean;
 }
 
 export function button(
@@ -95,38 +97,50 @@ export function button(
     draw(ctx, focused) {
       frame(ctx, item, focused);
       const dim = options.disabled;
-      const tx = options.center ? x + w / 2 : x + 16;
+      const tall = options.tall === true;
+      const size = options.size ?? (tall ? 34 : 22);
+      const marked = options.locked || options.checked !== undefined;
+      const tx = options.center ? x + w / 2 : x + (tall ? 22 : 16);
       ctx.textAlign = options.center ? 'center' : 'left';
-      ctx.font = displayFont(options.size ?? 22);
+      ctx.font = displayFont(size);
       ctx.fillStyle = dim ? '#a98f84' : BONE;
-      const labelY = options.sub ? y + h / 2 - 4 : y + h / 2 + 8;
-      ctx.fillText(label, tx, labelY);
+      const labelY = options.sub ? y + h / 2 - 4 : y + h / 2 + (tall ? size * 0.36 : 8);
+      // Upright, a long label closes up rather than running under its mark.
+      const room = w - (tx - x) - (marked ? 70 : 14);
+      ctx.fillText(label, tx, labelY, tall ? (options.center ? w - 20 : room) : undefined);
       if (options.sub) {
-        ctx.font = sansFont(20, 600);
+        ctx.font = sansFont(tall ? 28 : 20, 600);
         ctx.fillStyle = dim ? '#a98f84' : MUTED;
-        ctx.fillText(options.sub, tx, y + h / 2 + 24);
+        ctx.fillText(options.sub, tx, y + h / 2 + (tall ? 34 : 24));
       }
-      if (options.locked) lock(ctx, x + w - 22, y + h / 2);
+      if (!marked) return;
+      // Marks are drawn for a desktop and enlarged as one for a phone.
+      const grow = tall ? 1.7 : 1;
+      ctx.save();
+      ctx.translate(x + w - (tall ? 40 : 22), y + h / 2);
+      ctx.scale(grow, grow);
+      if (options.locked) lock(ctx, 0, 0);
       if (options.checked !== undefined) {
         ctx.strokeStyle = BONE;
         ctx.lineWidth = 2;
-        ctx.strokeRect(x + w - 34, y + h / 2 - 10, 20, 20);
-        if (options.checked) tick(ctx, x + w - 25, y + h / 2);
+        ctx.strokeRect(-12, -10, 20, 20);
+        if (options.checked) tick(ctx, -3, 0);
       }
+      ctx.restore();
     },
   };
   return item;
 }
 
-export function heading(ctx: Ctx, title: string, y = 56): void {
+export function heading(ctx: Ctx, title: string, y = 56, size = 34): void {
   ctx.textAlign = 'center';
-  ctx.font = displayFont(34);
+  ctx.font = displayFont(size);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 6;
   ctx.strokeText(title, VIEW_W / 2, y);
   ctx.fillStyle = BONE;
   ctx.fillText(title, VIEW_W / 2, y);
-  const w = ctx.measureText(title).width + 40;
+  const w = Math.min(VIEW_W - 30, ctx.measureText(title).width + 40);
   // A short length of rail under the words.
   ctx.fillStyle = SODIUM;
   ctx.fillRect(VIEW_W / 2 - w / 2, y + 12, w, 2);

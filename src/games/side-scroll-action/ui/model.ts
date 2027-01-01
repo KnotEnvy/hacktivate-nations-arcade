@@ -14,4 +14,8 @@ export interface UiModel {
   mode: ModeId;
   stage: StageId;
   autoFire: boolean;
+  /** Canvas height: over 600 is an upright phone. */
+  height?: number;
+  /** Which half of the workshop an upright phone is showing. */
+  tab?: 'plates' | 'guns';
 }

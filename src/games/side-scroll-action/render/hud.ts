@@ -3,8 +3,8 @@
 
 import { idleTime } from '@/games/shared/fx/comfort';
 import { VIEW_H, VIEW_W } from '../core/constants';
-import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
-import { STAGES } from '../content';
+import { displayFont, monoFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { BOSSES } from '../sim/bosses';
 import { comboMultiplier } from '../sim/combat';
 import type { World } from '../sim/types';
@@ -17,7 +17,7 @@ import { WEAPONS } from '../sim/weapons';
 type Ctx = CanvasRenderingContext2D;
 
 const PANEL = 'rgba(12,7,8,0.82)';
-const EDGE = '#c9622f';
+export const EDGE = '#c9622f';
 
 /** A plate with clipped corners and two rivets. */
 export function plate(ctx: Ctx, x: number, y: number, w: number, h: number, edge = EDGE, fill = PANEL): void {
@@ -39,7 +39,7 @@ export function plate(ctx: Ctx, x: number, y: number, w: number, h: number, edge
   ctx.stroke();
 }
 
-function hex(ctx: Ctx, x: number, y: number, r: number): void {
+export function hex(ctx: Ctx, x: number, y: number, r: number): void {
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
@@ -49,6 +49,27 @@ function hex(ctx: Ctx, x: number, y: number, r: number): void {
 }
 
 const PLATE_STEP = 29;
+
+/** A plate just lost flies apart from its socket. */
+export function shards(ctx: Ctx, x: number, y: number, r: number, age: number): void {
+  if (getPlayerSettings().reducedMotion) return;
+  const k = age / 0.7;
+  ctx.globalAlpha = 1 - k;
+  ctx.fillStyle = DANGER;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const out = r * (0.6 + k * 3.2);
+    const px = x + Math.cos(a) * out;
+    const py = y + Math.sin(a) * out + k * k * r * 3;
+    const s = r * 0.45 * (1 - k * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(px + Math.cos(a + k * 5) * s, py + Math.sin(a + k * 5) * s);
+    ctx.lineTo(px + Math.cos(a + 2.3 + k * 5) * s, py + Math.sin(a + 2.3 + k * 5) * s);
+    ctx.lineTo(px + Math.cos(a + 4.2 + k * 5) * s, py + Math.sin(a + 4.2 + k * 5) * s);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
 
 function health(ctx: Ctx, world: World): void {
   const p = world.player;
@@ -77,12 +98,10 @@ function health(ctx: Ctx, world: World): void {
   }
 }
 
-function dial(ctx: Ctx, world: World, keyHint: string): void {
+/** The pressure gauge for barrel heat, centred at cx, cy with a 29px face. */
+export function gauge(ctx: Ctx, world: World, cx: number, cy: number): void {
   const p = world.player;
   const slot = p.slots[p.active] ?? p.slots[0];
-  const cx = 58;
-  const cy = 90;
-  plate(ctx, 14, 50, 202, 86);
   const from = Math.PI * 0.82;
   const sweep = Math.PI * 1.36;
   ctx.lineWidth = 8;
@@ -111,6 +130,15 @@ function dial(ctx: Ctx, world: World, keyHint: string): void {
   ctx.beginPath();
   ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function dial(ctx: Ctx, world: World, keyHint: string): void {
+  const p = world.player;
+  const slot = p.slots[p.active] ?? p.slots[0];
+  const cx = 58;
+  const cy = 90;
+  plate(ctx, 14, 50, 202, 86);
+  gauge(ctx, world, cx, cy);
   ctx.textAlign = 'center';
   ctx.font = monoFont(20, 800);
   ctx.fillStyle = slot.overheated ? DANGER : '#d9b7a4';
@@ -157,6 +185,10 @@ function scrap(ctx: Ctx, carried: number, banked: number): void {
   });
 }
 
+/** The chain counter jumps each time the chain grows. */
+export const chainSwell = (world: World): number =>
+  getPlayerSettings().reducedMotion ? 1 : 1 + Math.max(0, (world.comboT - (COMBO_WINDOW - 0.18)) / 0.18) * 0.35;
+
 function score(ctx: Ctx, world: World, shownScore: number): void {
   plate(ctx, VIEW_W - 232, 14, 218, 56);
   // Ticket perforations.
@@ -176,8 +208,12 @@ function score(ctx: Ctx, world: World, shownScore: number): void {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4;
     const text = mult > 1 ? `${world.combo} CHAIN  x${mult}` : `${world.combo} CHAIN`;
-    ctx.strokeText(text, VIEW_W - 16, 160);
-    ctx.fillText(text, VIEW_W - 16, 160);
+    ctx.save();
+    ctx.translate(VIEW_W - 16, 160);
+    ctx.scale(chainSwell(world), chainSwell(world));
+    ctx.strokeText(text, 0, 0);
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
     ctx.fillRect(VIEW_W - 16 - 120 * (world.comboT / COMBO_WINDOW), 168, 120 * (world.comboT / COMBO_WINDOW), 4);
   }
 }
@@ -243,12 +279,13 @@ export interface HudState {
   swapHint: string;
   /** Scrap in the save. */
   banked: number;
-  /** Seconds since the stage began, for the title card. */
-  intro: number;
+  /** The plate just knocked off, from the effects. */
+  lost: { index: number; age: number } | null;
 }
 
 export function drawHud(ctx: Ctx, world: World, hud: HudState): void {
   health(ctx, world);
+  if (hud.lost && hud.lost.index >= 0) shards(ctx, 28 + hud.lost.index * PLATE_STEP, 30, 13.5, hud.lost.age);
   lives(ctx, world);
   dial(ctx, world, hud.swapHint);
   score(ctx, world, hud.score);
@@ -261,39 +298,5 @@ export function drawHud(ctx: Ctx, world: World, hud: HudState): void {
     ctx.font = monoFont(24, 800);
     ctx.fillStyle = BONE;
     ctx.fillText(formatClock(world.time), VIEW_W / 2, 42);
-  }
-
-  // Stage title card for the first moments.
-  if (hud.intro < 2.6 && world.mode !== 'rush') {
-    const stage = STAGES[world.stage];
-    const a = Math.min(1, hud.intro * 4, (2.6 - hud.intro) * 2);
-    ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(12,7,8,0.82)';
-    ctx.fillRect(0, 148, VIEW_W, 84);
-    ctx.fillStyle = EDGE;
-    ctx.fillRect(0, 148, VIEW_W, 2);
-    ctx.fillRect(0, 230, VIEW_W, 2);
-    ctx.textAlign = 'center';
-    ctx.font = displayFont(34);
-    ctx.fillStyle = BONE;
-    ctx.fillText(stage.name.toUpperCase(), VIEW_W / 2, 188);
-    ctx.font = sansFont(20, 600);
-    ctx.fillStyle = '#e8bfa6';
-    ctx.fillText(stage.tagline, VIEW_W / 2, 218);
-    ctx.globalAlpha = 1;
-  }
-
-  // Boss arrival card.
-  const boss = world.boss;
-  if (boss && boss.state === 'enter') {
-    ctx.globalAlpha = Math.min(1, boss.t * 3);
-    ctx.textAlign = 'center';
-    ctx.font = displayFont(32);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 6;
-    ctx.strokeText(BOSSES[boss.id].name.toUpperCase(), VIEW_W / 2, 190);
-    ctx.fillStyle = FOE;
-    ctx.fillText(BOSSES[boss.id].name.toUpperCase(), VIEW_W / 2, 190);
-    ctx.globalAlpha = 1;
   }
 }

@@ -11,7 +11,7 @@ import { button, footer, MUTED, scrapCount } from '../widgets';
 type Ctx = CanvasRenderingContext2D;
 
 /** Stencilled lettering: heavy ink edge and a cut through the middle. */
-function wordmark(ctx: Ctx, x: number, y: number): void {
+export function wordmark(ctx: Ctx, x: number, y: number): void {
   ctx.textAlign = 'left';
   ctx.font = displayFont(68, 900);
   ctx.lineJoin = 'round';

@@ -7,16 +7,19 @@ import { GameSave } from '@/games/shared/save/GameSave';
 import type { GameManifest, RunPhase } from '@/lib/types';
 import { SoundDirector } from './audio/director';
 import { MAX_FRAME, STEP } from './core/constants';
+import { STAGES } from './content';
 import { advance, bankScrap, newRun, RUSH, settle, worldFor, type Run, type Tally } from './meta/run';
 import { parseSave, type RustlineSave, type UpgradeId } from './meta/save';
 import { buyUpgrade, pickMod, pickSecondary } from './meta/workshop';
 import { clearSprites } from './render/cache';
+import { card, drawCard } from './render/cards';
 import { Effects } from './render/fx';
-import { drawHud } from './render/hud';
+import { drawHud, type HudState } from './render/hud';
+import { drawTallHud } from './render/hudTall';
+import { layoutFor, type Layout } from './render/layout';
 import { SceneRenderer } from './render/scene';
 import { ALLY } from './render/palette';
 import type { DifficultyId, Intent, ModeId, ModId, RunnerId, SimEvent, StageId, WeaponId, World } from './sim/types';
-import { WEAPONS } from './sim/weapons';
 import { stepWorld } from './sim/world';
 import { FreshKeys } from './ui/keys';
 import { Menu, type Screen } from './ui/menu';
@@ -25,6 +28,7 @@ import { releaseBackdrops } from './render/backgrounds';
 import { briefScreen } from './ui/screens/brief';
 import { resultsScreen } from './ui/screens/results';
 import { stagesScreen } from './ui/screens/stages';
+import { tallBrief, tallCaption, tallFinal, tallResults, tallStages, tallTitle, tallWorkshop } from './ui/screens/tall';
 import { titleScreen } from './ui/screens/title';
 import { workshopCaption, workshopScreen } from './ui/screens/workshop';
 import { footer } from './ui/widgets';
@@ -71,6 +75,8 @@ export class SideScrollGame extends BaseGame {
   private mode: ModeId = 'campaign';
   private stage: StageId = 'yard';
   private workshopFrom: View = 'title';
+  /** Which half of the workshop an upright phone is showing. */
+  private tab: 'plates' | 'guns' = 'plates';
   private world: World | null = null;
   private run: Run | null = null;
   /** The run as it stood when the current stage began, for retries. */
@@ -175,6 +181,11 @@ export class SideScrollGame extends BaseGame {
     return this.save.autoFire ?? this.touch;
   }
 
+  /** Read from the canvas each time: the phone can turn at any moment. */
+  private get layout(): Layout {
+    return layoutFor(this.canvas.height);
+  }
+
   private model(): UiModel {
     return {
       save: this.save,
@@ -186,11 +197,28 @@ export class SideScrollGame extends BaseGame {
       mode: this.mode,
       stage: this.stage,
       autoFire: this.autoFire,
+      height: this.canvas.height,
+      tab: this.tab,
     };
   }
 
   private build(): Screen {
     const m = this.model();
+    const { tall, height } = this.layout;
+    if (tall) {
+      switch (this.view) {
+        case 'stages':
+          return tallStages(m, height);
+        case 'brief':
+          return tallBrief(m, height);
+        case 'workshop':
+          return tallWorkshop(m, height);
+        case 'results':
+          return tallResults(m, height);
+        default:
+          return tallTitle(m, height);
+      }
+    }
     switch (this.view) {
       case 'stages':
         return stagesScreen(m);
@@ -271,6 +299,10 @@ export class SideScrollGame extends BaseGame {
       case 'shop':
         this.workshopFrom = this.view;
         this.open('workshop');
+        break;
+      case 'tab':
+        this.tab = a as 'plates' | 'guns';
+        this.screen = this.build();
         break;
       case 'back':
         if (this.view === 'workshop') this.open(this.workshopFrom);
@@ -356,6 +388,10 @@ export class SideScrollGame extends BaseGame {
     this.director.reset();
     this.releaseInput();
     this.open('play');
+    if (run.mode !== 'rush') {
+      const stage = STAGES[run.stage];
+      this.fx.show(card('stage', stage.name.toUpperCase(), stage.tagline, 2.6));
+    }
     if (run.stage === 'train') this.director.sound('whistle', 0.7, 0, 0);
   }
 
@@ -419,7 +455,7 @@ export class SideScrollGame extends BaseGame {
   }
 
   private react(world: World, event: SimEvent): void {
-    this.fx.handle(event);
+    this.fx.handle(event, world);
     this.director.handle(event, world.cam.x);
     if (event.type === 'checkpoint' && bankScrap(this.save, world) > 0) {
       this.persist();
@@ -430,7 +466,7 @@ export class SideScrollGame extends BaseGame {
     if (found && !this.save.weapons.includes(found)) {
       this.save.weapons = [...this.save.weapons, found];
       this.persist();
-      this.fx.note(event.x, event.y - 34, `${WEAPONS[found].short}: NOW IN THE WORKSHOP`, ALLY);
+      this.fx.annotate('NOW IN THE WORKSHOP');
     }
   }
 
@@ -470,24 +506,38 @@ export class SideScrollGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const over = !this.isRunning;
+    const layout = this.layout;
     if (this.view === 'play' && this.world) {
-      this.scene.draw(ctx, this.world, this.fx, this.touch, !over);
-      drawHud(ctx, this.world, {
+      this.scene.draw(ctx, this.world, this.fx, this.touch, !over, layout);
+      // Under the panel, so health and score stay readable through a callout.
+      if (!over) drawCard(ctx, this.fx.card, layout);
+      const hud: HudState = {
         score: this.shownScore,
         bossGhost: this.bossGhost,
         swapHint: over ? '' : this.touch ? 'SWAP' : 'Q',
         banked: this.save.scrap,
-        intro: this.world.time,
-      });
+        lost: this.fx.lostPlate,
+      };
+      if (layout.tall) drawTallHud(ctx, this.world, hud, layout);
+      else drawHud(ctx, this.world, hud);
       return;
     }
-    const screen = this.screen ?? this.build();
+    // The finished sheet is read once and still: every line in, nothing mid-move.
+    if (over && this.view === 'results') {
+      if (layout.tall) return tallFinal(ctx, this.model(), layout.height);
+      resultsScreen({ ...this.model(), age: 99 }).paint(ctx, undefined);
+      return footer(ctx, '');
+    }
+    // Built for the canvas as it is now: the phone may have turned since the update.
+    const screen = this.build();
     const focus = this.menu.focused(screen);
     screen.paint(ctx, focus);
     // The footer under every menu only says which keys work, so blank it too.
-    if (over) return footer(ctx, '');
+    if (over) return layout.tall ? undefined : footer(ctx, '');
     for (const item of screen.items) item.draw(ctx, item.id === focus?.id);
-    if (this.view === 'workshop') workshopCaption(ctx, focus?.id, this.touch);
+    if (this.view !== 'workshop') return;
+    if (layout.tall) tallCaption(ctx, focus?.id, layout.height);
+    else workshopCaption(ctx, focus?.id, this.touch);
   }
 
   /** Read by tests and the capture harness. */

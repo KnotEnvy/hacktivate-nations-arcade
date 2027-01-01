@@ -2,6 +2,7 @@
 
 import { VIEW_H, VIEW_W } from '../../core/constants';
 import { displayFont, monoFont, sansFont } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { STAGE_ORDER, STAGES } from '../../content';
 import { RUSH } from '../../meta/run';
 import { MEDAL } from '../../meta/save';
@@ -14,7 +15,7 @@ import { button, footer, heading, MUTED, panel, scrapCount, wrap } from '../widg
 import { medal } from './stages';
 
 /** The line after the title that says what comes next. */
-function whatNext(m: UiModel): string {
+export function whatNext(m: UiModel): string {
   const run = m.run!;
   const tally = m.tally!;
   if (run.mode === 'rush') {
@@ -62,7 +63,14 @@ export function resultsScreen(m: UiModel): Screen {
       stageView(ctx, run.stage, 0, 0, VIEW_W, VIEW_H, 0);
       ctx.fillStyle = 'rgba(10,5,6,0.66)';
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      const calm = getPlayerSettings().reducedMotion;
+      const swell = calm ? 1 : 1 + Math.max(0, 1 - m.age / 0.22) * 0.5;
+      ctx.save();
+      ctx.translate(VIEW_W / 2, 54);
+      ctx.scale(swell, swell);
+      ctx.translate(-VIEW_W / 2, -54);
       heading(ctx, tally.title, 54);
+      ctx.restore();
       panel(ctx, 110, 88, 580, 388);
 
       let y = 124;
@@ -93,7 +101,7 @@ export function resultsScreen(m: UiModel): Screen {
       ctx.textAlign = 'right';
       ctx.font = displayFont(28);
       ctx.fillStyle = BONE;
-      ctx.fillText(String(run.score), 662, y + 3);
+      ctx.fillText(String(Math.round(run.score * Math.min(1, m.age / 0.9))), 662, y + 3);
       y += 36;
       ctx.textAlign = 'left';
       ctx.font = sansFont(21, 700);
@@ -111,7 +119,15 @@ export function resultsScreen(m: UiModel): Screen {
         medals.forEach(([bit, letter, label], i) => {
           const at = 156 + i * 178;
           const won = (tally.medals & bit) !== 0;
-          medal(ctx, at, y, letter, won);
+          // Each medal lands in its turn.
+          const landed = m.age - 0.9 - i * 0.18;
+          if (landed < 0) return;
+          const drop = calm ? 1 : 1 + Math.max(0, 0.2 - landed) * 3;
+          ctx.save();
+          ctx.translate(at, y);
+          ctx.scale(drop, drop);
+          medal(ctx, 0, 0, letter, won);
+          ctx.restore();
           ctx.textAlign = 'left';
           ctx.font = sansFont(20, 700);
           ctx.fillStyle = won ? BONE : '#a98f84';

@@ -5,13 +5,19 @@ import { HitStop, ParticlePool, Shake, createRng } from '@/games/shared/fx/juice
 import { screenFlash } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { monoFont } from '@/games/shared/hud/canvasUi';
-import type { SimEvent, World } from '../sim/types';
+import { VIEW_W } from '../core/constants';
+import { STAGES } from '../content';
+import { BOSSES } from '../sim/bosses';
+import { comboMultiplier } from '../sim/combat';
+import type { BossId, SimEvent, World } from '../sim/types';
+import { WEAPONS } from '../sim/weapons';
 import { light } from './cache';
-import { ALLY, AMBER, BONE, DANGER, EMBER, FOE, INK, PARRY, SODIUM } from './palette';
+import { card, outranks, type Card } from './cards';
+import { ALLY, AMBER, BONE, DANGER, EMBER, FOE, INK, PARRY, SODIUM, STEEL } from './palette';
 
 type Ctx = CanvasRenderingContext2D;
 
-const Kind = { Spark: 0, Smoke: 1, Chunk: 2, Splat: 3, Ring: 4 } as const;
+const Kind = { Spark: 0, Smoke: 1, Chunk: 2, Splat: 3, Ring: 4, Star: 5 } as const;
 
 interface Popup {
   x: number;
@@ -19,7 +25,23 @@ interface Popup {
   text: string;
   color: string;
   life: number;
+  age: number;
+  /** Text size on a desktop view; a tall screen writes everything larger. */
+  size: number;
+  /** A smaller second line. */
+  sub?: string;
 }
+
+/** A space words already hold, in world coordinates. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const touching = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 interface Arc {
   x0: number;
@@ -44,6 +66,12 @@ export class Effects {
   private popups: Popup[] = [];
   private arcs: Arc[] = [];
   ghosts: Ghost[] = [];
+  /** The moment being called out across the screen, if any. */
+  card: Card | null = null;
+  /** The health plate just knocked off, so the panel can break it. */
+  lostPlate: { index: number; age: number } | null = null;
+  private multiplier = 1;
+  private scrapNote: { popup: Popup; count: number } | null = null;
   flash = 0;
   private flashColor: string = BONE;
   private ghostClock = 0;
@@ -54,6 +82,10 @@ export class Effects {
     this.arcs = [];
     this.ghosts = [];
     this.flash = 0;
+    this.card = null;
+    this.lostPlate = null;
+    this.multiplier = 1;
+    this.scrapNote = null;
     this.shake.reset();
     this.hitStop.reset();
   }
@@ -99,9 +131,79 @@ export class Effects {
     this.particles.spawn({ x, y, life: 0.28, size, color, kind: Kind.Ring });
   }
 
-  private popup(x: number, y: number, text: string, color: string): void {
-    this.popups.push({ x, y, text, color, life: 0.85 });
+  private popup(x: number, y: number, text: string, color: string, size = 22, life = 0.85): Popup {
+    const popup: Popup = { x, y, text, color, life, age: 0, size };
+    this.popups.push(popup);
     if (this.popups.length > 14) this.popups.shift();
+    return popup;
+  }
+
+  /** Puts a moment up across the screen, unless something weightier holds it. */
+  show(next: Card): void {
+    if (outranks(next, this.card)) this.card = next;
+  }
+
+  private star(x: number, y: number, size: number): void {
+    this.particles.spawn({ x, y, life: 0.13, size, color: BONE, kind: Kind.Star, rotation: this.rng() * 0.8 });
+  }
+
+  /** Bolts and plate off a wreck. */
+  private wreck(x: number, y: number, n: number, speed: number): void {
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (this.rng() - 0.5) * 2.6;
+      const v = speed * (0.5 + this.rng() * 0.5);
+      this.particles.spawn({
+        x,
+        y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v,
+        life: 0.45 + this.rng() * 0.35,
+        size: 3 + this.rng() * 3,
+        color: i % 3 === 0 ? STEEL : i % 3 === 1 ? '#43170f' : FOE,
+        gravity: 1100,
+        kind: Kind.Chunk,
+        rotation: a,
+        spin: (this.rng() - 0.5) * 22,
+      });
+    }
+  }
+
+  private pickedUp(e: SimEvent, world: World | undefined): void {
+    const color = e.tag === 'health' ? '#5ef2b0' : e.tag === 'weapon' ? ALLY : AMBER;
+    this.burst(e.x, e.y, 10, 170, color, Kind.Spark, 200);
+    this.ring(e.x, e.y, e.tag === 'scrap' ? 20 : 34, color);
+    switch (e.tag) {
+      case 'scrap': {
+        // One running count, so a trail of cogs does not bury the fight in words.
+        const held = this.scrapNote;
+        if (held && held.popup.life > 0 && held.popup.age < 0.7) {
+          held.count += e.value;
+          held.popup.text = `+${held.count} SCRAP`;
+          held.popup.life = 0.85;
+          held.popup.x = e.x;
+        } else {
+          this.scrapNote = { popup: this.popup(e.x, e.y - 20, `+${e.value} SCRAP`, AMBER), count: e.value };
+        }
+        break;
+      }
+      case 'health':
+        this.popup(e.x, e.y - 22, '+ PLATE', color, 24, 1.1);
+        break;
+      case 'weapon': {
+        const id = world?.player.slots[1]?.id;
+        if (id) this.popup(e.x, e.y - 22, WEAPONS[id].name.toUpperCase(), color, 26, 1.4);
+        break;
+      }
+      case 'tag':
+        this.popup(e.x, e.y - 22, 'BRASS TAG +500', AMBER, 24, 1.2);
+        break;
+    }
+  }
+
+  /** Adds a second line to the gun's name just put up. */
+  annotate(text: string): void {
+    const named = [...this.popups].reverse().find(p => p.color === ALLY && p.age === 0);
+    if (named) named.sub = text;
   }
 
   /** A floating line of text from outside the event stream. */
@@ -114,7 +216,7 @@ export class Effects {
     this.flashColor = color;
   }
 
-  handle(e: SimEvent): void {
+  handle(e: SimEvent, world?: World): void {
     switch (e.type) {
       case 'shot':
         if (e.tag === 'lance') this.shake.add(0.16);
@@ -145,11 +247,13 @@ export class Effects {
       case 'kill':
         this.hitStop.trigger(0.035);
         this.shake.add(0.18);
+        this.star(e.x, e.y, 42);
         this.burst(e.x, e.y, 10, 280, INK, Kind.Splat, 700);
-        this.burst(e.x, e.y, 8, 320, SODIUM);
-        this.puff(e.x, e.y, 5, '#3a2024', 11);
-        this.ring(e.x, e.y, 30, FOE);
-        this.popup(e.x, e.y - 24, `${e.value}`, BONE);
+        this.burst(e.x, e.y, 10, 380, SODIUM);
+        this.wreck(e.x, e.y, 7, 420);
+        this.puff(e.x, e.y, 5, '#3a2024', 12);
+        this.ring(e.x, e.y, 46, FOE);
+        this.popup(e.x, e.y - 24, `${e.value}`, this.multiplier > 1 ? AMBER : BONE, this.multiplier > 1 ? 28 : 24);
         break;
       case 'explode': {
         const big = e.value > 0;
@@ -169,12 +273,18 @@ export class Effects {
         this.shake.add(0.55);
         this.flashScreen(0.28, DANGER);
         this.burst(e.x, e.y, 14, 320, DANGER);
+        this.star(e.x, e.y, 52);
+        if (world) this.lostPlate = { index: world.player.hp, age: 0 };
         break;
       case 'death':
         this.hitStop.trigger(0.14);
         this.shake.add(0.8);
         this.burst(e.x, e.y, 24, 340, INK, Kind.Splat, 800);
         this.ring(e.x, e.y, 80, ALLY);
+        this.star(e.x, e.y, 70);
+        if (world && world.lives > 0) {
+          this.show(card('death', 'RUNNER DOWN', world.lives > 90 ? '' : `${world.lives} spare left`, 1.1));
+        }
         break;
       case 'respawn':
         this.ring(e.x, e.y - 24, 60, ALLY);
@@ -199,7 +309,8 @@ export class Effects {
         this.shake.add(0.25);
         this.ring(e.x, e.y, 40, PARRY);
         this.burst(e.x, e.y, 10, 300, ALLY);
-        this.popup(e.x, e.y - 22, 'PARRY', ALLY);
+        this.popup(e.x, e.y - 22, 'PARRY', ALLY, 28);
+        this.star(e.x, e.y, 40);
         break;
       case 'overheat':
         this.puff(e.x, e.y, 14, BONE, 10, 110);
@@ -210,23 +321,45 @@ export class Effects {
         this.popup(e.x, e.y - 18, 'VENTED', ALLY);
         break;
       case 'pickup':
-        this.burst(e.x, e.y, 6, 140, e.tag === 'health' ? '#5ef2b0' : e.tag === 'weapon' ? ALLY : AMBER);
-        if (e.tag === 'tag') this.popup(e.x, e.y - 18, 'BRASS TAG', AMBER);
+        this.pickedUp(e, world);
         break;
       case 'checkpoint':
         this.ring(e.x, e.y - 74, 44, '#5ef2b0');
         this.popup(e.x, e.y - 108, 'CHECKPOINT', '#5ef2b0');
         break;
+      case 'bossStart':
+        this.show(card('boss', BOSSES[e.tag as BossId].name.toUpperCase(), '', 2.2, 'WARNING'));
+        break;
       case 'bossPhase':
         this.hitStop.trigger(0.12);
         this.shake.add(0.6);
         this.flashScreen(0.22, BONE);
+        this.ring(e.x, e.y, 150, FOE);
+        this.show(card('phase', `PHASE ${e.value}`, BOSSES[e.tag as BossId].name, 1.3));
         break;
       case 'bossDown':
         this.hitStop.trigger(0.15);
         this.shake.add(1);
-        this.flashScreen(0.5, BONE);
-        this.popup(e.x, e.y - 60, `+${e.value} SCRAP`, AMBER);
+        this.flashScreen(0.3, BONE);
+        this.star(e.x, e.y, 150);
+        this.ring(e.x, e.y, 210, AMBER);
+        this.ring(e.x, e.y, 130, BONE);
+        this.wreck(e.x, e.y, 36, 640);
+        this.burst(e.x, e.y, 30, 520, SODIUM, Kind.Spark, 600);
+        this.show(card('down', 'SCRAPPED', `${BOSSES[e.tag as BossId].name}  +${e.value} SCRAP`, 2.1));
+        break;
+      case 'clear':
+        this.show(
+          card(
+            'clear',
+            world?.mode === 'rush' ? 'BOSS BEATEN' : 'STAGE CLEAR',
+            world ? STAGES[world.stage].name : '',
+            3
+          )
+        );
+        break;
+      case 'over':
+        this.show(card('over', 'END OF THE LINE', '', 2));
         break;
       case 'crumble':
         this.burst(e.x, e.y + 8, 8, 120, INK, Kind.Chunk, 800);
@@ -240,12 +373,20 @@ export class Effects {
   }
 
   update(dt: number, world: World | null): void {
+    if (this.card && (this.card.age += dt) >= this.card.life) this.card = null;
+    if (this.lostPlate && (this.lostPlate.age += dt) > 0.7) this.lostPlate = null;
+    if (world) {
+      const multiplier = comboMultiplier(world.combo);
+      if (multiplier > this.multiplier) this.show(card('chain', `CHAIN x${multiplier}`, `${world.combo} in a row`, 1.1));
+      this.multiplier = multiplier;
+    }
     this.shake.update(dt);
     this.particles.update(dt);
     this.flash = Math.max(0, this.flash - dt * 1.6);
     const rise = getPlayerSettings().reducedMotion ? 0 : 34;
     for (const p of this.popups) {
       p.life -= dt;
+      p.age += dt;
       p.y -= rise * dt;
     }
     this.popups = this.popups.filter(p => p.life > 0);
@@ -262,12 +403,30 @@ export class Effects {
     }
   }
 
-  draw(ctx: Ctx): void {
+  /** Drawn in world space; `camX` keeps the words inside the view, off `taken`. */
+  draw(ctx: Ctx, camX = 0, tall = false, taken: Box[] = []): void {
     // Reduce motion keeps the sparks of a hit; no smoke, splats or debris.
-    const calm = getPlayerSettings().reducedMotion;
+    const { reducedMotion: calm, flashes } = getPlayerSettings();
     this.particles.forEach((p, t) => {
-      if (calm && p.kind !== Kind.Spark) return;
+      if (calm && p.kind !== Kind.Spark && p.kind !== Kind.Star) return;
       switch (p.kind) {
+        case Kind.Star: {
+          // The white pop of a hit landing: a flash, so the setting stills it.
+          if (!flashes) break;
+          const r = p.size * (0.55 + (1 - t) * 0.6);
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = Math.min(1, t * 1.6);
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = p.rotation + (i / 8) * Math.PI * 2;
+            const reach = i % 2 ? r * 0.22 : r;
+            ctx.lineTo(p.x + Math.cos(a) * reach, p.y + Math.sin(a) * reach);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          break;
+        }
         case Kind.Spark: {
           const len = Math.min(14, Math.hypot(p.vx, p.vy) * 0.035) + 2;
           const a = Math.atan2(p.vy, p.vx);
@@ -330,15 +489,44 @@ export class Effects {
       }
     }
 
+    this.words(ctx, camX, tall, calm, taken);
+  }
+
+  /** Oldest words keep their place; newer ones climb until they are clear. */
+  private words(ctx: Ctx, camX: number, tall: boolean, calm: boolean, taken: Box[]): void {
     ctx.textAlign = 'center';
-    ctx.font = monoFont(20, 800);
+    ctx.lineJoin = 'round';
+    const held = [...taken];
     for (const p of this.popups) {
+      const size = tall ? Math.max(30, p.size + 8) : p.size;
+      const under = tall ? 28 : 18;
+      ctx.font = monoFont(size, 800);
+      let half = ctx.measureText(p.text).width / 2 || 0;
+      if (p.sub) {
+        ctx.font = monoFont(under, 800);
+        half = Math.max(half, ctx.measureText(p.sub).width / 2 || 0);
+      }
+      const x = Math.max(camX + half + 6, Math.min(camX + VIEW_W - half - 6, p.x));
+      const box: Box = { x: x - half - 4, y: p.y - size, w: half * 2 + 8, h: size + 4 + (p.sub ? under + 6 : 0) };
+      for (let tries = 0; tries < 10; tries++) {
+        const other = held.find(b => touching(box, b));
+        if (!other) break;
+        box.y = other.y - box.h - 2;
+      }
+      held.push(box);
+      // A short swell as the words land.
+      const swell = calm ? 1 : 1 + Math.max(0, 1 - p.age / 0.14) * 0.45;
+      const write = (text: string, px: number, y: number, color: string) => {
+        ctx.font = monoFont(Math.round(px), 800);
+        ctx.strokeText(text, x, y);
+        ctx.fillStyle = color;
+        ctx.fillText(text, x, y);
+      };
       ctx.globalAlpha = Math.min(1, p.life * 3);
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 5;
       ctx.strokeStyle = INK;
-      ctx.strokeText(p.text, p.x, p.y);
-      ctx.fillStyle = p.color;
-      ctx.fillText(p.text, p.x, p.y);
+      write(p.text, size * swell, box.y + size, p.color);
+      if (p.sub) write(p.sub, under, box.y + size + under + 4, BONE);
     }
     ctx.globalAlpha = 1;
   }
