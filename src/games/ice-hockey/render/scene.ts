@@ -44,6 +44,9 @@ import {
   type View,
 } from './view';
 
+/** Bodies this close to the puck can bury it. */
+const CROWD = 34;
+
 interface Trail {
   x: number;
   y: number;
@@ -366,10 +369,62 @@ export class Scene {
     }
     if (options.marker) this.drawUnderMarkers(ctx, m, turn);
     this.drawPlayers(ctx, m, turn);
+    this.findPuck(ctx, m);
+    if (options.marker) this.drawHolder(ctx, m, turn);
     this.outline(ctx, m);
     this.effects.draw(ctx);
     ctx.restore();
     drawSnow(ctx, this.time, view);
+  }
+
+  /** With bodies on top of it, the puck is ringed brightly above them all. */
+  private findPuck(ctx: Ctx, m: Match): void {
+    const { puck } = m;
+    if (m.phase !== 'play' || puck.keeper >= 0) return;
+    let bodies = 0;
+    for (const s of m.skaters) {
+      if (s.active && dist(s.x, s.y, puck.x, puck.y) < CROWD) bodies++;
+    }
+    for (const g of m.goalies) {
+      if (dist(g.x, g.y, puck.x, puck.y) < CROWD) bodies++;
+    }
+    if (bodies < 2) return;
+    const calm = getPlayerSettings().reducedMotion;
+    const r = 17 + (calm ? 0 : Math.sin(this.time * 9) * 1.5);
+    ctx.beginPath();
+    ctx.arc(puck.x, puck.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = INK.outline;
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.strokeStyle = '#9ff6ff';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  }
+
+  /** A small white arrow over whoever has the puck. */
+  private drawHolder(ctx: Ctx, m: Match, turn: number): void {
+    const s = m.skaters[m.puck.owner];
+    if (m.phase !== 'play' || !s?.active) return;
+    const mine = s.id === m.controlled;
+    // Your own charge bar already says you have it, and sits where this would.
+    if (mine && s.charge >= 0) return;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(turn);
+    // Over your own chevron, or where a team-mate's would be.
+    const y = mine ? -48 : -27;
+    ctx.beginPath();
+    ctx.moveTo(-8, y - 10);
+    ctx.lineTo(8, y - 10);
+    ctx.lineTo(0, y);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = INK.outline;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
   }
 
   /** High contrast: your skater, the puck and the opposition told by shape. */

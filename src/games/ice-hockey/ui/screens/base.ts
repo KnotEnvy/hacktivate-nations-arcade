@@ -91,6 +91,9 @@ function padKey(ctx: Ctx, canGoBack: boolean): void {
   if (canGoBack) text(ctx, 'PASS: BACK', 788, 46, style);
 }
 
+/** Room for an upright heading, between the BACK button and a margin. */
+const HEAD_W = 520;
+
 export function heading(
   ctx: Ctx,
   title: string,
@@ -98,18 +101,25 @@ export function heading(
   /** Upright: bigger, and clear of the BACK button in the corner. */
   tall = false
 ): void {
-  const x = tall ? 492 : 400;
+  const x = tall ? 480 : 400;
+  let size = tall ? 44 : 30;
+  if (tall) {
+    // A long title steps down a size rather than being squeezed flat.
+    ctx.font = displayFont(size, 800);
+    const wide = ctx.measureText(title).width;
+    if (wide > HEAD_W) size = Math.floor((size * HEAD_W) / wide);
+  }
   text(ctx, title, x, tall ? 52 : 36, {
-    font: displayFont(tall ? 44 : 30, 800),
+    font: displayFont(size, 800),
     halo: 6,
-    max: tall ? 590 : undefined,
+    max: tall ? HEAD_W : undefined,
   });
   if (sub) {
     text(ctx, sub, x, tall ? 100 : 66, {
       font: sansFont(tall ? 28 : 20, 700),
       color: INK.creamDim,
       halo: 4,
-      max: tall ? 590 : undefined,
+      max: tall ? HEAD_W : undefined,
     });
   }
 }

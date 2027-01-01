@@ -55,13 +55,13 @@ export function drawScoreboard(
     const team = m.teams[side].team;
     const at = (d: number) => (side === 0 ? x + d : x + w - d);
     drawCrest(ctx, team, at(32), mid, compact ? 20 : 24);
-    text(ctx, team.short, at(92), compact ? mid : mid - 9, {
-      font: displayFont(compact ? 27 : 22, 700),
+    text(ctx, team.short, at(compact ? 92 : 96), compact ? mid : mid - 10, {
+      font: displayFont(compact ? 27 : 23, 700),
     });
     if (!compact) {
-      text(ctx, `SHOTS ${m.stats[side].shots}`, at(92), mid + 17, {
-        font: sansFont(13, 700),
-        color: INK.creamDim,
+      text(ctx, `SHOTS ${m.stats[side].shots}`, at(96), mid + 17, {
+        font: sansFont(17, 800),
+        max: 78,
       });
     }
     // Colour bar tying the side to its jerseys.
@@ -101,25 +101,27 @@ export function drawScoreboard(
   }
 }
 
+/** Width of the desktop's name and stamina card, in its bottom left corner. */
+const CARD_W = 210;
+
 export function drawPlayerCard(ctx: Ctx, m: Match): void {
   const s = m.skaters[m.controlled];
   if (!s) return;
-  sign(ctx, 6, 547, 178, 50, { r: 9 });
+  sign(ctx, 6, 536, CARD_W, 61, { r: 10 });
   const surname = s.profile.name.split(' ').slice(-1)[0].toUpperCase();
-  text(ctx, `${s.profile.number} ${surname}`, 16, 563, {
-    font: displayFont(16, 700),
+  text(ctx, `${s.profile.number} ${surname}`, 17, 555, {
+    font: displayFont(22, 700),
     align: 'left',
-    max: 156,
+    max: CARD_W - 22,
   });
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.fillRect(16, 576, 100, 10);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.fillRect(17, 571, 125, 14);
   ctx.fillStyle = s.stamina < 30 ? '#ffffff' : INK.you;
-  ctx.fillRect(16, 576, s.stamina, 10);
+  ctx.fillRect(17, 571, s.stamina * 1.25, 14);
   ctx.fillStyle = INK.navy;
-  for (let i = 1; i < 5; i++) ctx.fillRect(16 + i * 20, 576, 2, 10);
-  text(ctx, `LINE ${m.teams[0].line + 1}`, 172, 582, {
-    font: sansFont(13, 800),
-    color: INK.creamDim,
+  for (let i = 1; i < 5; i++) ctx.fillRect(17 + i * 25, 571, 2, 14);
+  text(ctx, `LINE ${m.teams[0].line + 1}`, CARD_W - 4, 579, {
+    font: sansFont(16, 800),
     align: 'right',
   });
 }
@@ -281,7 +283,9 @@ export function drawOffscreen(ctx: Ctx, m: Match, view: View): void {
     if (x > -6 && x < 806 && y > head && y < view.height + 6) return;
     // Pin to the edge, on the line from the middle of the picture.
     const ex = Math.max(EDGE.left, Math.min(EDGE.right, x));
-    const ey = Math.max(tall ? TOP_BAND + 30 : EDGE.top, Math.min(foot, y));
+    let ey = Math.max(tall ? TOP_BAND + 30 : EDGE.top, Math.min(foot, y));
+    // Never on top of the name card in the corner.
+    if (!tall && ex < CARD_W + 30 && ey > 512) ey = 512;
     const a = Math.atan2(y - ey, x - ex);
     ctx.save();
     ctx.translate(ex, ey);
@@ -323,13 +327,16 @@ export function drawHint(
   value: string,
   compact: boolean,
   /** A penalty clock is showing under the score. */
-  boxed = false
+  boxed = false,
+  /** The name card is in the corner, so a long line moves over for it. */
+  carded = false
 ): void {
   const y = compact ? (boxed ? 108 : 84) : 583;
   ctx.font = sansFont(compact ? 22 : 19, 800);
-  const w = Math.min(584, ctx.measureText(value).width + 36);
-  sign(ctx, 400 - w / 2, y - 17, w, 34, { r: 8 });
-  text(ctx, value, 400, y + 1, {
+  const w = Math.min(570, ctx.measureText(value).width + 36);
+  const x = carded ? Math.max(400, CARD_W + 14 + w / 2) : 400;
+  sign(ctx, x - w / 2, y - 17, w, 34, { r: 8 });
+  text(ctx, value, x, y + 1, {
     font: sansFont(compact ? 22 : 19, 800),
     max: w - 20,
   });
@@ -391,11 +398,11 @@ export function drawTallScoreboard(ctx: Ctx, m: Match, pulse = 1): void {
     const team = m.teams[side].team;
     const at = (d: number) => (side === 0 ? 6 + d : 794 - d);
     drawCrest(ctx, team, at(46), 48, 32);
-    text(ctx, team.short, at(140), 34, { font: displayFont(34, 800) });
+    text(ctx, team.short, at(149), 33, { font: displayFont(36, 800) });
     const { shots } = m.stats[side];
-    text(ctx, `${shots} SHOT${shots === 1 ? '' : 'S'}`, at(140), 68, {
-      font: sansFont(28, 800),
-      color: INK.creamDim,
+    text(ctx, `${shots} SHOT${shots === 1 ? '' : 'S'}`, at(149), 68, {
+      font: sansFont(32, 800),
+      max: 138,
     });
     ctx.fillStyle = team.primary;
     ctx.fillRect(at(140) - 46, TOP_BAND - 11, 92, 6);
@@ -460,16 +467,16 @@ export function drawTallFoot(
     sign(ctx, 6, y + 2, 256, BOTTOM_BAND - 8, { r: 10 });
     const surname = s.profile.name.split(' ').slice(-1)[0].toUpperCase();
     text(ctx, `${s.profile.number} ${surname}`, 18, y + 24, {
-      font: displayFont(28, 700),
+      font: displayFont(34, 800),
       align: 'left',
-      max: 232,
+      max: 234,
     });
     ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(18, y + 48, 232, 16);
+    ctx.fillRect(18, y + 46, 232, 21);
     ctx.fillStyle = s.stamina < 30 ? '#ffffff' : INK.you;
-    ctx.fillRect(18, y + 48, 2.32 * s.stamina, 16);
+    ctx.fillRect(18, y + 46, 2.32 * s.stamina, 21);
     ctx.fillStyle = INK.navy;
-    for (let i = 1; i < 5; i++) ctx.fillRect(18 + i * 46.4, y + 48, 3, 16);
+    for (let i = 1; i < 5; i++) ctx.fillRect(18 + i * 46.4, y + 46, 3, 21);
   }
   if (hint) drawTallHint(ctx, hint, height, 272);
 }

@@ -505,7 +505,10 @@ export class PlayScreen implements Screen {
           ? null
           : hintFor(m, this.app.profile, this.app.touch);
       if (tall) drawTallFoot(ctx, m, height, hint);
-      else if (hint) drawHint(ctx, hint, compact, m.penalties.length > 0);
+      else if (hint) {
+        const carded = !compact && !replaying;
+        drawHint(ctx, hint, compact, m.penalties.length > 0, carded);
+      }
     }
     if (this.call) this.drawBanner(ctx, this.call);
   }
