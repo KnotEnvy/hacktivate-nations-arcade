@@ -176,6 +176,7 @@ export class Fight {
     }
     deps.scene.update(this.slow > 0 ? dt * 0.4 : dt, w);
     deps.sound.drums(w.favour, false);
+    deps.sound.feet(w, dt);
 
     if (this.decided === null) {
       this.decided = outcome(this.director, w);
