@@ -73,6 +73,13 @@ const TALL: Sizes = { words: { w: 760, size: 28, line: 36, name: 28, pad: 52 }, 
 
 const sizes = (): Sizes => (view.tall ? TALL : WIDE);
 
+/**
+ * Chamber text on a wide screen is a strip, not a box: it is read while
+ * moving, so it keeps to the top edge of the play, in smaller type on a
+ * thinner ground, and is only as deep as its words.
+ */
+const STRIP = { w: 700, size: 20, line: 25, name: 13, pad: 25, foot: 7 };
+
 /** A line of chamber text, read while moving. Returns where it was drawn. */
 export function drawCaption(
     ctx: CanvasRenderingContext2D,
@@ -80,22 +87,26 @@ export function drawCaption(
     body: string,
     visible: number,
     low: boolean,
+    /** A toast has the row under the top bar. */
+    crowded = false,
 ): Rect {
-    const { w, size, line: pitch, name, pad } = sizes().words;
+    const tall = view.tall;
+    const { w, size, line: pitch, name, pad } = tall ? sizes().words : STRIP;
     ctx.font = sansFont(size, 700);
     const rows = wrapText(ctx, body, w - 30);
     // A tap on it turns the page, so upright it is never thinner than a thumb
-    const h = Math.max(view.tall ? TALL_TAP : 0, pad + rows.length * pitch);
+    const h = tall ? Math.max(TALL_TAP, pad + rows.length * pitch) : pad + rows.length * pitch + STRIP.foot;
     const x = (VIEW_W - w) / 2;
     // Low, it stays above the boss's bar
-    const y = low ? view.h - h - (view.tall ? 84 : 48) : sizes().cues + (view.tall ? 0 : 16);
+    const high = tall ? sizes().cues : crowded ? 116 : 92;
+    const y = low ? view.h - h - (tall ? 84 : 48) : high;
     const color = SPEAKER_COLOR[line.speaker];
-    panel(ctx, { x, y, w, h }, color, 'rgba(6,8,16,0.8)');
-    text(ctx, line.title ?? SPEAKER_NAME[line.speaker], VIEW_W / 2, y + pad / 2 - 1, name, color, 'sans', 'center', 800);
+    panel(ctx, { x, y, w, h }, color, tall ? 'rgba(6,8,16,0.8)' : 'rgba(6,8,16,0.68)', tall ? 12 : 9);
+    text(ctx, line.title ?? SPEAKER_NAME[line.speaker], VIEW_W / 2, y + (tall ? pad / 2 - 1 : 13), name, color, 'sans', 'center', 800);
     let left = visible;
     rows.forEach((row, i) => {
         if (left <= 0) return;
-        text(ctx, row.slice(0, left), VIEW_W / 2, y + pad + 8 + i * pitch, size, INK);
+        text(ctx, row.slice(0, left), VIEW_W / 2, y + pad + (tall ? 8 : 11) + i * pitch, size, INK);
         left -= row.length + 1;
     });
     return { x, y, w, h };

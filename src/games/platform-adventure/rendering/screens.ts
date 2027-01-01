@@ -207,7 +207,8 @@ export function drawRunEnded(ctx: CanvasRenderingContext2D, level: number, score
     outlined(ctx, 'points', VIEW_W / 2, mid + 62, ENDED_TYPE, MUTED);
 }
 
-export const fallRects = (): Rect[] => column(2, 372, 400, tapH(58), 14);
+// On a wide screen the first has two lines, and room above and below them
+export const fallRects = (): Rect[] => (view.tall ? column(2, 372, 400, tapH(58), 14) : column(2, 362, 400, 70, 12));
 
 export function drawFall(ctx: CanvasRenderingContext2D, view_: FallView, age: number): void {
     // With no buttons this is the picture left when the run is over: the shell

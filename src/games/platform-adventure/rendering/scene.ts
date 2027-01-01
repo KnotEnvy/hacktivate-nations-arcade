@@ -11,7 +11,7 @@ import { drawGuard } from './guards';
 import { HeroArt } from './hero';
 import { Lighting, type Light } from './lighting';
 import { glow, stroke } from './paint';
-import { drawDoor, drawItem, drawLip, drawMechanisms, drawOwl, drawSeeker, drawSpectral, drawTorch, drawTrap } from './props';
+import { drawDoor, drawItem, drawLip, drawMechanisms, drawOwl, drawSeeker, drawSpectral, drawTorch, drawTrap, LANTERN } from './props';
 import { Terrain } from './terrain';
 import { themeFor, type Theme } from './theme';
 import { view } from './view';
@@ -103,14 +103,16 @@ export class Scene {
         // What shines keeps shining through the dark
         ctx.save();
         ctx.scale(ZOOM, ZOOM);
-        for (const t of world.torches) glow(ctx, theme.crystal, t.x - camX, t.y - camY - 4, 22, 0.5);
+        for (const t of world.torches) glow(ctx, LANTERN, t.x - camX, t.y - camY - 4, 24, 0.55);
         for (const c of world.crystals) glow(ctx, theme.crystal2, c.x - camX, c.y - camY, 30, 0.45);
         for (const item of world.collectibles) {
-            if (!item.collected && item.type === 'gem') glow(ctx, theme.crystal, item.x - camX, item.y - camY, 14, 0.4);
+            if (!item.collected && item.type === 'gem') glow(ctx, '#ffffff', item.x - camX, item.y - camY, 13, 0.5);
         }
         effects.draw(ctx, camX, camY);
         this.outline(ctx, session, camX, camY);
         ctx.restore();
+        // High contrast keeps every edge of the chamber in view
+        if (!options.highContrast) this.background.drawFront(ctx, camX * ZOOM, options.reducedMotion);
     }
 
     /** High contrast: what can hurt, what can be taken, and where Kael is. */
@@ -153,7 +155,7 @@ export class Scene {
         for (const item of world.collectibles) {
             if (item.collected) continue;
             const owl = item.type === 'owl';
-            this.light(item.x - camX, item.y - camY, owl ? 300 : item.type === 'gem' ? 58 : 84, owl ? 1 : 0.75);
+            this.light(item.x - camX, item.y - camY, owl ? 300 : item.type === 'gem' ? 66 : 84, owl ? 1 : item.type === 'gem' ? 0.85 : 0.75);
         }
         if (world.door) this.light((world.door.tileX + 0.5) * T - camX, (world.door.tileY + 0.3) * T - camY, 130, 0.8);
         for (const p of world.plates) this.light((p.tileX + 0.5) * T - camX, (p.tileY + 0.7) * T - camY, 62, 0.7);
@@ -162,7 +164,7 @@ export class Scene {
             if (!guard.isAlive) continue;
             const boss = guard.type === 'captain' || guard.type === 'shadow';
             // Eyes and steel catch enough to be read before they strike
-            this.light(guard.centerX - camX, guard.y + 22 - camY, boss ? 140 : guard.isEngaged ? 96 : 66, boss ? 0.8 : 0.6);
+            this.light(guard.centerX - camX, guard.y + 22 - camY, boss ? 140 : guard.isEngaged ? 100 : 82, boss ? 0.8 : 0.7);
         }
         if (world.seeker && session.run.seekerChoice !== 'left') this.light(world.seeker.x - camX, world.seeker.y + 24 - camY, 100, 0.7);
     }

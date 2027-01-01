@@ -13,6 +13,9 @@ import { cutSkip } from '../rendering/cutscenes';
 import {
     backRect, choiceRects, DIALOGUE_TALL, dialogueSkip, fallRects, levelRects, nameRects, pauseRects, titleRects,
 } from '../rendering/screens';
+import { drawCaption } from '../rendering/hud';
+import { LANTERN } from '../rendering/props';
+import { THEMES } from '../rendering/theme';
 import type { Rect } from '../rendering/ui';
 import {
     ENDED_TYPE, lettering, MENU_SCALE, menuBottom, menuPoint, menuTop, setViewHeight, TALL_TAP, TALL_TYPE, view,
@@ -450,11 +453,55 @@ describe('buttons on an upright phone', () => {
         expect(levelRects()[0]).toEqual({ x: 120, y: 100, w: 560, h: 74 });
         expect(backRect()).toEqual({ x: 310, y: 538, w: 180, h: 48 });
         expect(pauseRects()[0]).toEqual({ x: 240, y: 214, w: 320, h: 52 });
-        expect(fallRects()[0]).toEqual({ x: 200, y: 372, w: 400, h: 58 });
+        // Taller since round two: its first button carries two lines
+        expect(fallRects()[0]).toEqual({ x: 200, y: 362, w: 400, h: 70 });
         expect(choiceRects()[0]).toEqual({ x: 100, y: 278, w: 600, h: 68 });
         expect(nameRects().done).toEqual({ x: 300, y: 446, w: 200, h: 54 });
         expect(dialogueSkip(false)).toEqual({ x: 40, y: 526, w: 112, h: 40 });
         expect(dialogueSkip(true)).toEqual({ x: 40, y: 266, w: 112, h: 40 });
         expect(cutSkip()).toEqual({ x: 636, y: 16, w: 146, h: 46 });
+    });
+});
+
+describe('chamber text on a wide screen', () => {
+    const line = { id: 'test', speaker: 'narrator', title: 'The Forgotten Threshold', text: '', trigger: { type: 'level_start' } } as unknown as Parameters<typeof drawCaption>[1];
+    const words = '"The air smells of centuries. The crystals remember everyone who came before - their hopes, their failures."';
+
+    function strip(low = false, crowded = false, height = VIEW_H): Rect {
+        const { ctx } = initGame(new PlatformGame());
+        setViewHeight(height);
+        // Letters about half as wide as they are tall, as the face is
+        const measure = jest.spyOn(ctx, 'measureText').mockImplementation((t: string) => ({ width: t.length * parseFloat(/(\d+(\.\d+)?)px/.exec(ctx.font)![1]) * 0.52 }) as TextMetrics);
+        const box = drawCaption(ctx, line, words, words.length, low, crowded);
+        measure.mockRestore();
+        return box;
+    }
+
+    it('is a strip under the top bar, not a box over the play', () => {
+        const box = strip();
+        // Under the score panel, which ends at 84, and done by a quarter of the way down
+        expect(box.y).toBeGreaterThanOrEqual(88);
+        expect(box.y + box.h).toBeLessThanOrEqual(VIEW_H * 0.3);
+        expect(box.h).toBeLessThanOrEqual(84);
+    });
+
+    it('moves down for a toast and to the foot when Kael is at the top', () => {
+        expect(strip(false, true).y).toBeGreaterThanOrEqual(112);
+        const low = strip(true);
+        expect(low.y + low.h).toBeLessThanOrEqual(VIEW_H - 40);
+        expect(low.y).toBeGreaterThan(VIEW_H * 0.7);
+    });
+
+    it('is still a thumb deep on a phone', () => {
+        expect(strip(false, false, 1240).h).toBeGreaterThanOrEqual(TALL_TAP);
+    });
+});
+
+describe('what shines', () => {
+    it('gives the lanterns a light no chamber uses for its gems', () => {
+        for (const theme of THEMES) {
+            expect(theme.crystal.toLowerCase()).not.toBe(LANTERN);
+            expect(theme.crystal2.toLowerCase()).not.toBe(LANTERN);
+        }
     });
 });

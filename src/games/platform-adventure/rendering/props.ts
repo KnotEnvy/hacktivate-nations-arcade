@@ -6,7 +6,7 @@ import type { Collectible, CollectibleType } from '../entities/Collectible';
 import { LOOSE, type Trap } from '../entities/Trap';
 import type { GateColor, LevelWorld, SpikeLip } from '../world/LevelWorld';
 import { BASE_POSE, drawFigure } from './figure';
-import { crystalShard, disc, fillPoly, glow, poly, rgba, stroke } from './paint';
+import { crystalShard, disc, fillPoly, glow, makeLayer, poly, rgba, stroke, type Layer } from './paint';
 import type { Theme } from './theme';
 
 const onScreen = (x: number, y: number, margin = T * 2): boolean =>
@@ -28,22 +28,70 @@ export function sigil(ctx: CanvasRenderingContext2D, color: GateColor, x: number
     fillPoly(ctx, [[x, y - r * 1.2], [x + r, y], [x, y + r * 1.2], [x - r, y]], fill);
 }
 
-export function drawTorch(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, theme: Theme): void {
-    if (!onScreen(x, y)) return;
-    const f = Math.sin(time * 11 + x) * 0.5 + Math.sin(time * 17.3 + y) * 0.5;
-    // A crystal lantern on its chain, burning with cold fire
+/** Art that never changes, painted once and put up as one picture. */
+const sprites = new Map<string, Layer | null>();
+
+/**
+ * Draws `paint` with its origin at (x, y), from a picture kept under `key`.
+ * `reach` is how far the art goes left and right, up and down of its origin.
+ * `squeeze` narrows it about the origin.
+ */
+function stamp(
+    ctx: CanvasRenderingContext2D,
+    key: string,
+    x: number,
+    y: number,
+    reach: readonly [left: number, up: number, right: number, down: number],
+    paint: (ctx: CanvasRenderingContext2D) => void,
+    squeeze = 1,
+): void {
+    const [left, up, right, down] = reach;
+    let layer = sprites.get(key);
+    if (layer === undefined) {
+        layer = makeLayer(left + right, up + down, c => {
+            c.translate(left, up);
+            paint(c);
+        }, 3);
+        sprites.set(key, layer);
+    }
+    if (layer) {
+        ctx.drawImage(layer.canvas, x - left * squeeze, y - up, layer.width * squeeze, layer.height);
+        return;
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(squeeze, 1);
+    paint(ctx);
+    ctx.restore();
+}
+
+/** The lanterns burn amber: the one warm light in a cold cavern, and no gem's colour. */
+export const LANTERN = '#ffa64d';
+const LANTERN_CORE = '#ffe3a6';
+
+function paintLantern(ctx: CanvasRenderingContext2D): void {
+    // An amber crystal in an iron cup, on its chain
     for (let i = 0; i < 6; i++) {
         ctx.globalAlpha = 0.85 - i * 0.13;
         ctx.fillStyle = '#4a5468';
-        ctx.fillRect(x - (i % 2 ? 2.5 : 1), y - 12 - i * 9, i % 2 ? 5 : 2, 7);
+        ctx.fillRect(-(i % 2 ? 2.5 : 1), -12 - i * 9, i % 2 ? 5 : 2, 7);
     }
     ctx.globalAlpha = 1;
-    fillPoly(ctx, [[x - 8, y + 6], [x + 8, y + 6], [x + 3, y + 17], [x - 3, y + 17]], '#1a1d26');
-    stroke(ctx, [[x - 9, y + 6], [x + 9, y + 6]], '#596070', 2.5);
-    crystalShard(ctx, x, y + 6, 9, 17 + f * 3, theme.crystal, f * 0.08);
-    crystalShard(ctx, x - 4, y + 6, 5, 10 + f * 2, theme.crystal2, -0.45);
-    crystalShard(ctx, x + 4, y + 6, 5, 9 - f * 2, theme.crystal2, 0.45);
-    glow(ctx, theme.crystal, x, y - 2, 34 + f * 4, 0.55);
+    fillPoly(ctx, [[-8, 6], [8, 6], [3, 17], [-3, 17]], '#1a1d26');
+    stroke(ctx, [[-9, 6], [9, 6]], '#6b6356', 2.5);
+    crystalShard(ctx, -4, 6, 5, 10, '#ff8a3a', -0.45);
+    crystalShard(ctx, 4, 6, 5, 9, '#ff8a3a', 0.45);
+    crystalShard(ctx, 0, 6, 9, 18, LANTERN_CORE);
+}
+
+export function drawTorch(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, theme: Theme): void {
+    if (!onScreen(x, y)) return;
+    const f = Math.sin(time * 11 + x) * 0.5 + Math.sin(time * 17.3 + y) * 0.5;
+    stamp(ctx, 'lantern', x, y, [12, 68, 12, 20], paintLantern);
+    // The fire in it is light alone, so it can flicker for the price of two glows
+    glow(ctx, LANTERN, x, y - 2, 36 + f * 5, 0.6);
+    glow(ctx, LANTERN_CORE, x, y - 4, 10 + f * 2.5, 0.75);
+    void theme;
 }
 
 export function drawSpectral(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, theme: Theme): void {
@@ -85,12 +133,11 @@ export function drawItemIcon(
 ): void {
     switch (type) {
         case 'gem': {
-            const hue = theme.crystal;
-            glow(ctx, hue, x, y, 24, 0.55);
-            const w = 7 + Math.abs(Math.sin(time * 1.8)) * 2;
-            fillPoly(ctx, [[x - w, y - 3], [x - w * 0.5, y - 9], [x + w * 0.5, y - 9], [x + w, y - 3], [x, y + 10]], rgba(hue, 0.95));
-            fillPoly(ctx, [[x - w, y - 3], [x + w, y - 3], [x, y + 10]], rgba(theme.crystal2, 0.8));
-            fillPoly(ctx, [[x - w * 0.5, y - 9], [x + w * 0.1, y - 9], [x - w * 0.25, y - 3]], 'rgba(255,255,255,0.85)');
+            // Lit from within and ringed in dark: the scenery's crystals are
+            // neither, so a gem is never one of them
+            glow(ctx, theme.crystal, x, y, 30, 0.7);
+            const turn = (7 + Math.abs(Math.sin(time * 1.8)) * 2) / 9;
+            stamp(ctx, `gem${theme.crystal}`, x, y, [13, 13, 13, 14], c => paintGem(c, theme), turn);
             break;
         }
         case 'time':
@@ -143,6 +190,25 @@ export function drawItemIcon(
             drawOwl(ctx, x, y + 12, time);
             break;
     }
+}
+
+/** A cut gem, nine wide at its girdle, about its own middle. */
+function paintGem(ctx: CanvasRenderingContext2D, theme: Theme): void {
+    const w = 9;
+    const shape: Array<[number, number]> = [[-w, -3], [-w * 0.5, -9], [w * 0.5, -9], [w, -3], [0, 10]];
+    poly(ctx, shape);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4.2;
+    ctx.strokeStyle = '#030a12';
+    ctx.stroke();
+    fillPoly(ctx, shape, theme.crystal);
+    // The crown catches the light; the pavilion's far side is in shade
+    fillPoly(ctx, [[-w, -3], [-w * 0.5, -9], [w * 0.5, -9], [w, -3]], '#f4ffff');
+    fillPoly(ctx, [[0, -3], [w, -3], [0, 10]], rgba(theme.crystal2, 0.85));
+    fillPoly(ctx, [[-w * 0.45, -3], [w * 0.45, -3], [0, 10]], 'rgba(255,255,255,0.5)');
+    stroke(ctx, [[-w, -3], [w, -3]], 'rgba(3,10,18,0.35)', 1);
+    // A hard white spark on its shoulder
+    fillPoly(ctx, [[-5, -10.5], [-4.2, -7.3], [-1, -6.5], [-4.2, -5.7], [-5, -2.5], [-5.8, -5.7], [-9, -6.5], [-5.8, -7.3]], '#ffffff');
 }
 
 /** The Golden Owl on its perch. (x, y) is the middle of its tile. */

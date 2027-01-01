@@ -840,7 +840,7 @@ export class PlatformGame extends BaseGame {
         const captioned = playing && line !== null && !story.blocking && !session.choiceOpen && !card;
         if (playing) drawHud(ctx, session, this.hud, session.world.totalGems, captioned && !low);
         if (playing && card && !story.blocking) drawChamberCard(ctx, card.level, card.left, low);
-        this.captionBox = captioned ? drawCaption(ctx, line, story.text, story.characters, low) : null;
+        this.captionBox = captioned ? drawCaption(ctx, line, story.text, story.characters, low, this.hud.toast !== null) : null;
         if (line && story.blocking) {
             const atTop = this.dialogueAtTop(session);
             const { text, characters, position } = story;

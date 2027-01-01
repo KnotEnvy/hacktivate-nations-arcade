@@ -69,6 +69,8 @@ export interface Gear {
     staff?: string;
     /** The light that catches his edges; the caverns' own by default. */
     rim?: string;
+    /** How hard that light falls, 0..1. Unset, it is the faint light of the cave. */
+    rimStrength?: number;
 }
 
 export const BASE_POSE: Pose = {
@@ -274,7 +276,7 @@ export function drawFigure(ctx: CanvasRenderingContext2D, pose: Pose, palette: P
     inked(ctx, [tl, tr, wr, hemR, hemMid, hemL, wl], palette.tunic, palette.outline);
     fillPoly(ctx, [tl, across(top, -1), across(waist, -0.6), [hip[0] - 0.6, hip[1] + 4.4], hemL, wl], palette.tunicShade);
     // The light from ahead, along his front
-    stroke(ctx, [across(top, side - 1.3), across(waist, side * 0.86 - 1.3)], rgba(rim, 0.32), 1.1);
+    stroke(ctx, [across(top, side - 1.3), across(waist, side * 0.86 - 1.3)], rgba(rim, gear.rimStrength ?? 0.32), gear.rimStrength ? 2 : 1.1);
     stroke(ctx, [across(top, -1.6), across(up(hip, 10.6), 1), across(top, 3.4)], palette.trim, 1.3);
     stroke(ctx, [wl, wr], palette.outline, 3.4);
     stroke(ctx, [wl, wr], palette.trim, 2.1);
@@ -514,8 +516,8 @@ function drawHead(ctx: CanvasRenderingContext2D, [x, y]: Point, palette: Palette
     // Light from above, along the crown
     ctx.beginPath();
     ctx.arc(x, y, r * 1.02, -2.2, -0.75);
-    ctx.lineWidth = 1.1;
+    ctx.lineWidth = gear.rimStrength ? 2 : 1.1;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = rgba(rim, 0.34);
+    ctx.strokeStyle = rgba(rim, gear.rimStrength ?? 0.34);
     ctx.stroke();
 }
