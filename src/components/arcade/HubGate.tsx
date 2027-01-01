@@ -163,7 +163,7 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
                   className="object-cover"
                 />
               </div>
-              <h3 className="truncate px-2 py-1.5 text-xs font-semibold text-ink">{game.title}</h3>
+              <h3 className="line-clamp-2 px-2 py-1.5 text-xs font-semibold leading-tight text-ink">{game.title}</h3>
             </li>
           ))}
         </ul>
