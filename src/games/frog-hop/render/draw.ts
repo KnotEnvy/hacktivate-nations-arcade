@@ -2,19 +2,20 @@
 
 export type Ctx = CanvasRenderingContext2D;
 
-/** An offscreen painting at twice the logical size. Null without a canvas. */
+/** An offscreen painting, at twice the logical size unless told. Null without a canvas. */
 export function makeLayer(
   w: number,
   h: number,
-  paint: (g: Ctx) => void
+  paint: (g: Ctx) => void,
+  scale = 2
 ): HTMLCanvasElement | null {
   const canvas = document.createElement('canvas');
-  canvas.width = w * 2;
-  canvas.height = h * 2;
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
   const g = canvas.getContext('2d');
   if (!g) return null;
   g.save();
-  g.scale(2, 2);
+  g.scale(scale, scale);
   paint(g);
   g.restore();
   return canvas;

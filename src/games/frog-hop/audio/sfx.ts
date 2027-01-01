@@ -39,6 +39,11 @@ export const SFX = {
     layers: [
       { wave: 'noise', attack: 0.004, decay: 0.42, gain: 0.55, filter: { type: 'lowpass', freq: 3200, to: 260 } },
       { wave: 'sine', freq: 300, to: 60, decay: 0.3, gain: 0.3 },
+      // The spray coming back down, then the bubbles.
+      { wave: 'noise', attack: 0.05, delay: 0.16, decay: 0.22, gain: 0.12, filter: { type: 'highpass', freq: 2800 } },
+      { wave: 'sine', freq: 240, to: 520, delay: 0.34, decay: 0.07, gain: 0.14 },
+      { wave: 'sine', freq: 330, to: 700, delay: 0.47, decay: 0.06, gain: 0.11 },
+      { wave: 'sine', freq: 420, to: 880, delay: 0.57, decay: 0.05, gain: 0.08 },
     ],
   },
   splat: {
@@ -61,7 +66,11 @@ export const SFX = {
     ],
   },
   home: {
-    layers: [note(523, 0), note(659, 0.07), note(880, 0.14, 0.34, 0.35)],
+    layers: [
+      note(523, 0), note(659, 0.07), note(880, 0.14, 0.34, 0.35),
+      note(1319, 0.22, 0.14, 0.4),
+      { wave: 'noise', attack: 0.03, delay: 0.1, decay: 0.3, gain: 0.05, filter: { type: 'highpass', freq: 6000 } },
+    ],
   },
   tongue: {
     layers: [
@@ -80,6 +89,12 @@ export const SFX = {
   close: {
     layers: [
       { wave: 'noise', attack: 0.05, decay: 0.14, gain: 0.24, filter: { type: 'bandpass', freq: 700, to: 2600, q: 3 } },
+    ],
+  },
+  ping: {
+    layers: [
+      { wave: 'sine', freq: 1320, delay: 0.07, decay: 0.16, gain: 0.16 },
+      { wave: 'sine', freq: 1980, delay: 0.07, decay: 0.08, gain: 0.06 },
     ],
   },
   horn: {

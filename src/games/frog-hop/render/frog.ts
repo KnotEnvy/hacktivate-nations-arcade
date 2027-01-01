@@ -16,6 +16,8 @@ export interface FrogPose {
   happy?: boolean;
   dizzy?: boolean;
   bow?: boolean;
+  /** Just missed by something: eyes wide, mouth round. */
+  startled?: boolean;
 }
 
 const TURN: Record<Direction, number> = {
@@ -114,19 +116,23 @@ export function drawFrog(g: Ctx, x: number, y: number, pose: FrogPose, scale = 1
       g.arc(ex, pose.happy ? -12 : -14, 3.4, pose.happy ? Math.PI : 0, pose.happy ? Math.PI * 2 : Math.PI);
       g.stroke();
     } else {
-      ellipse(g, ex, -13.5, 4.6, 4.8, '#ffffff');
-      ellipse(g, ex + pose.lookX * 1.8, -14 + pose.lookY * 1.8, 2.5, 2.8, '#14220f');
+      const wide = pose.startled ? 1 : 0;
+      ellipse(g, ex, -13.5, 4.6 + wide, 4.8 + wide, '#ffffff');
+      ellipse(g, ex + pose.lookX * 1.8, -14 + pose.lookY * 1.8, 2.5 - wide * 0.8, 2.8 - wide * 0.9, '#14220f');
       ellipse(g, ex + pose.lookX * 1.8 - 1, -15.2 + pose.lookY * 1.8, 0.9, 0.9, '#ffffff');
     }
   }
   // Cheeks and a small grin.
   ellipse(g, -9, -5, 2.6, 1.7, 'rgba(255,120,120,0.65)');
   ellipse(g, 9, -5, 2.6, 1.7, 'rgba(255,120,120,0.65)');
-  g.strokeStyle = SKIN_LINE;
-  g.lineWidth = 1.6;
-  g.beginPath();
-  g.arc(0, -10, 6.5, Math.PI * 0.22, Math.PI * 0.78);
-  g.stroke();
+  if (pose.startled) ellipse(g, 0, -4, 2.6, 3, SKIN_LINE);
+  else {
+    g.strokeStyle = SKIN_LINE;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.arc(0, -10, 6.5, Math.PI * 0.22, Math.PI * 0.78);
+    g.stroke();
+  }
   if (pose.bow) {
     ellipse(g, -4, -1, 4.5, 3, '#ff6fa5', 0.5);
     ellipse(g, 4, -1, 4.5, 3, '#ff6fa5', -0.5);

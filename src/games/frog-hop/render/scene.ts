@@ -8,55 +8,71 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { Crossing, DEATH_TIME, GUARD, HERON } from '../sim/crossing';
 import type { PowerUp } from '../sim/types';
 import { box, ellipse, line, makeLayer, poly, star, type Ctx } from './draw';
-import type { Effects } from './effects';
+import { CHEER_TIME, type Effects } from './effects';
 import { drawFrog } from './frog';
 import { drawPlatform } from './river';
 import { paintScenery } from './scenery';
 import { drawExpress, drawVehicle, VEHICLE_H } from './vehicles';
+import { placed, WIDE_VIEW, type View } from './view';
 
 export class Scene {
   private readonly backdrops = new Map<string, HTMLCanvasElement | null>();
+  /** The size the cached ground was painted for; a turned phone drops it. */
+  private painted = '';
   private beam: HTMLCanvasElement | null | undefined;
 
-  private backdrop(g: Ctx, place: Place): void {
+  private backdrop(g: Ctx, place: Place, view: View): void {
+    // A tall ground is painted at the screen's own resolution and copied 1:1.
+    const scale = view.tall ? backingScale(g) : 2;
+    const size = `${view.height}@${scale}`;
+    if (size !== this.painted) {
+      this.backdrops.clear();
+      this.painted = size;
+    }
     let layer = this.backdrops.get(place.id);
     if (layer === undefined) {
-      layer = paintScenery(place);
+      layer = paintScenery(place, view, scale);
       this.backdrops.set(place.id, layer);
     }
-    if (layer) g.drawImage(layer, 0, 0, WIDTH, 600);
+    if (layer) g.drawImage(layer, 0, 0, WIDTH, view.height);
   }
 
-  draw(g: Ctx, sim: Crossing, fx: Effects, time: number): void {
+  draw(g: Ctx, sim: Crossing, fx: Effects, time: number, view: View = WIDE_VIEW): void {
     const place = sim.place;
     g.save();
-    fx.shake.apply(g);
-    this.backdrop(g, place);
-    this.water(g, sim, time);
+    fx.shake.apply(g, WIDTH / 2, view.height / 2);
+    this.backdrop(g, place, view);
+    this.water(g, sim, time, view);
     // Road and river drop back so logs, traffic and the frog stand off them.
-    dimScenery(g, 0, 0, WIDTH, 600, 0.45);
-    for (const p of sim.platforms) drawPlatform(g, p, ROW_Y[p.row], idleTime(time));
-    this.coves(g, sim, time);
-    this.roadLife(g, sim, time);
-    for (const p of sim.powers) this.power(g, sim, p, time);
-    this.froglet(g, sim, time);
-    this.frog(g, sim, time);
-    fx.drawParticles(g);
+    dimScenery(g, 0, 0, WIDTH, view.height, 0.45);
+    for (const p of sim.platforms) {
+      const y = ROW_Y[p.row];
+      placed(g, view, p.x, y, 1, view.girth, () =>
+        drawPlatform(g, p, y + fx.dipOf(p.id), idleTime(time), view.tall ? 1 + (view.girth - 1) * 0.45 : 1)
+      );
+    }
+    this.coves(g, sim, fx, time, view);
+    this.roadLife(g, sim, time, view);
+    for (const p of sim.powers) this.power(g, sim, p, time, view);
+    this.froglet(g, sim, time, view);
+    fx.drawUnder(g, view);
+    this.frog(g, sim, fx, time, view);
+    fx.drawParticles(g, view);
     // The evening tint would dull the actors too, so high contrast leaves it off.
     if (!getPlayerSettings().highContrast) {
       g.fillStyle = place.palette.tint;
-      g.fillRect(0, 0, WIDTH, 600);
+      g.fillRect(0, 0, WIDTH, view.height);
     }
-    if (place.night) this.lamps(g, sim);
-    fx.drawWeather(g, place.weather, time);
-    this.heron(g, sim, time);
-    this.warnings(g, sim, time);
-    this.marks(g, sim);
-    fx.drawPopups(g);
+    if (place.night) this.lamps(g, sim, view);
+    fx.drawWeather(g, place.weather, time, view);
+    this.heron(g, sim, time, view);
+    this.warnings(g, sim, time, view);
+    this.marks(g, sim, view);
+    fx.drawPopups(g, view);
     g.restore();
   }
 
-  private water(g: Ctx, sim: Crossing, time: number): void {
+  private water(g: Ctx, sim: Crossing, time: number, view: View): void {
     const calm = getPlayerSettings().reducedMotion;
     const t = calm ? 0 : time;
     // Fish passing underneath.
@@ -65,8 +81,10 @@ export class Scene {
       const x = ((((i * 333 + t * (24 + i * 9) * dir) % 980) + 980) % 980) - 90;
       const y = 152 + i * 66 + Math.sin(t * 0.9 + i) * 8;
       const wag = Math.sin(t * 7 + i) * 4;
-      ellipse(g, x, y, 17, 5.5, 'rgba(6,30,44,0.32)');
-      poly(g, [[x - dir * 14, y], [x - dir * 27, y - 7 + wag], [x - dir * 27, y + 7 + wag]], 'rgba(6,30,44,0.32)');
+      placed(g, view, x, y, view.s, view.s, () => {
+        ellipse(g, x, y, 17, 5.5, 'rgba(6,30,44,0.32)');
+        poly(g, [[x - dir * 14, y], [x - dir * 27, y - 7 + wag], [x - dir * 27, y + 7 + wag]], 'rgba(6,30,44,0.32)');
+      });
     }
     g.strokeStyle = sim.place.palette.ripple;
     g.lineWidth = 2;
@@ -77,10 +95,12 @@ export class Scene {
       for (let n = 0; n < 6; n++) {
         const x = ((((n * 148 + i * 53 + t * speed * 0.8) % 888) + 888) % 888) - 44;
         const y = row + (n % 2 ? 17 : -17) + Math.sin(t * 2 + n) * 2;
-        g.beginPath();
-        g.moveTo(x, y);
-        g.quadraticCurveTo(x + 11, y - 4, x + 22, y);
-        g.stroke();
+        placed(g, view, x, y, 1, view.girth, () => {
+          g.beginPath();
+          g.moveTo(x, y);
+          g.quadraticCurveTo(x + 11, y - 4, x + 22, y);
+          g.stroke();
+        });
       }
     }
     if (sim.surge && sim.surge.state !== 'calm') {
@@ -92,21 +112,29 @@ export class Scene {
         for (let n = 0; n < 4; n++) {
           const x = ((((n * 220 + i * 70 + idleTime(time) * dir * (strong ? 340 : 90)) % 880) + 880) % 880) - 40;
           const y = ROW_Y[i + 1];
-          g.beginPath();
-          g.moveTo(x - dir * 8, y - 12);
-          g.lineTo(x + dir * 6, y);
-          g.lineTo(x - dir * 8, y + 12);
-          g.stroke();
+          placed(g, view, x, y, 1, view.girth, () => {
+            g.beginPath();
+            g.moveTo(x - dir * 8, y - 12);
+            g.lineTo(x + dir * 6, y);
+            g.lineTo(x - dir * 8, y + 12);
+            g.stroke();
+          });
         }
       }
     }
   }
 
-  private coves(g: Ctx, sim: Crossing, time: number): void {
-    const f = sim.frog;
+  private coves(g: Ctx, sim: Crossing, fx: Effects, time: number, view: View): void {
+    const size = view.tall ? view.s * 1.08 : 1;
     PAD_X.forEach((x, i) => {
-      const c = sim.coves[i];
       const y = ROW_Y[GOAL_ROW] + 6;
+      placed(g, view, x, y, size, size, () => this.cove(g, sim, fx, time, i, x, y));
+    });
+  }
+
+  private cove(g: Ctx, sim: Crossing, fx: Effects, time: number, i: number, x: number, y: number): void {
+      const f = sim.frog;
+      const c = sim.coves[i];
       ellipse(g, x, y + 3, 30, 16, '#1f5a34');
       ellipse(g, x, y + 1, 27, 14, '#4da65a');
       poly(g, [[x, y + 1], [x + 12, y + 16], [x - 2, y + 17]], sim.place.palette.water);
@@ -114,8 +142,13 @@ export class Scene {
         line(g, x, y + 1, x - 24 + n * 12, y - 9 + Math.abs(n - 2) * 3, '#8fd08a', 1.2);
       }
       if (c.filled) {
-        const hop = Math.max(0, Math.sin(idleTime(time) * 4 + i)) * 3;
-        drawFrog(g, x, y - 1 - hop, { facing: 'up', stretch: 0, squash: 0, time: frogClock(time) + i, lookX: 0, lookY: 0, happy: true }, 0.92);
+        // Two glad jumps on arriving, then a gentle bob.
+        const age = fx.cheerAge(i);
+        const joy = age < CHEER_TIME && !getPlayerSettings().reducedMotion
+          ? Math.abs(Math.sin((age / CHEER_TIME) * Math.PI * 2)) * 16 * (1 - (age / CHEER_TIME) * 0.4)
+          : 0;
+        const hop = joy || Math.max(0, Math.sin(idleTime(time) * 4 + i)) * 3;
+        drawFrog(g, x, y - 1 - hop, { facing: joy ? 'down' : 'up', stretch: joy / 24, squash: 0, time: frogClock(time) + i, lookX: 0, lookY: 0, happy: true }, 0.92);
         return;
       }
       if (c.guard >= 0) this.guard(g, x, y, c.guard, time);
@@ -131,19 +164,18 @@ export class Scene {
         g.setLineDash([]);
       }
       if (c.fly > 0 && (c.fly > 1.5 || blink(Math.floor(time * 10) % 2, 0) === 0)) {
-        const fx = x + Math.sin(idleTime(time) * 5 + i) * 13;
-        const fy = y - 8 + Math.cos(idleTime(time) * 7 + i) * 7;
-        ellipse(g, fx, fy, 15, 15, 'rgba(255,230,120,0.28)');
-        if (c.fly <= 1.5) leaving(g, fx, fy, 19, c.fly / 1.5);
-        mark(g, 'pickup', fx, fy, 17);
+        const bx = x + Math.sin(idleTime(time) * 5 + i) * 13;
+        const by = y - 8 + Math.cos(idleTime(time) * 7 + i) * 7;
+        ellipse(g, bx, by, 15, 15, 'rgba(255,230,120,0.28)');
+        if (c.fly <= 1.5) leaving(g, bx, by, 19, c.fly / 1.5);
+        mark(g, 'pickup', bx, by, 17);
         const wing = Math.sin(idleTime(time) * 50) * 0.35;
-        ellipse(g, fx - 6, fy - 4, 7, 4, 'rgba(235,248,255,0.9)', -0.6 + wing);
-        ellipse(g, fx + 6, fy - 4, 7, 4, 'rgba(235,248,255,0.9)', 0.6 - wing);
-        ellipse(g, fx, fy, 4.5, 6, '#2b2630');
-        ellipse(g, fx - 2, fy - 4, 2, 2, '#e2483a');
-        ellipse(g, fx + 2, fy - 4, 2, 2, '#e2483a');
+        ellipse(g, bx - 6, by - 4, 7, 4, 'rgba(235,248,255,0.9)', -0.6 + wing);
+        ellipse(g, bx + 6, by - 4, 7, 4, 'rgba(235,248,255,0.9)', 0.6 - wing);
+        ellipse(g, bx, by, 4.5, 6, '#2b2630');
+        ellipse(g, bx - 2, by - 4, 2, 2, '#e2483a');
+        ellipse(g, bx + 2, by - 4, 2, 2, '#e2483a');
       }
-    });
   }
 
   private guard(g: Ctx, x: number, y: number, t: number, time: number): void {
@@ -167,25 +199,31 @@ export class Scene {
     for (let n = -2; n <= 2; n++) poly(g, [[x + n * 6 - 3, y + 17], [x + n * 6 + 3, y + 17], [x + n * 6, y + 23]], '#fffbe8');
   }
 
-  private roadLife(g: Ctx, sim: Crossing, time: number): void {
+  private roadLife(g: Ctx, sim: Crossing, time: number, view: View): void {
     for (const v of sim.vehicles) {
       if (v.x > WIDTH || v.x + v.w < 0) continue;
-      drawVehicle(g, v.kind, v.paint, v.x, ROW_Y[v.row], v.w, v.speed < 0);
+      const y = ROW_Y[v.row];
+      placed(g, view, v.x, y, 1, view.girth, () => drawVehicle(g, v.kind, v.paint, v.x, y, v.w, v.speed < 0));
     }
     const e = sim.express;
-    if (e?.state === 'run') drawExpress(g, e.kind, e.x, ROW_Y[e.row], e.w, e.dir < 0, time);
+    if (e?.state === 'run') {
+      const y = ROW_Y[e.row];
+      placed(g, view, e.x, y, 1, view.girth, () => drawExpress(g, e.kind, e.x, y, e.w, e.dir < 0, time));
+    }
     if (sim.place.weather === 'rain' && !getPlayerSettings().reducedMotion) {
       for (const v of sim.vehicles) {
         const tail = v.speed > 0 ? v.x - 6 : v.x + v.w + 6;
         for (let n = 0; n < 3; n++) {
           const k = (time * 6 + n * 0.33 + v.id) % 1;
-          ellipse(g, tail - Math.sign(v.speed) * k * 24, ROW_Y[v.row] + (n - 1) * 11, 2 + k * 4, 1.5 + k * 3, `rgba(215,232,250,${0.4 * (1 - k)})`);
+          const x = tail - Math.sign(v.speed) * k * 24;
+          const y = ROW_Y[v.row] + (n - 1) * 11;
+          placed(g, view, x, y, 1, view.girth, () => ellipse(g, x, y, 2 + k * 4, 1.5 + k * 3, `rgba(215,232,250,${0.4 * (1 - k)})`));
         }
       }
     }
   }
 
-  private lamps(g: Ctx, sim: Crossing): void {
+  private lamps(g: Ctx, sim: Crossing, view: View): void {
     if (this.beam === undefined) {
       this.beam = makeLayer(130, 60, c => {
         const fade = c.createLinearGradient(0, 0, 130, 0);
@@ -205,21 +243,26 @@ export class Scene {
     g.globalCompositeOperation = 'lighter';
     for (const v of sim.vehicles) {
       g.save();
-      g.translate(v.speed > 0 ? v.x + v.w - 2 : v.x + 2, ROW_Y[v.row]);
-      if (v.speed < 0) g.scale(-1, 1);
+      g.translate(v.speed > 0 ? v.x + v.w - 2 : v.x + 2, view.y(ROW_Y[v.row]));
+      g.scale(v.speed < 0 ? -1 : 1, view.girth);
       g.drawImage(this.beam, 0, -VEHICLE_H / 2 - 12, 130, 60);
       g.restore();
     }
     // The frog keeps a little light of its own so it is never lost.
     const at = sim.position();
-    ellipse(g, at.x, at.y, 30, 26, 'rgba(120,190,110,0.16)');
+    ellipse(g, at.x, view.y(at.y), 30 * view.s, 26 * view.s, 'rgba(120,190,110,0.16)');
     g.globalCompositeOperation = 'source-over';
   }
 
-  private power(g: Ctx, sim: Crossing, p: PowerUp, time: number): void {
+  private power(g: Ctx, sim: Crossing, p: PowerUp, time: number, view: View): void {
     if (p.life < 2.5 && blink(Math.floor(time * 8) % 2, 1) === 0) return;
     const x = p.platform === null ? p.x : sim.platforms[p.platform].x + p.offset;
-    const y = ROW_Y[p.row] - 3 + Math.sin(idleTime(time) * 4 + x * 0.02) * 2.5;
+    const row = ROW_Y[p.row];
+    placed(g, view, x, row, view.s, view.s, () => this.pickup(g, p, x, row, time));
+  }
+
+  private pickup(g: Ctx, p: PowerUp, x: number, row: number, time: number): void {
+    const y = row - 3 + Math.sin(idleTime(time) * 4 + x * 0.02) * 2.5;
     if (p.life < 2.5) leaving(g, x, y, 19, p.life / 2.5);
     ellipse(g, x, y + 16, 11, 4, 'rgba(0,0,0,0.25)');
     if (p.kind === 'coin') {
@@ -243,11 +286,17 @@ export class Scene {
     }
   }
 
-  private froglet(g: Ctx, sim: Crossing, time: number): void {
+  private froglet(g: Ctx, sim: Crossing, time: number, view: View): void {
     const l = sim.froglet;
     if (!l) return;
     const host = sim.platforms[l.platform];
     const x = host.x + l.offset;
+    placed(g, view, x, ROW_Y[host.row], view.s, view.s, () => this.waiting(g, sim, time, x));
+  }
+
+  private waiting(g: Ctx, sim: Crossing, time: number, x: number): void {
+    const l = sim.froglet!;
+    const host = sim.platforms[l.platform];
     if (l.life < 3 && blink(Math.floor(time * 8) % 2, 1) === 0) return;
     const hop = Math.max(0, Math.sin(idleTime(time) * 6)) * 4;
     if (l.life < 3) leaving(g, x, ROW_Y[host.row], 22, l.life / 3);
@@ -260,7 +309,12 @@ export class Scene {
     poly(g, [[x + 7.6, by - 1], [x + 20.4, by - 1], [x + 14, by + 7]], '#e0457e');
   }
 
-  private frog(g: Ctx, sim: Crossing, time: number): void {
+  private frog(g: Ctx, sim: Crossing, fx: Effects, time: number, view: View): void {
+    const at = sim.position();
+    placed(g, view, at.x, at.y, view.s, view.s, () => this.hopper(g, sim, fx, time));
+  }
+
+  private hopper(g: Ctx, sim: Crossing, fx: Effects, time: number): void {
     const f = sim.frog;
     const at = sim.position();
     const fly = sim.coves.findIndex(c => c.fly > 0);
@@ -274,7 +328,11 @@ export class Scene {
       time: frogClock(time),
       lookX: f.facing === 'left' ? -lookX : lookX,
       lookY: -0.4,
+      startled: fx.startled > 0,
     };
+    // On a raft the frog sinks and rises with it.
+    const ride = !f.hopping && f.row >= 1 && f.row <= 5 ? sim.support(f.x, f.row) : null;
+    const dip = ride ? fx.dipOf(ride.id) : 0;
 
     if (f.death) {
       const k = Math.min(1, sim.phaseT / DEATH_TIME);
@@ -300,7 +358,7 @@ export class Scene {
       return;
     }
 
-    const groundY = at.y + 12;
+    const groundY = at.y + 12 + dip;
     ellipse(g, at.x + 2, groundY, 15 - lift * 4, 7 - lift * 2, 'rgba(0,0,0,0.28)');
     if (f.boost > 0 && f.hopping) {
       g.globalAlpha = 0.3;
@@ -310,8 +368,17 @@ export class Scene {
     }
     const flashes = getPlayerSettings().flashes;
     if (f.invuln > 0 && blink(Math.floor(time * 12) % 2, 0) === 0) g.globalAlpha = flashes ? 0.55 : 0.7;
-    drawFrog(g, at.x + shake, at.y - lift * 13, pose, 1.04 + lift * 0.2);
+    drawFrog(g, at.x + shake, at.y - lift * 13 + dip, pose, 1.04 + lift * 0.2);
     g.globalAlpha = 1;
+    if (fx.startled > 0 && !f.hopping) {
+      // A bead of sweat, gone as quickly as the fright.
+      const sx = at.x + 19;
+      const sy = at.y - 16 - (0.5 - fx.startled) * 14;
+      g.globalAlpha = Math.min(1, fx.startled * 4);
+      poly(g, [[sx, sy - 7], [sx + 4, sy], [sx - 4, sy]], '#bfeaff');
+      ellipse(g, sx, sy + 1, 4, 4, '#bfeaff');
+      g.globalAlpha = 1;
+    }
     if (f.invuln > 0 && !flashes) {
       // Without the flicker, a broken ring says the frog is still safe.
       g.strokeStyle = 'rgba(255,255,255,0.9)';
@@ -340,9 +407,29 @@ export class Scene {
     }
   }
 
-  private heron(g: Ctx, sim: Crossing, time: number): void {
+  private heron(g: Ctx, sim: Crossing, time: number, view: View): void {
     const h = sim.heron;
     if (!h || h.state === 'wait') return;
+    placed(g, view, h.x, h.y, view.s, view.s, () => this.bird(g, sim, time));
+    if (h.state === 'lock') {
+      // Drawn as large as it strikes: a tall view's rows stretch it downward.
+      const k = h.t / HERON.lock;
+      const r = 27 + k * 22;
+      const y = view.y(h.y);
+      g.strokeStyle = '#ff5c52';
+      g.lineWidth = 3 * view.s;
+      g.setLineDash([9, 6]);
+      g.beginPath();
+      g.ellipse(h.x, y, r, r * view.k, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+      line(g, h.x - 38, y, h.x - 24, y, '#ff5c52', 3 * view.s);
+      line(g, h.x + 24, y, h.x + 38, y, '#ff5c52', 3 * view.s);
+    }
+  }
+
+  private bird(g: Ctx, sim: Crossing, time: number): void {
+    const h = sim.heron!;
     const grow =
       h.state === 'stalk' ? 0.6 + 0.3 * (1 - h.t / HERON.stalk) : h.state === 'leave' ? h.t / HERON.leave : 1;
     const flap = Math.sin(idleTime(time) * 7) * 0.22;
@@ -350,18 +437,6 @@ export class Scene {
     ellipse(g, h.x, h.y, 24 * grow, 13 * grow, dark);
     ellipse(g, h.x - 38 * grow, h.y - 6, 34 * grow, 8 * grow, dark, 0.28 + flap);
     ellipse(g, h.x + 38 * grow, h.y - 6, 34 * grow, 8 * grow, dark, -0.28 - flap);
-    if (h.state === 'lock') {
-      const k = h.t / HERON.lock;
-      g.strokeStyle = '#ff5c52';
-      g.lineWidth = 3;
-      g.setLineDash([9, 6]);
-      g.beginPath();
-      g.arc(h.x, h.y, 27 + k * 22, 0, Math.PI * 2);
-      g.stroke();
-      g.setLineDash([]);
-      line(g, h.x - 38, h.y, h.x - 24, h.y, '#ff5c52', 3);
-      line(g, h.x + 24, h.y, h.x + 38, h.y, '#ff5c52', 3);
-    }
     if (h.state === 'strike' || h.state === 'leave') {
       const drop = h.state === 'strike' ? Math.min(1, (HERON.strike - h.t) / 0.12) : h.t / HERON.leave;
       const tip = h.y - (1 - drop) * 170;
@@ -384,58 +459,64 @@ export class Scene {
     }
   }
 
-  private warnings(g: Ctx, sim: Crossing, time: number): void {
+  private warnings(g: Ctx, sim: Crossing, time: number, view: View): void {
     const e = sim.express;
     if (e?.state !== 'warn') return;
     const y = ROW_Y[e.row];
     const on = blink(Math.floor(time * 7) % 2, 0) === 0;
     g.fillStyle = on ? 'rgba(248,113,113,0.34)' : 'rgba(248,113,113,0.18)';
-    g.fillRect(0, y - 21, WIDTH, 42);
+    g.fillRect(0, view.y(y - 21), WIDTH, 42 * view.k);
     const edge = e.dir > 0 ? 26 : WIDTH - 26;
-    poly(g, [[edge, y - 19], [edge + 20, y + 16], [edge - 20, y + 16]], on ? '#ffd23c' : '#f87171');
-    box(g, edge - 2.5, y - 7, 5, 13, 2, '#2b1a0e');
-    box(g, edge - 2.5, y + 9, 5, 5, 2, '#2b1a0e');
+    placed(g, view, edge, y, view.s, view.s, () => {
+      poly(g, [[edge, y - 19], [edge + 20, y + 16], [edge - 20, y + 16]], on ? '#ffd23c' : '#f87171');
+      box(g, edge - 2.5, y - 7, 5, 13, 2, '#2b1a0e');
+      box(g, edge - 2.5, y + 9, 5, 5, 2, '#2b1a0e');
+    });
     g.strokeStyle = '#ffffff';
-    g.lineWidth = 4;
     for (let n = 0; n < 5; n++) {
       const x = 120 + n * 140 + ((idleTime(time) * 160 * e.dir) % 40);
-      g.beginPath();
-      g.moveTo(x - e.dir * 7, y - 9);
-      g.lineTo(x + e.dir * 6, y);
-      g.lineTo(x - e.dir * 7, y + 9);
-      g.stroke();
+      placed(g, view, x, y, view.s, view.girth, () => {
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(x - e.dir * 7, y - 9);
+        g.lineTo(x + e.dir * 6, y);
+        g.lineTo(x - e.dir * 7, y + 9);
+        g.stroke();
+      });
     }
   }
 
   /** High contrast: rings the frog and boxes everything that can end its hop. */
-  private marks(g: Ctx, sim: Crossing): void {
+  private marks(g: Ctx, sim: Crossing, view: View): void {
     if (!getPlayerSettings().highContrast) return;
+    const s = view.s;
+    const body = VEHICLE_H * view.girth;
     for (const v of sim.vehicles) {
       if (v.x > WIDTH || v.x + v.w < 0) continue;
-      markBox(g, 'danger', v.x, ROW_Y[v.row] - VEHICLE_H / 2, v.w, VEHICLE_H, 2);
+      markBox(g, 'danger', v.x, view.y(ROW_Y[v.row]) - body / 2, v.w, body, 2);
     }
     const e = sim.express;
-    if (e?.state === 'run') markBox(g, 'danger', e.x, ROW_Y[e.row] - VEHICLE_H / 2, e.w, VEHICLE_H, 3);
+    if (e?.state === 'run') markBox(g, 'danger', e.x, view.y(ROW_Y[e.row]) - body / 2, e.w, body, 3);
     for (const p of sim.platforms) {
       if (p.kind !== 'croc') continue;
       const head = p.speed > 0 ? p.x + p.w - CROC_HEAD : p.x;
-      if (p.state !== 'up') markBox(g, 'danger', head, ROW_Y[p.row] - 17, CROC_HEAD, 34, 2);
+      if (p.state !== 'up') markBox(g, 'danger', head, view.y(ROW_Y[p.row]) - 17 * view.girth, CROC_HEAD, 34 * view.girth, 2);
     }
     sim.coves.forEach((c, i) => {
-      if (!c.filled && c.guard >= 0) mark(g, 'danger', PAD_X[i], ROW_Y[GOAL_ROW] + 6, 22);
+      if (!c.filled && c.guard >= 0) mark(g, 'danger', PAD_X[i], view.y(ROW_Y[GOAL_ROW] + 6), 22 * s);
     });
     const h = sim.heron;
-    if (h && (h.state === 'lock' || h.state === 'strike')) mark(g, 'danger', h.x, h.y, 26);
+    if (h && (h.state === 'lock' || h.state === 'strike')) mark(g, 'danger', h.x, view.y(h.y), 26 * s);
     for (const p of sim.powers) {
       const x = p.platform === null ? p.x : sim.platforms[p.platform].x + p.offset;
-      mark(g, 'pickup', x, ROW_Y[p.row] - 3, 19);
+      mark(g, 'pickup', x, view.y(ROW_Y[p.row] - 3), 19 * s);
     }
     const l = sim.froglet;
-    if (l) mark(g, 'pickup', sim.platforms[l.platform].x + l.offset, ROW_Y[sim.platforms[l.platform].row] - 4, 21);
+    if (l) mark(g, 'pickup', sim.platforms[l.platform].x + l.offset, view.y(ROW_Y[sim.platforms[l.platform].row] - 4), 21 * s);
     if (!sim.frog.death) {
       const at = sim.position();
       const lift = sim.frog.hopping ? Math.sin(sim.frog.t * Math.PI) : 0;
-      mark(g, 'player', at.x, at.y - lift * 13, 23);
+      mark(g, 'player', at.x, view.y(at.y) - lift * 13 * s, 23 * s);
     }
   }
 }
@@ -451,4 +532,14 @@ function leaving(g: Ctx, x: number, y: number, r: number, left: number): void {
   g.beginPath();
   g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, Math.min(1, left)));
   g.stroke();
+}
+
+/** Backing pixels per logical unit of the shared sharp surface. */
+function backingScale(g: Ctx): number {
+  try {
+    const a = CanvasRenderingContext2D.prototype.getTransform.call(g).a;
+    return a > 1 ? Math.min(2, Math.round(a * 4) / 4) : 1;
+  } catch {
+    return 1;
+  }
 }

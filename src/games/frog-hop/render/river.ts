@@ -81,7 +81,7 @@ function paintTurtle(g: Ctx, diver: boolean): void {
   ellipse(g, 13, 11, 4, 2.5, 'rgba(255,255,255,0.4)', -0.5);
 }
 
-function turtles(g: Ctx, p: Platform, y: number, time: number): void {
+function turtles(g: Ctx, p: Platform, y: number, time: number, broad: number): void {
   const n = Math.max(2, Math.round(p.w / 40));
   const step = p.w / n;
   const leftward = p.speed < 0;
@@ -100,6 +100,8 @@ function turtles(g: Ctx, p: Platform, y: number, time: number): void {
     const bob = warn ? Math.sin(time * 26 + i * 2) * 2.5 : Math.sin(time * 2 + i + p.id) * 1.2;
     g.save();
     g.translate(cx, y + bob);
+    // Rounder shells on a tall view; where each turtle sits is unchanged.
+    if (broad !== 1) g.scale(broad, 1);
     if (leftward) g.scale(-1, 1);
     if (warn) {
       const k = 0.82 + 0.1 * Math.sin(time * 18);
@@ -224,14 +226,14 @@ function croc(g: Ctx, p: Platform, y: number, time: number): void {
   g.restore();
 }
 
-export function drawPlatform(g: Ctx, p: Platform, y: number, time: number): void {
+export function drawPlatform(g: Ctx, p: Platform, y: number, time: number, broad = 1): void {
   if (p.kind !== 'turtle' && p.state !== 'under') {
     ellipse(g, p.x + p.w / 2 + 3, y + 9, p.w / 2 + 2, 12, 'rgba(5,25,45,0.28)');
   }
   if (p.kind === 'log') {
     const art = sprite(`log:${p.w}`, p.w, 38, c => paintLog(c, p.w, 38));
     blit(g, art, p.x, y + Math.sin(time * 1.7 + p.id) * 1.2, p.w, 38);
-  } else if (p.kind === 'turtle') turtles(g, p, y, time);
+  } else if (p.kind === 'turtle') turtles(g, p, y, time, broad);
   else if (p.kind === 'lily') lily(g, p, y, time);
   else if (p.kind === 'floe') floe(g, p, y, time);
   else croc(g, p, y, time);
