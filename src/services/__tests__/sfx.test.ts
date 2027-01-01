@@ -124,3 +124,21 @@ describe('AudioManager.playSfx', () => {
     expect(sources).toHaveLength(0);
   });
 });
+
+it('keeps a loop under the effects slider and mute', async () => {
+  const audio = new AudioManager();
+  (globalThis as unknown as { AudioContext: unknown }).AudioContext = function () {
+    return context;
+  };
+  await audio.init();
+  const hum = { layers: [{ wave: 'sine' as const, freq: 100 }] };
+  audio.setSfxVolume(0);
+  audio.playLoop(hum);
+  audio.setSfxVolume(1);
+  audio.setMute(true);
+  audio.playLoop(hum);
+  expect(sources).toHaveLength(0);
+  audio.setMute(false);
+  audio.playLoop(hum);
+  expect(sources).toHaveLength(1);
+});

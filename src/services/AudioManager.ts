@@ -1,4 +1,5 @@
 import { playRecipe, type SfxOptions, type SfxRecipe } from '@/services/sfxSynth';
+import { SfxLoop, type LoopOptions, type LoopRecipe } from '@/services/sfxLoop';
 import { preferredMusic } from '@/services/musicPrefs';
 import { effectBoost, recipeLoudness } from './music/loudness';
 import { SCENE_MUSIC, THEMES, type ThemeName } from './music/themes';
@@ -202,6 +203,7 @@ export class AudioManager {
   private musicVolume = 0.4;
   private muted = false;
   private sfxEnds: number[] = [];
+  private loops = new WeakMap<LoopRecipe, SfxLoop>();
   private currentMusic: { oscillator: OscillatorNode; gain: GainNode } | null = null;
   private audioContextFactory: { new(): AudioContext } | null = null;
 
@@ -266,6 +268,7 @@ export class AudioManager {
     }
 
     this.context = context;
+    this.loops = new WeakMap();
     this.loadSettings();
     this.masterGain = this.context.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -380,6 +383,21 @@ export class AudioManager {
       if (end - now > 0.6 && (options.volume ?? 1) >= 0.6) {
         this.duckMusic(Math.min(end - now, 1.5));
       }
+    } catch {
+      // A sound must never stop a run.
+    }
+  }
+
+  /**
+   * Keep a lasting sound going: call it every frame while the thing it belongs
+   * to happens. It fades by itself a quarter of a second after the last call.
+   */
+  playLoop(recipe: LoopRecipe, options: LoopOptions = {}): void {
+    if (!this.context || !this.sfxBus || this.muted || this.context.state === 'suspended') return;
+    try {
+      let loop = this.loops.get(recipe);
+      if (!loop) this.loops.set(recipe, (loop = new SfxLoop(this.context, this.sfxBus, recipe)));
+      loop.feed((options.volume ?? 1) * this.sfxVolume, options.rate, options.pan);
     } catch {
       // A sound must never stop a run.
     }
