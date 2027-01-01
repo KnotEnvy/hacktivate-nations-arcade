@@ -30,7 +30,7 @@ export function seedChoices(farm: Farm): CropId[] {
   );
 }
 
-const THIRST = { hardy: 1, normal: 2, thirsty: 3 } as const;
+export const THIRST = { hardy: 1, normal: 2, thirsty: 3 } as const;
 const PER_PAGE = 8;
 
 function seedCard(app: App, id: CropId, rect: Rect): Widget {
@@ -145,13 +145,13 @@ export function seedsView(app: App): View {
   };
 }
 
-interface SoilItem {
+export interface SoilItem {
   id: SoilChoice;
   name: string;
   line: string;
 }
 
-const SOIL_ITEMS: readonly SoilItem[] = [
+export const SOIL_ITEMS: readonly SoilItem[] = [
   { id: 'compost', name: 'Compost', line: 'All three' },
   { id: 'n', name: 'Sack N', line: 'Leaves' },
   { id: 'p', name: 'Sack P', line: 'Roots' },

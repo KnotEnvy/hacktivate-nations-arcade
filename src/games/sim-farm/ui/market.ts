@@ -23,12 +23,12 @@ export function sellable(farm: Farm): GoodId[] {
   );
 }
 
-function report(app: App, result: Result): void {
+export function report(app: App, result: Result): void {
   if (!result.ok) app.say(result.why ?? 'Not now', 'bad');
 }
 
 /** Price mood as an arrow shape and a word, so colour is never the only clue. */
-function mood(ctx: Ctx, x: number, y: number, value: number): void {
+export function mood(ctx: Ctx, x: number, y: number, value: number): void {
   if (value >= 1.12) {
     brushLine(ctx, x, y + 9, x + 9, y - 7, 5, GREEN);
     brushLine(ctx, x + 9, y - 7, x + 18, y + 9, 5, GREEN);
@@ -43,7 +43,12 @@ function mood(ctx: Ctx, x: number, y: number, value: number): void {
   }
 }
 
-function spark(ctx: Ctx, values: readonly number[], x: number, y: number): void {
+export function spark(
+  ctx: Ctx,
+  values: readonly number[],
+  x: number,
+  y: number
+): void {
   if (values.length < 2) return;
   const lo = Math.min(...values);
   const hi = Math.max(...values);
@@ -60,23 +65,53 @@ function spark(ctx: Ctx, values: readonly number[], x: number, y: number): void 
   ctx.stroke();
 }
 
+/** What one line of the stall says and what "All" would sell. */
+export function sellLine(farm: Farm, good: GoodId) {
+  const count = held(farm, good);
+  const spare = count - keptBack(farm, good);
+  const barred = rulesOf(farm).noRawSales === true && isCrop(good);
+  const label = barred
+    ? 'Cook it'
+    : spare === count
+      ? `All $${quote(farm, good, count)}`
+      : spare > 0
+        ? `Spare $${quote(farm, good, spare)}`
+        : 'For town';
+  const stack = farm.stock[good];
+  const keeps = keepsFor(farm, good);
+  const left = keeps && stack ? Math.max(0, Math.ceil(keeps - stack.age)) : null;
+  const craze = farm.hot?.good === good;
+  const kept = keptBack(farm, good);
+  const soon = left !== null && left <= 2;
+  const note = craze
+    ? 'Town craze!'
+    : kept && !soon
+      ? `${kept} for town`
+      : left === null
+        ? 'keeps'
+        : left === 0
+          ? 'spoils tonight'
+          : `${left} day${left === 1 ? '' : 's'} fresh`;
+  return { count, spare, barred, label, note, urgent: craze || soon };
+}
+
+/** Everything the projects are not waiting for, and what it would fetch. */
+export function openStock(farm: Farm, list: readonly GoodId[]) {
+  const open = list
+    .filter(g => !(rulesOf(farm).noRawSales && isCrop(g)))
+    .map(good => ({ good, qty: held(farm, good) - keptBack(farm, good) }))
+    .filter(entry => entry.qty > 0);
+  const worth = open.reduce((sum, e) => sum + quote(farm, e.good, e.qty), 0);
+  return { open, worth };
+}
+
 function sellRows(app: App, list: GoodId[]): { widgets: Widget[]; paint(ctx: Ctx): void } {
   const farm = app.farm;
-  const noRaw = rulesOf(farm).noRawSales === true;
   const shown = list.slice(app.page * PER_PAGE, (app.page + 1) * PER_PAGE);
   const widgets: Widget[] = [];
   shown.forEach((good, i) => {
     const y = 144 + i * 72;
-    const count = held(farm, good);
-    const spare = count - keptBack(farm, good);
-    const barred = noRaw && isCrop(good);
-    const label = barred
-      ? 'Cook it'
-      : spare === count
-        ? `All $${quote(farm, good, count)}`
-        : spare > 0
-          ? `Spare $${quote(farm, good, spare)}`
-          : 'For town';
+    const { spare, barred, label } = sellLine(farm, good);
     widgets.push(
       button(
         `one-${good}`,
@@ -106,25 +141,11 @@ function sellRows(app: App, list: GoodId[]): { widgets: Widget[]; paint(ctx: Ctx
           weight: 800,
           max: 172,
         });
-        const stack = farm.stock[good];
-        const keeps = keepsFor(farm, good);
-        const left = keeps && stack ? Math.max(0, Math.ceil(keeps - stack.age)) : null;
-        const craze = farm.hot?.good === good;
-        const kept = keptBack(farm, good);
-        const soon = left !== null && left <= 2;
-        const note = craze
-          ? 'Town craze!'
-          : kept && !soon
-            ? `${kept} for town`
-            : left === null
-              ? 'keeps'
-              : left === 0
-                ? 'spoils tonight'
-                : `${left} day${left === 1 ? '' : 's'} fresh`;
+        const { note, urgent } = sellLine(farm, good);
         text(ctx, note, 112, y + 50, {
           size: 20,
-          color: craze || soon ? RED : INK_SOFT,
-          weight: craze || soon ? 800 : 600,
+          color: urgent ? RED : INK_SOFT,
+          weight: urgent ? 800 : 600,
           max: 172,
         });
         art(ctx, coinIcon(), 290, y + 23, 24);
@@ -208,12 +229,8 @@ export function marketView(app: App): View {
   if (app.tab === 0) {
     widgets.push(...pager(app, pages, 42, 510));
     // Sell-all leaves behind what the projects are waiting for.
-    const open = list
-      .filter(g => !(rulesOf(farm).noRawSales && isCrop(g)))
-      .map(good => ({ good, qty: held(farm, good) - keptBack(farm, good) }))
-      .filter(entry => entry.qty > 0);
+    const { open, worth } = openStock(farm, list);
     if (open.length > 1) {
-      const worth = open.reduce((sum, e) => sum + quote(farm, e.good, e.qty), 0);
       widgets.push(
         button(
           'sellall',

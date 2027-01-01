@@ -4,12 +4,10 @@
 import { portrait } from '../render/creatures';
 import { brushLine, place, type Ctx } from '../render/brush';
 import { card, text, wrap } from '../render/kit';
-import { fieldRect, SHELF, type Rect } from '../render/layout';
+import type { Rect } from '../render/layout';
+import type { Stage } from '../render/stage';
 import { isRipe, ownedTiles } from '../sim/rules';
 import type { App } from './app';
-
-const { sleep: SLEEP, seed: SEEDS, water: WATER, market: MARKET, town: TOWN } =
-  SHELF;
 
 export interface Lesson {
   id: 'dig' | 'seed' | 'sow' | 'water' | 'sleep' | 'wait' | 'pick' | 'sell' | 'town';
@@ -22,7 +20,9 @@ export interface Lesson {
 export function lessonFor(app: App, townSeen: boolean): Lesson | null {
   const farm = app.farm;
   const tiles = ownedTiles(farm).map(i => farm.tiles[i]);
-  const field = fieldRect(farm.land);
+  const { field, shelf } = app.stage;
+  const { sleep: SLEEP, seed: SEEDS, water: WATER } = shelf;
+  const { market: MARKET, town: TOWN } = shelf;
   const step = (id: Lesson['id'], value: string, target: Rect): Lesson => ({
     id,
     text: value,
@@ -62,33 +62,46 @@ export function lessonFor(app: App, townSeen: boolean): Lesson | null {
   return null;
 }
 
-export const SKIP_RECT: Rect = { x: 588, y: 70, w: 92, h: 86 };
-
-export function drawLesson(ctx: Ctx, lesson: Lesson, time: number): void {
+export function drawLesson(
+  ctx: Ctx,
+  lesson: Lesson,
+  time: number,
+  stage: Stage
+): void {
   const { target } = lesson;
   // A bobbing marker over the thing to touch.
   const bob = Math.sin(time * 5) * 5;
+  // The tall tray's keys are stacked, so there the marker must not reach up
+  // over the name of the key above.
+  const tray = stage.tall && target.y > stage.barY;
   ctx.save();
   ctx.strokeStyle = '#fff3a8';
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = tray ? 6 : 3.5;
   ctx.setLineDash([12, 8]);
   ctx.lineDashOffset = -time * 24;
   ctx.strokeRect(target.x - 3, target.y - 3, target.w + 6, target.h + 6);
   ctx.restore();
-  card(ctx, 120, 66, 576, 94, 'paper');
-  place(ctx, portrait('hazel').canvas, 128, 80, 66, 66);
-  const lines = wrap(ctx, lesson.text, 374, 23, 700).slice(0, 3);
+  const bubble = stage.lesson;
+  card(ctx, bubble.x, bubble.y, bubble.w, bubble.h, 'paper');
+  const face = stage.tall ? 92 : 66;
+  const size = stage.tall ? 32 : 23;
+  const left = bubble.x + face + 18;
+  const middle = bubble.y + bubble.h / 2;
+  place(ctx, portrait('hazel').canvas, bubble.x + 8, middle - face / 2, face, face);
+  const room = stage.skip.x - left - 10;
+  const lines = wrap(ctx, lesson.text, room, size, 700).slice(0, 3);
   lines.forEach((line, i) =>
-    text(ctx, line, 204, 113 + (i - (lines.length - 1) / 2) * 28, {
-      size: 23,
+    text(ctx, line, left, middle + (i - (lines.length - 1) / 2) * (size + 5), {
+      size,
       weight: 700,
     })
   );
   // Last, so the bubble never covers it.
   const ax = target.x + target.w / 2;
-  const ay = target.y - 14 + bob;
-  brushLine(ctx, ax - 15, ay - 18, ax, ay, 11, '#4a2c18');
-  brushLine(ctx, ax + 15, ay - 18, ax, ay, 11, '#4a2c18');
-  brushLine(ctx, ax - 15, ay - 18, ax, ay, 5.5, '#ffd23a');
-  brushLine(ctx, ax + 15, ay - 18, ax, ay, 5.5, '#ffd23a');
+  const ay = tray ? target.y + 10 + bob * 0.5 : target.y - 14 + bob;
+  const deep = tray ? 12 : 18;
+  brushLine(ctx, ax - 15, ay - deep, ax, ay, 11, '#4a2c18');
+  brushLine(ctx, ax + 15, ay - deep, ax, ay, 11, '#4a2c18');
+  brushLine(ctx, ax - 15, ay - deep, ax, ay, 5.5, '#ffd23a');
+  brushLine(ctx, ax + 15, ay - deep, ax, ay, 5.5, '#ffd23a');
 }

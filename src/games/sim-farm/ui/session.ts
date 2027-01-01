@@ -9,6 +9,7 @@ import { showcaseFarm } from '../content/showcase';
 import { act } from '../sim/actions';
 import { newFarm } from '../sim/newFarm';
 import { isRipe, ownedTiles } from '../sim/rules';
+import { stageFor } from '../render/stage';
 import type { SaveData } from '../sim/save';
 import type { Command, Farm, FarmEvent, Result, Tone } from '../sim/types';
 import type { App, Lens, Question, ScreenId, SoilChoice, Tool } from './app';
@@ -64,6 +65,8 @@ export class Session implements App {
   /** The town board has been opened; the last lesson. */
   townSeen = false;
   touch = false;
+  /** Set by the game from the shape of its canvas. Never saved. */
+  stage = stageFor(600, 0);
   question: Question | null = null;
   private dirty = false;
   /** Names what is earned from here on (see purse.ts). */

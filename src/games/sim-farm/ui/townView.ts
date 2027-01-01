@@ -27,7 +27,7 @@ interface Body {
   paint(ctx: Ctx): void;
 }
 
-const send = (app: App, command: Command): void => {
+export const send = (app: App, command: Command): void => {
   const result = app.run(command);
   if (!result.ok) app.say(result.why ?? 'Not now', 'bad');
 };
@@ -163,7 +163,7 @@ const PROJECT_Y = 146;
 const PROJECT_STEP = 182;
 
 /** The suggested project first, finished ones last. */
-function projectList(farm: Farm, suggested?: GoalId): GoalId[] {
+export function projectList(farm: Farm, suggested?: GoalId): GoalId[] {
   const rank = (id: GoalId): number =>
     farm.goals[id]?.done ? 2 : id === suggested ? 0 : 1;
   return openGoals(farm).sort((a, b) => rank(a) - rank(b));

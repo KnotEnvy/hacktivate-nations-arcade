@@ -23,7 +23,8 @@ import {
   type Ctx,
 } from './brush';
 import { toolIcon } from './icons';
-import { TILE_H, TILE_W, tileX, tileY, zoomField } from './layout';
+import { TILE_H, TILE_W, type Rect } from './layout';
+import { stageFor, type Stage } from './stage';
 import { INK, PALETTES, RED } from './palette';
 import {
   cropSprite,
@@ -44,10 +45,34 @@ export interface FieldLook {
   pop: Float32Array;
 }
 
-function ground(ctx: Ctx, farm: Farm, i: number, season: number): void {
+/** A bed in its own units: 66 × 62 on the 4:3 picture, longer on a tall one. */
+interface Bed {
+  w: number;
+  h: number;
+}
+
+/** Paint in the units of one bed, from its top left corner. */
+function inBed(
+  ctx: Ctx,
+  rect: Rect,
+  zoom: number,
+  paint: (bed: Bed) => void
+): void {
+  ctx.save();
+  ctx.translate(rect.x, rect.y);
+  ctx.scale(zoom, zoom);
+  paint({ w: rect.w / zoom, h: rect.h / zoom });
+  ctx.restore();
+}
+
+function ground(
+  ctx: Ctx,
+  farm: Farm,
+  i: number,
+  season: number,
+  bed: Bed
+): void {
   const tile = farm.tiles[i];
-  const x = tileX(i);
-  const y = tileY(i);
   const palette = PALETTES[season];
   if (tile.tilled) {
     const layer = soilSprite(
@@ -57,17 +82,17 @@ function ground(ctx: Ctx, farm: Farm, i: number, season: number): void {
       palette.soil,
       palette.soilWet
     );
-    place(ctx, layer.canvas, x, y, TILE_W, TILE_H);
+    place(ctx, layer.canvas, 0, 0, bed.w, bed.h);
     return;
   }
   // Fallow grass, still waiting for the spade.
   ctx.fillStyle = i % 2 ? 'rgba(90,120,40,0.16)' : 'rgba(255,250,200,0.12)';
-  ctx.fillRect(x + 4, y + 4, TILE_W - 8, TILE_H - 8);
+  ctx.fillRect(4, 4, bed.w - 8, bed.h - 8);
   for (let k = 0; k < 4; k++) {
     tuft(
       ctx,
-      x + 12 + ((i * 7 + k * 17) % (TILE_W - 24)),
-      y + 18 + ((i * 11 + k * 13) % (TILE_H - 26)),
+      12 + ((i * 7 + k * 17) % (bed.w - 24)),
+      18 + ((i * 11 + k * 13) % (bed.h - 26)),
       7,
       palette.snow ? '#a9b8a0' : palette.grass,
       i * 5 + k
@@ -76,11 +101,11 @@ function ground(ctx: Ctx, farm: Farm, i: number, season: number): void {
 }
 
 /** A corner badge: a tick where the sowing thrives, a cross where it will not. */
-function outlookMark(ctx: Ctx, tile: Tile, i: number, seed: CropId): void {
+function outlookMark(ctx: Ctx, tile: Tile, seed: CropId, bed: Bed): void {
   if (tile.crop) return;
   const value = sowingOutlook(tile, seed);
-  const x = tileX(i) + TILE_W - 15;
-  const y = tileY(i) + TILE_H - 15;
+  const x = bed.w - 15;
+  const y = bed.h - 15;
   if (value >= 0.97) {
     stampBlob(ctx, x, y, 11, 11, '#e9f3c4', 7);
     const icon = toolIcon('check');
@@ -92,11 +117,12 @@ function outlookMark(ctx: Ctx, tile: Tile, i: number, seed: CropId): void {
   }
 }
 
-function waterLens(ctx: Ctx, tile: Tile, i: number): void {
-  const x = tileX(i);
-  const y = tileY(i);
+function waterLens(ctx: Ctx, tile: Tile, bed: Bed): void {
   ctx.fillStyle = tile.water > 0 ? 'rgba(52,120,170,0.45)' : 'rgba(240,226,190,0.78)';
-  ctx.fillRect(x + 4, y + 4, TILE_W - 8, TILE_H - 8);
+  ctx.fillRect(4, 4, bed.w - 8, bed.h - 8);
+  // The picture of the reading, in the middle of the bed.
+  const x = (bed.w - TILE_W) / 2;
+  const y = (bed.h - TILE_H) / 2;
   if (tile.water > 0) {
     // Ripples mark wet ground for those who cannot tell the tint.
     ctx.strokeStyle = 'rgba(235,248,255,0.9)';
@@ -126,11 +152,11 @@ const NUTRIENTS = [
   { key: 'k', label: 'K', color: '#c06a1c' },
 ] as const;
 
-function soilLens(ctx: Ctx, tile: Tile, i: number): void {
-  const x = tileX(i);
-  const y = tileY(i);
+function soilLens(ctx: Ctx, tile: Tile, bed: Bed): void {
   ctx.fillStyle = 'rgba(250,240,214,0.93)';
-  ctx.fillRect(x + 3, y + 3, TILE_W - 6, TILE_H - 6);
+  ctx.fillRect(3, 3, bed.w - 6, bed.h - 6);
+  const x = (bed.w - TILE_W) / 2;
+  const y = (bed.h - TILE_H) / 2;
   ctx.font = sansFont(20, 800);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -159,19 +185,54 @@ function soilLens(ctx: Ctx, tile: Tile, i: number): void {
 
 const LEAN_STEP = 2.5;
 
-/** How far a standing crop bends: only rain and storms move the field. */
-function lean(farm: Farm, i: number, time: number): number {
+/** How hard the weather bends standing crops: only rain and storms do. */
+function gustOf(farm: Farm): number {
   const weather = farm.sky[0].w;
   const gust = weather === 'storm' ? 0.07 : weather === 'rain' ? 0.03 : 0;
-  if (!gust || getPlayerSettings().reducedMotion) return 0;
-  return (Math.sin(time * 2.4 + i * 0.7) + 0.5) * gust;
+  return getPlayerSettings().reducedMotion ? 0 : gust;
 }
 
-function plant(ctx: Ctx, farm: Farm, i: number, look: FieldLook): void {
+function lean(farm: Farm, i: number, time: number): number {
+  const gust = gustOf(farm);
+  return gust ? (Math.sin(time * 2.4 + i * 0.7) + 0.5) * gust : 0;
+}
+
+/** Whether this bed's plant is on the move, and so cannot be kept painted. */
+function moving(farm: Farm, i: number, look: FieldLook): boolean {
+  if (getPlayerSettings().reducedMotion) return false;
+  return look.pop[i] > 0 || gustOf(farm) > 0;
+}
+
+/**
+ * Everything the still part of the field is painted from. While this reads the
+ * same, the picture made from it can be used again.
+ */
+export function stillKey(farm: Farm, look: FieldLook): string {
+  let key = `${seasonOf(farm.day)}:${farm.land}:${farm.upgrades.glass}:${look.lens}:${gustOf(farm)}`;
+  for (let i = 0; i < farm.tiles.length; i++) {
+    if (!owns(farm, i)) continue;
+    const tile = farm.tiles[i];
+    key += tile.tilled ? (tile.water > 0 ? '|w' : '|t') : '|g';
+    if (!tile.crop) continue;
+    key += `${tile.crop}${growthStage(tile)}`;
+    if (tile.dead) key += 'x';
+    if (tile.dry > 0) key += 'd';
+    if (moving(farm, i, look)) key += '^';
+  }
+  return key;
+}
+
+function plant(
+  ctx: Ctx,
+  farm: Farm,
+  i: number,
+  look: FieldLook,
+  bed: Bed
+): void {
   const tile = farm.tiles[i];
   if (!tile.crop) return;
-  const x = tileX(i);
-  const y = tileY(i) - SPRITE_LIFT;
+  const x = (bed.w - TILE_W) / 2;
+  const y = (bed.h - TILE_H) / 2 - SPRITE_LIFT;
   const layer = tile.dead
     ? deadSprite(i % 2)
     : cropSprite(tile.crop, growthStage(tile), i % 3);
@@ -196,10 +257,16 @@ function plant(ctx: Ctx, farm: Farm, i: number, look: FieldLook): void {
   place(ctx, layer.canvas, x, top, SPRITE_W, height, bend);
 }
 
-function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
+function badges(
+  ctx: Ctx,
+  farm: Farm,
+  i: number,
+  time: number,
+  bed: Bed
+): void {
   const tile = farm.tiles[i];
-  const x = tileX(i);
-  const y = tileY(i);
+  const x = (bed.w - TILE_W) / 2;
+  const y = (bed.h - TILE_H) / 2;
   const bob = getPlayerSettings().reducedMotion
     ? 0
     : Math.sin(time * 3 + i) * 2;
@@ -241,7 +308,7 @@ function badges(ctx: Ctx, farm: Farm, i: number, time: number): void {
 
 /** A glazed frame over the top row once the glasshouse is up. */
 /** High contrast: brackets the beds in trouble, dashes the ones ready. */
-function outline(ctx: Ctx, farm: Farm, i: number): void {
+function outline(ctx: Ctx, farm: Farm, i: number, bed: Bed): void {
   const tile = farm.tiles[i];
   if (!tile.crop) return;
   const thirsty = tile.water === 0 && !isRipe(tile) && !underGlass(farm, i);
@@ -252,58 +319,76 @@ function outline(ctx: Ctx, farm: Farm, i: number): void {
         ? 'pickup'
         : null;
   if (!kind) return;
-  markBox(ctx, kind, tileX(i), tileY(i), TILE_W, TILE_H, -3);
+  markBox(ctx, kind, 0, 0, bed.w, bed.h, -3);
 }
 
-function glasshouse(ctx: Ctx, farm: Farm): void {
+function glasshouse(ctx: Ctx, farm: Farm, stage: Stage): void {
   if (farm.upgrades.glass < 1) return;
   const cols: number[] = [];
   for (let c = 0; c < 8; c++) if (owns(farm, c)) cols.push(c);
   if (!cols.length) return;
-  const x0 = tileX(cols[0]);
-  const x1 = tileX(cols[cols.length - 1]) + TILE_W;
-  const y = tileY(cols[0]);
-  ctx.fillStyle = 'rgba(190,226,240,0.14)';
-  ctx.fillRect(x0, y - 8, x1 - x0, TILE_H + 6);
-  for (let x = x0; x <= x1; x += TILE_W) {
-    brushLine(ctx, x, y - 8, x, y + TILE_H - 3, 3, '#f4f1e6');
-    if (x < x1) {
-      brushLine(ctx, x, y - 8, x + TILE_W / 2, y - 24, 3, '#f4f1e6');
-      brushLine(ctx, x + TILE_W / 2, y - 24, x + TILE_W, y - 8, 3, '#f4f1e6');
-      brushLine(ctx, x + 12, y + 2, x + 26, y - 6, 2, 'rgba(255,255,255,0.8)');
-    }
-  }
-  brushLine(ctx, x0, y - 8, x1, y - 8, 3.4, '#f4f1e6');
-  brushLine(ctx, x0, y + TILE_H - 3, x1, y + TILE_H - 3, 3.4, '#f4f1e6');
-}
-
-export function drawField(ctx: Ctx, farm: Farm, look: FieldLook): void {
-  const season = seasonOf(farm.day);
-  ctx.save();
-  zoomField(ctx, farm.land);
-  for (let i = 0; i < farm.tiles.length; i++) {
-    if (owns(farm, i)) ground(ctx, farm, i, season);
-  }
-  // Rows are drawn back to front so tall plants overlap the bed behind.
-  for (let i = 0; i < farm.tiles.length; i++) {
-    if (!owns(farm, i)) continue;
-    if (look.lens === 'none') plant(ctx, farm, i, look);
-  }
-  glasshouse(ctx, farm);
-  for (let i = 0; i < farm.tiles.length; i++) {
-    if (!owns(farm, i)) continue;
-    const tile = farm.tiles[i];
-    if (look.lens === 'water') waterLens(ctx, tile, i);
-    else if (look.lens === 'soil') soilLens(ctx, tile, i);
-    else {
-      outline(ctx, farm, i);
-      badges(ctx, farm, i, look.time);
-      if (look.seed && canSow(farm, i, look.seed)) {
-        outlookMark(ctx, tile, i, look.seed);
+  inBed(ctx, stage.bed(cols[0]), stage.zoom, bed => {
+    const x1 = cols.length * bed.w;
+    ctx.fillStyle = 'rgba(190,226,240,0.14)';
+    ctx.fillRect(0, -8, x1, bed.h + 6);
+    for (let n = 0; n <= cols.length; n++) {
+      const x = n * bed.w;
+      brushLine(ctx, x, -8, x, bed.h - 3, 3, '#f4f1e6');
+      if (n < cols.length) {
+        brushLine(ctx, x, -8, x + bed.w / 2, -24, 3, '#f4f1e6');
+        brushLine(ctx, x + bed.w / 2, -24, x + bed.w, -8, 3, '#f4f1e6');
+        brushLine(ctx, x + 12, 2, x + 26, -6, 2, 'rgba(255,255,255,0.8)');
       }
     }
+    brushLine(ctx, 0, -8, x1, -8, 3.4, '#f4f1e6');
+    brushLine(ctx, 0, bed.h - 3, x1, bed.h - 3, 3.4, '#f4f1e6');
+  });
+}
+
+/**
+ * `still` is the soil and the plants at rest, which can be painted once and
+ * kept; `live` is everything that goes over them frame by frame.
+ */
+export function drawField(
+  ctx: Ctx,
+  farm: Farm,
+  look: FieldLook,
+  stage: Stage = stageFor(600, farm.land),
+  part: 'all' | 'still' | 'live' = 'all'
+): void {
+  const season = seasonOf(farm.day);
+  const each = (paint: (i: number, bed: Bed) => void): void => {
+    for (let i = 0; i < farm.tiles.length; i++) {
+      if (!owns(farm, i)) continue;
+      inBed(ctx, stage.bed(i), stage.zoom, bed => paint(i, bed));
+    }
+  };
+  if (part !== 'live') each((i, bed) => ground(ctx, farm, i, season, bed));
+  // Rows are drawn back to front so tall plants overlap the bed behind.
+  if (look.lens === 'none') {
+    each((i, bed) => {
+      if (part === 'all' || moving(farm, i, look) === (part === 'live')) {
+        plant(ctx, farm, i, look, bed);
+      }
+    });
   }
-  ctx.restore();
+  // The glass goes over the plants, so it waits with them when they sway.
+  if (part === 'all' || gustOf(farm) > 0 === (part === 'live')) {
+    glasshouse(ctx, farm, stage);
+  }
+  if (part === 'still') return;
+  each((i, bed) => {
+    const tile = farm.tiles[i];
+    if (look.lens === 'water') waterLens(ctx, tile, bed);
+    else if (look.lens === 'soil') soilLens(ctx, tile, bed);
+    else {
+      outline(ctx, farm, i, bed);
+      badges(ctx, farm, i, look.time, bed);
+      if (look.seed && canSow(farm, i, look.seed)) {
+        outlookMark(ctx, tile, look.seed, bed);
+      }
+    }
+  });
 }
 
 /** Why this tile looks as it does, for the line under the cursor. */

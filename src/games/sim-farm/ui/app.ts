@@ -5,6 +5,7 @@ import type { ChallengeId, ModeId } from '../content/modes';
 import type { SfxName } from '../audio/sfx';
 import type { Rect } from '../render/layout';
 import type { Ctx } from '../render/brush';
+import type { Stage } from '../render/stage';
 import type { SaveData } from '../sim/save';
 import type { Command, Farm, Result, Tone } from '../sim/types';
 
@@ -85,6 +86,8 @@ export interface App {
   readonly fast: boolean;
   /** The last press was a finger: leave keyboard hints out. */
   readonly touch: boolean;
+  /** Where things stand on this shape of screen. */
+  readonly stage: Stage;
   run(cmd: Command): Result;
   go(screen: ScreenId, tab?: number): void;
   back(): void;

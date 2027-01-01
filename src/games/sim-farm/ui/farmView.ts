@@ -14,14 +14,7 @@ import {
   weatherIcon,
 } from '../render/icons';
 import { card, meter, text } from '../render/kit';
-import {
-  BAR_Y,
-  SHELF,
-  SPOTS,
-  WORKSHOP_X,
-  WORKSHOP_Y,
-  tileRect,
-} from '../render/layout';
+import type { Stage } from '../render/stage';
 import { describeTile } from '../render/field';
 import { INK, INK_SOFT, RED } from '../render/palette';
 import type { Ctx } from '../render/brush';
@@ -141,7 +134,86 @@ function purse(ctx: Ctx, farm: Farm, shown: number): void {
   });
 }
 
-export function paintHud(ctx: Ctx, farm: Farm, shownMoney: number): void {
+/** The same strip on a tall screen, in two rows of larger figures. */
+function tallHud(ctx: Ctx, farm: Farm, shown: number): void {
+  const season = seasonOf(farm.day);
+  card(ctx, 6, 6, 318, 76, 'paper');
+  ctx.fillStyle = SEASON_TINT[season];
+  ctx.fillRect(12, 12, 10, 64);
+  text(ctx, SEASON_NAMES[season], 32, 29, { size: 36, weight: 800 });
+  const left = farm.challenge
+    ? CHALLENGES[farm.challenge].days - (farm.day - farm.start)
+    : null;
+  text(
+    ctx,
+    left === null
+      ? `Day ${dayOfSeason(farm.day)}/${SEASON_DAYS} · Yr ${yearOf(farm.day)}`
+      : `${left} days left`,
+    32,
+    62,
+    { size: 28, color: left !== null && left <= 5 ? RED : INK_SOFT, max: 282 }
+  );
+
+  card(ctx, 330, 6, 200, 76, 'paper');
+  art(ctx, coinIcon(), 338, 22, 44);
+  text(ctx, money(shown), 388, 46, { size: 38, weight: 800, max: 134 });
+
+  card(ctx, 536, 6, 258, 76, 'paper');
+  const rows = [
+    [energyIcon(), farm.energy, maxEnergy(farm), '#e0901c', 27],
+    [dropIcon(), farm.water, tankSize(farm), '#3f86b8', 61],
+  ] as const;
+  for (const [icon, have, full, colour, y] of rows) {
+    art(ctx, icon, 542, y - 17, 32);
+    meter(ctx, 580, y - 9, 140, 18, have / full, colour);
+    text(ctx, `${Math.floor(have)}`, 786, y + 1, {
+      size: 32,
+      align: 'right',
+      color: have < 3 ? RED : INK,
+      weight: 800,
+    });
+  }
+
+  card(ctx, 6, 88, 788, 72, 'paper');
+  const tender = ownedTiles(farm).some(i => {
+    const t = farm.tiles[i];
+    return t.crop !== null && !t.dead && CROPS[t.crop].frostTender;
+  });
+  for (let d = 0; d < 4; d++) {
+    const x = 10 + d * 195;
+    const weather = forecast(farm, d);
+    if (d === 0) {
+      ctx.fillStyle = 'rgba(232,164,23,0.24)';
+      ctx.fillRect(x, 92, 192, 62);
+    }
+    if (tender && (weather === 'frost' || weather === 'storm')) {
+      ctx.strokeStyle = RED;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x, 92, 192, 62);
+    }
+    art(ctx, weatherIcon(weather), x + 10, 92, 62);
+    text(ctx, d === 0 ? 'Today' : WEATHER_NAMES[weather], x + 76, 110, {
+      size: 28,
+      weight: 800,
+      max: 112,
+    });
+    // Full pips: certain. Fewer as the almanac looks further out.
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      ctx.arc(x + 86 + k * 20, 140, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = k < 4 - d ? INK : 'rgba(61,42,34,0.18)';
+      ctx.fill();
+    }
+  }
+}
+
+export function paintHud(
+  ctx: Ctx,
+  farm: Farm,
+  shownMoney: number,
+  stage?: Stage
+): void {
+  if (stage?.tall) return tallHud(ctx, farm, shownMoney);
   seasonCard(ctx, farm);
   forecastCard(ctx, farm);
   purse(ctx, farm, shownMoney);
@@ -162,19 +234,33 @@ const chooseTool = (app: App, tool: Tool): void => {
 
 const SOIL_LABEL = { compost: 'Compost', n: 'Sack N', p: 'Sack P', k: 'Sack K', dig: 'Dig up' };
 
-function dot(ctx: Ctx, x: number, y: number, label: string): void {
+function dot(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  label: string,
+  big: boolean
+): void {
   ctx.fillStyle = RED;
   ctx.beginPath();
-  ctx.arc(x, y, 14, 0, Math.PI * 2);
+  ctx.arc(x, y, big ? 20 : 14, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#fff6dd';
   ctx.lineWidth = 2;
   ctx.stroke();
-  text(ctx, label, x, y + 1, { size: 20, weight: 800, align: 'center', color: '#fff6dd' });
+  text(ctx, label, x, y + 1, {
+    size: big ? 29 : 20,
+    weight: 800,
+    align: 'center',
+    color: '#fff6dd',
+  });
 }
 
 function toolShelf(app: App): Widget[] {
   const farm = app.farm;
+  const { shelf, tall } = app.stage;
+  const size = tall ? 30 : 20;
+  const iconSize = tall ? 62 : undefined;
   const tools: Array<[Tool, string]> = [
     ['hand', 'Hand'],
     ['seed', 'Seeds'],
@@ -184,10 +270,11 @@ function toolShelf(app: App): Widget[] {
   const widgets = tools.map(([tool, label]) =>
     button(
       `tool-${tool}`,
-      SHELF[tool],
+      shelf[tool],
       {
         label,
-        size: 20,
+        size,
+        iconSize,
         stack: true,
         icon:
           tool === 'seed'
@@ -211,31 +298,47 @@ function toolShelf(app: App): Widget[] {
     ['estate', 'Farm', toolIcon('farm'), ''],
   ] as const;
   screens.forEach(([screen, label, icon, mark]) => {
-    const rect = SHELF[screen];
+    const rect = shelf[screen];
     widgets.push({
       ...rect,
       id: `go-${screen}`,
       press: () => app.go(screen, 0),
       draw: (ctx, state) => {
-        paintButton(ctx, rect, { label, size: 20, stack: true, icon }, state.held);
-        if (mark) dot(ctx, rect.x + rect.w - 14, rect.y + 14, mark);
+        paintButton(
+          ctx,
+          rect,
+          { label, size, iconSize, stack: true, icon },
+          state.held
+        );
+        if (mark) {
+          const in_ = tall ? 21 : 14;
+          dot(ctx, rect.x + rect.w - in_, rect.y + in_, mark, tall);
+        }
       },
     });
   });
   widgets.push(
     button(
       'sleep',
-      SHELF.sleep,
-      { label: 'Sleep', size: 23, stack: true, icon: toolIcon('moon'), style: 'night' },
+      shelf.sleep,
+      {
+        label: 'Sleep',
+        size: tall ? 32 : 23,
+        iconSize,
+        stack: true,
+        icon: toolIcon('moon'),
+        style: 'night',
+      },
       () => app.sleep(),
       true
     ),
     button(
       'fast',
-      SHELF.fast,
+      shelf.fast,
       {
         label: app.fast ? 'Stop' : 'Days',
-        size: 20,
+        size,
+        iconSize,
         stack: true,
         icon: toolIcon(app.fast ? 'pause' : 'fast'),
         style: app.fast ? 'active' : 'button',
@@ -256,18 +359,21 @@ const CHORE_ICON: Record<Chore['id'], () => ReturnType<typeof toolIcon>> = {
 };
 
 function choreChips(app: App, run: (chore: Chore) => void): Widget[] {
-  // Three at most, in order of urgency; the rest appear as these are done.
-  return chores(app.farm)
-    .slice(0, 3)
+  const { tall, chores: places } = app.stage;
+  // A few at most, in order of urgency; the rest appear as these are done.
+  const shown = chores(app.farm).slice(0, tall ? 2 : 3);
+  const rects = places(shown.length);
+  return shown
     .map((chore, i) =>
       button(
         `chore-${chore.id}`,
-        { x: 4, y: 414 - i * 90, w: 132, h: 88 },
+        rects[i],
         {
           label: `${chore.label} ${chore.count}`,
-          size: 22,
+          size: tall ? 30 : 22,
+          stack: tall,
           icon: CHORE_ICON[chore.id](),
-          iconSize: 34,
+          iconSize: tall ? 56 : 34,
           style: chore.id === 'cover' ? 'bad' : chore.id === 'harvest' ? 'good' : 'button',
         },
         () => run(chore),
@@ -302,22 +408,23 @@ function yardSpots(app: App, pet: () => void): Widget[] {
     info: () => string,
     press: () => void
   ): Widget => ({ ...rect, id, info, press, spot: true });
+  const { spots, shops } = app.stage;
   const out: Widget[] = [
-    spot('house', SPOTS.house, () => 'Farmhouse: tools and buildings', () => app.go('estate', 0)),
-    spot('barn', SPOTS.barn, () => 'Barn: what is in store', () => app.go('market', 0)),
+    spot('house', spots.house, () => 'Farmhouse: tools and buildings', () => app.go('estate', 0)),
+    spot('barn', spots.barn, () => 'Barn: what is in store', () => app.go('market', 0)),
     spot(
       'well',
-      SPOTS.well,
+      spots.well,
       () => `Well: +${wellYield(farm)} water a day`,
       () => app.go('estate', 0)
     ),
-    spot('dog', { x: 80, y: 192, w: 56, h: 46 }, () => 'Bracken', pet),
-    spot('coop', SPOTS.coop, () => animalLine(farm, 'chicken', 'hens'), () =>
+    spot('dog', spots.dog, () => 'Bracken', pet),
+    spot('coop', spots.coop, () => animalLine(farm, 'chicken', 'hens'), () =>
       animalPress(app, 'chicken')
     ),
     spot(
       'pasture',
-      { ...SPOTS.pasture, h: 130 },
+      spots.pasture,
       () =>
         farm.animals.cow || farm.animals.sheep
           ? [
@@ -333,18 +440,18 @@ function yardSpots(app: App, pet: () => void): Widget[] {
           farm.animals.cow > 0 && !farm.tended.cow ? 'cow' : 'sheep'
         )
     ),
-    spot('hives', SPOTS.hives, () => animalLine(farm, 'hive', 'hives'), () =>
+    spot('hives', spots.hives, () => animalLine(farm, 'hive', 'hives'), () =>
       animalPress(app, 'hive')
     ),
   ];
   for (const building of ['mill', 'kitchen', 'dairy', 'press', 'loom'] as const) {
     if (farm.upgrades[building] <= 0) continue;
     const busy = farm.jobs.filter(j => RECIPES[j.recipe].building === building);
-    const x = WORKSHOP_X[building] - 34;
+    const at = shops[building];
     out.push(
       spot(
         building,
-        { x, y: WORKSHOP_Y - 68, w: 70, h: 72 },
+        { x: at.x - 34, y: at.y - 68, w: 70, h: 72 },
         () => {
           const making = busy.length
             ? GOODS[RECIPES[busy[0].recipe].makes].name
@@ -364,7 +471,7 @@ function fieldTiles(app: App): Widget[] {
     if (!owns(app.farm, i)) continue;
     out.push({
       id: `t${i}`,
-      ...tileRect(i, app.farm.land),
+      ...app.stage.bed(i),
       tile: i,
       quiet: true,
       info: () => {
@@ -387,6 +494,7 @@ export interface FarmViewHooks {
 
 export function farmView(app: App, hooks: FarmViewHooks): View {
   const farm = app.farm;
+  const { stage } = app;
   const widgets: Widget[] = [
     ...yardSpots(app, hooks.pet),
     ...fieldTiles(app),
@@ -394,13 +502,20 @@ export function farmView(app: App, hooks: FarmViewHooks): View {
     ...toolShelf(app),
     button(
       'lens',
-      { x: 706, y: 412, w: 90, h: 90 },
+      stage.shelf.lens,
       {
         stack: true,
         icon: toolIcon('lens'),
-        iconSize: 38,
-        label: app.lens === 'none' ? '' : app.lens === 'water' ? 'Water' : 'Soil',
-        size: 20,
+        iconSize: stage.tall ? 62 : 38,
+        label:
+          app.lens === 'water'
+            ? 'Water'
+            : app.lens === 'soil'
+              ? 'Soil'
+              : stage.tall
+                ? 'View'
+                : '',
+        size: stage.tall ? 30 : 20,
         style: app.lens === 'none' ? 'button' : 'active',
       },
       () => {
@@ -414,11 +529,22 @@ export function farmView(app: App, hooks: FarmViewHooks): View {
     widgets,
     focus: beds[Math.floor(beds.length / 2) - 1]?.id ?? 'tool-hand',
     paint: ctx => {
-      paintHud(ctx, farm, hooks.shownMoney);
-      card(ctx, -10, BAR_Y + 1, 820, 112, 'wood');
+      paintHud(ctx, farm, hooks.shownMoney, stage);
+      const top = stage.barY + 1;
+      card(ctx, -10, top, 820, stage.tall ? stage.h - top + 14 : 112, 'wood');
       if (starving(farm)) {
-        card(ctx, 668, 288, 126, 32, 'bad');
-        text(ctx, 'No feed!', 731, 304, { size: 21, align: 'center', weight: 800 });
+        if (stage.tall) {
+          const { x, y, w } = stage.paddock;
+          card(ctx, x + w / 2 - 88, y - 6, 176, 44, 'bad');
+          text(ctx, 'No feed!', x + w / 2, y + 16, {
+            size: 30,
+            align: 'center',
+            weight: 800,
+          });
+        } else {
+          card(ctx, 668, 288, 126, 32, 'bad');
+          text(ctx, 'No feed!', 731, 304, { size: 21, align: 'center', weight: 800 });
+        }
       }
     },
   };
