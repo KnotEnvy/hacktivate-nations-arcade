@@ -72,8 +72,8 @@ function TabList({
               'inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3',
               'text-[13px] font-semibold transition-colors duration-150',
               selected
-                ? 'bg-surface-3 text-ink shadow-panel'
-                : 'text-ink-muted hover:text-ink'
+                ? 'bg-surface-3 text-ink shadow-panel [&_svg]:text-brand-bright'
+                : 'text-ink-muted hover:bg-surface-3/50 hover:text-ink'
             )}
           >
             <Icon name={tab.icon} size={15} />
@@ -123,7 +123,7 @@ export function HubHeader({
           {!inGame && (
             <span
               aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white max-[359px]:hidden"
+              className="btn-lit flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-brand-bright to-brand-deep text-white max-[359px]:hidden"
             >
               <Icon name="games" size={18} />
             </span>

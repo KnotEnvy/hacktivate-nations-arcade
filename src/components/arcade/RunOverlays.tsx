@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { getGameDefinition } from '@/games/definitions';
 import type { GameManifest, RunEnding } from '@/lib/types';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { formatCoins } from '@/lib/utils';
 import { ComfortSettings } from './ComfortSettings';
 import { TITLE_MARQUEES } from './TitleMarquee';
@@ -105,12 +106,17 @@ export function ReadyOverlay({
           <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-ink-muted">
             {manifest.description}
           </p>
-          <Button ref={startRef} size="lg" className="mt-4" onClick={onStart}>
+          <Button
+            ref={startRef}
+            size="lg"
+            className="animate-breathe mt-4"
+            onClick={onStart}
+          >
             <Icon name="play" size={16} />
             Start run
           </Button>
           {best > 0 && (
-            <p className="tabular mt-3 text-xs text-ink-muted">
+            <p className="tabular mx-auto mt-3 w-fit rounded-full border border-line bg-surface-2 px-3 py-1 text-xs text-ink-muted">
               Your best{' '}
               <span className="font-bold text-ink">
                 {best.toLocaleString()}
@@ -257,22 +263,90 @@ const HEADLINES: Record<RunEnding, string> = {
   quit: 'Run ended',
 };
 
+/** Whether figures may move: the system's setting and the arcade's own. */
+const mayMove = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+  !getPlayerSettings().reducedMotion;
+
+/** When the panel has faded in, in ms: the figures start then. */
+const PANEL_IN = 800;
+
+/**
+ * A figure that counts up to its value as the panel arrives. A screen reader
+ * is given the value itself, once.
+ */
+function CountUp({
+  value,
+  format,
+}: {
+  value: number;
+  format: (n: number) => string;
+}) {
+  // Null is the value itself, which is also what is shown when nothing moves.
+  const [shown, setShown] = useState<number | null>(null);
+  useEffect(() => {
+    if (value <= 0 || !mayMove()) return;
+    let frame = 0;
+    let began = 0;
+    const length = Math.min(900, 380 + Math.log10(value + 1) * 130);
+    const step = (now: number) => {
+      if (!began) began = now;
+      const t = (now - began) / length;
+      if (t >= 1) {
+        setShown(null);
+        return;
+      }
+      setShown(Math.round(value * (1 - Math.pow(1 - t, 3))));
+      frame = window.requestAnimationFrame(step);
+    };
+    const timer = window.setTimeout(() => {
+      setShown(0);
+      frame = window.requestAnimationFrame(step);
+    }, PANEL_IN - 200);
+    return () => {
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [value]);
+
+  if (shown === null) return <>{format(value)}</>;
+  return (
+    <>
+      <span aria-hidden>{format(shown)}</span>
+      <span className="sr-only">{format(value)}</span>
+    </>
+  );
+}
+
 function Stat({
   label,
-  value,
+  children,
   tone = 'text-ink',
+  lead = false,
+  order = 0,
 }: {
   label: string;
-  value: string;
+  children: ReactNode;
   tone?: string;
+  /** The figure the run was for. */
+  lead?: boolean;
+  /** Its place in the row: each lands a moment after the one before. */
+  order?: number;
 }) {
   return (
-    <div>
+    <div
+      className="animate-pop-in"
+      style={{ animationDelay: `${PANEL_IN - 150 + order * 70}ms` }}
+    >
       <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">
         {label}
       </dt>
-      <dd className={`tabular mt-0.5 font-display text-lg font-bold ${tone}`}>
-        {value}
+      <dd
+        className={`tabular mt-0.5 font-display font-bold leading-tight ${lead ? 'text-2xl' : 'text-lg'} ${tone}`}
+      >
+        {children}
       </dd>
     </div>
   );
@@ -315,17 +389,26 @@ export function ResultsPanel({
       ref={panelRef}
       aria-label="Results"
       inert={!settled}
-      onAnimationEnd={() => setSettled(true)}
+      // Its own arrival only: the figures inside land on their own time.
+      onAnimationEnd={event => {
+        if (event.target === event.currentTarget) setSettled(true);
+      }}
       data-testid="run-results"
       className="run-results border-t border-line bg-surface px-4 py-3 text-center"
     >
       <div className="run-results-row flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
         <div>
-          <h3 className="font-display text-xl font-bold text-ink">
+          <h3
+            className={`font-display text-xl font-bold ${ending === 'won' ? 'text-good' : 'text-ink'}`}
+          >
             {HEADLINES[ending]}
           </h3>
           {newBest && (
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-good">
+            <p
+              className="sheen animate-pop-in mx-auto mt-1 flex w-fit items-center gap-1.5 rounded-full border border-good/40 bg-good-dim px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-good"
+              style={{ animationDelay: `${PANEL_IN + 250}ms` }}
+            >
+              <Icon name="sparkle" size={12} />
               New best score
             </p>
           )}
@@ -334,18 +417,24 @@ export function ResultsPanel({
           )}
         </div>
         {played && (
-          <dl className="run-stats grid grid-cols-4 gap-x-5 gap-y-2">
-            <Stat label="Score" value={score.toLocaleString()} />
-            <Stat
-              label="Best"
-              value={Math.max(previousBest, score).toLocaleString()}
-            />
-            <Stat
-              label="Coins"
-              value={`+${formatCoins(result.coins)}`}
-              tone="text-coin"
-            />
-            <Stat label="Time" value={formatDuration(result.timeMs)} />
+          <dl className="run-stats grid grid-cols-4 items-end gap-x-5 gap-y-2">
+            <Stat label="Score" lead>
+              <CountUp value={score} format={n => n.toLocaleString()} />
+            </Stat>
+            <Stat label="Best" tone={newBest ? 'text-good' : 'text-ink'} order={1}>
+              {Math.max(previousBest, score).toLocaleString()}
+            </Stat>
+            <Stat label="Coins" tone="text-coin" order={2}>
+              <span className="inline-flex items-center gap-1">
+                <Icon name="coin" size={15} />
+                <span>
+                  <CountUp value={result.coins} format={n => `+${formatCoins(n)}`} />
+                </span>
+              </span>
+            </Stat>
+            <Stat label="Time" order={3}>
+              {formatDuration(result.timeMs)}
+            </Stat>
           </dl>
         )}
         <div className="run-results-actions flex justify-center gap-2">
@@ -361,9 +450,15 @@ export function ResultsPanel({
         </div>
       </div>
       {unlocks.length > 0 && (
-        <p className="mt-2 text-xs text-ink-muted">
-          <span className="font-bold text-good">Unlocked</span>{' '}
-          {unlocks.join(', ')}
+        <p
+          className="sheen animate-pop-in mx-auto mt-2 flex w-fit max-w-full items-center gap-1.5 rounded-full border border-good/30 bg-good-dim px-3 py-1 text-xs text-ink"
+          style={{ animationDelay: `${PANEL_IN + 400}ms` }}
+        >
+          <Icon name="sparkle" size={12} className="shrink-0 text-good" />
+          <span className="min-w-0">
+            <span className="font-bold text-good">Unlocked</span>{' '}
+            {unlocks.join(', ')}
+          </span>
         </p>
       )}
       {nextGame}

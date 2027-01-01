@@ -4,6 +4,7 @@
 // What a tier costs, said in full before any coins are taken: a tier opens a
 // shelf but unlocks no game by itself.
 
+import Image from 'next/image';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/Button';
 import { TIER_LABELS } from '@/lib/constants';
@@ -37,9 +38,25 @@ export function UnlockDialog({
       titleId="unlock-title"
       testId="unlock-dialog"
       onClose={onClose}
-      className="w-full max-w-md rounded-panel border border-line bg-surface p-6 shadow-pop"
+      className="w-full max-w-md overflow-hidden rounded-panel border border-line-strong bg-surface p-6 shadow-pop"
     >
-      <h2 id="unlock-title" className="text-xl font-bold text-ink">
+      {request.kind === 'both' && request.entry.game.thumbnail && (
+        // What the coins are for, above what they cost.
+        <div className="relative -mx-6 -mt-6 mb-5 aspect-[5/2] bg-surface-2">
+          <Image
+            src={request.entry.game.thumbnail}
+            alt=""
+            fill
+            sizes="448px"
+            className="object-cover"
+          />
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-gradient-to-t from-surface via-transparent to-transparent"
+          />
+        </div>
+      )}
+      <h2 id="unlock-title" className="font-display text-xl font-bold text-ink">
         {request.kind === 'both' ? `Unlock ${request.entry.game.title}?` : `Open ${name}?`}
       </h2>
       {request.kind === 'both' ? (

@@ -94,28 +94,22 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10" data-testid="sign-in-gate">
-      <div className="grid gap-6 pt-2 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)] lg:items-start lg:gap-8">
-        <div className="lg:pt-6">
-          <h2 className="font-display text-3xl font-bold leading-tight text-ink md:text-4xl">
-            {PLAYABLE_GAME_CATALOG.length} games in your browser. Your first is free.
+    <div className="mx-auto max-w-6xl space-y-12" data-testid="sign-in-gate">
+      {/* Words, then the games, then the small print: on a phone the games
+          come before the small print, beside the words on a wide screen. */}
+      <div className="grid gap-x-10 gap-y-6 pt-2 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)] lg:grid-rows-[auto_1fr]">
+        <div className="lg:pt-8">
+          <h2 className="font-display text-[1.75rem] font-bold leading-[1.08] text-ink min-[390px]:text-4xl md:text-5xl">
+            {PLAYABLE_GAME_CATALOG.length} games in your browser.{' '}
+            <span className="bg-gradient-to-r from-white to-brand-bright block w-fit bg-clip-text text-transparent forced-colors:text-[CanvasText]">
+              Your first is free.
+            </span>
           </h2>
-          <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted md:text-base">
+          <p className="mt-4 max-w-md text-sm leading-relaxed text-ink-muted md:text-base">
             Pick one of these {STARTER_GAMES.length} and play. You earn coins by playing, and
             coins unlock the rest. There is nothing to buy.
           </p>
-          <div className="mt-5">{ways}</div>
-          <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-muted">
-            Guests need no email: coins and scores are kept in this browser. A free account adds
-            the other {PLAYABLE_GAME_CATALOG.length - STARTER_GAMES.length} games, your saves on
-            other devices, daily challenges and achievements.
-          </p>
-          {waiting && (
-            <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-muted">
-              Progress from this browser is still waiting to go into an account. Sign in to that
-              account to finish.
-            </p>
-          )}
+          <div className="mt-6">{ways}</div>
           {authError && (
             <p
               role="alert"
@@ -126,16 +120,24 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
           )}
         </div>
 
-        <section aria-label="Free first games">
+        <section aria-label="Free first games" className="relative lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          {/* The screens stand in their own light. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -inset-x-6 -inset-y-8 -z-10 bg-[radial-gradient(60%_60%_at_50%_45%,rgba(124,107,255,0.22),transparent_72%)]"
+          />
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {STARTER_GAMES.map(game => (
               <li
                 key={game.id}
-                className="overflow-hidden rounded-card border border-line bg-surface"
+                className="relative overflow-hidden rounded-card border border-line-strong bg-surface shadow-raised"
               >
                 <GamePreview gameId={game.id} moving={motion} />
+                <span className="absolute left-2 top-2 rounded-full border border-white/20 bg-black/65 px-2 py-0.5 text-[11px] font-semibold leading-none text-white">
+                  Free
+                </span>
                 <div className="p-3">
-                  <h3 className="text-sm font-bold leading-tight text-ink">{game.title}</h3>
+                  <h3 className="text-[15px] font-bold leading-tight text-ink">{game.title}</h3>
                   <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
                     {game.tagline ?? game.description}
                   </p>
@@ -145,16 +147,36 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
           </ul>
           <div className="mt-1 flex justify-end">{toggle}</div>
         </section>
+
+        <div className="lg:col-start-1 lg:row-start-2">
+          <p className="max-w-md text-xs leading-relaxed text-ink-muted">
+            Guests need no email: coins and scores are kept in this browser. A free account adds
+            the other {PLAYABLE_GAME_CATALOG.length - STARTER_GAMES.length} games, your saves on
+            other devices, daily challenges and achievements.
+          </p>
+          {waiting && (
+            <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-muted">
+              Progress from this browser is still waiting to go into an account. Sign in to that
+              account to finish.
+            </p>
+          )}
+        </div>
       </div>
 
       <section aria-labelledby="gate-more">
-        <h2 id="gate-more" className="font-display text-xl font-bold text-ink">
-          {locked.length} more to unlock with coins
-        </h2>
-        <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pb-3">
+          <h2 id="gate-more" className="font-display text-xl font-bold text-ink md:text-2xl">
+            {locked.length} more to unlock with coins
+          </h2>
+        </div>
+        {/* Posters: the name sits on the picture. */}
+        <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7 md:gap-3">
           {locked.map(game => (
-            <li key={game.id} className="overflow-hidden rounded-card border border-line bg-surface">
-              <div className="relative aspect-[16/10] bg-surface-2">
+            <li
+              key={game.id}
+              className="relative overflow-hidden rounded-card border border-line bg-surface-2"
+            >
+              <div className="relative aspect-[4/3]">
                 <Image
                   src={game.thumbnail}
                   alt=""
@@ -163,11 +185,17 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
                   className="object-cover"
                 />
               </div>
-              <h3 className="line-clamp-2 px-2 py-1.5 text-xs font-semibold leading-tight text-ink">{game.title}</h3>
+              <div
+                aria-hidden
+                className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/90 via-black/55 to-transparent"
+              />
+              <h3 className="absolute inset-x-0 bottom-0 line-clamp-2 px-2 pb-1.5 text-xs font-semibold leading-tight text-white">
+                {game.title}
+              </h3>
             </li>
           ))}
         </ul>
-        <div className="mt-6 flex justify-center">{ways}</div>
+        <div className="mt-8 flex justify-center">{ways}</div>
       </section>
     </div>
   );

@@ -55,7 +55,7 @@ export function AchievementPanel({ achievementService }: AchievementPanelProps) 
         size="sm"
         value={unlockedCount}
         max={achievements.length}
-        tone="brand"
+        tone={unlockedCount > 0 ? 'good' : 'brand'}
         label="Achievements unlocked"
       />
 
@@ -78,15 +78,16 @@ export function AchievementPanel({ achievementService }: AchievementPanelProps) 
             key={achievement.id}
             className={cn(
               'flex items-start gap-3 rounded-card border p-3',
+              // Earned is emerald; amber is kept for the coins it paid.
               achievement.unlocked
-                ? 'border-coin/25 bg-coin-dim/40'
-                : 'border-line bg-surface-2 opacity-70'
+                ? 'border-good/30 bg-good-dim/40'
+                : 'border-line bg-surface-2'
             )}
           >
             <div
               className={cn(
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg',
-                achievement.unlocked ? 'bg-coin-dim' : 'bg-surface-3 grayscale'
+                achievement.unlocked ? 'bg-good-dim' : 'bg-surface-3 opacity-60 grayscale'
               )}
             >
               {achievement.icon}
@@ -98,7 +99,7 @@ export function AchievementPanel({ achievementService }: AchievementPanelProps) 
                   <h4
                     className={cn(
                       'text-sm font-bold leading-tight',
-                      achievement.unlocked ? 'text-coin' : 'text-ink'
+                      achievement.unlocked ? 'text-good' : 'text-ink'
                     )}
                   >
                     {achievement.title}
@@ -112,14 +113,14 @@ export function AchievementPanel({ achievementService }: AchievementPanelProps) 
                   <div className="tabular text-sm font-bold text-coin">
                     +{formatCoins(achievement.reward)}
                   </div>
-                  <div className="text-[10px] uppercase tracking-wide text-ink-faint">
+                  <div className="text-[10px] uppercase tracking-wide text-ink-muted">
                     coins
                   </div>
                 </div>
               </div>
 
               {achievement.unlockedAt && (
-                <div className="mt-1.5 text-[11px] text-ink-faint">
+                <div className="mt-1.5 text-[11px] text-ink-muted">
                   Unlocked {achievement.unlockedAt.toLocaleDateString()}
                 </div>
               )}
