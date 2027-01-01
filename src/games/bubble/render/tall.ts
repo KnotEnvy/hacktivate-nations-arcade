@@ -28,6 +28,7 @@ import {
   type Ctx,
 } from './kit';
 import { meter } from './hud';
+import { drawFeverGauge } from './party';
 
 const SCALE = 1.6;
 const MARGIN = (800 - (WALL_R - WALL_L) * SCALE) / 2;
@@ -56,6 +57,8 @@ export interface Tall {
   combo: Box;
   press: Box;
   power: Box;
+  /** The fever pipe above the tank, on screens tall enough to hold one. */
+  gauge: Box | null;
 }
 
 export function tallLayout(height: number): Tall {
@@ -65,6 +68,18 @@ export function tallLayout(height: number): Tall {
   const dy = SIGNS + Math.round(spare * 0.3);
   const dishY = dy + LAUNCH_Y * SCALE + 10 + Math.round(spare * 0.15);
   const dishX = 100;
+  // The clear wall between the signs and the tank's frame.
+  const band = dy - 6 - (SIGNS + 2);
+  const gaugeH = Math.min(108, band);
+  const gauge =
+    band >= 72
+      ? {
+          x: 8,
+          y: SIGNS + 2 + Math.round((band - gaugeH) / 2),
+          w: 784,
+          h: gaugeH,
+        }
+      : null;
   return {
     height,
     scale: SCALE,
@@ -80,7 +95,11 @@ export function tallLayout(height: number): Tall {
     free: { x: 8, y: 104, w: 244, h: 90 },
     combo: { x: 260, y: 104, w: 236, h: 90 },
     press: { x: 504, y: 8, w: 288, h: 186 },
-    power: { x: 596, y: dishY - 80, w: 196, h: 160 },
+    // With the fever shown above, the corner card is the special alone.
+    power: gauge
+      ? { x: 596, y: dishY - 56, w: 196, h: 112 }
+      : { x: 596, y: dishY - 80, w: 196, h: 160 },
+    gauge,
   };
 }
 
@@ -225,7 +244,11 @@ export function drawTallHud(
   }
 
   drawPress(ctx, run, tall.press, time);
-  drawPower(ctx, run, tall.power);
+  if (tall.gauge) {
+    drawFeverGauge(ctx, run, tall.gauge);
+    card(ctx, tall.power);
+    drawSpecial(ctx, run, tall.power, tall.power.y + 44);
+  } else drawPower(ctx, run, tall.power);
 }
 
 /** Misses left, and the seconds of waiting that would cost one of them. */
@@ -316,12 +339,17 @@ function drawPower(ctx: Ctx, run: BubbleRun, b: Box): void {
     next ? (run.meter - FEVER_STEPS[fever]) / (next - FEVER_STEPS[fever]) : 1,
     '#ff8f2b'
   );
+  drawSpecial(ctx, run, b, b.y + 110);
+}
+
+/** The charge towards the next special bubble, its name on `y`. */
+function drawSpecial(ctx: Ctx, run: BubbleRun, b: Box, y: number): void {
   const ready = run.charge >= CHARGE_NEEDED || !isColor(run.next);
-  label(ctx, ready ? 'SPECIAL!' : 'SPECIAL', mid, b.y + 110);
+  label(ctx, ready ? 'SPECIAL!' : 'SPECIAL', b.x + b.w / 2, y);
   meter(
     ctx,
     b.x + 20,
-    b.y + 124,
+    y + 16,
     b.w - 40,
     ready ? 1 : run.charge / CHARGE_NEEDED,
     '#a764ff'
@@ -379,7 +407,9 @@ export function drawTallReport(
       : 'open water';
   // "tanks" is left out past the last one, where the line would not fit.
   const cleared =
-    run.levelIndex < LEVELS.length ? `${s.clears} tanks` : `${s.clears}`;
+    run.levelIndex < LEVELS.length
+      ? `${s.clears} ${s.clears === 1 ? 'tank' : 'tanks'}`
+      : `${s.clears}`;
   label(
     ctx,
     `${cleared} cleared · stopped in ${tank}`,

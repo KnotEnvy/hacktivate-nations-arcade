@@ -113,6 +113,19 @@ export function drawLoose(
     art.draw(ctx, p.kind, p.x, p.y, { scaleX: swell, scaleY: swell });
   }
   const calm = getPlayerSettings().reducedMotion;
+  // A soapy streak behind anything falling fast, all filled in one go.
+  if (!calm && run.falling.length) {
+    ctx.fillStyle = 'rgba(190, 235, 255, 0.2)';
+    ctx.beginPath();
+    for (const f of run.falling) {
+      if (f.vy <= 160) continue;
+      const tail = Math.min(86, f.vy * 0.11);
+      ctx.moveTo(f.x - R * 0.7, f.y);
+      ctx.lineTo(f.x, f.y - R - tail);
+      ctx.lineTo(f.x + R * 0.7, f.y);
+    }
+    ctx.fill();
+  }
   for (const f of run.falling) {
     const stretch = calm ? 0 : Math.min(0.16, Math.abs(f.vy) / 4200);
     art.draw(ctx, f.kind, f.x, f.y, {
@@ -137,22 +150,37 @@ export function drawPreview(
   const { path, length } = plan.path;
   const spacing = 19;
   const offset = getPlayerSettings().reducedMotion ? 0 : (time * 40) % spacing;
+  const dots: Array<{ x: number; y: number }> = [];
   for (let d = 44 + offset; d < length - 12; d += spacing) {
-    const p = pointAt(path, d);
-    disc(ctx, p.x, p.y, 4.6, 'rgba(12, 14, 40, 0.75)');
-    disc(ctx, p.x, p.y, 3, color);
-    disc(ctx, p.x - 0.8, p.y - 0.8, 1, '#ffffff');
+    dots.push(pointAt(path, d));
+  }
+  // Dark, white, colour: one of the three stands off anything behind it.
+  for (const [radius, fill] of [
+    [5.8, 'rgba(12, 14, 40, 0.85)'],
+    [4.4, '#ffffff'],
+    [3.1, color],
+  ] as const) {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    for (const p of dots) {
+      ctx.moveTo(p.x + radius, p.y);
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+    }
+    ctx.fill();
   }
   ctx.save();
   ctx.globalAlpha = 0.45;
   art.draw(ctx, shot, plan.at.x, plan.at.y);
   ctx.restore();
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([5, 5]);
-  ctx.lineDashOffset = -idleTime(time) * 20;
   ctx.beginPath();
   ctx.arc(plan.at.x, plan.at.y, R + 1, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(12, 14, 40, 0.85)';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([7, 5]);
+  ctx.lineDashOffset = -idleTime(time) * 20;
   ctx.stroke();
   ctx.setLineDash([]);
 }
