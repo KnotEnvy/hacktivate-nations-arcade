@@ -826,7 +826,6 @@ export class PlayScreen implements Screen {
         this.resumeAt > time + 0.05
           ? Math.ceil((this.resumeAt - time) / this.beat)
           : null,
-      hint: tall ? null : hint,
       lastLoop: this.spec.kind === 'practice' ? this.lastLoop : null,
       tall: tall ? { height: layout.height, top: layout.top } : undefined,
     });

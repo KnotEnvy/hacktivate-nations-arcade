@@ -58,7 +58,6 @@ export interface StageNotices {
   count: number | null;
   /** Rewound after a pause: beats until the spot it stopped at, or null. */
   resumingIn: number | null;
-  hint: string | null;
   lastLoop: number | null;
   /** The upright page: its height, and where the lanes begin. */
   tall?: { height: number; top: number };
@@ -133,9 +132,6 @@ export function drawNotices(
         align: 'center',
       });
     }
-  } else if (n.hint) {
-    // At the very top, where nothing is close enough to need reading.
-    slip(ctx, palette, n.hint, n.cx, 40, 20, 340);
   }
   if (n.lastLoop !== null) {
     type(ctx, `LAST LOOP ${n.lastLoop.toFixed(0)}%`, n.cx, 34, {

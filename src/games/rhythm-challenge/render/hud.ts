@@ -1,4 +1,5 @@
 /** The two margins of the poster: what is playing and how it is going. */
+import { sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { LANES } from '../chart/types';
 import type { Palette, SongDef } from '../content/types';
@@ -39,7 +40,7 @@ export interface HudView {
   noFail: boolean;
   clock: number;
   mood: CrowdMood;
-  /** The upright page prints a hint in its header, clear of the lanes. */
+  /** A first-run hint, printed clear of the lanes. */
   hint: string | null;
   /** A run of hits just reached, shouted beside the lanes, never on them. */
   milestone: { count: number; age: number } | null;
@@ -243,6 +244,40 @@ export class Hud {
       max: room,
     });
     this.timing(ctx, view, x, 360, Math.min(room, 160));
+    if (view.hint) this.hintCard(ctx, view.palette, view.hint, x, room);
+  }
+
+  /** Beside the keys and above the crowd, wrapped to the margin. */
+  private hintCard(
+    ctx: CanvasRenderingContext2D,
+    palette: Palette,
+    text: string,
+    x: number,
+    room: number
+  ): void {
+    const size = room > 150 ? 18 : 15;
+    ctx.save();
+    ctx.font = sansFont(size, 900);
+    const lines: string[] = [];
+    for (const word of text.split(' ')) {
+      const last = lines[lines.length - 1];
+      const joined = `${last} ${word}`;
+      if (last && ctx.measureText(joined).width <= room - 16) {
+        lines[lines.length - 1] = joined;
+      } else lines.push(word);
+    }
+    ctx.restore();
+    const step = size + 5;
+    ctx.fillStyle = palette.over;
+    ctx.fillRect(x, 408, room, lines.length * step + 14);
+    lines.forEach((line, i) => {
+      type(ctx, line, x + 8, 414 + size + i * step, {
+        size,
+        weight: 900,
+        color: PAPER_WHITE,
+        max: room - 16,
+      });
+    });
   }
 
   private timing(
