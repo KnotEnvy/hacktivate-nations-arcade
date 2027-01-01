@@ -101,19 +101,10 @@ export const SFX = {
   /** The flag-mode relay: two clacks. */
   switch: {
     layers: [
-      {
-        wave: 'noise',
-        decay: 0.02,
-        gain: 0.3,
-        filter: { type: 'bandpass', freq: 1500, q: 3 },
-      },
-      {
-        wave: 'noise',
-        delay: 0.045,
-        decay: 0.03,
-        gain: 0.26,
-        filter: { type: 'bandpass', freq: 2700, q: 3 },
-      },
+      { wave: 'noise', decay: 0.025, gain: 0.6, filter: { type: 'bandpass', freq: 1500, q: 2 } },
+      { wave: 'triangle', freq: 392, to: 340, decay: 0.045, gain: 0.3 },
+      { wave: 'noise', delay: 0.05, decay: 0.035, gain: 0.55, filter: { type: 'bandpass', freq: 2500, q: 2 } },
+      { wave: 'triangle', freq: 588, to: 520, delay: 0.05, decay: 0.05, gain: 0.26 },
     ],
   },
   /** A wide cascade: air sweeping up across the field. */
