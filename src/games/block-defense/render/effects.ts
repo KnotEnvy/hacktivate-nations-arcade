@@ -98,6 +98,8 @@ export const DROP_SECONDS = 0.15;
 const SETTLE_SECONDS = 0.22;
 const FLASH_SECONDS = 0.08;
 export const BANNER_SECONDS = 1.9;
+/** How long a new block invites a tower. */
+const FRESH_SECONDS = 3.4;
 
 const CHIPS = ['#d8503f', '#f0b429', '#6b9f45', '#b9c4cc', '#f2e8d8'];
 
@@ -107,6 +109,7 @@ export class Effects {
   private lines: Line[] = [];
   private floats: Float[] = [];
   private drops: Drop[] = [];
+  private fresh: { cells: number[]; t: number } | null = null;
   private parts: Part[] = [];
   private flashes: Flash[] = [];
   private banner: { title: string; sub: string; t: number } | null = null;
@@ -120,6 +123,7 @@ export class Effects {
     this.lines = [];
     this.floats = [];
     this.drops = [];
+    this.fresh = null;
     this.parts = [];
     this.flashes = [];
     this.banner = null;
@@ -129,6 +133,7 @@ export class Effects {
   /** A block has just been laid on these squares. */
   laid(cells: readonly number[], paint: Paint): void {
     this.drops.push({ cells: [...cells], paint, t: 0, landed: false });
+    this.fresh = { cells: [...cells], t: 0 };
     // With motion reduced the block is simply there, outlined as it settles.
     if (getPlayerSettings().reducedMotion) {
       const drop = this.drops[this.drops.length - 1];
@@ -416,6 +421,7 @@ export class Effects {
       d.t += dt;
       if (!d.landed && d.t >= DROP_SECONDS) this.land(d);
     }
+    if (this.fresh && (this.fresh.t += dt) > FRESH_SECONDS) this.fresh = null;
     if (this.banner && (this.banner.t += dt) > BANNER_SECONDS) {
       this.banner = null;
     }
@@ -460,6 +466,31 @@ export class Effects {
       }
       ctx.globalAlpha = 1;
     }
+  }
+
+  /**
+   * A slow breath of light on the squares just laid that `open` says a tower
+   * can stand on now. With motion reduced it holds steady instead.
+   */
+  drawFresh(ctx: Ctx, open: (cell: number) => boolean): void {
+    const fresh = this.fresh;
+    const since = fresh ? fresh.t - DROP_SECONDS - SETTLE_SECONDS : -1;
+    if (!fresh || since < 0) return;
+    const breath = getPlayerSettings().reducedMotion
+      ? 0.6
+      : 0.5 - 0.5 * Math.cos(since * Math.PI * 2.2);
+    const fade = Math.min(1, (FRESH_SECONDS - fresh.t) / 0.7);
+    for (const cell of fresh.cells) {
+      if (!open(cell)) continue;
+      const x = this.grid.left(cell);
+      const y = this.grid.top(cell) - LIFT;
+      ctx.globalAlpha = fade * (0.08 + 0.26 * breath);
+      ctx.fillStyle = '#fff3d0';
+      ctx.fillRect(x + 4, y + 4, CELL - 8, CELL - 8);
+      ctx.globalAlpha = fade * (0.25 + 0.65 * breath);
+      frame(ctx, x + 3, y + 3, CELL - 6, CELL - 6, 7, '#fff3d0', 2.5);
+    }
+    ctx.globalAlpha = 1;
   }
 
   drawShots(ctx: Ctx, shots: readonly Shot[]): void {

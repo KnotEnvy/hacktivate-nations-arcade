@@ -16,7 +16,14 @@ import { cellAt, colOf, route, rowOf, rulerPhase } from '../sim/board';
 import { FLAT, type Grid } from './grid';
 import { crestsOf, effectiveStats } from '../sim/effective';
 import type { Bastion, Enemy, Tower } from '../sim/types';
-import { routes, type World } from '../sim/world';
+import {
+  routes,
+  towerAt,
+  towerCost,
+  towerUnlocked,
+  type World,
+} from '../sim/world';
+import { TOWER_KINDS } from '../content/towers';
 import {
   BlockLayer,
   FORT_LIFT,
@@ -111,6 +118,15 @@ const down = (grid: Grid, e: Enemy, lane: number): number =>
 
 const byDepth = (a: Standing, b: Standing) => a.y - b.y;
 
+/** Could the player stand some tower on this square right now? */
+const canArm = (world: World, cell: number): boolean =>
+  !!world.blocks[cell] &&
+  !towerAt(world, cell) &&
+  TOWER_KINDS.some(
+    kind =>
+      towerUnlocked(world, kind) && towerCost(world, kind, cell) <= world.cogs
+  );
+
 export class BoardArt {
   readonly toys = new ToyArt();
   private readonly crowd = new Crowd();
@@ -190,6 +206,7 @@ export class BoardArt {
       grid
     );
     if (view.selected !== null) this.drawSelection(ctx, world, view);
+    effects.drawFresh(ctx, cell => canArm(world, cell));
     this.drawStanding(ctx, world, view);
     drawSteam(ctx, world.layout, time, grid);
     effects.drawDrops(ctx);

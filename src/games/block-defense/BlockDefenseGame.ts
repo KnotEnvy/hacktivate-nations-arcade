@@ -1249,6 +1249,13 @@ export class BlockDefenseGame extends BaseGame {
     return below.hidden < above.hidden ? below.step : above.step;
   }
 
+  /** The lowest a card may reach and leave the sheet's small print readable. */
+  private overSmallPrint(): number {
+    const { grid, scale } = this.arrangement;
+    const { board } = grid;
+    return screenY(this.arrangement, board.y + board.h) - 48 * scale;
+  }
+
   private drawCoach(ctx: CanvasRenderingContext2D, battle: Battle): void {
     const step = this.coach(battle);
     if (!step) return;
@@ -1263,7 +1270,11 @@ export class BlockDefenseGame extends BaseGame {
     const wide = Math.max(...lines.map(l => ctx.measureText(l).width));
     const w = Math.max(180, wide + 44);
     const x = Math.max(6, Math.min(794 - w, step.x - w / 2));
-    const y = step.y + bob;
+    const clear = this.overSmallPrint();
+    const sheet = clear + 48 * this.arrangement.scale;
+    // A card resting on the foot of the sheet steps up off the small print.
+    const onPrint = step.y + half > clear && step.y - half < sheet;
+    const y = (onPrint ? clear - half - 4 : step.y) + bob;
     box(ctx, x, y - half, w, h, 10, C.cream);
     frame(ctx, x, y - half, w, h, 10, C.woodDark, 2);
     lines.forEach((words, i) =>
@@ -1301,7 +1312,7 @@ export class BlockDefenseGame extends BaseGame {
     const mid = screenX(layout, board.x + board.w / 2);
     const w = Math.min(tall ? 760 : 560, ctx.measureText(message.text).width + 60);
     const x = mid - w / 2;
-    const y = tall ? tall.map.y + tall.map.h - h - 10 : layout.footY - 48;
+    const y = this.overSmallPrint() - h;
     ctx.globalAlpha = message.t > 2.1 ? Math.max(0, (2.6 - message.t) * 2) : 1;
     box(ctx, x, y, w, h, 9, 'rgba(20,10,6,0.9)');
     frame(ctx, x, y, w, h, 9, message.bad ? C.bad : C.brass, 2);
