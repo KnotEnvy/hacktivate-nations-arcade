@@ -15,6 +15,8 @@ const ROW_H = 76;
 const HEAD_H = 36;
 const INK = '#fdf1d4';
 const DIM = '#d5bb92';
+const NUMBER = '#fff6de';
+const NOW = '#ffc23d';
 
 const cellX = (f: number): number => NAME_W + f * CELL_W;
 
@@ -79,9 +81,13 @@ export function drawTallScoreboard(ctx: Ctx, view: BoardView, height: number): v
   panel(ctx, height);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = DIM;
-  ctx.font = sansFont(28, 700);
-  for (let f = 0; f < 10; f++) ctx.fillText(String(f + 1), cellX(f) + (f === 9 ? LAST_W : CELL_W) / 2, 17);
+  ctx.font = sansFont(30, 900);
+  // The frame being bowled has its number lit in gold.
+  const now = view.rows.find(r => r.frame >= 0)?.frame;
+  for (let f = 0; f < 10; f++) {
+    ctx.fillStyle = f === now ? NOW : NUMBER;
+    ctx.fillText(String(f + 1), cellX(f) + (f === 9 ? LAST_W : CELL_W) / 2, 17);
+  }
   view.rows.forEach((r, i) => row(ctx, r, HEAD_H + i * ROW_H, view.time));
   if (view.rows.length === 1) {
     const y = HEAD_H + ROW_H;

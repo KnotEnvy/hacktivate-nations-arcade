@@ -125,6 +125,68 @@ function paintBackWall(ctx: Ctx, v: Venue, seed: number, view: View): void {
   }
 }
 
+/**
+ * The wall over the masking unit, which only a tall picture can see: a row of
+ * marquee bulbs, house stripes and hanging lamps, so the push in on the pins
+ * never opens a blank band under the console.
+ */
+function paintHighWall(ctx: Ctx, v: Venue): void {
+  const top = MASK_TOP - 200;
+  // Panelling with a lighter strip every other board.
+  ctx.fillStyle = 'rgba(255,215,150,0.07)';
+  for (let x = 0; x < 800; x += 64) ctx.fillRect(x, top, 32, 200);
+  // The house stripes, running the width of the room.
+  [v.stripes[2], v.stripes[1], v.stripes[0]].forEach((colour, i) => {
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, MASK_TOP - 46 + i * 9, 800, 7);
+  });
+  // Marquee bulbs along a trim board, right over the lounges.
+  ctx.fillStyle = v.trim;
+  ctx.fillRect(0, MASK_TOP - 17, 800, 17);
+  for (let x = 12; x < 800; x += 25) {
+    ctx.fillStyle = 'rgba(255,214,130,0.35)';
+    ctx.beginPath();
+    ctx.arc(x, MASK_TOP - 8.5, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff3cf';
+    ctx.beginPath();
+    ctx.arc(x, MASK_TOP - 8.5, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Globe lamps and starbursts between them.
+  for (let i = 0; i < 7; i++) {
+    const x = 70 + i * 110;
+    const y = MASK_TOP - 78 - (i % 2) * 20;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(x - 1.5, top, 3, y - top);
+    const light = ctx.createRadialGradient(x, y, 2, x, y, 40);
+    light.addColorStop(0, 'rgba(255,220,150,0.7)');
+    light.addColorStop(1, 'rgba(255,220,150,0)');
+    ctx.fillStyle = light;
+    ctx.fillRect(x - 40, y - 40, 80, 80);
+    ctx.fillStyle = v.stripes[i % 2];
+    ctx.beginPath();
+    ctx.arc(x, y, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff3cf';
+    ctx.beginPath();
+    ctx.arc(x - 3, y - 4, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = v.cream;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    const sx = x + 55;
+    const sy = MASK_TOP - 100 + (i % 2) * 22;
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 4;
+      const r = k % 2 ? 9 : 16;
+      ctx.moveTo(sx - Math.cos(a) * r, sy - Math.sin(a) * r);
+      ctx.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r);
+    }
+    ctx.stroke();
+  }
+}
+
 function paintPit(ctx: Ctx, v: Venue, view: View): void {
   // Curtain behind the deck.
   const top = view.wallAt - 4;
@@ -301,6 +363,7 @@ function paintAlley(ctx: Ctx, id: VenueId, view: View): void {
   ctx.fillRect(400 - 200 * wide, deck.y - 60 * wide, 400 * wide, 150 * wide);
   ctx.save();
   enterWall(ctx, view);
+  if (view.tall) paintHighWall(ctx, v);
   paintLounge(ctx, v, 0, 3);
   paintLounge(ctx, v, 629, 9);
   paintMasking(ctx, v, v.name);
