@@ -58,7 +58,9 @@ export function titleCard(
   under: string,
   alpha: number,
   cy = 262,
-  k = 1
+  k = 1,
+  /** The over line's colour: gold when it is something won. */
+  tint = FADED
 ): void {
   const wide = Math.min(760, 620 * k);
   ctx.save();
@@ -71,7 +73,7 @@ export function titleCard(
   ctx.fillStyle = g;
   ctx.fillRect(0, cy - 68 * k, 800, 136 * k);
   rules(ctx, 400, cy - 62 * k, 230 * k);
-  caps(ctx, over, 400, cy - 28 * k, 20 * k, FADED, 5, 700);
+  caps(ctx, over, 400, cy - 28 * k, 20 * k, tint, 5, 700);
   const size = fitSize(ctx, title, 40 * k, wide);
   caps(ctx, title, 400, cy + 16 * k, size);
   const small = k > 1 ? fitSize(ctx, under, 21 * k, wide) : 21;

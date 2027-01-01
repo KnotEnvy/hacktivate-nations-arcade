@@ -19,7 +19,7 @@ import {
   LAUNCH,
   type Rect,
 } from '../ui/menu';
-import { reelName } from './hud';
+import { reelName, sunburst } from './hud';
 import { caps, FADED, fitSize, IVORY, rules } from './type';
 
 type Ctx = CanvasRenderingContext2D;
@@ -61,6 +61,7 @@ function button(
 const tally = (w: World): Array<[string, string]> => {
   const s = w.stats;
   return [
+    ['Score', String(w.score)],
     ['Craft destroyed', String(s.kills)],
     ['Squadrons wiped out', String(s.groupClears)],
     ['Salvage', String(s.salvage)],
@@ -118,8 +119,14 @@ function drawTallDebrief(
   rules(ctx, 400, 166, 340);
 
   const button_ = debriefButtonFor(height);
-  const step = Math.max(44, Math.min(72, (height - 550) / 6));
+  const step = Math.max(44, Math.min(70, (height - 590) / 6));
   const rows = tally(w);
+  // gold rays turn behind the grade once it lands
+  if (t > 1.2) {
+    const under_ = 230 + (rows.length - 1) * step + 20;
+    const mid = under_ + (button_.y - under_ - 44) / 2 + 6;
+    sunburst(ctx, 400, mid, 420, t, Math.min(0.4, (t - 1.2) * 1.2));
+  }
   rows.forEach(([label, value], i) => {
     const shown = t - 0.2 - i * 0.14;
     if (shown <= 0) return;
@@ -167,7 +174,7 @@ export function drawDebrief(
   tally(w).forEach(([label, value], i) => {
     const shown = t - 0.2 - i * 0.14;
     if (shown <= 0) return;
-    const y = 196 + i * 44;
+    const y = 190 + i * 42;
     ctx.globalAlpha = Math.min(1, shown * 4);
     ctx.font = sansFont(22, 600);
     ctx.textAlign = 'left';
@@ -185,6 +192,7 @@ export function drawDebrief(
   // the grade is rubber-stamped on once the tally is in
   if (t > 1.2) {
     const k = Math.min(1, (t - 1.2) * 6);
+    sunburst(ctx, 610, 300, 340, t, Math.min(0.4, (t - 1.2) * 1.2));
     ctx.save();
     ctx.translate(610, 300);
     ctx.rotate(-0.16);
@@ -261,6 +269,11 @@ function drawTallHangar(
   ctx.font = sansFont(28, 600);
   ctx.fillStyle = FADED;
   ctx.fillText(`Refit before stage ${w.stage + 1}`, 16, 106);
+  ctx.textAlign = 'center';
+  ctx.fillText('score', 400, 106);
+  ctx.font = monoFont(34, 800);
+  ctx.fillStyle = IVORY;
+  ctx.fillText(String(w.score), 400, 60);
 
   ctx.font = monoFont(44, 800);
   ctx.textAlign = 'right';
@@ -341,6 +354,11 @@ export function drawHangar(
   ctx.font = sansFont(20, 600);
   ctx.fillStyle = FADED;
   ctx.fillText(`Refit before stage ${w.stage + 1}`, 30, 94);
+  ctx.textAlign = 'center';
+  ctx.fillText('score', 400, 94);
+  ctx.font = monoFont(28, 800);
+  ctx.fillStyle = IVORY;
+  ctx.fillText(String(w.score), 400, 66);
 
   ctx.font = monoFont(34, 800);
   ctx.textAlign = 'right';

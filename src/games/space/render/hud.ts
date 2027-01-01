@@ -1,21 +1,26 @@
 // The cockpit readouts and the title cards that run over the fight.
 import { idleTime } from '@/games/shared/fx/comfort';
-import { coinGlyph, monoFont, UI } from '@/games/shared/hud/canvasUi';
+import { getPlayerSettings } from '@/lib/playerSettings';
+import { coinGlyph, monoFont, sansFont, UI } from '@/games/shared/hud/canvasUi';
 import { GUNS, VIEW } from '../data/constants';
 import { stageFor, WAVES_PER_STAGE } from '../data/stages';
 import { bossHealth } from '../sim/bosses';
 import type { World } from '../sim/world';
-import { disc, poly } from './layer';
+import { deviceScale, disc, makeLayer, poly, stamp, type Layer } from './layer';
 import { WIDE, type Layout } from './layout';
 import { caps, FADED, fitSize, IVORY, titleCard } from './type';
 
 type Ctx = CanvasRenderingContext2D;
 
 export interface Card {
-  kind: 'stage' | 'wave' | 'boss' | 'phase';
+  kind: 'stage' | 'wave' | 'boss' | 'phase' | 'down';
   t: number;
   seconds: number;
+  /** The bounty, once the flagship's is counted. */
+  note?: string;
 }
+
+const GOLD = '#ffd66b';
 
 const ROMAN = ['I', 'II', 'III', 'IV'];
 
@@ -39,12 +44,108 @@ function left(
   ctx.fillText(text, x, y);
 }
 
-function scrim(ctx: Ctx, y: number, h: number, fromTop: boolean): void {
+function scrim(ctx: Ctx, y: number, h: number): void {
   const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(fromTop ? 0 : 1, 'rgba(4, 4, 12, 0.72)');
-  g.addColorStop(fromTop ? 1 : 0, 'rgba(4, 4, 12, 0)');
+  g.addColorStop(0, 'rgba(4, 4, 12, 0.72)');
+  g.addColorStop(1, 'rgba(4, 4, 12, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, y, VIEW.w, h);
+}
+
+let deckShade: Layer | null = null;
+
+/**
+ * The 4:3 picture's strip behind the ship's state. It is laid over the
+ * enemies and under the ship and all fire, so nothing tangles with the
+ * readouts and nothing that matters is hidden.
+ */
+export function drawDeckShade(ctx: Ctx): void {
+  deckShade ??= makeLayer(
+    VIEW.w,
+    80,
+    own => {
+      const g = own.createLinearGradient(0, 0, 0, 80);
+      g.addColorStop(0, 'rgba(5, 7, 16, 0)');
+      g.addColorStop(0.4, 'rgba(5, 7, 16, 0.78)');
+      g.addColorStop(1, 'rgba(5, 7, 16, 0.94)');
+      own.fillStyle = g;
+      own.fillRect(0, 0, VIEW.w, 80);
+      own.fillStyle = 'rgba(243, 238, 222, 0.16)';
+      own.fillRect(0, 34, VIEW.w, 1);
+    },
+    1
+  );
+  stamp(ctx, deckShade, VIEW.w / 2, VIEW.h - 40);
+}
+
+let rays: Layer | null = null;
+
+/** Gold rays behind something won. `turn` is ignored under reduced motion. */
+export function sunburst(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  size: number,
+  turn: number,
+  alpha: number
+): void {
+  rays ??= makeLayer(
+    256,
+    256,
+    own => {
+      const g = own.createRadialGradient(128, 128, 10, 128, 128, 128);
+      g.addColorStop(0, 'rgba(255, 224, 140, 0.9)');
+      g.addColorStop(1, 'rgba(255, 190, 80, 0)');
+      own.fillStyle = g;
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        own.beginPath();
+        own.moveTo(128, 128);
+        own.arc(128, 128, 128, a, a + Math.PI / 16);
+        own.closePath();
+        own.fill();
+      }
+    },
+    1
+  );
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(idleTime(turn) * 0.35);
+  ctx.globalAlpha = alpha;
+  stamp(ctx, rays, 0, 0, size, size);
+  ctx.restore();
+}
+
+let alarm: Layer | null = null;
+
+/**
+ * Red along the edges of the field while a flagship comes in. It breathes
+ * slowly, or holds steady with flashes off.
+ */
+export function drawAlarm(
+  ctx: Ctx,
+  top: number,
+  height: number,
+  t: number
+): void {
+  alarm ??= makeLayer(
+    200,
+    150,
+    own => {
+      const g = own.createRadialGradient(100, 75, 55, 100, 75, 128);
+      g.addColorStop(0, 'rgba(255, 30, 50, 0)');
+      g.addColorStop(1, 'rgba(255, 30, 50, 0.75)');
+      own.fillStyle = g;
+      own.fillRect(0, 0, 200, 150);
+    },
+    1
+  );
+  const beat = getPlayerSettings().flashes
+    ? 0.5 + Math.sin(t * Math.PI * 2.4) * 0.3
+    : 0.45;
+  ctx.globalAlpha = beat;
+  stamp(ctx, alarm, VIEW.w / 2, top + height / 2, VIEW.w, height);
+  ctx.globalAlpha = 1;
 }
 
 /** A hull plate: full ones are filled and riveted, lost ones are hollow. */
@@ -149,7 +250,8 @@ const timers = (w: World): Array<[string, number, string]> =>
 
 /** The thumb's patch of the deck: corner marks, so it reads as a place. */
 function dragPad(ctx: Ctx, y: number, h: number): void {
-  const x = 120;
+  // wide enough to hold the longest start hint
+  const x = 44;
   const w = VIEW.w - x * 2;
   const arm = 30;
   ctx.strokeStyle = 'rgba(143, 230, 255, 0.3)';
@@ -180,18 +282,51 @@ function dragPad(ctx: Ctx, y: number, h: number): void {
   ctx.stroke();
 }
 
+/** The strips themselves never change, so each is painted once. */
+const strips = new Map<string, Layer | null>();
+
+function strip(
+  ctx: Ctx,
+  key: string,
+  y: number,
+  h: number,
+  paint: (own: Ctx) => void
+): void {
+  const scale = deviceScale(ctx);
+  const full = `${key}:${h}:${scale}`;
+  let made = strips.get(full);
+  if (made === undefined) {
+    if (strips.size > 8) strips.clear();
+    made = makeLayer(VIEW.w, h, paint, scale);
+    strips.set(full, made);
+  }
+  stamp(ctx, made, VIEW.w / 2, y + h / 2);
+}
+
+/** Where the start hints sit on a phone with room for them: under the field. */
+export const deckHasRoom = (layout: Layout): boolean =>
+  layout.tall && layout.h - layout.top - layout.fieldH >= 230;
+
 /** The score and stage over the sky, the ship's state under it. */
 function drawPanels(
   ctx: Ctx,
   w: World,
   touch: boolean,
-  layout: Layout
+  layout: Layout,
+  flown: boolean
 ): void {
   const p = w.player;
   const { top, fieldH, h } = layout;
   const foot = top + fieldH;
-  panel(ctx, 0, top, top - 2);
-  panel(ctx, foot, h - foot, foot);
+  const row = foot + 16;
+  const base = row + 72;
+  // a thumb down here steers without hiding the ship
+  const pad = touch ? h - base - 38 : 0;
+  strip(ctx, 'top', 0, top, own => panel(own, 0, top, top - 2));
+  strip(ctx, `deck:${pad >= 60}`, foot, h - foot, own => {
+    panel(own, 0, h - foot, 0);
+    if (pad >= 60) dragPad(own, base - foot + 24, pad);
+  });
   ctx.textBaseline = 'alphabetic';
 
   const first = Math.round((top - 104) / 2) + 46;
@@ -219,7 +354,6 @@ function drawPanels(
     ctx.fillRect(VIEW.w - 16 - long, second + 6, long, 4);
   }
 
-  const row = foot + 16;
   for (let i = 0; i < p.maxHull; i++) {
     ctx.save();
     ctx.translate(16 + i * 37, row);
@@ -235,7 +369,6 @@ function drawPanels(
     ctx.restore();
   }
 
-  const base = row + 72;
   ctx.font = monoFont(TALL_TEXT, 800);
   ctx.textAlign = 'right';
   ctx.fillStyle = IVORY;
@@ -262,22 +395,9 @@ function drawPanels(
     x += ctx.measureText(label).width + 24;
   }
 
-  // a thumb down here steers without hiding the ship
-  const pad = h - base - 38;
-  if (touch && pad >= 60) {
-    dragPad(ctx, base + 24, pad);
-    if (w.stage === 1 && w.wave === 0) {
-      caps(
-        ctx,
-        'DRAG HERE TO FLY',
-        400,
-        base + 34 + pad / 2,
-        TALL_TEXT,
-        'rgba(185, 179, 162, 0.8)',
-        4,
-        700
-      );
-    }
+  // said until it has been done once
+  if (pad >= 60 && !flown && w.stage === 1 && w.wave === 0) {
+    caps(ctx, 'DRAG HERE TO FLY', 400, base + 58, TALL_TEXT, IVORY, 4, 700);
   }
 
   ctx.save();
@@ -290,12 +410,12 @@ export function drawHud(
   ctx: Ctx,
   w: World,
   touch: boolean,
-  layout: Layout = WIDE
+  layout: Layout = WIDE,
+  flown = false
 ): void {
-  if (layout.tall) return drawPanels(ctx, w, touch, layout);
+  if (layout.tall) return drawPanels(ctx, w, touch, layout, flown);
   const p = w.player;
-  scrim(ctx, 0, 84, true);
-  scrim(ctx, VIEW.h - 70, 70, false);
+  scrim(ctx, 0, 84);
   ctx.textBaseline = 'alphabetic';
 
   ctx.font = monoFont(30, 800);
@@ -426,6 +546,18 @@ export function drawCard(
       262,
       k
     );
+  } else if (card.kind === 'down') {
+    ctx.globalAlpha = 1;
+    titleCard(
+      ctx,
+      'FLAGSHIP DOWN',
+      stage.bossName,
+      card.note ? `BOUNTY ${card.note}` : 'THE SKY IS YOURS',
+      alpha,
+      262,
+      k,
+      GOLD
+    );
   } else {
     caps(
       ctx,
@@ -447,18 +579,36 @@ export interface Learned {
 /** Which lines are still worth saying: each goes once its thing is done. */
 export function hintLines(touch: boolean, learned: Learned): string[] {
   const lines: string[] = [];
-  if (!learned.moved) lines.push(touch ? 'STICK OR DRAG TO FLY' : 'ARROWS FLY');
+  if (!learned.moved) lines.push(touch ? 'DRAG TO FLY' : 'ARROWS FLY');
   if (!learned.fired)
     lines.push(touch ? 'GUNS AUTO-FIRE' : 'HOLD SPACE TO FIRE');
-  if (!learned.bombed)
-    lines.push(touch ? 'BOMB CLEARS THE SKY' : 'B DROPS A BOMB');
-  lines.push(
-    touch ? 'ONLY YOUR WHITE CORE CAN BE HIT' : 'ONLY THE CORE CAN BE HIT'
-  );
+  if (!learned.bombed) lines.push(touch ? 'BOMB CLEARS ALL' : 'B DROPS A BOMB');
+  lines.push(touch ? 'ONLY YOUR CORE CAN BE HIT' : 'ONLY THE CORE CAN BE HIT');
   return lines;
 }
 
-/** Teaching by doing: quiet lines above the ship while the first wave is flown. */
+/** As wide as a start hint may run beside the ship, clear of its guns. */
+const BESIDE = 300;
+
+/** A line too long for its place, broken into two of about equal length. */
+function wrap(ctx: Ctx, line: string, size: number, wide: number): string[] {
+  ctx.font = sansFont(size, 700);
+  if (ctx.measureText(line).width <= wide) return [line];
+  const words = line.split(' ');
+  const halves = words.slice(1).map((_, i) => {
+    const pair = [
+      words.slice(0, i + 1).join(' '),
+      words.slice(i + 1).join(' '),
+    ];
+    return { pair, long: Math.max(pair[0].length, pair[1].length) };
+  });
+  return halves.sort((a, b) => a.long - b.long)[0]?.pair ?? [line];
+}
+
+/**
+ * The start hints, never in the firing lane: under the field where a phone has
+ * room for them, else down the left beside the ship.
+ */
 export function drawHint(
   ctx: Ctx,
   touch: boolean,
@@ -467,29 +617,45 @@ export function drawHint(
   layout: Layout = WIDE
 ): void {
   if (alpha <= 0) return;
+  const { tall, fieldH, top, h } = layout;
+  const deck = deckHasRoom(layout);
+  let lines = hintLines(touch, learned);
+  // the pad already says how to fly
+  if (deck && touch) lines = lines.filter(line => !line.endsWith('TO FLY'));
+  const size = tall ? TALL_TEXT : touch ? 20 : 17;
+  const step = size + (tall ? 8 : 9);
   ctx.save();
   ctx.globalAlpha = Math.min(1, alpha);
-  const lines = hintLines(touch, learned);
-  const { tall, k } = layout;
-  const step = tall ? 42 : 30;
-  const span = (lines.length - 1) * step;
-  // upright, the larger stage card above them sets how high they may start
-  const first = tall
-    ? Math.max(436 * k - span, 262 * k + 130)
-    : 436 - span;
-  lines.forEach((line, i) => {
-    const info = i === lines.length - 1;
-    const size = info ? (touch ? 22 : 17) : touch ? 24 : 19;
-    caps(
-      ctx,
-      line,
-      400,
-      first + i * step,
-      tall ? TALL_TEXT : size,
-      info ? FADED : IVORY,
-      info ? 1.5 : 2,
-      info ? 600 : 700
-    );
+  ctx.textBaseline = 'alphabetic';
+  if (deck) {
+    const foot = top + fieldH;
+    const first = Math.min(foot + 188, h - 14 - (lines.length - 1) * step);
+    lines.forEach((line, i) => {
+      const last = i === lines.length - 1;
+      caps(
+        ctx,
+        line,
+        400,
+        first + i * step,
+        size,
+        last ? FADED : IVORY,
+        1.5,
+        700
+      );
+    });
+    ctx.restore();
+    return;
+  }
+  const rows = lines.flatMap(line => wrap(ctx, line, size, BESIDE));
+  const bottom = fieldH - (tall ? 34 : 88);
+  ctx.textAlign = 'left';
+  ctx.font = sansFont(size, 700);
+  rows.forEach((row, i) => {
+    const y = bottom - (rows.length - 1 - i) * step;
+    ctx.fillStyle = 'rgba(6, 6, 14, 0.62)';
+    ctx.fillRect(10, y - size, ctx.measureText(row).width + 16, step);
+    ctx.fillStyle = IVORY;
+    ctx.fillText(row, 18, y);
   });
   ctx.restore();
 }

@@ -18,6 +18,10 @@ import {
   drawHud,
   type Card,
   type Learned,
+  deckHasRoom,
+  drawAlarm,
+  drawDeckShade,
+  sunburst,
 } from './render/hud';
 import { makeLayer, stamp, type Layer } from './render/layer';
 import { layoutFor, type Layout } from './render/layout';
@@ -41,7 +45,8 @@ const BOMB_BUFFER = 0.15;
 const DEBRIEF_LOCK = 1;
 const DEBRIEF_AUTO = 12;
 const HANGAR_LOCK = 0.4;
-const HINT_SECONDS = 8;
+/** The start hints are gone by this, or at the first thing the player does. */
+const HINT_SECONDS = 4.4;
 
 export interface SpaceShooterOptions {
   seed?: number;
@@ -75,6 +80,8 @@ export class SpaceShooterGame extends BaseGame {
   private screenPhase: Phase = 'wave';
   private screenTime = 0;
   private selected = LAUNCH;
+  /** When the player first did anything, by `time`. */
+  private actedAt: number | null = null;
   private layout: Layout = layoutFor(VIEW.h);
 
   constructor(private readonly options: SpaceShooterOptions = {}) {
@@ -120,6 +127,7 @@ export class SpaceShooterGame extends BaseGame {
     this.input.touch = isCoarse();
     this.card = null;
     this.learned = untaught();
+    this.actedAt = null;
     this.time = 0;
     this.bombQueued = 0;
     this.screenPhase = 'wave';
@@ -145,6 +153,10 @@ export class SpaceShooterGame extends BaseGame {
     else this.fight(dt, intent);
     // after the step, so a new screen never draws with the last one's clock
     if (world.phase !== this.screenPhase) {
+      // the flagship arrives with a jolt
+      if (this.screenPhase === 'boss-warning' && world.phase === 'boss') {
+        this.effects.shake.add(0.6);
+      }
       this.screenPhase = world.phase;
       this.screenTime = 0;
       if (world.phase === 'hangar') this.selected = LAUNCH;
@@ -171,6 +183,10 @@ export class SpaceShooterGame extends BaseGame {
     // A touch screen fires by itself, so that line is read rather than done
     if (fire && (!this.input.touch || this.time > 4)) this.learned.fired = true;
     if (bomb) this.learned.bombed = true;
+    const moving = left || right || up || down || dragX || dragY;
+    if (moving || bomb || (fire && !this.input.touch)) {
+      this.actedAt ??= this.time;
+    }
     if (intent.play.bomb) this.bombQueued = BOMB_BUFFER;
     const step = this.effects.hitStop.filter(dt);
     if (step > 0) {
@@ -222,7 +238,12 @@ export class SpaceShooterGame extends BaseGame {
   private consume(): void {
     const events = this.world.events;
     for (const event of events) {
-      this.effects.handle(event);
+      // the flagship's bounty is lettered on its card, not popped as well
+      const bounty =
+        event.type === 'popup' &&
+        event.tone === 'elite' &&
+        this.card?.kind === 'down';
+      if (!bounty) this.effects.handle(event);
       this.sound.handle(event);
       this.announce(event);
     }
@@ -243,7 +264,28 @@ export class SpaceShooterGame extends BaseGame {
       this.card = { kind: 'phase', t: 0, seconds: 1.4 };
     } else if (event.type === 'death') {
       this.card = null;
+    } else if (event.type === 'bossDown') {
+      this.card = { kind: 'down', t: 0, seconds: 2.6 };
+    } else if (
+      event.type === 'popup' &&
+      event.tone === 'elite' &&
+      this.card?.kind === 'down'
+    ) {
+      this.card.note = event.text;
     }
+  }
+
+  /** How strongly the start hints show: nothing once the player has begun. */
+  private hintAlpha(): number {
+    const world = this.world;
+    if (world.stage !== 1 || world.wave !== 0) return 0;
+    if (world.phase === 'debrief' || world.phase === 'hangar') return 0;
+    const alpha = Math.min(
+      (this.time - 0.2) * 4,
+      (HINT_SECONDS - this.time) * 2.5
+    );
+    if (this.actedAt === null) return alpha;
+    return Math.min(alpha, 1 - (this.time - this.actedAt) * 5);
   }
 
   /** Keeps the shell's numbers and the achievement facts current. */
@@ -291,19 +333,28 @@ export class SpaceShooterGame extends BaseGame {
       ctx.translate(0, top);
     }
     // Advice goes under the ships and their fire, so it never hides either
-    if (
-      world.stage === 1 &&
-      world.wave === 0 &&
-      world.phase !== 'debrief' &&
-      world.phase !== 'hangar'
-    ) {
-      const fade = Math.min(HINT_SECONDS - this.time, (this.time - 1.4) * 3);
-      drawHint(ctx, this.input.touch, this.learned, fade, layout);
+    const hint = this.hintAlpha();
+    const deck = deckHasRoom(layout);
+    const touched = this.input.touch;
+    if (!deck) drawHint(ctx, touched, this.learned, hint, layout);
+    const boss = world.boss;
+    if (boss && world.phase === 'boss-down') {
+      const alpha = Math.min(0.5, world.phaseClock * 0.4);
+      sunburst(ctx, boss.x, boss.y * k, 560, this.time, alpha);
     }
-    drawBattle(ctx, this.art, world, this.time, k);
+    drawBattle(
+      ctx,
+      this.art,
+      world,
+      this.time,
+      k,
+      tall ? undefined : () => drawDeckShade(ctx),
+      () => {
+        this.effects.draw(ctx, k);
+        this.effects.drawPopups(ctx, k);
+      }
+    );
     drawMarks(ctx, world, k);
-    this.effects.draw(ctx, k);
-    this.effects.drawPopups(ctx, k);
     ctx.restore();
 
     stamp(ctx, this.vignette, VIEW.w / 2, top + fieldH / 2, VIEW.w, fieldH);
@@ -318,6 +369,9 @@ export class SpaceShooterGame extends BaseGame {
         }
       }
     }
+    if (world.phase === 'boss-warning') {
+      drawAlarm(ctx, top, fieldH, this.time);
+    }
     this.effects.drawFlash(ctx, h);
 
     const touch = this.input.touch;
@@ -327,7 +381,8 @@ export class SpaceShooterGame extends BaseGame {
     } else if (world.phase === 'hangar') {
       drawHangar(ctx, world, this.selected, touch, h);
     } else {
-      drawHud(ctx, world, touch, layout);
+      drawHud(ctx, world, touch, layout, this.learned.moved);
+      if (deck) drawHint(ctx, touch, this.learned, hint, layout);
       if (this.card) drawCard(ctx, world, this.card, layout);
     }
   }

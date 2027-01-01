@@ -6,7 +6,17 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { coreArmoured, partX, partY, whaleSegments } from '../sim/bosses';
 import type { Boss, Enemy, PickupKind } from '../sim/types';
 import type { World } from '../sim/world';
-import { dab, disc, poly, stamp, type Point } from './layer';
+import {
+  dab,
+  disc,
+  grown,
+  makeLayer,
+  poly,
+  stamp,
+  turned,
+  type Layer,
+  type Point,
+} from './layer';
 import { onScreen } from './layout';
 import type { SpriteSheet } from './sprites';
 
@@ -17,6 +27,14 @@ const IVORY_RING = 'rgba(232, 244, 255, 0.9)';
 const TAU = Math.PI * 2;
 
 const flashing = () => getPlayerSettings().flashes;
+
+/**
+ * How much larger than its field size a craft is drawn on a phone's tall sky,
+ * which would otherwise look empty. Art only: every hit area is the field's.
+ */
+const TALL_BODY = { enemy: 1.18, ship: 1.22, pickup: 1.15, shot: 1.12 };
+const WIDE_BODY = { enemy: 1, ship: 1, pickup: 1, shot: 1 };
+type Body = typeof WIDE_BODY;
 
 /** Brightens a sprite for the frames after it is hit. */
 function flashed(ctx: Ctx, flash: number, paint: () => void): void {
@@ -186,7 +204,7 @@ function drawHazards(ctx: Ctx, w: World, time: number, k: number): void {
   }
 }
 
-const PICKUP_COLOR: Record<PickupKind, string> = {
+export const PICKUP_COLOR: Record<PickupKind, string> = {
   spread: '#ff8a5c',
   lance: '#5cf0d2',
   swarm: '#c39bff',
@@ -306,31 +324,58 @@ export function pickupGlyph(ctx: Ctx, kind: PickupKind): void {
   }
 }
 
-function drawPickups(ctx: Ctx, w: World, k: number): void {
+/** A reward is gold-ringed and lit: nothing that hurts looks like this. */
+const crates = new Map<PickupKind, Layer | null>();
+let halo: Layer | null = null;
+
+function crate(kind: PickupKind): Layer | null {
+  let made = crates.get(kind);
+  if (made === undefined) {
+    made = makeLayer(72, 72, ctx => {
+      ctx.translate(36, 36);
+      dab(ctx, 0, 0, 36, '255, 214, 120', 0.6);
+      // a parachute crate: octagon with a bright rim
+      poly(
+        ctx,
+        Array.from(
+          { length: 8 },
+          (_, i): Point => [
+            Math.cos(((i + 0.5) / 8) * TAU) * 18,
+            Math.sin(((i + 0.5) / 8) * TAU) * 18,
+          ]
+        )
+      );
+      ctx.fillStyle = '#141925';
+      ctx.fill();
+      ctx.strokeStyle = PICKUP_COLOR[kind];
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      pickupGlyph(ctx, kind);
+    });
+    crates.set(kind, made);
+  }
+  return made;
+}
+
+function ring(): Layer | null {
+  halo ??= makeLayer(64, 64, ctx => {
+    ctx.strokeStyle = '#ffd66b';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      ctx.arc(32, 32, 27, (i / 6) * TAU, ((i + 0.55) / 6) * TAU);
+      ctx.stroke();
+    }
+  });
+  return halo;
+}
+
+function drawPickups(ctx: Ctx, w: World, k: number, body: number): void {
   for (const item of w.items) {
     const pulse = 1 + Math.sin(idleTime(item.t) * 6) * 0.07;
-    ctx.save();
-    ctx.translate(item.x, item.y * k);
-    ctx.scale(pulse, pulse);
-    dab(ctx, 0, 0, 30, '255, 250, 230', 0.25);
-    // a parachute crate: octagon with a bright rim
-    poly(
-      ctx,
-      Array.from(
-        { length: 8 },
-        (_, i): Point => [
-          Math.cos(((i + 0.5) / 8) * TAU) * 17,
-          Math.sin(((i + 0.5) / 8) * TAU) * 17,
-        ]
-      )
-    );
-    ctx.fillStyle = '#141925';
-    ctx.fill();
-    ctx.strokeStyle = PICKUP_COLOR[item.kind];
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    pickupGlyph(ctx, item.kind);
-    ctx.restore();
+    const y = item.y * k;
+    grown(ctx, crate(item.kind), item.x, y, pulse * body);
+    grown(ctx, turned(ring(), idleTime(item.t) * 1.6, 90), item.x, y, body);
   }
 }
 
@@ -364,7 +409,8 @@ function drawEnemy(
   art: SpriteSheet,
   e: Enemy,
   time: number,
-  k: number
+  k: number,
+  body: number
 ): void {
   const layer = art.enemy[e.kind];
   ctx.save();
@@ -386,7 +432,7 @@ function drawEnemy(
   if (e.elite) eliteMark(ctx, e, time);
 
   const squash = e.flash > 0 ? 1.08 : 1;
-  const scale = (e.elite ? 1.2 : 1) * squash;
+  const scale = (e.elite ? 1.2 : 1) * squash * body;
   ctx.save();
   ctx.scale(scale, scale);
   if (e.kind === 'spinner') ctx.rotate(e.angle);
@@ -408,12 +454,15 @@ function drawEnemy(
   ctx.restore();
 
   if (e.telegraph > 0 && e.kind !== 'diver') {
-    const y = e.kind === 'turret' ? 0 : e.r * 0.8;
-    dab(ctx, 0, y, 8 + e.telegraph * 16, '255, 190, 120', e.telegraph);
+    const y = e.kind === 'turret' ? 0 : e.r * 0.8 * body;
+    // a tanker below the firing line counts past its wind-up: a radius under
+    // zero throws, and the rest of the frame would be lost
+    const wound = Math.min(1, e.telegraph);
+    dab(ctx, 0, y, 8 + wound * 16, '255, 190, 120', wound);
     ctx.strokeStyle = '#ffe9cf';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(0, y, 24 * (1 - e.telegraph) + 5, 0, TAU);
+    ctx.arc(0, y, 24 * (1 - wound) + 5, 0, TAU);
     ctx.stroke();
   }
   if (e.shield > 0) {
@@ -422,15 +471,16 @@ function drawEnemy(
     for (let i = 0; i < e.shield; i++) {
       const a = Math.PI / 2 + (i - 1) * 0.75;
       ctx.beginPath();
-      ctx.arc(0, 0, e.r + 12, a - 0.3, a + 0.3);
+      ctx.arc(0, 0, e.r * body + 12, a - 0.3, a + 0.3);
       ctx.stroke();
     }
   }
   if (e.maxHp >= 10 && e.hp < e.maxHp) {
     ctx.fillStyle = 'rgba(8, 6, 12, 0.7)';
-    ctx.fillRect(-20, -e.r - 10, 40, 4);
+    const over = -e.r * body - 10;
+    ctx.fillRect(-20, over, 40, 4);
     ctx.fillStyle = '#ffb08a';
-    ctx.fillRect(-20, -e.r - 10, 40 * (e.hp / e.maxHp), 4);
+    ctx.fillRect(-20, over, 40 * (e.hp / e.maxHp), 4);
   }
   ctx.restore();
 }
@@ -538,16 +588,19 @@ function drawPlayer(
   art: SpriteSheet,
   w: World,
   time: number,
-  k: number
+  k: number,
+  body: number
 ): void {
   if (w.phase === 'dying' || w.phase === 'over') return;
   const p = w.player;
   for (const wing of w.wingmen) {
-    dab(ctx, wing.x, wing.y * k + 13, 8, '90, 220, 255', 0.8);
-    stamp(ctx, art.escort, wing.x, wing.y * k);
+    dab(ctx, wing.x, wing.y * k + 13 * body, 8 * body, '90, 220, 255', 0.8);
+    grown(ctx, art.escort, wing.x, wing.y * k, body);
   }
   ctx.save();
   ctx.translate(p.x, p.y * k);
+  ctx.save();
+  ctx.scale(body, body);
 
   const boost = p.speed > 0 ? 1.7 : 1;
   const flicker = 0.85 + Math.sin(idleTime(time) * 47) * 0.15;
@@ -575,7 +628,7 @@ function drawPlayer(
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 8]);
     ctx.beginPath();
-    ctx.arc(0, 0, 36, 0, TAU);
+    ctx.arc(0, 0, 36 * body, 0, TAU);
     ctx.stroke();
     ctx.restore();
   }
@@ -585,6 +638,7 @@ function drawPlayer(
   ctx.rotate(p.bank * 0.07);
   ctx.globalAlpha = faded ? 0.45 : 1;
   stamp(ctx, art.player, 0, 0);
+  ctx.restore();
   ctx.restore();
 
   // the hit core: the only part enemy fire can touch
@@ -597,7 +651,8 @@ function drawPlayer(
     (p.shield > 1.5 || !flashing() || Math.floor(time * 8) % 2)
   ) {
     // Running out: it strobes, or closes in with flashes off.
-    const reach = !flashing() && p.shield <= 1.5 ? 26 + p.shield * 10 : 41;
+    const reach =
+      (!flashing() && p.shield <= 1.5 ? 26 + p.shield * 10 : 41) * body;
     const turn = idleTime(time) * 1.4;
     ctx.strokeStyle = 'rgba(140, 190, 255, 0.9)';
     ctx.lineWidth = 2;
@@ -612,18 +667,21 @@ function drawPlayer(
       )
     );
     ctx.stroke();
-    dab(ctx, 0, 0, 44, '90, 150, 255', 0.22);
+    dab(ctx, 0, 0, 44 * body, '90, 150, 255', 0.22);
   }
   ctx.restore();
 }
 
-function drawShots(ctx: Ctx, art: SpriteSheet, w: World, k: number): void {
+function drawShots(
+  ctx: Ctx,
+  art: SpriteSheet,
+  w: World,
+  k: number,
+  body: number
+): void {
   for (const s of w.shots) {
-    ctx.save();
-    ctx.translate(s.x, s.y * k);
-    ctx.rotate(Math.atan2(s.vy * k, s.vx));
-    stamp(ctx, art.shot[s.kind], 0, 0);
-    ctx.restore();
+    const heading = Math.atan2(s.vy * k, s.vx);
+    grown(ctx, turned(art.shot[s.kind], heading), s.x, s.y * k, body);
   }
 }
 
@@ -632,11 +690,8 @@ function drawFoeShots(ctx: Ctx, art: SpriteSheet, w: World, k: number): void {
   for (const s of w.foeShots) {
     const layer = art.foe[s.style];
     if (s.style === 'dart') {
-      ctx.save();
-      ctx.translate(s.x, s.y * k);
-      ctx.rotate(Math.atan2(s.vy * k, s.vx));
-      stamp(ctx, layer, 0, 0);
-      ctx.restore();
+      const heading = Math.atan2(s.vy * k, s.vx);
+      stamp(ctx, turned(layer, heading), s.x, s.y * k);
     } else {
       const beat = 1 + Math.sin(idleTime(s.t) * 14) * 0.08;
       stamp(ctx, layer, s.x, s.y * k, 44 * beat, 44 * beat);
@@ -649,13 +704,18 @@ export function drawBattle(
   art: SpriteSheet,
   w: World,
   time: number,
-  k = 1
+  k = 1,
+  /** Laid over the enemies and under the ship, its fire and theirs. */
+  shade?: () => void,
+  /** Fireballs and words: over everything except hostile fire. */
+  over?: () => void
 ): void {
+  const body: Body = k > 1 ? TALL_BODY : WIDE_BODY;
   drawHulk(ctx, w, k);
   drawHazards(ctx, w, time, k);
-  drawPickups(ctx, w, k);
+  drawPickups(ctx, w, k, body.pickup);
   for (const e of w.enemies) {
-    if (e.delay <= 0) drawEnemy(ctx, art, e, time, k);
+    if (e.delay <= 0) drawEnemy(ctx, art, e, time, k, body.enemy);
   }
   if (w.boss) {
     if (w.phase !== 'boss-down') drawBoss(ctx, art, w.boss, time, k);
@@ -670,8 +730,10 @@ export function drawBattle(
       ctx.restore();
     }
   }
-  drawShots(ctx, art, w, k);
-  drawPlayer(ctx, art, w, time, k);
+  shade?.();
+  drawShots(ctx, art, w, k, body.shot);
+  drawPlayer(ctx, art, w, time, k, body.ship);
+  over?.();
   drawFoeShots(ctx, art, w, k);
 }
 
@@ -689,8 +751,7 @@ export function drawMarks(ctx: Ctx, w: World, k = 1): void {
     const b = w.boss;
     mark(ctx, 'danger', b.x, b.y * k, b.core.r + 10);
     for (const p of b.parts) {
-      if (p.hp > 0)
-        mark(ctx, 'danger', partX(b, p), partY(b, p) * k, p.r + 4);
+      if (p.hp > 0) mark(ctx, 'danger', partX(b, p), partY(b, p) * k, p.r + 4);
     }
   }
   for (const s of w.foeShots)
