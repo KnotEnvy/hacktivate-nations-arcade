@@ -296,6 +296,13 @@ html:has(.run-shell.is-immersive) {
   }
 }
 
+/* Room beside the picture for two buttons with longer names, not one tall column. */
+@media (min-width: 780px) and (min-aspect-ratio: 21/10) and (pointer: coarse) {
+  .run-shell.is-immersive .run-buttons {
+    max-width: 10rem;
+  }
+}
+
 /* The game's ending gets a moment on its own before the summary arrives. */
 @keyframes run-results-in {
   from {
