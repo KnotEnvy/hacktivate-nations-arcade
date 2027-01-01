@@ -91,13 +91,16 @@ export const SFX = {
       { wave: 'triangle', freq: 1047, delay: 0.12, decay: 0.2, gain: 0.26 },
     ],
   },
-  /** A set cleared: the floodlight horn. */
+  /** A set cleared: the floodlight horn, and the lights running up after it. */
   clear: {
     layers: [
       { wave: 'sawtooth', freq: 392, hold: 0.14, decay: 0.2, gain: 0.1 },
       { wave: 'sawtooth', freq: 494, hold: 0.14, decay: 0.2, gain: 0.1 },
       { wave: 'triangle', freq: 784, delay: 0.16, decay: 0.45, gain: 0.24 },
       { wave: 'triangle', freq: 1175, delay: 0.26, decay: 0.5, gain: 0.18 },
+      { wave: 'sine', freq: 1568, delay: 0.5, decay: 0.2, gain: 0.1 },
+      { wave: 'sine', freq: 1976, delay: 0.62, decay: 0.2, gain: 0.09 },
+      { wave: 'sine', freq: 2349, delay: 0.74, decay: 0.34, gain: 0.09 },
     ],
   },
   /** Full time. */

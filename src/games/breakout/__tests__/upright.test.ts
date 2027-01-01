@@ -1,10 +1,18 @@
-// A phone held upright gets a taller canvas. It must be the same game: the
-// same wall, ball and flight time, the same score and coins, turning the
-// phone mid-run keeps the run, and everything upright can be read.
+// A phone held upright gets a taller canvas, and the court is drawn taller to
+// fill it. It must be the same game: the same wall, ball and flight time, the
+// same score and coins, turning the phone mid-run keeps the run, and
+// everything upright can be read.
 
 import { definition } from '../definition';
-import { PADDLE_Y, VIEW_H } from '../constants';
-import { COURT_H, TALL_HUD_H, tallCourt } from '../systems/upright';
+import { HUD_BAND, PADDLE_Y, VIEW_H } from '../constants';
+import {
+  COURT_H,
+  courtToCanvas,
+  MAX_STRETCH,
+  TALL_HUD_H,
+  tallCourt,
+  THUMB_ROOM,
+} from '../systems/upright';
 import { boot, press, run, seedRandom, serve, type Rig } from '../testing/rig';
 import { playBot, type BotResult } from '../testing/bot';
 
@@ -52,10 +60,22 @@ describe('the upright court', () => {
       const t = tallCourt(height);
       expect(t.hudY).toBeGreaterThanOrEqual(0);
       expect(t.hudY + TALL_HUD_H).toBeLessThanOrEqual(t.courtY);
-      // The court is only moved, never resized.
-      expect(t.thumbY - t.courtY).toBe(COURT_H);
+      // The court is only drawn taller, by one factor from top to bottom:
+      // never squashed, never past the limit, and all of it on the canvas.
+      expect(t.stretch).toBeGreaterThanOrEqual(1);
+      expect(t.stretch).toBeLessThanOrEqual(MAX_STRETCH);
+      expect(courtToCanvas(t, HUD_BAND)).toBeCloseTo(t.courtY, 6);
+      expect(t.thumbY - t.courtY).toBe(Math.round(COURT_H * t.stretch));
+      expect(t.thumbY).toBeLessThan(height);
+      // It fills the phone: under a fifth of the screen is left to the
+      // readouts above it.
+      expect(t.courtY).toBeLessThan(height * 0.2);
+      expect(t.thumbY - t.courtY).toBeGreaterThan(height * 0.6);
       // At least 120 css px under the paddle on the narrowest phone.
-      expect(height - (PADDLE_Y + t.dy)).toBeGreaterThanOrEqual(300);
+      expect(height - courtToCanvas(t, PADDLE_Y)).toBeGreaterThanOrEqual(
+        THUMB_ROOM
+      );
+      expect(THUMB_ROOM).toBe(300);
     }
   );
 

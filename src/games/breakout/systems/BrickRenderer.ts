@@ -1,20 +1,28 @@
-// Glass tiles. Each tile is a rounded pane tinted in its row colour with a
-// highlight band, a lit outline, and its hit points as a row of cells along
-// the bottom. Every hit steps the tint darker and empties a cell, and the
-// pre-rolled cracks appear one per point of damage. Steel tiles are brushed
-// grey with rivets.
+// Neon tiles. Each tile is a block of tinted glass with thickness: a lit
+// face over a dark underside, a gloss that is crisp on the cold cobalt rows
+// and gives way to a hotter glow on the magenta ones, and a neon tube inside
+// it, one length of tube per hit point. A hit puts one length out, steps the
+// tint darker and shows one of the pre-rolled cracks. A shuttle tile wears
+// arrowheads; steel tiles are brushed grey with rivets.
 //
-// A pane depends only on (colour, size, hp, max hp, steel), so each look is
-// painted once into a small offscreen sprite and blitted after that.
+// A tile depends only on (colour, size, hp, max hp, kind), so each look is
+// painted once, at the screen's own scale, and stamped after that.
 
 import { blink } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { COURT } from '../constants';
+import { BRICK_RAMP, COURT } from '../constants';
 import type { Brick } from '../entities/types';
 import { ease, roundRectPath } from '@/games/shared/hud/canvasUi';
 import { blend, rgba } from './color';
+import {
+  drawStamp,
+  makeStamp,
+  realMatrix,
+  stampScale,
+  type Real,
+} from './stamp';
 
-const PAD = 8;
+const PAD = 10;
 const DROP = 90;
 
 /** A pane's body tint: one step darker for every point of damage. */
@@ -22,82 +30,140 @@ export function tileTint(color: string, hp: number, maxHp: number): string {
   return blend(color, '#150f30', Math.min(0.66, 0.22 * (maxHp - hp)));
 }
 
+/** 0 on the cold top of the ramp, 1 on the hot end. */
+function heatOf(color: string): number {
+  const i = (BRICK_RAMP as readonly string[]).indexOf(color);
+  return i < 0 ? 0.5 : i / (BRICK_RAMP.length - 1);
+}
+
+/** The underside that shows below a tile's face. */
+const lipOf = (h: number): number =>
+  Math.max(3, Math.min(6, Math.round(h * 0.16)));
+
 export class BrickRenderer {
+  /** Vertical stretch of the drawing (an upright phone). */
+  sy = 1;
   private sprites = new Map<string, HTMLCanvasElement | null>();
+  private scale = 1;
 
-  private key(b: Brick): string {
-    return `${b.color}|${b.w.toFixed(1)}|${b.h}|${b.hp}|${b.maxHp}|${b.armored}`;
-  }
-
-  private sprite(b: Brick): HTMLCanvasElement | null {
-    const k = this.key(b);
+  private sprite(b: Brick, h: number, scale: number): HTMLCanvasElement | null {
+    const k = `${b.color}|${b.w.toFixed(1)}|${h.toFixed(1)}|${b.hp}|${b.maxHp}|${b.armored}|${b.drift > 0}`;
     const hit = this.sprites.get(k);
     if (hit !== undefined) return hit;
-    let made: HTMLCanvasElement | null = null;
-    if (typeof document !== 'undefined') {
-      const c = document.createElement('canvas');
-      c.width = Math.ceil(b.w + PAD * 2);
-      c.height = Math.ceil(b.h + PAD * 2);
-      const g = c.getContext('2d');
-      if (g) {
-        this.paintTile(g, PAD, PAD, b);
-        made = c;
-      }
-    }
+    const made = makeStamp(-PAD, -PAD, b.w + PAD * 2, h + PAD * 2, scale, g =>
+      this.paintTile(g, 0, 0, b, h)
+    );
     this.sprites.set(k, made);
     return made;
   }
 
-  /** Paint one pane with its top-left at (x, y). */
-  paintTile(g: CanvasRenderingContext2D, x: number, y: number, b: Brick): void {
-    const { w, h } = b;
+  /** Paint one tile with its top-left at (x, y), `h` tall as drawn. */
+  paintTile(
+    g: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    b: Brick,
+    h: number = b.h * this.sy
+  ): void {
+    const { w } = b;
     const dmg = b.maxHp - b.hp;
     if (b.armored) {
-      this.paintSteel(g, x, y, b, dmg);
+      this.paintSteel(g, x, y, b, dmg, h);
       return;
     }
     const tint = tileTint(b.color, b.hp, b.maxHp);
-    const edge = 0.95 - 0.16 * dmg;
+    const heat = heatOf(b.color);
+    const lip = lipOf(h);
+    const face = h - lip;
 
     // Neon halo, painted once into the sprite.
     g.save();
-    g.shadowColor = rgba(b.color, 0.6 - 0.12 * dmg);
-    g.shadowBlur = 9;
-    g.fillStyle = rgba(b.color, 0.3);
+    g.shadowColor = rgba(b.color, 0.7 - 0.13 * dmg);
+    g.shadowBlur = 10;
+    g.fillStyle = rgba(b.color, 0.35);
     roundRectPath(g, x, y, w, h, 4);
     g.fill();
     g.restore();
 
-    g.fillStyle = COURT.glass;
+    // The underside, then the face standing proud of it.
+    g.fillStyle = blend(tint, '#05030f', 0.7);
     roundRectPath(g, x, y, w, h, 4);
     g.fill();
-    const body = g.createLinearGradient(0, y, 0, y + h);
-    body.addColorStop(0, rgba(tint, 0.78));
-    body.addColorStop(1, rgba(tint, 0.34));
+    const body = g.createLinearGradient(0, y, 0, y + face);
+    body.addColorStop(0, blend(tint, '#ffffff', 0.3 - 0.1 * heat));
+    body.addColorStop(0.5, tint);
+    body.addColorStop(1, blend(tint, '#140a38', 0.42 - 0.2 * heat));
     g.fillStyle = body;
+    roundRectPath(g, x, y, w, face, 4);
     g.fill();
 
-    // Highlight band across the top of the pane.
-    const band = g.createLinearGradient(0, y + 1, 0, y + h * 0.5);
-    band.addColorStop(0, 'rgba(255, 255, 255, 0.38)');
-    band.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    g.fillStyle = band;
-    roundRectPath(g, x + 2, y + 1.5, w - 4, h * 0.45, 3);
+    // Gloss across the top of the pane: crisp on cold glass, soft on hot.
+    const gloss = g.createLinearGradient(0, y + 1, 0, y + face * 0.48);
+    gloss.addColorStop(0, `rgba(255, 255, 255, ${0.5 - 0.22 * heat})`);
+    gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    g.fillStyle = gloss;
+    roundRectPath(g, x + 2, y + 1.5, w - 4, face * 0.46, 3);
     g.fill();
 
-    g.strokeStyle = rgba(blend(b.color, '#ffffff', 0.25), edge);
+    g.strokeStyle = rgba(blend(b.color, '#ffffff', 0.3), 0.95 - 0.16 * dmg);
     g.lineWidth = 1.3;
-    roundRectPath(g, x + 0.65, y + 0.65, w - 1.3, h - 1.3, 3.5);
+    roundRectPath(g, x + 0.65, y + 0.65, w - 1.3, face - 1.3, 3.5);
     g.stroke();
 
-    this.paintCells(
-      g,
-      x,
-      y,
-      b,
-      blend(b.color, '#ffffff', 0.7),
-      rgba(b.color, 0.8)
-    );
+    this.paintTube(g, x, y, b, face, heat);
+    if (b.drift > 0) {
+      // A shuttle: arrowheads out of both ends.
+      const my = y + face / 2;
+      const a = Math.min(5, face * 0.28);
+      g.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      g.beginPath();
+      g.moveTo(x + 4, my);
+      g.lineTo(x + 4 + a, my - a);
+      g.lineTo(x + 4 + a, my + a);
+      g.closePath();
+      g.moveTo(x + w - 4, my);
+      g.lineTo(x + w - 4 - a, my - a);
+      g.lineTo(x + w - 4 - a, my + a);
+      g.closePath();
+      g.fill();
+    }
+  }
+
+  /** The tube inside the glass: one length per hit point, lit while it lasts. */
+  private paintTube(
+    g: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    b: Brick,
+    face: number,
+    heat: number
+  ): void {
+    const n = b.maxHp;
+    const gap = 4;
+    const inset = b.drift > 0 ? 15 : 12;
+    const run = b.w - inset * 2;
+    const len = (run - gap * (n - 1)) / n;
+    const th = Math.max(3, Math.round(face * 0.2));
+    const ty = Math.round(y + face * 0.64 - th / 2);
+    const lit = blend(b.color, '#ffffff', 0.8);
+    for (let i = 0; i < n; i++) {
+      const tx = x + inset + i * (len + gap);
+      roundRectPath(g, tx, ty, len, th, th / 2);
+      if (i < b.hp) {
+        g.save();
+        g.shadowColor = blend(b.color, '#ffffff', 0.45);
+        g.shadowBlur = 4 + 4 * heat;
+        g.fillStyle = lit;
+        g.fill();
+        g.restore();
+      } else {
+        g.fillStyle = 'rgba(4, 3, 16, 0.6)';
+        g.fill();
+        g.strokeStyle = rgba(b.color, 0.55);
+        g.lineWidth = 1;
+        g.stroke();
+      }
+    }
   }
 
   private paintSteel(
@@ -105,11 +171,18 @@ export class BrickRenderer {
     x: number,
     y: number,
     b: Brick,
-    dmg: number
+    dmg: number,
+    full: number
   ): void {
-    const { w, h } = b;
+    const { w } = b;
+    // A plate with an underside, like the glass beside it.
+    g.fillStyle = '#141824';
+    roundRectPath(g, x, y, w, full, 2.5);
+    g.fill();
+    const h = full - lipOf(full);
     const body = g.createLinearGradient(0, y, 0, y + h);
-    body.addColorStop(0, blend('#b9c1d4', '#5a6278', 0.18 * dmg));
+    body.addColorStop(0, blend('#c6cde0', '#5a6278', 0.18 * dmg));
+    body.addColorStop(0.5, blend('#8e97ad', '#3a4054', 0.18 * dmg));
     body.addColorStop(1, blend(COURT.steelDark, '#1d2130', 0.18 * dmg));
     g.fillStyle = body;
     roundRectPath(g, x, y, w, h, 2.5);
@@ -145,13 +218,14 @@ export class BrickRenderer {
       g.arc(rx, ry, 1.6, 0, Math.PI * 2);
       g.fill();
     }
-    this.paintCells(g, x, y, b, '#f1f4fb', 'rgba(20, 24, 38, 0.8)');
+    this.paintCells(g, x, y, h, b, '#f1f4fb', 'rgba(20, 24, 38, 0.8)');
   }
 
   private paintCells(
     g: CanvasRenderingContext2D,
     x: number,
     y: number,
+    h: number,
     b: Brick,
     full: string,
     empty: string
@@ -161,7 +235,7 @@ export class BrickRenderer {
     const gap = 3;
     const total = b.maxHp * cw + (b.maxHp - 1) * gap;
     let cx = x + (b.w - total) / 2;
-    const cy = y + b.h - 6.5;
+    const cy = y + h - 6.5;
     for (let i = 0; i < b.maxHp; i++) {
       if (i < b.hp) {
         g.fillStyle = full;
@@ -175,64 +249,74 @@ export class BrickRenderer {
     }
   }
 
-  /** Visual offset of a brick this frame (shake and drop-in). */
-  private offset(b: Brick): { dx: number; dy: number; alpha: number } {
-    let dx = 0;
-    let dy = 0;
-    let alpha = 1;
-    const { reducedMotion: calm, screenShake } = getPlayerSettings();
-    if (b.shake > 0) dx = Math.sin(b.shake * 90) * 2 * screenShake;
-    if (b.enter < 1) {
-      dy = calm ? 0 : -(1 - ease.outBack(b.enter)) * DROP;
-      alpha = Math.min(1, b.enter * 3);
-    }
-    return { dx, dy, alpha };
-  }
-
   /**
    * Match point: with only a few tiles left, they pulse so the player can
    * see where to aim. `time` drives the pulse; 0 bricks = off.
    */
   beacon(ctx: CanvasRenderingContext2D, bricks: Brick[], time: number): void {
     const k = blink(0.35 + 0.35 * Math.sin(time * 5), 0.7);
+    const sy = this.sy;
     ctx.save();
     ctx.strokeStyle = rgba(COURT.mintBright, k);
     ctx.lineWidth = 2;
     for (const b of bricks) {
       if (!b.alive || b.armored) continue;
-      roundRectPath(ctx, b.x - 4, b.y - 4, b.w + 8, b.h + 8, 6);
+      roundRectPath(ctx, b.x - 4, b.y * sy - 4, b.w + 8, b.h * sy + 8, 6);
       ctx.stroke();
     }
     ctx.restore();
   }
 
   draw(ctx: CanvasRenderingContext2D, bricks: Brick[], animate = true): void {
+    const sy = this.sy;
+    const real: Real | null = realMatrix(ctx);
+    const scale = real ? stampScale(real) : 1;
+    if (scale !== this.scale) {
+      this.scale = scale;
+      this.sprites.clear();
+    }
+    const { reducedMotion: calm, screenShake, flashes } = getPlayerSettings();
+    let alpha = 1;
+    ctx.save();
     for (const b of bricks) {
       if (!b.alive) continue;
       if (b.enter <= 0 && b.enterDelay > 0) continue;
-      const o = animate ? this.offset(b) : { dx: 0, dy: 0, alpha: 1 };
-      const x = b.x + o.dx;
-      const y = b.y + o.dy;
-      ctx.save();
-      ctx.globalAlpha = o.alpha;
-      const s = this.sprite(b);
-      if (s) ctx.drawImage(s, x - PAD, y - PAD);
-      else this.paintTile(ctx, x, y, b);
-      this.drawCracks(ctx, b, x, y);
+      // Shake and drop-in are only drawn; the physics uses the settled tile.
+      let x = b.x;
+      let y = b.y * sy;
+      let a = 1;
+      if (animate) {
+        if (b.shake > 0) x += Math.sin(b.shake * 90) * 2 * screenShake;
+        if (b.enter < 1) {
+          if (!calm) y -= (1 - ease.outBack(b.enter)) * DROP * sy;
+          a = Math.min(1, b.enter * 3);
+        }
+      }
+      if (a !== alpha) {
+        ctx.globalAlpha = a;
+        alpha = a;
+      }
+      const h = b.h * sy;
+      const s = this.sprite(b, h, scale);
+      if (!s) this.paintTile(ctx, x, y, b, h);
+      else if (real) drawStamp(ctx, real, s, x - PAD, y - PAD);
+      else ctx.drawImage(s, x - PAD, y - PAD);
+      if (b.hp < b.maxHp) this.drawCracks(ctx, b, x, y);
       if (animate && b.flash > 0) {
-        roundRectPath(ctx, x, y, b.w, b.h, 4);
-        if (getPlayerSettings().flashes) {
+        roundRectPath(ctx, x, y, b.w, h, 4);
+        if (flashes) {
           ctx.globalCompositeOperation = 'lighter';
           ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.7, b.flash * 7)})`;
           ctx.fill();
+          ctx.globalCompositeOperation = 'source-over';
         } else {
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2;
           ctx.stroke();
         }
       }
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   private drawCracks(
@@ -243,6 +327,7 @@ export class BrickRenderer {
   ): void {
     const n = Math.min(b.cracks.length, b.maxHp - b.hp);
     if (n <= 0) return;
+    const sy = this.sy;
     ctx.lineWidth = 1;
     ctx.lineJoin = 'miter';
     for (const [color, off] of [
@@ -253,9 +338,9 @@ export class BrickRenderer {
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
         const pts = b.cracks[i].points;
-        ctx.moveTo(x + pts[0].x, y + pts[0].y + off);
+        ctx.moveTo(x + pts[0].x, y + pts[0].y * sy + off);
         for (let k = 1; k < pts.length; k++) {
-          ctx.lineTo(x + pts[k].x, y + pts[k].y + off);
+          ctx.lineTo(x + pts[k].x, y + pts[k].y * sy + off);
         }
       }
       ctx.stroke();
