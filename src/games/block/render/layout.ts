@@ -72,13 +72,13 @@ export function tallLayout(height: number): Tall {
     flank,
     hold: flank
       ? { x: 6, y: well.y, w: band, h: 168 }
-      : { x: 14, y: 14, w: 176, h: 200 },
+      : { x: 10, y: 14, w: 152, h: 200 },
     info: flank
       ? { x: 6, y: 8, w: WIDTH - 12, h: BAR - 16 }
-      : { x: 202, y: 14, w: 396, h: 200 },
+      : { x: 172, y: 14, w: 396, h: 200 },
     next: flank
       ? { x: right, y: well.y, w: band, h: 522 }
-      : { x: 610, y: 14, w: 176, h: 200 },
+      : { x: 578, y: 14, w: 212, h: 200 },
     lamps: { x: 6, y: well.y + 182, w: band, h: 340 },
     hintY: Math.min(height - 16, well.y + well.h + 62),
   };
