@@ -39,6 +39,6 @@ Do not set the canvas's size or CSS from a game. `src/games/block` is the exampl
 - Card buttons are 44 px tall on phones.
 - The touch pad's stick is as clear as its buttons: ring, knob and arrows at rest, violet when held. Its sizes and hit areas are fixed.
 - The library pictures of Endless Runner, Memory Match, Minesweeper and Tap Dodge are the games' own drawing: a square crop of a good moment, as WebP inside the SVG. When a game changes its look, its library picture changes with it.
-- Focus never falls back to the top of the page after an unlock. A dialog closed by Escape, "Not now" or a press outside gives focus back to the button that opened it. When that button is gone because the unlock went through, focus goes to the card's Play, or for a shelf to its first game.
+- Focus never falls back to the top of the page after an unlock. A dialog closed by Escape, "Not now" or a press outside gives focus back to the button that opened it. When that button is gone because the unlock went through, focus goes to the card's Play, or for a shelf to its first card: never to a button that buys, because a second Enter would press it.
 - A dialog is never taller than the screen: on a phone held sideways the unlock dialog leaves its picture out.
 - `/dev/hub-preview` opens like the hub (featured game, then statistics), makes unlocks for real in its mock state, and has a Results state with a new best.

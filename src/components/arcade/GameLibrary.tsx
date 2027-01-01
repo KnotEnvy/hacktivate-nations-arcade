@@ -204,7 +204,8 @@ function TierHeader({
   const canUnlock =
     !unlocked && tier !== 0 && hasReleasedGames && currentCoins >= tierCost;
   // Opened from its own button, which is then gone and focus with it: focus
-  // goes on to the shelf's first game, unless the player has moved on.
+  // goes on to the shelf's first card, unless the player has moved on. Never to
+  // the card's button: it may buy at once, and a second Enter would press it.
   const headRef = useRef<HTMLDivElement>(null);
   const asked = useRef(0);
   const was = useRef(unlocked);
@@ -213,10 +214,9 @@ function TierHeader({
     was.current = unlocked;
     if (!opened || (document.activeElement && document.activeElement !== document.body)) return;
     const shelf = headRef.current?.closest('section');
-    (
-      shelf?.querySelector<HTMLElement>('[data-primary]:not(:disabled)') ??
-      shelf?.querySelector<HTMLElement>('[data-card]')
-    )?.focus({ preventScroll: true });
+    shelf
+      ?.querySelector<HTMLElement>('[data-card]')
+      ?.focus({ preventScroll: true });
   }, [unlocked]);
 
   return (

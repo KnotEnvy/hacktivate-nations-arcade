@@ -295,8 +295,6 @@ export class Battle {
     this.held = false;
     this.message = null;
     this.clock = 0;
-    // A block still in hand goes back to the drawer, so the wave can be watched.
-    if (this.selection.kind === 'piece' || this.hammering) this.clear();
     this.hooks.sound('march');
     this.hooks.marched(this.world);
   }

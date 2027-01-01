@@ -256,14 +256,16 @@ describe('GameLibrary', () => {
     expect(screen.getByTestId('game-play-space')).toHaveFocus();
   });
 
-  it('puts focus on a shelf\'s first game when the shelf was opened from its own button', () => {
+  it('puts focus on a shelf\'s first card, never on a button that buys, when the shelf was opened from its own button', () => {
     const { props, rerender } = renderLibrary({ currentCoins: 20000 });
     const open = screen.getByTestId('tier-unlock-2');
     open.focus();
     fireEvent.click(open);
 
     rerender(<GameLibrary {...props} unlockedTiers={[0, 2]} currentCoins={15000} />);
-    expect(screen.getByTestId('game-unlock-space')).toHaveFocus();
+    expect(document.activeElement).toHaveAttribute('data-card');
+    expect(document.activeElement?.tagName).not.toBe('BUTTON');
+    expect(screen.getByTestId('game-unlock-space')).not.toHaveFocus();
   });
 
   it('stays quiet about a game that arrives some other way', () => {

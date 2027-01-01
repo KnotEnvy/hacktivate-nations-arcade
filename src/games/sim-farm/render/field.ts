@@ -205,6 +205,15 @@ const BREEZE_SPEED = 5;
 export const breezeAt = (time: number): number =>
   (time % BREEZE_EVERY) * BREEZE_SPEED - 1;
 
+/**
+ * While a breeze is anywhere over the field every living plant is drawn live.
+ * Going column by column would repaint the whole kept picture at each one.
+ */
+const breezing = (time: number): boolean => {
+  const at = breezeAt(time);
+  return at > 0 && at < 7 + 1.6;
+};
+
 /** How far the passing breeze bends this bed: a column at a time. */
 function breeze(i: number, time: number): number {
   const behind = breezeAt(time) - (i % 8);
@@ -222,7 +231,7 @@ function moving(farm: Farm, i: number, look: FieldLook): boolean {
   if (getPlayerSettings().reducedMotion) return false;
   if (look.pop[i] > 0 || gustOf(farm) > 0) return true;
   const tile = farm.tiles[i];
-  return !!tile.crop && !tile.dead && breeze(i, look.time) > 0;
+  return !!tile.crop && !tile.dead && breezing(look.time);
 }
 
 /**
