@@ -21,7 +21,7 @@ import { healthBar, page, relicMedal, relicNote } from '../panels';
 import { banner, button, card, leaf, surround, title, type Actions, type Ctx, type Model, type Screen } from './common';
 import { KIND } from './map';
 import { EVENT_ART, costGems, roundel, shrineChoices, wareInfo } from './rooms';
-import { LEGEND, RULES, beast, howtoNotes, roseWindow } from './title';
+import { LEGEND, RULES, beast, howtoNotes, psalterTitle, roseWindow } from './title';
 
 const big = (id: string, x: number, y: number, w: number, h: number, label: string, press: () => void, look: { detail?: string; enabled?: boolean } = {}): Widget =>
   button(id, x, y, w, h, label, press, { ...look, size: 32 });
@@ -55,13 +55,11 @@ export function titleTall(model: Model, actions: Actions, H: number): Screen {
       surround(c, H);
       const head = Math.round(H * 0.075);
       // The window fills whatever height lies between the banner and buttons.
-      roseWindow(c, 400, (head + 254 + top - 40) / 2);
-      heading(c, 'PUZZLE QUEST', 400, head, 92, 'gold', 760);
-      banner(c, 190, head + 66, 420, 56);
-      heading(c, 'THE GILDED PSALTER', 400, head + 95, 32, 'red', 400);
-      banner(c, 90, head + 158, 620, 96);
-      text(c, 'Beasts have escaped the margins.', 400, head + 196, { size: 32, weight: 700, align: 'center' });
-      text(c, 'Match the glass to bind them.', 400, head + 236, { size: 32, weight: 700, align: 'center' });
+      roseWindow(c, 400, (head + 282 + top - 40) / 2);
+      psalterTitle(c, 400, head - 54, 1.38);
+      banner(c, 90, head + 210, 620, 96);
+      text(c, 'Beasts have escaped the margins.', 400, head + 248, { size: 32, weight: 700, align: 'center' });
+      text(c, 'Match the glass to bind them.', 400, head + 288, { size: 32, weight: 700, align: 'center' });
       const feet = top - 40;
       beast(c, 'snail', 40, feet - 300, 270, 300, true, time);
       beast(c, 'ape', 490, feet - 310, 270, 310, false, time);

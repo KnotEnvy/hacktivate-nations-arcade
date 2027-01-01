@@ -5,11 +5,11 @@ import { CLASSES, CLASS_IDS, DIFFICULTIES, DIFFICULTY_IDS } from '../../content/
 import type { GemType, Special } from '../../logic/board';
 import { makeLayer, stamp, type Layer } from '../../render/cache';
 import { gemSprite, specialSprite } from '../../render/gems';
-import { goldFill, icon, quatrefoil } from '../../render/ornaments';
+import { diaper, goldBorder, goldFill, icon, quatrefoil } from '../../render/ornaments';
 import { figure, miniature } from '../../render/portraits';
-import { heading } from '../../render/quill';
+import { heading, quillWidth } from '../../render/quill';
 import { paragraph, text } from '../../render/text';
-import { GOLD_LIGHT, INK, INK_SOFT, LEAD, VERMILION } from '../../render/theme';
+import { GOLD, GOLD_LIGHT, INK, INK_SOFT, LAPIS, LEAD, VERMILION } from '../../render/theme';
 import type { Widget } from '../../ui/widgets';
 import { banner, button, card, centred, leaf, surround, title, type Actions, type Ctx, type Model, type Screen } from './common';
 
@@ -77,6 +77,44 @@ export function beast(c: Ctx, id: string, x: number, y: number, w: number, h: nu
   c.restore();
 }
 
+let versal: Layer | null = null;
+
+/** The painted tile the title's first P stands on. */
+function versalTile(c: Ctx, x: number, y: number, side: number): void {
+  if (versal && versal.w !== side) versal = null;
+  versal ??= makeLayer(side, side, p => {
+    diaper(p, 0, 0, side, side, LAPIS, GOLD);
+    goldBorder(p, 0, 0, side, side, side * 0.08);
+    for (const [cx, cy] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]]) {
+      quatrefoil(p, cx * side, cy * side, side * 0.07, GOLD_LIGHT);
+    }
+    heading(p, 'P', side / 2, side / 2, side * 0.68, 'gold');
+  });
+  stamp(c, versal, x, y);
+}
+
+/**
+ * The book's title page lettering, centred on cx: "THE GILDED" over "PSALTER",
+ * whose P is an illuminated initial. 166 * s tall from `top`.
+ */
+export function psalterTitle(c: Ctx, cx: number, top: number, s = 1): void {
+  const small = 40 * s;
+  heading(c, 'THE GILDED', cx, top + 22 * s, small, 'gold');
+  const reach = quillWidth('THE GILDED', small) / 2 + 30 * s;
+  quatrefoil(c, cx - reach, top + 20 * s, 10 * s, GOLD_LIGHT);
+  quatrefoil(c, cx + reach, top + 20 * s, 10 * s, GOLD_LIGHT);
+
+  const side = Math.round(108 * s);
+  const big = 86 * s;
+  const gap = 12 * s;
+  const rest = quillWidth('SALTER', big);
+  const left = cx - (side + gap + rest) / 2;
+  const tileTop = top + 58 * s;
+  versalTile(c, left, tileTop, side);
+  // The other letters stand on the tile's inner foot, as a line of script would.
+  heading(c, 'SALTER', left + side + gap + rest / 2, tileTop + side - 12 * s - big * 0.45, big, 'gold');
+}
+
 export function titleScreen(model: Model, actions: Actions): Screen {
   const run = model.run;
   const widgets: Widget[] = [];
@@ -104,9 +142,7 @@ export function titleScreen(model: Model, actions: Actions): Screen {
       beast(c, 'snail', 20, 330, 212, 244, true, time);
       beast(c, 'ape', 568, 318, 212, 250, false, time);
       leaf(c, 236, 346, 328, 244, 41);
-      heading(c, 'PUZZLE QUEST', 400, 92, 62, 'gold', 700);
-      banner(c, 250, 132, 300, 36);
-      heading(c, 'THE GILDED PSALTER', 400, 151, 21, 'red', 286);
+      psalterTitle(c, 400, 20, 0.95);
       banner(c, 172, 194, 456, 62);
       text(c, 'Beasts have escaped the margins.', 400, 219, { size: 21, weight: 700, align: 'center' });
       text(c, 'Match the glass to bind them.', 400, 245, { size: 21, weight: 700, align: 'center' });
