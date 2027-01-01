@@ -79,6 +79,9 @@ export function drawRefit(
   ctx.fillRect(0, 0, VIEW.w, h);
   ctx.restore();
   const head = tall ? cards[0].y - 116 : 92;
+  // the shell's bar leaves the score to the game
+  const over = head - (tall ? 46 : 40);
+  beam.text(`SCORE ${w.score}`, 400, over, tall ? 28 : 18, INK.dim);
   beam.text(`SECTOR ${w.wave} CLEAR`, 400, head, tall ? 30 : 22, INK.dim);
   beam.text(
     'CHOOSE A REFIT',
@@ -146,21 +149,10 @@ const record = (w: World): Array<[string, string]> => [
 ];
 
 /** The shell shrinks the finished picture, so a tall one is lettered larger. */
-function drawTallEnd(
-  beam: Beam,
-  w: World,
-  aborted: boolean,
-  h: number
-): void {
+function drawTallEnd(beam: Beam, w: World, aborted: boolean, h: number): void {
   const top = Math.max(20, (h - 640) / 2);
   box(beam, { x: 4, y: top, w: 792, h: 600 }, INK.rock, 1.6);
-  beam.text(
-    aborted ? 'RUN ENDED' : 'SIGNAL LOST',
-    400,
-    top + 84,
-    60,
-    INK.text
-  );
+  beam.text(aborted ? 'RUN ENDED' : 'SIGNAL LOST', 400, top + 84, 60, INK.text);
   if (!aborted && w.cause) {
     beam.text(`LOST TO ${w.cause}`, 400, top + 166, 42, INK.foe);
   }

@@ -266,14 +266,7 @@ export class AsteroidsGame extends BaseGame {
     drawHud(beam, world, this.touch, this.autoFire, layout);
     drawBanner(beam, world, layout);
     if (world.wave === 1)
-      drawHints(
-        beam,
-        world,
-        this.touch,
-        this.autoFire,
-        this.learned,
-        layout
-      );
+      drawHints(beam, world, this.touch, this.autoFire, this.learned, layout);
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {

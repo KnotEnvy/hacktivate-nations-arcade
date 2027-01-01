@@ -96,12 +96,10 @@ export class Phosphor {
     ctx.save();
     enterField(ctx, layout);
     const face = uprightAngle(layout);
-    // off the field is off the monitor, as it is on a 4:3 one
-    if (layout.tall) {
-      ctx.beginPath();
-      ctx.rect(0, 0, VIEW.w, VIEW.h);
-      ctx.clip();
-    }
+    // off the field is off the monitor
+    ctx.beginPath();
+    ctx.rect(0, 0, VIEW.w, VIEW.h);
+    ctx.clip();
     const glow = this.glow;
     if (!glow) {
       moving(new Beam(ctx, face));
@@ -143,8 +141,7 @@ export class Phosphor {
 
   private drawFront(ctx: Ctx, layout: Layout): void {
     if (!layout.tall) {
-      if (this.front)
-        ctx.drawImage(this.front.canvas, 0, 0, VIEW.w, VIEW.h);
+      if (this.front) ctx.drawImage(this.front.canvas, 0, 0, VIEW.w, VIEW.h);
       return;
     }
     const { h } = layout;

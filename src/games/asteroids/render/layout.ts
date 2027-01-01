@@ -1,8 +1,10 @@
 // Where the monitor's picture goes on the canvas. Nothing here is a rule: the
-// field is 800x600 and everything in it moves as it always did. An upright
+// field is 800x600 and everything in it moves as it always did. The readouts
+// have rows of their own over and under it, so no rock ever flies behind one.
+// A 4:3 canvas draws the field a little smaller to make that room. An upright
 // phone's canvas is taller than it is wide, so there the same field is stood on
-// end (a quarter turn, drawn up to 4/3 larger) with the readouts above and
-// below it. A canvas too short for that to gain anything keeps it level.
+// end (a quarter turn, drawn up to 4/3 larger). A canvas too short for that to
+// gain anything keeps it level.
 //
 // Turning changes nothing for the controls: the ship is turned and thrust
 // relative to its own nose.
@@ -36,15 +38,24 @@ export interface Layout {
   bottom: Rect;
 }
 
+/** The readout rows of the 4:3 picture. */
+const BAND = { top: 40, bottom: 32 };
+const inset = (VIEW.h - BAND.top - BAND.bottom) / VIEW.h;
+
 const level: Layout = {
   w: VIEW.w,
   h: VIEW.h,
   tall: false,
   turned: false,
-  scale: 1,
-  field: { x: 0, y: 0, w: VIEW.w, h: VIEW.h },
-  top: { x: 0, y: 0, w: VIEW.w, h: 0 },
-  bottom: { x: 0, y: VIEW.h, w: VIEW.w, h: 0 },
+  scale: inset,
+  field: {
+    x: (VIEW.w - VIEW.w * inset) / 2,
+    y: BAND.top,
+    w: VIEW.w * inset,
+    h: VIEW.h * inset,
+  },
+  top: { x: 0, y: 0, w: VIEW.w, h: BAND.top },
+  bottom: { x: 0, y: VIEW.h - BAND.bottom, w: VIEW.w, h: BAND.bottom },
 };
 
 const cache = new Map<number, Layout>();

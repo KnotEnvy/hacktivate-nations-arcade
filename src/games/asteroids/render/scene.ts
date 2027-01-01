@@ -37,6 +37,70 @@ function outline(rock: Rock): Point[] {
   });
 }
 
+/**
+ * A rock's outline and inner lines, each cut once and kept with its shape: one
+ * path costs far less than its edges. Nothing where there is no Path2D.
+ */
+const cuts = new WeakMap<number[], Map<string, Path2D>>();
+function cutOf(
+  rock: Rock,
+  key: string,
+  runs: Point[][],
+  closed = false
+): Path2D | null {
+  if (typeof Path2D === 'undefined') return null;
+  let own = cuts.get(rock.shape);
+  if (!own) cuts.set(rock.shape, (own = new Map()));
+  let path = own.get(key);
+  if (!path) {
+    path = new Path2D();
+    for (const run of runs) {
+      run.forEach(([x, y], i) => (i ? path!.lineTo(x, y) : path!.moveTo(x, y)));
+      if (closed) path.closePath();
+    }
+    own.set(key, path);
+  }
+  return path;
+}
+
+/** The hot colour of a fresh break. */
+export const EMBER = '#fff8dc';
+
+/** A struck rock splits toward its middle, further with every hit. */
+function crackRuns(rock: Rock, count: number): Point[][] {
+  const at = (a: number, reach: number): Point => [
+    Math.cos(a) * rock.r * reach,
+    Math.sin(a) * rock.r * reach,
+  ];
+  return Array.from({ length: count }, (_, i) => {
+    const a = rock.id * 2.4 + i * 2.2;
+    return [
+      [at(a, 0.86), at(a + 0.34, 0.52), at(a - 0.12, 0.12)],
+      [at(a + 0.34, 0.52), at(a + 0.72, 0.62)],
+    ];
+  }).flat();
+}
+
+/**
+ * The inner edges of a cut stone, fainter than its outline so that the outline
+ * stays the thing to steer clear of. Taken from the rock's own shape, so each
+ * one keeps its cut as it tumbles.
+ */
+function facetRuns(rock: Rock, points: Point[]): Point[][] {
+  const turn = rock.shape[1] * 11;
+  const apex: Point = [
+    Math.cos(turn) * rock.r * 0.32,
+    Math.sin(turn) * rock.r * 0.32,
+  ];
+  const ridge: Point = [-apex[0] * 0.9, -apex[1] * 0.9];
+  const runs: Point[][] = [[apex, ridge]];
+  points.forEach((point, i) => {
+    if (i % 3 === 0) runs.push([apex, point]);
+    else if (i % 3 === 2) runs.push([ridge, point]);
+  });
+  return runs;
+}
+
 /** The mark that sets an elite rock apart, whatever its colour. */
 function drawTrait(beam: Beam, rock: Rock, w: World, time: number): void {
   const r = rock.r;
@@ -105,19 +169,59 @@ function drawRock(beam: Beam, rock: Rock, w: World, time: number): void {
   const points = outline(rock);
   // a small stone is all outline: a body would only bloom into a blob
   const small = rock.size === 'small';
-  if (!small) {
-    const tint = rock.kind === 'crystal' ? INK.crystal : INK.rock;
-    beam.fill(points, rock.x, rock.y, rock.angle, tint, 0.04);
-  }
-  if (rock.trait !== 'plain') drawTrait(beam, rock, w, time);
+  const tint = rock.kind === 'crystal' ? INK.crystal : INK.rock;
   const color = struck(rock.flash)
     ? '#ffffff'
     : rock.kind === 'crystal'
       ? INK.crystal
       : INK.rock;
   const heavy =
-    rock.kind === 'monolith' ? 3 : rock.size === 'large' ? 2.6 : small ? 1.8 : 2.1;
-  beam.shape(points, rock.x, rock.y, rock.angle, color, true, heavy);
+    rock.kind === 'monolith'
+      ? 3
+      : rock.size === 'large'
+        ? 2.6
+        : small
+          ? 1.8
+          : 2.1;
+  const body = small ? null : tint;
+  // what is scored into its face: facets on a plain stone, cracks once struck
+  const marks: Array<[string, Point[][], string, number, number]> = [];
+  if (rock.kind === 'stone' && rock.trait === 'plain' && !small) {
+    marks.push(['facets', facetRuns(rock, points), color, 1.1, 0.42]);
+  }
+  if (rock.kind !== 'monolith' && rock.hp < rock.maxHp) {
+    const count = Math.min(4, 1 + Math.floor((1 - rock.hp / rock.maxHp) * 3));
+    marks.push([`cracks${count}`, crackRuns(rock, count), EMBER, 1.3, 1]);
+  }
+  const edge = cutOf(rock, 'edge', [points], true);
+  if (edge) {
+    const inner = marks.map(([key, runs, ink, width, alpha]) => ({
+      path: cutOf(rock, key, runs)!,
+      color: ink,
+      width,
+      alpha,
+    }));
+    beam.solid(edge, rock.x, rock.y, rock.angle, color, heavy, body, inner);
+  } else {
+    if (body) beam.fill(points, rock.x, rock.y, rock.angle, body, 0.04);
+    beam.shape(points, rock.x, rock.y, rock.angle, color, true, heavy);
+    for (const [, runs, ink, width, alpha] of marks) {
+      for (const run of runs) {
+        beam.shape(
+          run,
+          rock.x,
+          rock.y,
+          rock.angle,
+          ink,
+          false,
+          width,
+          1,
+          alpha
+        );
+      }
+    }
+  }
+  if (rock.trait !== 'plain') drawTrait(beam, rock, w, time);
   if (rock.kind === 'crystal') {
     // facets: a shape cue as well as a colour
     const facets = points.filter((_, i) => i % 2 === 1);
@@ -171,46 +275,6 @@ function drawRock(beam: Beam, rock: Rock, w: World, time: number): void {
     }
     return;
   }
-  if (rock.trait === 'plain' && !small) drawFacets(beam, rock, points, color);
-}
-
-/**
- * The inner edges of a cut stone, fainter than its outline so that the outline
- * stays the thing to steer clear of. Taken from the rock's own shape, so each
- * one keeps its cut as it tumbles.
- */
-function drawFacets(
-  beam: Beam,
-  rock: Rock,
-  points: Point[],
-  color: string
-): void {
-  const ctx = beam.ctx;
-  const cos = Math.cos(rock.angle);
-  const sin = Math.sin(rock.angle);
-  const place = ([px, py]: Point): Point => [
-    rock.x + px * cos - py * sin,
-    rock.y + px * sin + py * cos,
-  ];
-  const turn = rock.shape[1] * 11;
-  const apex: Point = [
-    Math.cos(turn) * rock.r * 0.32,
-    Math.sin(turn) * rock.r * 0.32,
-  ];
-  const ridge: Point = [-apex[0] * 0.9, -apex[1] * 0.9];
-  ctx.beginPath();
-  const edge = (from: Point, to: Point) => {
-    const [ax, ay] = place(from);
-    const [bx, by] = place(to);
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
-  };
-  points.forEach((point, i) => {
-    if (i % 3 === 0) edge(apex, point);
-    else if (i % 3 === 2) edge(ridge, point);
-  });
-  edge(apex, ridge);
-  beam.ink(color, 1.1, 0.42);
 }
 
 const SAUCER_LINES: Record<Saucer['kind'], Point[][]> = {
@@ -426,6 +490,74 @@ function drawWell(beam: Beam, w: World): void {
 
 export const hexagon = (r: number): Point[] => ring(6, r, -Math.PI / 2);
 
+/** A soft light painted once, or nothing where there is no canvas. */
+function sprite(
+  size: number,
+  paint: (ctx: CanvasRenderingContext2D) => void
+): () => HTMLCanvasElement | null {
+  let art: HTMLCanvasElement | null = null;
+  return () => {
+    if (art || typeof document === 'undefined') return art;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size * 2;
+    const ctx = canvas.getContext('2d');
+    if (!ctx?.createRadialGradient) return null;
+    ctx.save();
+    ctx.translate(size, size);
+    ctx.scale(2, 2);
+    paint(ctx);
+    ctx.restore();
+    return (art = canvas);
+  };
+}
+
+function light(
+  ctx: CanvasRenderingContext2D,
+  reach: number,
+  stops: Array<[number, string]>
+): void {
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
+  for (const [at, color] of stops) g.addColorStop(at, color);
+  ctx.fillStyle = g;
+  ctx.fillRect(-reach, -reach, reach * 2, reach * 2);
+}
+
+/** What a pickup sits in: its own glow, and two rings of dashes. */
+const aura = sprite(84, ctx => {
+  light(ctx, 42, [
+    [0, 'rgba(208, 176, 255, 0)'],
+    [0.36, 'rgba(208, 176, 255, 0.06)'],
+    [0.56, 'rgba(225, 130, 255, 0.34)'],
+    [1, 'rgba(255, 90, 220, 0)'],
+  ]);
+  ctx.lineCap = 'round';
+  for (const [r, dashes, color] of [
+    [27, 6, INK.power],
+    [35, 3, '#ff7ae0'],
+  ] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    for (let i = 0; i < dashes; i++) {
+      const a = (i / dashes) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, a, a + Math.PI / dashes);
+      ctx.stroke();
+    }
+  }
+});
+
+/** The ship's own light, which no rock has. */
+const shipGlow = sprite(96, ctx => {
+  light(ctx, 48, [
+    [0, 'rgba(70, 190, 255, 0.55)'],
+    [0.45, 'rgba(50, 150, 255, 0.24)'],
+    [1, 'rgba(40, 110, 255, 0)'],
+  ]);
+});
+
+/** The ship is drawn a little larger than it ever was; what can hit it is not. */
+const HULL = 1.22;
+
 function drawDrop(beam: Beam, d: Drop): void {
   // the last three seconds blink, or shrink with flashes off
   if (d.life < 3 && offBeat(8, d.life)) return;
@@ -453,7 +585,7 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
     }
   }
   if (!blinkedOut(p, time)) {
-    beam.shape(SHIP_LINES, p.x, p.y, p.angle, INK.ship, true, 2);
+    beam.shape(SHIP_LINES, p.x, p.y, p.angle, INK.ship, true, 2, HULL);
     beam.shape(
       [
         [6, 0],
@@ -464,7 +596,8 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
       p.angle,
       INK.ship,
       false,
-      1.2
+      1.2,
+      HULL
     );
   }
   if (p.thrusting) {
@@ -484,7 +617,8 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
         p.angle,
         INK.flame,
         false,
-        2
+        2,
+        HULL
       );
     }
   }
@@ -499,7 +633,9 @@ function drawShip(beam: Beam, w: World, p: Ship, time: number): void {
         p.y,
         p.angle,
         INK.flame,
-        false
+        false,
+        1.7,
+        HULL
       );
     }
   }
@@ -621,6 +757,19 @@ export function drawScene(beam: Beam, w: World, time: number): void {
 export function drawCraft(beam: Beam, w: World, time: number): void {
   const ctx = beam.ctx;
   ctx.save();
+  // each pickup's aura, laid on once a frame so it never builds up into a blob
+  const halo = w.drops.length ? aura() : null;
+  if (halo) {
+    for (const d of w.drops) {
+      if (d.life < 3 && offBeat(8, d.life)) continue;
+      const reach = 42 * (1 + Math.sin(idleTime(d.t) * 5) * 0.08);
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.rotate(idleTime(d.t) * 1.4);
+      ctx.drawImage(halo, -reach, -reach, reach * 2, reach * 2);
+      ctx.restore();
+    }
+  }
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
 
@@ -639,17 +788,24 @@ export function drawCraft(beam: Beam, w: World, time: number): void {
 
   const p = w.ship;
   if (p.alive && !blinkedOut(p, time)) {
+    const glow = getPlayerSettings().highContrast ? null : shipGlow();
+    if (glow) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(glow, p.x - 48, p.y - 48, 96, 96);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
+    ctx.scale(HULL, HULL);
     ctx.beginPath();
     beam.trace(SHIP_LINES, true);
     ctx.strokeStyle = '#010806';
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 7;
     ctx.stroke();
-    ctx.fillStyle = '#2f8fb0';
+    ctx.fillStyle = '#1f9fe0';
     ctx.fill();
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
   }
   ctx.restore();

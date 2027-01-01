@@ -303,7 +303,7 @@ const SCENES: Record<
   },
 };
 
-/** The corners of a stood or lifted field, and the edges things wrap across. */
+/** The field's corners, and the edges things wrap across. */
 function frame(ctx: Ctx, f: Rect, rgb: string, edge = 0.2): void {
   pen(ctx, rgb, edge, 1.5);
   ctx.setLineDash([2, 10]);
@@ -361,44 +361,72 @@ function paintScene(
   for (let x = f.x + 40; x < f.x + f.w; x += 40) {
     for (let y = f.y + 20; y < f.y + f.h; y += 40) ctx.fillRect(x, y, 1, 1);
   }
+  // far off: clouds of the sector's colour and stars that never move
+  const rng = createRng(kind.length * 31 + kind.charCodeAt(0));
+  const reach = Math.min(f.w, f.h);
+  for (let i = 0; i < 3; i++) {
+    const x = f.x + f.w * (0.1 + rng() * 0.8);
+    const y = f.y + f.h * ((i + 0.2 + rng() * 0.6) / 3);
+    halo(ctx, x, y, reach * (0.24 + rng() * 0.2), theme.line, 0.075);
+  }
+  ctx.fillStyle = 'rgba(210, 230, 255, 0.2)';
+  for (let i = 0; i < 130; i++) {
+    ctx.fillRect(f.x + rng() * f.w, f.y + rng() * f.h, 1, 1);
+  }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   SCENES[kind](ctx, f, theme.line, well);
   ctx.restore();
-  if (layout.tall) frame(ctx, f, theme.line);
+  frame(ctx, f, theme.line);
 }
 
 interface Star {
   x: number;
   y: number;
+}
+
+/** A sheet of stars: the nearer it is, the faster it slides and the brighter. */
+interface Sheet {
   depth: number;
   size: number;
+  color: string;
+  stars: Star[];
 }
+
+const SHEETS: Array<[count: number, depth: number, size: number, a: number]> = [
+  [34, 0.18, 1.4, 0.32],
+  [22, 0.45, 2, 0.47],
+  [10, 1, 3, 0.64],
+];
 
 export class Backdrop {
   private canvas: HTMLCanvasElement | null = null;
   private key = '';
-  private readonly stars: Star[];
+  private readonly sheets: Sheet[];
   private slideX = 0;
   private slideY = 0;
 
   constructor() {
     const rng = createRng(7);
-    this.stars = Array.from({ length: 96 }, (_, i) => ({
-      x: rng() * VIEW.w,
-      y: rng() * VIEW.h,
-      depth: i < 64 ? 0.35 : 1,
-      size: i < 64 ? 1.2 : 2.2,
+    this.sheets = SHEETS.map(([count, depth, size, alpha]) => ({
+      depth,
+      size,
+      color: `rgba(200, 245, 255, ${alpha})`,
+      stars: Array.from({ length: count }, () => ({
+        x: rng() * VIEW.w,
+        y: rng() * VIEW.h,
+      })),
     }));
   }
 
-  /** Stars slide against the ship's drift, the nearer ones further. */
+  /** Stars slide against the ship's drift, the nearer ones further, and never
+   * quite stand still. */
   update(dt: number, world: World): void {
     if (getPlayerSettings().reducedMotion) return;
     const p = world.ship;
     if (!p.alive) return;
-    this.slideX -= p.vx * dt * 0.06;
-    this.slideY -= p.vy * dt * 0.06;
+    this.slideX -= (p.vx * 0.07 + 5) * dt;
+    this.slideY -= (p.vy * 0.07 - 2) * dt;
   }
 
   /** Paints over the whole canvas: the base every frame is built on. */
@@ -407,7 +435,7 @@ export class Backdrop {
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, layout.w, layout.h);
       // the field's edge stays marked: things wrap across it
-      if (layout.tall) frame(ctx, layout.field, '255, 255, 255', 0.6);
+      frame(ctx, layout.field, '255, 255, 255', 0.6);
       return;
     }
     const kind = waveDef(world.wave).kind;
@@ -422,12 +450,17 @@ export class Backdrop {
 
   private drawStars(ctx: Ctx, layout: Layout): void {
     const wrap = (v: number, by: number) => ((v % by) + by) % by;
-    ctx.fillStyle = 'rgba(200, 255, 228, 0.42)';
-    for (const s of this.stars) {
-      const x = wrap(s.x + this.slideX * s.depth, VIEW.w);
-      const y = wrap(s.y + this.slideY * s.depth, VIEW.h);
-      const at = toScreen(layout, x, y);
-      ctx.fillRect(at.x, at.y, s.size, s.size);
+    for (const sheet of this.sheets) {
+      // one fill for the whole sheet
+      ctx.beginPath();
+      for (const s of sheet.stars) {
+        const x = wrap(s.x + this.slideX * sheet.depth, VIEW.w);
+        const y = wrap(s.y + this.slideY * sheet.depth, VIEW.h);
+        const at = toScreen(layout, x, y);
+        ctx.rect(at.x, at.y, sheet.size, sheet.size);
+      }
+      ctx.fillStyle = sheet.color;
+      ctx.fill();
     }
   }
 

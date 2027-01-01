@@ -7,6 +7,12 @@ import { glyph, textWidth } from './vectorFont';
 export type Ctx = CanvasRenderingContext2D;
 export type Point = [number, number];
 export type Align = 'left' | 'center' | 'right';
+export interface Lines {
+  path: Path2D;
+  color: string;
+  width: number;
+  alpha: number;
+}
 
 export class Beam {
   constructor(
@@ -51,6 +57,39 @@ export class Beam {
     ctx.fillStyle = color;
     ctx.fill();
     ctx.globalAlpha = 1;
+  }
+
+  /** A ready-cut outline and its inner lines, turned and placed, over a faint
+   * body. */
+  solid(
+    path: Path2D,
+    x: number,
+    y: number,
+    angle: number,
+    color: string,
+    width: number,
+    body: string | null,
+    inner: readonly Lines[] = []
+  ): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    if (body) {
+      ctx.globalAlpha = 0.04;
+      ctx.fillStyle = body;
+      ctx.fill(path);
+    }
+    for (const line of [{ path, color, width, alpha: 1 }, ...inner]) {
+      ctx.strokeStyle = line.color;
+      ctx.globalAlpha = 0.26 * line.alpha;
+      ctx.lineWidth = line.width * 4;
+      ctx.stroke(line.path);
+      ctx.globalAlpha = line.alpha;
+      ctx.lineWidth = line.width;
+      ctx.stroke(line.path);
+    }
+    ctx.restore();
   }
 
   /** Strokes whatever path is current. */

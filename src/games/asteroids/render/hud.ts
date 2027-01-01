@@ -16,22 +16,18 @@ import { textWidth } from './vectorFont';
 
 const FIRST_ELITE_WAVE = CYCLE.length + 1;
 
-function lives(beam: Beam, count: number): void {
-  const shown = Math.min(count, 6);
-  for (let i = 0; i < shown; i++) {
-    beam.shape(
-      SHIP_LINES,
-      26 + i * 24,
-      66,
-      -Math.PI / 2,
-      INK.ship,
-      true,
-      1.4,
-      0.62
-    );
-  }
+/** One ship in the row of lives, filled so the row is never read as letters. */
+function life(beam: Beam, x: number, y: number, size: number): void {
+  const icon = SHIP_LINES.map(([px, py]): Point => [px * size, py * size]);
+  beam.fill(icon, x, y, -Math.PI / 2, INK.ship, 0.75);
+  beam.shape(icon, x, y, -Math.PI / 2, INK.ship, true, 1.2);
+}
+
+function lives(beam: Beam, count: number, x: number, y: number): void {
+  const shown = Math.min(count, 5);
+  for (let i = 0; i < shown; i++) life(beam, x + i * 22, y, 0.58);
   if (count > shown)
-    beam.text(`+${count - shown}`, 26 + shown * 24, 66, 20, INK.ship, 'left');
+    beam.text(`+${count - shown}`, x + shown * 22, y, 16, INK.ship, 'left');
 }
 
 function gauge(
@@ -121,19 +117,7 @@ function drawTallHud(
   beam.text(`SECTOR ${w.wave}`, layout.w - 16, first, 32, INK.text, 'right');
 
   const shown = Math.min(w.lives, 5);
-  for (let i = 0; i < shown; i++) {
-    const x = 28 + i * 28;
-    beam.shape(
-      SHIP_LINES,
-      x,
-      second,
-      -Math.PI / 2,
-      INK.ship,
-      true,
-      1.8,
-      0.78
-    );
-  }
+  for (let i = 0; i < shown; i++) life(beam, 28 + i * 28, second, 0.74);
   let after = 28 + shown * 28;
   if (w.lives > shown) {
     const more = `+${w.lives - shown}`;
@@ -183,6 +167,7 @@ function drawTallHud(
   refits(beam, w, 480, row + 36, 0.42, 26);
 }
 
+/** 4:3: one row over the field, one under it, refits down the left margin. */
 export function drawHud(
   beam: Beam,
   w: World,
@@ -192,61 +177,64 @@ export function drawHud(
 ): void {
   if (layout.tall) return drawTallHud(beam, w, layout, autoFire);
   const p = w.ship;
-  beam.text(String(w.score), 16, 28, touch ? 28 : 24, INK.text, 'left');
-  lives(beam, w.lives);
-  beam.text(`SECTOR ${w.wave}`, VIEW.w - 16, 28, 22, INK.text, 'right');
-  beam.text(waveDef(w.wave).title, VIEW.w - 16, 58, 20, INK.dim, 'right');
+  const { top, bottom, field } = layout;
+  const up = top.y + top.h / 2;
+  const down = bottom.y + bottom.h / 2;
+  const size = touch ? 24 : 22;
+  const score = String(w.score);
 
+  beam.text(score, 16, up, size, INK.text, 'left');
+  lives(beam, w.lives, 16 + textWidth(score, size) + 30, up);
+  beam.text(`SECTOR ${w.wave}`, layout.w - 16, up, 18, INK.text, 'right');
+
+  // the middle names the sector until there is a chain to count
   if (w.combo > 1) {
-    beam.text(`CHAIN X${w.combo}`, 16, 100, 20, INK.power, 'left');
+    const left = Math.max(0, w.comboClock / 2);
+    beam.text(`CHAIN X${w.combo}`, 400, up - 3, 18, INK.power);
     beam.line(
       [
-        [16, 116],
-        [16 + 110 * Math.max(0, w.comboClock / 2), 116],
+        [400 - 70 * left, up + 13],
+        [400 + 70 * left, up + 13],
       ],
       INK.power,
       false,
       2
     );
+  } else {
+    beam.text(waveDef(w.wave).title, 400, up, 16, INK.dim);
   }
 
   const call = order(w);
-  if (call) beam.text(call, 400, 32, 24, INK.foe);
-
-  if (autoFire) beam.text('AUTO-FIRE', 16, VIEW.h - 68, 18, INK.dim, 'left');
+  if (call) beam.text(call, 400, field.y + 28, 24, INK.foe);
 
   const ready = p.warpClock <= 0;
-  beam.text(
-    ready ? 'WARP READY' : 'WARP',
-    16,
-    VIEW.h - 40,
-    20,
-    ready ? INK.ship : INK.dim,
-    'left'
-  );
-  gauge(
-    beam,
-    16,
-    VIEW.h - 24,
-    1 - p.warpClock / warpCooldown(w),
-    ready ? INK.ship : INK.dim
-  );
+  const ink = ready ? INK.ship : INK.dim;
+  beam.text(ready ? 'WARP READY' : 'WARP', 16, down, 16, ink, 'left');
+  gauge(beam, 182, down - 5, 1 - p.warpClock / warpCooldown(w), ink);
+  if (autoFire) beam.text('AUTO-FIRE', 306, down, 14, INK.dim, 'left');
 
-  // power timers stack up from the bottom right, named and counting
-  let y = VIEW.h - 22;
+  // power timers run in from the right, named and counting
+  let right = layout.w - 16;
   for (const [name, left] of powers(w)) {
-    beam.text(
-      `${name} ${Math.ceil(left)}`,
-      VIEW.w - 16,
-      y,
-      20,
-      INK.power,
-      'right'
-    );
-    y -= 28;
+    const label = `${name} ${Math.ceil(left)}`;
+    beam.text(label, right, down, 15, INK.power, 'right');
+    right -= textWidth(label, 15) + 12;
   }
 
-  refits(beam, w, 400, VIEW.h - 22, 0.42, 30);
+  UPGRADES.filter(u => w.upgrades[u.id] > 0).forEach((u, i) => {
+    for (const run of ICONS[u.id]) {
+      beam.shape(
+        run,
+        field.x / 2,
+        field.y + 24 + i * 34,
+        0,
+        INK.dim,
+        false,
+        1,
+        0.46
+      );
+    }
+  });
 }
 
 const MIXED: Record<Extra, string> = {
@@ -260,11 +248,7 @@ const MIXED: Record<Extra, string> = {
  * The sector's name while the field is still empty, and the verdict as it
  * closes. Nothing that can hurt is ever on screen behind the announcement.
  */
-export function drawBanner(
-  beam: Beam,
-  w: World,
-  layout: Layout = wide
-): void {
+export function drawBanner(beam: Beam, w: World, layout: Layout = wide): void {
   const { tall, field } = layout;
   // a tall field takes the same lines, larger and further apart
   const down = (y: number) => (tall ? field.y + 70 + (y - 120) * 1.35 : y);
@@ -365,7 +349,7 @@ export interface Learned {
 }
 
 /** Seconds into the first sector after which hints not yet acted on give up. */
-const HINT_SECONDS = 20;
+const HINT_SECONDS = 4.5;
 
 /** Which lines are still worth saying. */
 export function hintLines(
@@ -379,7 +363,7 @@ export function hintLines(
   }
   if (!learned.fired && !autoFire)
     lines.push(touch ? 'HOLD FIRE TO SHOOT' : 'SPACE FIRES.');
-  if (!learned.warped)
+  if (!learned.thrust && !learned.warped)
     lines.push(
       touch ? 'NO BRAKES. WARP IF TRAPPED.' : 'NO BRAKES. SHIFT WARPS OUT.'
     );
@@ -396,7 +380,7 @@ export function drawHints(
   layout: Layout = wide
 ): void {
   if (w.phase !== 'wave') return;
-  const alpha = Math.min(1, (HINT_SECONDS - w.waveClock) / 2);
+  const alpha = Math.min(1, (HINT_SECONDS - w.waveClock) * 2);
   if (alpha <= 0) return;
   const lines = hintLines(touch, autoFire, learned);
   const { tall, field } = layout;

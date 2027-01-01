@@ -55,6 +55,7 @@ function lettering(): { beam: Beam; written: Written[] } {
       });
     },
     line: () => {},
+    fill: () => {},
     shape: () => {},
     circle: () => {},
     ctx: { save: () => {}, restore: () => {}, fillRect: () => {} },
@@ -74,10 +75,7 @@ const onCanvas = (written: Written[], height: number) => {
 };
 
 const overlaps = (a: Written, b: Written) =>
-  a.left < b.right &&
-  b.left < a.right &&
-  a.top < b.bottom &&
-  b.top < a.bottom;
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 const apart = (written: Written[]) => {
   for (let i = 0; i < written.length; i++) {
@@ -93,10 +91,30 @@ describe('the tall layout', () => {
     expect(definition.upright).toBe(true);
   });
 
-  it('leaves the 4:3 picture as it was', () => {
+  it('keeps the readouts off the field on a 4:3 picture too', () => {
     const wide = layoutFor(600);
-    expect(wide).toMatchObject({ tall: false, turned: false, scale: 1 });
-    expect(toScreen(wide, 123, 456)).toEqual({ x: 123, y: 456 });
+    expect(wide).toMatchObject({ tall: false, turned: false });
+    expect(wide.scale).toBeGreaterThan(0.85);
+    expect(toScreen(wide, 0, 0)).toEqual({ x: wide.field.x, y: wide.top.h });
+    expect(toScreen(wide, 800, 600).y).toBeCloseTo(600 - wide.bottom.h);
+    for (const touch of [false, true]) {
+      const w = world();
+      w.wave = 13;
+      w.score = 9_999_999;
+      w.lives = 5;
+      w.ship.shield = w.ship.spread = w.ship.rapid = 8;
+      for (const combo of [0, 24]) {
+        w.combo = combo;
+        const { beam, written } = lettering();
+        drawHud(beam, w, touch, true, wide);
+        onCanvas(written, 600);
+        apart(written);
+        for (const t of written) {
+          const clear = t.bottom <= wide.top.h || t.top >= wide.bottom.y;
+          expect([t.text, clear]).toEqual([t.text, true]);
+        }
+      }
+    }
   });
 
   it('keeps the whole field on the canvas, never smaller than before', () => {

@@ -7,12 +7,12 @@ import {
   createRng,
 } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { VIEW } from '../data/constants';
+import { POWERS, VIEW } from '../data/constants';
 import type { GameEvent, Tone } from '../sim/types';
 import type { Beam, Ctx, Point } from './beam';
 import { layoutFor, toScreen, type Layout } from './layout';
 import { INK } from './palette';
-import { SHIP_LINES } from './scene';
+import { EMBER, SHIP_LINES } from './scene';
 import { textWidth } from './vectorFont';
 
 const SEGMENT = 0;
@@ -22,6 +22,14 @@ const LINK = 3;
 const DUST = 4;
 /** Notices are lettered this much larger on a tall canvas. */
 const TALL_LETTERS = 1.4;
+
+/** Strokes drawn together. */
+interface Run {
+  color: string;
+  width: number;
+  alpha: number;
+  ends: Array<[number, number, number, number]>;
+}
 
 interface Popup {
   /** The field point it belongs to, and how far up the screen from it. */
@@ -34,6 +42,10 @@ interface Popup {
   color: string;
   size: number;
   t: number;
+  /** Seconds it stays up. */
+  life: number;
+  /** Extra canvas units it was lifted to clear the pops already there. */
+  clear?: number;
 }
 
 const TONES: Record<Tone, [string, number]> = {
@@ -66,11 +78,13 @@ export class Effects {
     text: string,
     tone: Tone,
     lift = 0,
-    banner = false
+    banner = false,
+    size = TONES[tone][1],
+    life = 0.9
   ): void {
-    const [color, size] = TONES[tone];
+    const color = TONES[tone][0];
     if (this.popups.length > 24) this.popups.shift();
-    this.popups.push({ x, y, lift, banner, text, color, size, t: 0 });
+    this.popups.push({ x, y, lift, banner, text, color, size, t: 0, life });
   }
 
   /** Dust that hangs where something broke up. */
@@ -173,13 +187,16 @@ export class Effects {
   handle(event: GameEvent): void {
     switch (event.type) {
       case 'hit':
-        this.sparks(event.x, event.y, 6, 150, INK.text);
+        this.sparks(event.x, event.y, 7, 230, EMBER);
+        this.sparks(event.x, event.y, 4, 120, INK.rock);
         break;
       case 'rock': {
         const color = event.crystal ? INK.crystal : INK.rock;
         const large = event.size === 'large';
         this.shatter(event.x, event.y, this.rough(8, event.r), color, 70);
         this.sparks(event.x, event.y, large ? 16 : 8, 190, color);
+        // the break itself is hot
+        this.sparks(event.x, event.y, large ? 10 : 4, 310, EMBER);
         this.dust(event.x, event.y, large ? 22 : 10, event.r * 3, color);
         if (event.size !== 'small') {
           this.shatter(
@@ -269,6 +286,17 @@ export class Effects {
         break;
       case 'collect':
         this.sparks(event.x, event.y, 12, 140, INK.power);
+        this.shock(event.x, event.y, 46, INK.power, 0.35);
+        this.popup(
+          event.x,
+          event.y,
+          POWERS[event.kind].label,
+          'power',
+          34,
+          false,
+          24,
+          1.4
+        );
         break;
       case 'camper':
         this.popup(event.x, event.y, 'THEY FOUND YOU', 'bad', 44);
@@ -284,6 +312,8 @@ export class Effects {
         this.light('200, 255, 230', 0.35);
         break;
       case 'extraShip':
+        // a collected one has just said so where it was taken
+        if (this.popups.some(p => p.t === 0 && p.text === 'EXTRA SHIP')) break;
         this.popup(VIEW.w / 2, 140, 'EXTRA SHIP', 'power', 0, true);
         break;
       case 'popup':
@@ -300,7 +330,7 @@ export class Effects {
       const p = this.popups[i];
       p.t += dt;
       p.lift += 26 * dt;
-      if (p.t > 0.9) this.popups.splice(i, 1);
+      if (p.t > p.life) this.popups.splice(i, 1);
     }
   }
 
@@ -308,6 +338,21 @@ export class Effects {
     // Reduce motion keeps the chain arc, which says what hit what, and drops
     // the flying debris, sparks and rings.
     const still = getPlayerSettings().reducedMotion;
+    // Flying strokes of one colour and strength share a path, so a burst of
+    // them costs little more than one.
+    const runs = new Map<string, Run>();
+    const streak = (
+      color: string,
+      width: number,
+      alpha: number,
+      ...ends: [number, number, number, number]
+    ) => {
+      const step = Math.ceil(alpha * 3) / 3;
+      const key = `${color}:${width}:${step}`;
+      let run = runs.get(key);
+      if (!run) runs.set(key, (run = { color, width, alpha: step, ends: [] }));
+      run.ends.push(ends);
+    };
     this.pool.forEach((p, t) => {
       if (still && p.kind !== LINK) return;
       const alpha = Math.min(1, t * 1.8);
@@ -320,27 +365,11 @@ export class Effects {
       } else if (p.kind === SEGMENT) {
         const dx = (Math.cos(p.rotation) * p.size) / 2;
         const dy = (Math.sin(p.rotation) * p.size) / 2;
-        beam.line(
-          [
-            [p.x - dx, p.y - dy],
-            [p.x + dx, p.y + dy],
-          ],
-          p.color,
-          false,
-          1.6,
-          alpha
-        );
+        streak(p.color, 1.6, alpha, p.x - dx, p.y - dy, p.x + dx, p.y + dy);
       } else if (p.kind === SPARK) {
-        beam.line(
-          [
-            [p.x, p.y],
-            [p.x - p.vx * 0.025, p.y - p.vy * 0.025],
-          ],
-          p.color,
-          false,
-          1.4,
-          alpha
-        );
+        const tx = p.x - p.vx * 0.025;
+        const ty = p.y - p.vy * 0.025;
+        streak(p.color, 1.4, alpha, p.x, p.y, tx, ty);
       } else if (p.kind === RING) {
         beam.circle(p.x, p.y, p.size * (1 - t * t) + 4, p.color, 2, t);
       } else if (p.kind === LINK) {
@@ -359,10 +388,21 @@ export class Effects {
         );
       }
     });
+    const ctx = beam.ctx;
+    for (const run of runs.values()) {
+      ctx.beginPath();
+      for (const [ax, ay, bx, by] of run.ends) {
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+      }
+      beam.ink(run.color, run.width, run.alpha);
+    }
   }
 
   /** In canvas units: words stay level however the field is drawn. */
   drawPopups(beam: Beam, layout: Layout = layoutFor(VIEW.h)): void {
+    const placed: Array<{ x: number; y: number; half: number; size: number }> =
+      [];
     for (const p of this.popups) {
       const pop = p.t < 0.1 ? 1 + (0.1 - p.t) * 3 : 1;
       const base = p.size * (layout.tall ? TALL_LETTERS : 1);
@@ -371,14 +411,32 @@ export class Effects {
         : toScreen(layout, p.x, p.y);
       // room for the pop, when the text is at its largest
       const half = (textWidth(p.text, base) * 1.3) / 2 + 10;
+      const x = Math.max(half, Math.min(layout.w - half, at.x));
+      const low = p.banner ? at.y : at.y - p.lift;
+      // settled once, on its first frame: pops rise together and stay apart
+      if (p.clear === undefined) {
+        let y = low;
+        for (let pass = 0; pass < 6; pass++) {
+          const under = placed.find(
+            q =>
+              Math.abs(q.y - y) < (q.size + base) / 2 + 4 &&
+              Math.abs(q.x - x) < q.half + half
+          );
+          if (!under) break;
+          y = under.y - (under.size + base) / 2 - 16;
+        }
+        p.clear = low - y;
+      }
+      const y = low - p.clear;
+      placed.push({ x, y, half, size: base });
       beam.text(
         p.text,
-        Math.max(half, Math.min(layout.w - half, at.x)),
-        p.banner ? at.y : at.y - p.lift,
+        x,
+        y,
         base * pop,
         p.color,
         'center',
-        Math.min(1, (0.9 - p.t) * 3)
+        Math.min(1, (p.life - p.t) * 3)
       );
     }
   }

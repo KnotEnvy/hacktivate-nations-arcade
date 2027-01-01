@@ -42,7 +42,10 @@ describe('the opening', () => {
     expect(hintLines(false, false, none)).toHaveLength(3);
     expect(
       hintLines(false, false, { ...none, turned: true, thrust: true })
-    ).toEqual(['SPACE FIRES.', 'NO BRAKES. SHIFT WARPS OUT.']);
+    ).toEqual(['SPACE FIRES.']);
+    expect(hintLines(false, false, { ...none, warped: true })).not.toContain(
+      'NO BRAKES. SHIFT WARPS OUT.'
+    );
     expect(
       hintLines(false, false, {
         turned: true,
