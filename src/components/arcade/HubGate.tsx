@@ -67,13 +67,24 @@ export function AuthUnavailable({ onPlayGuest }: { onPlayGuest: () => void }) {
 interface SignInGateProps {
   onOpenAuth: () => void;
   onPlayGuest: () => void;
+  /** A free game pressed on the page itself: play it as a guest. */
+  onPlayGame: (gameId: string) => void;
+  /** The game now being opened. */
+  opening?: string | null;
   /** Guest progress in this browser is still going into an account. */
   waiting?: boolean;
   authError?: string | null;
 }
 
 /** What a visitor sees first: the games themselves, and two ways in. */
-export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: SignInGateProps) {
+export function SignInGate({
+  onOpenAuth,
+  onPlayGuest,
+  onPlayGame,
+  opening,
+  waiting,
+  authError,
+}: SignInGateProps) {
   const locked = PLAYABLE_GAME_CATALOG.filter(
     game => !STARTER_GAMES.some(starter => starter.id === game.id)
   );
@@ -122,12 +133,12 @@ export function SignInGate({ onOpenAuth, onPlayGuest, waiting, authError }: Sign
             aria-hidden
             className="pointer-events-none absolute -inset-x-6 -inset-y-8 -z-10 bg-[radial-gradient(60%_60%_at_50%_45%,rgba(124,107,255,0.22),transparent_72%)]"
           />
-          <FrontStage />
+          <FrontStage onPlay={onPlayGame} opening={opening} />
         </div>
 
         <div className="md:col-start-1 md:row-start-2">
           <p className="max-w-md text-sm leading-relaxed text-ink-muted md:text-base">
-            Pick one of these {STARTER_GAMES.length} and play. You earn coins by playing, and
+            Tap one of these {STARTER_GAMES.length} to play it. You earn coins by playing, and
             coins unlock the rest. There is nothing to buy.
           </p>
           <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-muted">

@@ -41,6 +41,24 @@ test.describe('Arcade browser smoke', () => {
     expect(sent).toEqual([]);
   });
 
+  test('a game pressed on the front page is playing after that one press', async ({ page }) => {
+    const sent: string[] = [];
+    page.on('request', request => {
+      if (/\/api\/|supabase|\/rest\/v1|\/auth\/v1/.test(request.url())) sent.push(request.url());
+    });
+    await page.goto('/');
+    const pick = page.getByTestId('stage-play-snake');
+    await expect(pick.or(page.getByTestId('gate-guest').first()).first()).toBeVisible({
+      timeout: 20_000,
+    });
+    // Without accounts set up there is no front stage to press.
+    if (!(await pick.isVisible())) return;
+
+    await pick.click();
+    await expect(page.getByTestId('game-shell')).toBeVisible({ timeout: 20_000 });
+    expect(sent).toEqual([]);
+  });
+
   test('sign-in modal opens when auth is configured', async ({ page }) => {
     await page.goto('/');
 
