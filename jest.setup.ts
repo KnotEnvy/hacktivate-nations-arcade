@@ -67,3 +67,12 @@ Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
   writable: true,
   value: mockGetContext,
 });
+
+// The shared context remembers every call, and a game makes thousands a frame.
+// Forget them after each test, or one long file can fill the machine's memory.
+afterEach(() => {
+  for (const method of Object.values(mockCanvasContext)) {
+    if (jest.isMockFunction(method)) method.mockClear();
+  }
+  (mockGetContext as unknown as jest.Mock).mockClear();
+});
