@@ -590,7 +590,7 @@ html:has(.run-shell.is-immersive) {
   transition: filter 0.15s ease-out;
 }
 
-.stage-pick[aria-pressed='true'] .stage-pick-art,
+.stage-pick[data-shown='true'] .stage-pick-art,
 .stage-pick:focus-visible .stage-pick-art {
   filter: none;
 }

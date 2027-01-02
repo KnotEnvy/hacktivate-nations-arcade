@@ -8,7 +8,12 @@ import { gameSaveKey } from '@/games/shared/save/GameSave';
 import { replaceSlot } from '@/games/shared/save/saveSlot';
 import { announceRun } from '@/services/runReceipts';
 import { SupabaseArcadeService } from '@/services/SupabaseArcadeService';
-import { recordGuestRun, readGuest } from '@/services/guest/guestStore';
+import {
+  chooseGuestStarter,
+  readGuest,
+  recordGuestRun,
+  setGuestActive,
+} from '@/services/guest/guestStore';
 import { createServer } from '@/services/guest/testing/fakeServer';
 import type { GameModule, GameScore } from '@/lib/types';
 import { ArcadeHub } from '../ArcadeHub';
@@ -192,6 +197,42 @@ describe('ArcadeHub for a guest', () => {
 
     fireEvent.click(screen.getByText('locked tier game'));
     expect(screen.getByTestId('account-dialog')).toHaveTextContent('Bubble Pop');
+  });
+
+  test('a game pressed on the front page starts at once, as the free game', async () => {
+    const between: string[] = [];
+    const look = new MutationObserver(() => {
+      if (screen.queryByTestId('first-game-chooser')) between.push('chooser');
+      if (screen.queryByTestId('owns')) between.push('library');
+    });
+    look.observe(document.body, { childList: true, subtree: true });
+    render(<ArcadeHub />);
+    fireEvent.click(await screen.findByTestId('stage-play-runner', {}, { timeout: 5000 }));
+    await onScreen();
+    look.disconnect();
+    expect(between).toEqual([]);
+    expect(readGuest()).toMatchObject({ active: true, starter: 'runner', games: ['runner'] });
+    expect(server.state.requests).toEqual([]);
+
+    await leaveGame();
+    expect(screen.getByTestId('owns')).toHaveTextContent('runner');
+  });
+
+  test('a guest back on the front page plays what they own, and is not given another', async () => {
+    chooseGuestStarter('runner');
+    setGuestActive(false);
+    const first = render(<ArcadeHub />);
+    fireEvent.click(await screen.findByTestId('stage-play-snake', {}, { timeout: 5000 }));
+    await library();
+    expect(screen.queryByText('the game is on screen')).toBeNull();
+    expect(readGuest().games).toEqual(['runner']);
+    first.unmount();
+
+    setGuestActive(false);
+    render(<ArcadeHub />);
+    fireEvent.click(await screen.findByTestId('stage-play-runner', {}, { timeout: 5000 }));
+    await onScreen();
+    expect(readGuest().games).toEqual(['runner']);
   });
 
   test('a new account is asked, then gets the games, the server’s coins and the save', async () => {

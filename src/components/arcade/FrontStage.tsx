@@ -1,13 +1,16 @@
 'use client';
 
 // The front page's one large picture: a free game in play, with the other free
-// games a tap away. A tap shows a game here; it does not start one.
+// games under it. A tap on any of them plays it, as a card in the library does
+// for somebody signed in. A mouse resting on one, or the keyboard, shows it here.
 //
 // Only the game on show has its loop fetched. Reduced motion and data saver get
-// stills, and the stage then changes only when somebody picks.
+// stills, and the stage then changes only when somebody points at a game.
 
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
 import { STARTER_GAMES } from '@/lib/unlocks';
 import { cn } from '@/lib/utils';
 import { GamePreview } from './GamePreview';
@@ -18,6 +21,8 @@ import { usePreviewMotion } from './usePreviewMotion';
  * change fetches a clip of about 200 KB, so they are not hurried.
  */
 const TURN_MS = 12000;
+/** A mouse on its way past the row does not fetch a clip for each game it crosses. */
+const REST_MS = 150;
 
 /** The liveliest opens, and a quick game follows a quiet one. */
 const ORDER = ['breakout', 'runner', 'snake', 'tapdodge', 'memory', 'minesweeper'];
@@ -31,14 +36,24 @@ const fetchStill = (gameId: string) => {
   new window.Image().src = still(gameId);
 };
 
-export function FrontStage({ className }: { className?: string }) {
+export function FrontStage({
+  onPlay,
+  opening = null,
+  className,
+}: {
+  onPlay: (gameId: string) => void;
+  /** The game now being opened. */
+  opening?: string | null;
+  className?: string;
+}) {
   const { motion, toggle } = usePreviewMotion();
   const [at, setAt] = useState(0);
   const [picked, setPicked] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  const rest = useRef<number | undefined>(undefined);
   const game = GAMES[at];
-  // It takes turns by itself only while it plays, is looked at, and nobody has chosen.
+  // It takes turns by itself only while it plays, is looked at, and nobody has pointed at one.
   const turning = motion === 'play' && !picked && onScreen && GAMES.length > 1;
 
   useEffect(() => {
@@ -63,12 +78,30 @@ export function FrontStage({ className }: { className?: string }) {
     };
   }, [turning, at]);
 
+  useEffect(() => () => window.clearTimeout(rest.current), []);
+
+  const show = (index: number) => {
+    window.clearTimeout(rest.current);
+    setPicked(true);
+    setAt(index);
+  };
+  const play = (index: number) => {
+    if (opening !== null) return;
+    show(index);
+    onPlay(GAMES[index].id);
+  };
+
   if (!game) return null;
   return (
     <section aria-label="Free first games" className={className}>
       <div
         ref={stageRef}
-        className="overflow-hidden rounded-panel border border-line-strong bg-surface shadow-panel"
+        // The whole card is pressed; the button in it is for the keyboard and a
+        // screen reader, and its press arrives here too. The card holds still under
+        // a mouse, so a turn never swaps the game being pressed.
+        onClick={() => play(at)}
+        onPointerEnter={event => event.pointerType === 'mouse' && setPicked(true)}
+        className="cursor-pointer overflow-hidden rounded-panel border border-line-strong bg-surface shadow-panel transition-colors hover:border-brand-bright"
       >
         <GamePreview
           key={game.id}
@@ -86,9 +119,14 @@ export function FrontStage({ className }: { className?: string }) {
               {game.tagline ?? game.description}
             </p>
           </div>
-          <span className="shrink-0 rounded-full border border-line-strong bg-surface-3 px-2.5 py-1 text-xs font-semibold leading-none text-ink">
-            Free
-          </span>
+          <Button
+            data-testid="stage-play"
+            aria-label={`Play ${game.title} free`}
+            disabled={opening !== null}
+          >
+            <Icon name="play" size={14} />
+            {opening ? 'Opening…' : 'Play free'}
+          </Button>
         </div>
       </div>
 
@@ -99,13 +137,19 @@ export function FrontStage({ className }: { className?: string }) {
             <li key={entry.id} className="min-w-0">
               <button
                 type="button"
-                aria-pressed={shown}
-                onClick={() => {
-                  setPicked(true);
-                  setAt(index);
+                aria-label={`Play ${entry.title} free`}
+                data-shown={shown}
+                data-testid={`stage-play-${entry.id}`}
+                disabled={opening !== null}
+                onClick={() => play(index)}
+                onPointerEnter={event => {
+                  if (event.pointerType !== 'mouse') return;
+                  fetchStill(entry.id);
+                  window.clearTimeout(rest.current);
+                  rest.current = window.setTimeout(() => show(index), REST_MS);
                 }}
-                onPointerEnter={() => fetchStill(entry.id)}
-                onFocus={() => fetchStill(entry.id)}
+                onPointerLeave={() => window.clearTimeout(rest.current)}
+                onFocus={event => event.currentTarget.matches(':focus-visible') && show(index)}
                 className="stage-pick group block w-full text-left"
               >
                 <span

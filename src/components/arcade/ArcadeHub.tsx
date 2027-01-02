@@ -38,6 +38,7 @@ import {
   NeedsAccount,
 } from './guest/GuestPanels';
 import { ArrivalNotice, HeldSaveDialog, HeldSaves, MoveDialog, MovingNotice } from './guest/CarryOver';
+import { useFrontPick } from './guest/useFrontPick';
 import { useGuestNudge } from './guest/useGuestNudge';
 import { useGuestPlay } from '@/hooks/useGuestPlay';
 import { useGuestCarryOver } from '@/hooks/useGuestCarryOver';
@@ -973,7 +974,21 @@ export function ArcadeHub() {
     await signInWithEmail(email);
   };
 
-  const showAuthGate = !authLoading && !authDisabled && !session && !isGuest;
+  const frontPick = useFrontPick({
+    isGuest,
+    opening: opening !== null,
+    start: guest.start,
+    open: async gameId => {
+      if (guest.view.starter === null) await handleChooseFirst(gameId);
+      // Someone back from an account may have a free game here already. One they
+      // do not own is not started: the library they land in shows its price.
+      else if (guest.view.games.includes(gameId)) await handleGameSelect(gameId);
+    },
+  });
+
+  // The front page stays up while the game pressed on it opens.
+  const showAuthGate =
+    !authLoading && !authDisabled && !session && (!isGuest || (frontPick.gameId !== null && showHub));
   const showAuthUnavailable = authDisabled && !isGuest;
   // Until the account or this device's copy of it says what is owned, nothing
   // is guessed.
@@ -1238,6 +1253,8 @@ export function ArcadeHub() {
           <SignInGate
             onOpenAuth={() => openAuth()}
             onPlayGuest={guest.start}
+            onPlayGame={frontPick.play}
+            opening={frontPick.gameId}
             waiting={guest.view.waiting}
             authError={authError}
           />
