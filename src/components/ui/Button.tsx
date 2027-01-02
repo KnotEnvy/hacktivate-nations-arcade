@@ -21,16 +21,18 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   // One primary action per view. Violet means "this is the thing to press".
-  primary: 'bg-brand text-white hover:bg-brand-deep active:translate-y-px',
+  primary:
+    'btn-lit btn-lit-brand bg-brand text-white hover:bg-brand-deep active:scale-[0.97]',
   // The default supporting action: reads as a surface, not as a colour.
   secondary:
-    'bg-surface-2 text-ink border border-line hover:bg-surface-3 hover:border-line-strong active:translate-y-px',
+    'bg-surface-2 text-ink border border-line hover:bg-surface-3 hover:border-line-strong active:scale-[0.97]',
   // Lowest weight — toolbar and inline actions.
   ghost: 'bg-transparent text-ink-muted hover:bg-surface-2 hover:text-ink',
   outline:
-    'bg-transparent text-ink border border-line-strong hover:bg-surface-2 active:translate-y-px',
+    'bg-transparent text-ink border border-line-strong hover:bg-surface-2 active:scale-[0.97]',
   // Currency actions are always amber, everywhere in the app.
-  coin: 'bg-coin text-canvas-deep hover:brightness-110 active:translate-y-px',
+  coin:
+    'btn-lit btn-lit-coin bg-coin text-canvas-deep hover:brightness-110 active:scale-[0.97]',
   danger: 'bg-bad-dim text-bad border border-bad/30 hover:bg-bad hover:text-white',
 };
 
@@ -47,7 +49,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         className={cn(
           'inline-flex shrink-0 items-center justify-center font-semibold whitespace-nowrap',
-          'transition-[background-color,border-color,color,transform,filter] duration-150 ease-out',
+          'transition-[background-color,border-color,color,transform,filter,box-shadow] duration-150 ease-out',
           'disabled:pointer-events-none disabled:opacity-45',
           SIZE_CLASSES[size],
           VARIANT_CLASSES[variant],

@@ -472,7 +472,8 @@ export function drawReport(
     run.levelIndex < LEVELS.length
       ? `tank ${run.levelIndex + 1}`
       : 'open water';
-  text(ctx, `${s.clears} tanks cleared · stopped in ${tank}`, 400, 272, {
+  const cleared = `${s.clears} ${s.clears === 1 ? 'tank' : 'tanks'} cleared`;
+  text(ctx, `${cleared} · stopped in ${tank}`, 400, 272, {
     size: 20,
     align: 'center',
   });

@@ -20,11 +20,12 @@ import { react, type Stage } from './rendering/feedback';
 import { captionLow, drawCaption, drawHud, freshHud, updateHud, type HudState } from './rendering/hud';
 import { drawTriumph, Scene, STILL } from './rendering/scene';
 import {
-    BACK_RECT, CHAMBER_CARD_SECONDS, choiceRects, dialogueSkip, drawChamberCard, drawChoice, drawDialogue, drawFall, drawLevelSelect,
-    drawNameEntry, drawPause, drawTally, drawTitle, drawVictory, type VictoryView, fallRects, levelRects, nameRects, NUMERALS,
+    backRect, CHAMBER_CARD_SECONDS, choiceRects, DIALOGUE_TALL, dialogueSkip, drawChamberCard, drawChoice, drawDialogue, drawFall, drawLevelSelect,
+    drawNameEntry, drawPause, drawRunEnded, drawTally, drawTitle, drawVictory, type VictoryView, fallRects, levelRects, nameRects, NUMERALS,
     pauseRects, titleRects,
 } from './rendering/screens';
 import { inside, type Choice, type Rect } from './rendering/ui';
+import { menuPoint, setViewHeight, view } from './rendering/view';
 import { LevelSession, type Checkpoint, type SessionEvent } from './systems/level';
 import {
     addToLeaderboard, cavernSave, LEVEL_COUNT, type LeaderboardEntry, type LifetimeStats, type Progress,
@@ -108,6 +109,7 @@ export class PlatformGame extends BaseGame {
     private track: Track | null = null;
     private queued = nothingQueued();
     private stepTimer = 0;
+    private leftFoot = false;
     /** The crystal Kael is standing by, so it sounds once per visit. */
     private hummed = -1;
     private voiceAt = 0;
@@ -126,6 +128,19 @@ export class PlatformGame extends BaseGame {
         this.extendedGameData = null;
         this.load();
         this.openTitle();
+    }
+
+    /**
+     * Follow the canvas: an upright phone gives a taller one, and it can turn
+     * in the middle of a run. Only what is drawn changes; the run goes on.
+     */
+    private fitScreen(): void {
+        setViewHeight(this.canvas?.height ?? VIEW_H);
+        this.camera.setView(VIEW_W / ZOOM, view.h / ZOOM);
+    }
+
+    protected onResize(): void {
+        this.fitScreen();
     }
 
     protected onDestroy(): void {
@@ -341,6 +356,7 @@ export class PlatformGame extends BaseGame {
     }
 
     protected onUpdate(dt: number): void {
+        this.fitScreen();
         const step = Math.min(dt, 0.05);
         this.age += step;
         this.clock += step;
@@ -374,7 +390,8 @@ export class PlatformGame extends BaseGame {
             this.sound.play('uiMove');
         }
         if (controls.tap) {
-            const tap = controls.tap;
+            // Menus are laid out on 800x600 and drawn larger upright
+            const tap = menuPoint(controls.tap);
             const hit = rects.findIndex(r => inside(r, tap));
             if (hit < 0) return null;
             this.selected = hit;
@@ -404,7 +421,7 @@ export class PlatformGame extends BaseGame {
     }
 
     private updateLevels(controls: Controls): void {
-        if (controls.back || (controls.tap && inside(BACK_RECT, controls.tap))) {
+        if (controls.back || (controls.tap && inside(backRect(), menuPoint(controls.tap)))) {
             this.sound.play('uiMove');
             this.go('title');
             return;
@@ -534,7 +551,9 @@ export class PlatformGame extends BaseGame {
             this.stepTimer = player.inCombatMode ? 0.36 : 0.26;
             const row = Math.floor((player.feetY + 1) / 48);
             const onStone = session.world.solidityAt(Math.floor(player.centerX / 48), row) === 'solid';
-            this.sound.play(onStone ? 'stepStone' : 'stepLedge', { volume: 0.7 });
+            // Left and right foot, quieter when he creeps with a drawn sword.
+            this.leftFoot = !this.leftFoot;
+            this.sound.play(onStone ? 'stepStone' : 'stepLedge', { volume: (player.inCombatMode ? 0.4 : 0.52) * (onStone ? 0.8 : 1), rate: this.leftFoot ? 0.95 : 1.06 });
         }
         this.hud.hint = this.hintFor(session);
 
@@ -598,7 +617,8 @@ export class PlatformGame extends BaseGame {
     }
 
     private dialogueAtTop(session: LevelSession): boolean {
-        return (session.player.feetY - this.camera.getOffset().y) * ZOOM > 360;
+        // The box goes wherever Kael's feet are not
+        return (session.player.feetY - this.camera.getOffset().y) * ZOOM > (view.tall ? view.h - DIALOGUE_TALL.h - 20 : 360);
     }
 
     private choose(session: LevelSession, controls: Controls): void {
@@ -676,7 +696,7 @@ export class PlatformGame extends BaseGame {
         if (controls.navX) entry.cursor = Math.max(0, Math.min(2, entry.cursor + controls.navX));
         if (controls.navY) turn(entry.cursor, -controls.navY);
         let done = controls.confirm && this.age > 0.5;
-        const tap = controls.tap;
+        const tap = controls.tap && menuPoint(controls.tap);
         if (tap) {
             rects.up.forEach((r, i) => inside(r, tap) && turn(i, 1));
             rects.down.forEach((r, i) => inside(r, tap) && turn(i, -1));
@@ -703,6 +723,7 @@ export class PlatformGame extends BaseGame {
     }
 
     protected onRender(ctx: CanvasRenderingContext2D): void {
+        this.fitScreen();
         const session = this.session;
         const needsWorld = this.screen !== 'title' && this.screen !== 'levels' && this.screen !== 'cutscene';
         if (session && needsWorld) {
@@ -738,10 +759,11 @@ export class PlatformGame extends BaseGame {
     protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
         this.onRender(ctx);
         const session = this.session;
-        if (this.screen === 'victory') drawVictory(ctx, this.victory(''), this.decor);
+        if (this.screen === 'victory') drawVictory(ctx, this.victory(''), this.decor, true);
         else if (this.screen === 'fall') {
             drawFall(ctx, { ...this.fall, score: this.run.score, items: [], rects: [], selected: 0 }, this.age);
-        } else if (session) drawHud(ctx, session, { ...this.hud, hint: null }, session.world.totalGems, false);
+        } else if (session && view.tall) drawRunEnded(ctx, session.index, this.run.score);
+        else if (session) drawHud(ctx, session, { ...this.hud, hint: null }, session.world.totalGems, false);
     }
 
     private victory(prompt: string): VictoryView {
@@ -760,6 +782,7 @@ export class PlatformGame extends BaseGame {
     }
 
     protected onRenderUI(ctx: CanvasRenderingContext2D): void {
+        this.fitScreen();
         const session = this.session;
         const touch = this.input.touch;
         const press = touch ? 'Tap to continue' : 'Space to continue';
@@ -771,7 +794,7 @@ export class PlatformGame extends BaseGame {
                 break;
             }
             case 'levels':
-                drawLevelSelect(ctx, this.progress, this.selected, BACK_RECT);
+                drawLevelSelect(ctx, this.progress, this.selected, backRect());
                 break;
             case 'cutscene': {
                 const scene = this.cutscene;
@@ -817,7 +840,7 @@ export class PlatformGame extends BaseGame {
         const captioned = playing && line !== null && !story.blocking && !session.choiceOpen && !card;
         if (playing) drawHud(ctx, session, this.hud, session.world.totalGems, captioned && !low);
         if (playing && card && !story.blocking) drawChamberCard(ctx, card.level, card.left, low);
-        this.captionBox = captioned ? drawCaption(ctx, line, story.text, story.characters, low) : null;
+        this.captionBox = captioned ? drawCaption(ctx, line, story.text, story.characters, low, this.hud.toast !== null) : null;
         if (line && story.blocking) {
             const atTop = this.dialogueAtTop(session);
             const { text, characters, position } = story;

@@ -398,30 +398,36 @@ export class Backdrop {
     }
   }
 
-  draw(ctx: Ctx, flashes: boolean): void {
+  /** Fills a canvas `height` tall with sky. */
+  draw(ctx: Ctx, flashes: boolean, height: number = VIEW.h): void {
     const [far, near] = this.plates(this.id);
-    const paint = (layer: Layer | null, speed: number) => {
+    // `lap` overlaps an opaque plate on the next, or a seam shows between them
+    const paint = (layer: Layer | null, speed: number, lap = 0) => {
       if (!layer) return;
       const y = ((this.scroll * speed) % TALL) - TALL;
-      for (let at = y; at < VIEW.h; at += TALL) {
-        if (at + TALL > 0) ctx.drawImage(layer.canvas, 0, at, VIEW.w, TALL);
+      for (let at = y; at < height; at += TALL) {
+        if (at + TALL > 0) {
+          ctx.drawImage(layer.canvas, 0, at, VIEW.w, TALL + lap);
+        }
       }
     };
     if (!far) {
       ctx.fillStyle = PALETTES[this.id].top;
-      ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+      ctx.fillRect(0, 0, VIEW.w, height);
     }
-    paint(far, 18);
+    paint(far, 18, 1);
     ctx.fillStyle = PALETTES[this.id].star;
     ctx.globalAlpha = 0.7;
+    // the same stars, spread over however much sky there is
+    const spread = height / VIEW.h;
     for (const s of this.stars) {
-      ctx.fillRect(s.x, s.y, s.size, s.speed > 140 ? 7 : s.size);
+      ctx.fillRect(s.x, s.y * spread, s.size, s.speed > 140 ? 7 : s.size);
     }
     ctx.globalAlpha = 1;
     paint(near, 34);
     if (flashes && this.flicker > 0.12) {
       ctx.fillStyle = 'rgba(200, 220, 255, 0.07)';
-      ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+      ctx.fillRect(0, 0, VIEW.w, height);
     }
   }
 }

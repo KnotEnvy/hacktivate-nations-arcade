@@ -25,6 +25,8 @@ export interface PickupResolverHost {
   shake(amount: number): void;
   /** Wave L — a floating combat number (heals read in green). */
   floatText(x: number, y: number, text: string, color: string): void;
+  /** A find named where it was taken (view only; rolls no dice). */
+  sayFind?(x: number, y: number, text: string, color: string): void;
   /** Scroll intake lives with Combat (satchel + identify). */
   collectScroll(pickup: Pickup): void;
   /** v5 Wave F — equipment intake lives with Inventory (may leave it lying). */
@@ -62,13 +64,18 @@ export class PickupResolver {
       }
       case 'dagger': {
         const player = this.host.player();
+        const had = player.daggers;
         player.daggers = Math.min(player.daggerCap(), player.daggers + PICKUPS.DAGGER_BUNDLE);
+        const got = player.daggers - had;
+        this.host.sayFind?.(pickup.x, pickup.y - 12, got > 0 ? `+${got} DAGGER${got > 1 ? 'S' : ''}` : 'DAGGERS FULL', PALETTE.dagger);
         this.host.playSound('click', 0.4);
         break;
       }
       case 'potion': {
         const buffs: PotionBuff[] = ['haste', 'strength', 'stoneskin'];
-        this.host.player().addBuff(this.host.rng().pick(buffs));
+        const buff = this.host.rng().pick(buffs);
+        this.host.player().addBuff(buff);
+        this.host.sayFind?.(pickup.x, pickup.y - 12, buff.toUpperCase(), PALETTE.potion);
         this.host.onPotionUsed();
         this.host.playSound('powerup', 0.45);
         this.host.particles.burst(pickup.x, pickup.y, PALETTE.potion, 10, 90, 0.5);
@@ -76,6 +83,7 @@ export class PickupResolver {
       }
       case 'key': {
         this.host.player().keys++;
+        this.host.sayFind?.(pickup.x, pickup.y - 12, 'KEY', PALETTE.keyGold);
         this.host.playSound('unlock', 0.5);
         this.host.particles.burst(pickup.x, pickup.y, PALETTE.keyGold, 8, 80, 0.5);
         break;

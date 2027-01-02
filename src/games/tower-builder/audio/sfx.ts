@@ -29,13 +29,15 @@ const bell = (freq: number, decay: number, gain: number, delay = 0) => ({
 
 export const SFX = {
   release: {
+    repeats: true,
     layers: [
-      wood(520, 0.05, 0.35),
+      wood(480, 0.07, 0.6),
+      wood(210, 0.08, 0.4),
       {
         wave: 'noise',
         attack: 0.05,
-        decay: 0.22,
-        gain: 0.16,
+        decay: 0.24,
+        gain: 0.32,
         filter: { type: 'bandpass', freq: 1400, to: 320, q: 2 },
       },
     ],
@@ -134,6 +136,7 @@ export const SFX = {
     layers: [bell(587, 0.2, 0.28), bell(880, 0.4, 0.28, 0.12)],
   },
   gustWarn: {
+    gain: 2.8,
     layers: [
       {
         wave: 'noise',
@@ -180,6 +183,7 @@ export const SFX = {
     ],
   },
   collapse: {
+    gain: 0.45,
     layers: [
       { wave: 'sine', freq: 90, to: 30, hold: 0.3, decay: 0.9, gain: 0.7 },
       {

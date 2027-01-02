@@ -111,14 +111,14 @@ export function column(count: number, top: number, width = 360, height = 52, gap
     return Array.from({ length: count }, (_, i) => ({ x, y: top + i * (height + gap), w: width, h: height }));
 }
 
-export function buttons(ctx: CanvasRenderingContext2D, items: readonly Choice[], rects: readonly Rect[], selected: number): void {
+export function buttons(ctx: CanvasRenderingContext2D, items: readonly Choice[], rects: readonly Rect[], selected: number, size = 23): void {
     items.forEach((item, i) => {
         const r = rects[i];
         const on = i === selected;
         panel(ctx, r, on ? ACCENT : '#5a6a88', on ? 'rgba(30,74,86,0.94)' : 'rgba(10,15,27,0.9)', 10);
         const color = item.disabled ? '#77849c' : on ? '#ffffff' : INK;
         const mid = r.y + r.h / 2;
-        text(ctx, item.label, r.x + r.w / 2, item.detail ? mid - 12 : mid, 23, color, 'sans', 'center', 700);
+        text(ctx, item.label, r.x + r.w / 2, item.detail ? mid - 12 : mid, size, color, 'sans', 'center', 700);
         if (item.detail) text(ctx, item.detail, r.x + r.w / 2, mid + 15, 20, on ? '#cdeff0' : MUTED);
         if (on) {
             // Selection is a shape too, not only a colour
@@ -128,7 +128,8 @@ export function buttons(ctx: CanvasRenderingContext2D, items: readonly Choice[],
     });
 }
 
+/** Darkens everything behind a menu, whatever space it is drawn in. */
 export function dim(ctx: CanvasRenderingContext2D, alpha: number, tint = '3,5,11'): void {
     ctx.fillStyle = `rgba(${tint},${alpha})`;
-    ctx.fillRect(0, 0, 800, 600);
+    ctx.fillRect(-800, -1800, 2400, 4200);
 }

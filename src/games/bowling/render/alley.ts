@@ -1,5 +1,5 @@
 // The room: lane, neighbours, gutters, pit, masking unit and lounges. It never
-// moves, so each house is painted once into a cache.
+// moves, so each house is painted once into a cache, for each shape of canvas.
 
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng } from '@/games/shared/fx/juice';
@@ -8,16 +8,16 @@ import { VENUES, type Venue, type VenueId } from '../content/venues';
 import { BOARD, boardX } from '../logic/boards';
 import { rack, ALL_PINS } from '../logic/physics';
 import { HEAD_Z, LANE_HALF } from '../logic/oil';
-import { lanePath, makeLayer, project, strip, type Ctx } from './camera';
+import { lanePath, makeLayer, project, setLens, strip, type Ctx } from './camera';
 import { drawPin, drawPinShadow } from './pins';
+import { END, enterWall, MASK_BOTTOM, MASK_TOP, type View } from './view';
 
 const NEIGHBOURS = 70;
 const NEAR = -130;
-const END = 767;
-const MASK_TOP = 104;
-export const MASK_BOTTOM = 192;
+/** An upright canvas shows the approach all the way to its foot. */
+const TALL_NEAR = -280;
 
-function paintLane(ctx: Ctx, v: Venue, cx: number, seed: number): void {
+function paintLane(ctx: Ctx, v: Venue, cx: number, seed: number, NEAR: number): void {
   const rng = createRng(seed);
   // Gutters.
   for (const side of [-1, 1]) {
@@ -107,15 +107,16 @@ function paintKickbacks(ctx: Ctx, v: Venue, cx: number): void {
   }
 }
 
-function paintBackWall(ctx: Ctx, v: Venue, seed: number): void {
+function paintBackWall(ctx: Ctx, v: Venue, seed: number, view: View): void {
   const rng = createRng(seed);
+  const floor = view.wallAt;
   ctx.fillStyle = v.wall;
-  ctx.fillRect(0, 0, 800, 600);
+  ctx.fillRect(0, 0, 800, view.h);
   ctx.fillStyle = v.carpet;
-  ctx.fillRect(0, MASK_BOTTOM, 800, 600 - MASK_BOTTOM);
+  ctx.fillRect(0, floor, 800, view.h - floor);
   for (let i = 0; i < 260; i++) {
     const x = rng() * 800;
-    const y = MASK_BOTTOM + 30 + rng() * (600 - MASK_BOTTOM);
+    const y = floor + 30 + rng() * (view.h - floor);
     ctx.strokeStyle = v.carpetMotif[i % 2];
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -124,9 +125,71 @@ function paintBackWall(ctx: Ctx, v: Venue, seed: number): void {
   }
 }
 
-function paintPit(ctx: Ctx, v: Venue): void {
+/**
+ * The wall over the masking unit, which only a tall picture can see: a row of
+ * marquee bulbs, house stripes and hanging lamps, so the push in on the pins
+ * never opens a blank band under the console.
+ */
+function paintHighWall(ctx: Ctx, v: Venue): void {
+  const top = MASK_TOP - 200;
+  // Panelling with a lighter strip every other board.
+  ctx.fillStyle = 'rgba(255,215,150,0.07)';
+  for (let x = 0; x < 800; x += 64) ctx.fillRect(x, top, 32, 200);
+  // The house stripes, running the width of the room.
+  [v.stripes[2], v.stripes[1], v.stripes[0]].forEach((colour, i) => {
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, MASK_TOP - 46 + i * 9, 800, 7);
+  });
+  // Marquee bulbs along a trim board, right over the lounges.
+  ctx.fillStyle = v.trim;
+  ctx.fillRect(0, MASK_TOP - 17, 800, 17);
+  for (let x = 12; x < 800; x += 25) {
+    ctx.fillStyle = 'rgba(255,214,130,0.35)';
+    ctx.beginPath();
+    ctx.arc(x, MASK_TOP - 8.5, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff3cf';
+    ctx.beginPath();
+    ctx.arc(x, MASK_TOP - 8.5, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Globe lamps and starbursts between them.
+  for (let i = 0; i < 7; i++) {
+    const x = 70 + i * 110;
+    const y = MASK_TOP - 78 - (i % 2) * 20;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(x - 1.5, top, 3, y - top);
+    const light = ctx.createRadialGradient(x, y, 2, x, y, 40);
+    light.addColorStop(0, 'rgba(255,220,150,0.7)');
+    light.addColorStop(1, 'rgba(255,220,150,0)');
+    ctx.fillStyle = light;
+    ctx.fillRect(x - 40, y - 40, 80, 80);
+    ctx.fillStyle = v.stripes[i % 2];
+    ctx.beginPath();
+    ctx.arc(x, y, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff3cf';
+    ctx.beginPath();
+    ctx.arc(x - 3, y - 4, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = v.cream;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    const sx = x + 55;
+    const sy = MASK_TOP - 100 + (i % 2) * 22;
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 4;
+      const r = k % 2 ? 9 : 16;
+      ctx.moveTo(sx - Math.cos(a) * r, sy - Math.sin(a) * r);
+      ctx.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r);
+    }
+    ctx.stroke();
+  }
+}
+
+function paintPit(ctx: Ctx, v: Venue, view: View): void {
   // Curtain behind the deck.
-  const top = MASK_BOTTOM - 4;
+  const top = view.wallAt - 4;
   const bottom = project(0, 0, END).y;
   const shade = ctx.createLinearGradient(0, top, 0, bottom);
   shade.addColorStop(0, '#2a1a14');
@@ -136,12 +199,13 @@ function paintPit(ctx: Ctx, v: Venue): void {
   ctx.fillStyle = 'rgba(255,255,255,0.05)';
   for (let x = 6; x < 800; x += 17) ctx.fillRect(x, top, 6, bottom - top);
   // Light from under the masking unit.
-  const glow = ctx.createLinearGradient(0, top, 0, top + 34);
+  const deep = 34 * view.wall;
+  const glow = ctx.createLinearGradient(0, top, 0, top + deep);
   glow.addColorStop(0, v.lamp);
   glow.addColorStop(1, 'rgba(255,220,150,0)');
   ctx.globalAlpha = 0.55;
   ctx.fillStyle = glow;
-  ctx.fillRect(176, top, 448, 34);
+  ctx.fillRect(400 - 224 * view.wall, top, 448 * view.wall, deep);
   ctx.globalAlpha = 1;
 }
 
@@ -250,13 +314,14 @@ function paintLounge(ctx: Ctx, v: Venue, x: number, seed: number): void {
   ctx.restore();
 }
 
-function paintAlley(ctx: Ctx, id: VenueId): void {
+function paintAlley(ctx: Ctx, id: VenueId, view: View): void {
   const v = VENUES[id];
-  paintBackWall(ctx, v, 11);
-  paintPit(ctx, v);
+  const near = view.tall ? TALL_NEAR : NEAR;
+  paintBackWall(ctx, v, 11, view);
+  paintPit(ctx, v, view);
   for (const cx of [-NEIGHBOURS, NEIGHBOURS, 0]) {
     paintKickbacks(ctx, v, cx);
-    paintLane(ctx, v, cx, 40 + cx);
+    paintLane(ctx, v, cx, 40 + cx, near);
   }
   // Neighbouring lanes wait with full racks, dimmed so ours reads first.
   for (const cx of [-NEIGHBOURS, NEIGHBOURS]) {
@@ -269,51 +334,67 @@ function paintAlley(ctx: Ctx, id: VenueId): void {
   }
   ctx.fillStyle = v.cosmic ? 'rgba(20,6,60,0.55)' : 'rgba(30,12,4,0.34)';
   for (const side of [-1, 1]) {
-    strip(ctx, side * 40, side * 112, NEAR, END);
+    strip(ctx, side * 40, side * 112, near, END);
     ctx.fill();
   }
   // Blacklight wash, or warm light pooling on the deck.
   if (v.cosmic) {
     ctx.fillStyle = 'rgba(60,20,140,0.22)';
-    strip(ctx, -30, 30, NEAR, END);
+    strip(ctx, -30, 30, near, END);
     ctx.fill();
     for (const side of [-1, 1]) {
       ctx.fillStyle = side < 0 ? v.stripes[0] : v.stripes[3];
-      strip(ctx, side * LANE_HALF, side * (LANE_HALF + 1.2), NEAR, END);
+      strip(ctx, side * LANE_HALF, side * (LANE_HALF + 1.2), near, END);
       ctx.fill();
     }
     const rng = createRng(77);
+    const floor = view.wallAt;
     for (let i = 0; i < 90; i++) {
       ctx.fillStyle = v.stripes[i % 4];
-      ctx.fillRect(rng() * 800, MASK_BOTTOM + rng() * 400, 2, 2);
+      ctx.fillRect(rng() * 800, floor + rng() * (view.tall ? view.h - floor : 400), 2, 2);
     }
   }
   const deck = project(0, 0, HEAD_Z + 16);
-  const pool = ctx.createRadialGradient(400, deck.y, 10, 400, deck.y, 190);
+  const wide = view.lens.zoom;
+  const pool = ctx.createRadialGradient(400, deck.y, 10, 400, deck.y, 190 * wide);
   pool.addColorStop(0, 'rgba(255,236,190,0.34)');
   pool.addColorStop(1, 'rgba(255,236,190,0)');
   ctx.fillStyle = pool;
-  ctx.fillRect(200, deck.y - 60, 400, 150);
+  ctx.fillRect(400 - 200 * wide, deck.y - 60 * wide, 400 * wide, 150 * wide);
+  ctx.save();
+  enterWall(ctx, view);
+  if (view.tall) paintHighWall(ctx, v);
   paintLounge(ctx, v, 0, 3);
   paintLounge(ctx, v, 629, 9);
   paintMasking(ctx, v, v.name);
+  ctx.restore();
 }
 
-const cache = new Map<VenueId, HTMLCanvasElement | null>();
+const cache = new Map<string, HTMLCanvasElement | null>();
 
 /** High contrast: the name board again, over the dimmed house. */
-export function drawSign(ctx: Ctx, id: VenueId): void {
+export function drawSign(ctx: Ctx, id: VenueId, view: View): void {
   if (!getPlayerSettings().highContrast) return;
+  ctx.save();
+  enterWall(ctx, view);
   paintSign(ctx, VENUES[id], VENUES[id].name);
+  ctx.restore();
 }
 
-export function drawAlley(ctx: Ctx, id: VenueId): void {
-  let layer = cache.get(id);
+export function drawAlley(ctx: Ctx, id: VenueId, view: View): void {
+  const key = view.tall ? `${id}:${view.h}:${view.board}` : id;
+  let layer = cache.get(key);
   if (layer === undefined) {
-    const made = makeLayer(800, 600, 2);
-    if (made) paintAlley(made.ctx, id);
+    // Tall pictures are large, and only one shape is ever on screen.
+    if (view.tall) for (const old of cache.keys()) if (old.includes(':')) cache.delete(old);
+    // A phone shows the canvas at half its size or less, so 1.5 is sharp enough.
+    const made = makeLayer(800, view.h, view.tall ? 1.5 : 2);
+    if (made) {
+      setLens(view.lens);
+      paintAlley(made.ctx, id, view);
+    }
     layer = made?.canvas ?? null;
-    cache.set(id, layer);
+    cache.set(key, layer);
   }
-  if (layer) ctx.drawImage(layer, 0, 0, 800, 600);
+  if (layer) ctx.drawImage(layer, 0, 0, 800, view.h);
 }

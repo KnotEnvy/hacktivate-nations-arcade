@@ -1,7 +1,7 @@
 // ===== src/components/arcade/GameLibrary.tsx =====
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/Button';
 import { Chip, Tag } from '@/components/ui/Chip';
@@ -108,19 +108,20 @@ function FeaturedGame({
       data-testid="library-featured"
       className="overflow-hidden rounded-panel border border-line bg-surface shadow-panel"
     >
-      <div className="grid gap-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-        <div className="relative aspect-[2/1] md:aspect-auto md:min-h-[248px]">
+      <div className="grid gap-0 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="relative aspect-[2/1] overflow-hidden md:aspect-auto md:min-h-[280px]">
           <Image
             src={game.thumbnail}
             alt=""
             fill
-            sizes="(max-width: 768px) 100vw, 420px"
+            sizes="(max-width: 768px) 100vw, 640px"
             className="object-cover"
             priority
           />
           <div
             aria-hidden
-            className="absolute inset-0 bg-gradient-to-t from-surface via-surface/25 to-transparent md:bg-gradient-to-r md:from-transparent md:via-surface/45 md:to-surface"
+            // Only the edge that meets the words is faded.
+            className="absolute inset-0 bg-gradient-to-t from-surface via-transparent via-35% to-transparent md:bg-gradient-to-r md:from-transparent md:from-70% md:via-surface/60 md:via-90% md:to-surface"
           />
         </div>
 
@@ -136,7 +137,7 @@ function FeaturedGame({
           </div>
 
           <div>
-            <h3 className="font-display text-2xl font-bold leading-tight text-ink md:text-3xl">
+            <h3 className="font-display text-3xl font-bold leading-tight text-ink md:text-4xl">
               {game.title}
             </h3>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-muted">
@@ -202,11 +203,37 @@ function TierHeader({
   } = group;
   const canUnlock =
     !unlocked && tier !== 0 && hasReleasedGames && currentCoins >= tierCost;
+  // Opened from its own button, which is then gone and focus with it: focus
+  // goes on to the shelf's first card, unless the player has moved on. Never to
+  // the card's button: it may buy at once, and a second Enter would press it.
+  const headRef = useRef<HTMLDivElement>(null);
+  const asked = useRef(0);
+  const was = useRef(unlocked);
+  useEffect(() => {
+    const opened = unlocked && !was.current && Date.now() - asked.current < 60_000;
+    was.current = unlocked;
+    if (!opened || (document.activeElement && document.activeElement !== document.body)) return;
+    const shelf = headRef.current?.closest('section');
+    shelf
+      ?.querySelector<HTMLElement>('[data-card]')
+      ?.focus({ preventScroll: true });
+  }, [unlocked]);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line pb-3">
+    <div
+      ref={headRef}
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line pb-3"
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h3 className="font-display text-lg font-bold text-ink">
+        <h3 className="flex items-center gap-2 font-display text-xl font-bold text-ink">
+          {!unlocked && hasReleasedGames && (
+            <span
+              aria-hidden
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-muted"
+            >
+              <Icon name="lock" size={14} />
+            </span>
+          )}
           {TIER_LABELS[tier] ?? `Tier ${tier}`}
         </h3>
         <Tag tone={unlocked ? 'good' : 'quiet'}>
@@ -251,7 +278,24 @@ function TierHeader({
             variant={canUnlock ? 'coin' : 'secondary'}
             data-testid={`tier-unlock-${tier}`}
             disabled={!canUnlock}
-            onClick={() => onTierUnlock(tier, tierCost)}
+            // Still saving: the price fills as far as the coins go.
+            className={
+              !canUnlock && hasReleasedGames
+                ? 'coin-meter text-ink-muted disabled:opacity-100'
+                : undefined
+            }
+            style={
+              !canUnlock && hasReleasedGames
+                ? ({
+                    '--meter': `${Math.round(Math.min(1, currentCoins / Math.max(1, tierCost)) * 100)}%`,
+                  } as CSSProperties)
+                : undefined
+            }
+            data-empty={currentCoins > 0 ? undefined : ''}
+            onClick={() => {
+              asked.current = Date.now();
+              onTierUnlock(tier, tierCost);
+            }}
           >
             {!hasReleasedGames ? (
               'Coming soon'

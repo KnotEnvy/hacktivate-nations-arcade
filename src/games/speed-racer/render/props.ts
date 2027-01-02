@@ -236,7 +236,57 @@ const PAINTERS: Record<keyof typeof SIZE, Painter> = {
   },
 };
 
+export type VergeKind = 'post' | 'dune' | 'grass' | 'snow';
+
+const VERGE_SIZE: Record<VergeKind, [number, number]> = {
+  post: [0.5, 1.25],
+  dune: [2.8, 1.35],
+  grass: [2.8, 1.35],
+  snow: [2.8, 1.1],
+};
+
+function paintVerge(g: Ctx, kind: VergeKind, w: number, h: number, variant: number, rng: () => number): void {
+  if (kind === 'post') {
+    box(g, 0.1, 0.18, w - 0.2, h - 0.18, 0.06, '#f6ead6');
+    box(g, 0.1, 0.5, w - 0.2, 0.26, 0.02, '#e2486e');
+    disc(g, w / 2, 0.24, 0.24, 'rgba(255,214,110,0.55)');
+    disc(g, w / 2, 0.24, 0.12, '#fff3c0');
+    return;
+  }
+  if (kind === 'snow') {
+    disc(g, w / 2, h - 0.12, w * 0.46, 'rgba(40,60,100,0.25)', 0.12);
+    for (let i = 0; i < 4; i++) disc(g, 0.4 + rng() * (w - 0.8), h - 0.24 - rng() * 0.16, 0.26 + rng() * 0.24, '#e8f1fc');
+    disc(g, w * 0.4, h - 0.46, 0.2, '#ffffff');
+    return;
+  }
+  const blades = kind === 'dune' ? ['#f0b266', '#8a4a44'] : ['#6f9c62', '#2c5446'];
+  disc(g, w / 2, h - 0.08, w * 0.4, 'rgba(20,6,30,0.22)', 0.1);
+  g.lineCap = 'round';
+  for (let i = 0; i < 24; i++) {
+    const x = w / 2 + (rng() - 0.5) * w * 0.6;
+    stroke(g, [x, h - 0.08, x + (x - w / 2) * 0.5 + (rng() - 0.5) * 0.3, h - 0.4 - rng() * 0.85], blades[i % 2], 0.09);
+  }
+  // Every other clump is in flower.
+  if (variant % 2) for (let i = 0; i < 5; i++) disc(g, w * 0.22 + rng() * w * 0.56, h - 0.5 - rng() * 0.55, 0.14, i % 2 ? '#ffd0e0' : '#ffe27a');
+}
+
 const cache = new Map<string, Sprite | null>();
+
+export function vergeSprite(kind: VergeKind, variant: number): Sprite | null {
+  const key = `verge:${kind}:${variant}`;
+  let sprite = cache.get(key);
+  if (sprite === undefined) {
+    const [w, h] = VERGE_SIZE[kind];
+    const rng = createRng(variant * 131 + kind.length * 17 + kind.charCodeAt(0));
+    const image = makeLayer(w * PPM * 2, h * PPM * 2, g => {
+      g.scale(PPM * 2, PPM * 2);
+      paintVerge(g, kind, w, h, variant, rng);
+    }, 1);
+    sprite = image ? { image, w, h } : null;
+    cache.set(key, sprite);
+  }
+  return sprite;
+}
 
 export function propSprite(kind: PropKind, variant: number): Sprite | null {
   if (kind === 'cable' || kind === 'pylon' || kind === 'tower') return null;

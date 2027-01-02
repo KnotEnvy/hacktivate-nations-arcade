@@ -998,29 +998,31 @@ function paintSegment(ctx: Ctx): void {
   lamp(ctx, 0, 0, 4, '110, 200, 255');
 }
 
+/**
+ * Hostile fire: a white-hot heart in a coloured skin, cut out of the sky by a
+ * black rim. Nothing else in the picture is built that way.
+ */
 function paintFoeShot(ctx: Ctx, style: FoeShot['style']): void {
   if (style === 'dart') {
     // points along +x
-    dab(ctx, 0, 0, 14, '255, 110, 40', 0.6);
-    ctx.fillStyle = '#1a0608';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 11, 5.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ff7a2e';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 9.4, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff3d6';
-    ctx.beginPath();
-    ctx.ellipse(2.4, 0, 4.4, 1.9, 0, 0, Math.PI * 2);
-    ctx.fill();
+    dab(ctx, 0, 0, 15, '255, 120, 30', 0.75);
+    for (const [rx, ry, color] of [
+      [11.6, 6, '#120206'],
+      [10, 4.6, '#ff6a14'],
+      [7.4, 3.1, '#ffffff'],
+    ] as const) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(0.4, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     return;
   }
   const r = style === 'heavy' ? 10 : 6.6;
-  dab(ctx, 0, 0, r * 2.1, '255, 40, 160', 0.65);
-  disc(ctx, 0, 0, r, '#240418');
-  disc(ctx, 0, 0, r - 1.3, '#ff3da6');
-  disc(ctx, 0, 0, r * 0.45, '#fff');
+  dab(ctx, 0, 0, r * 2.2, '255, 40, 160', 0.75);
+  disc(ctx, 0, 0, r + 0.6, '#120209');
+  disc(ctx, 0, 0, r - 1, '#ff2f9e');
+  disc(ctx, 0, 0, r * 0.66, '#ffffff');
 }
 
 function paintShot(ctx: Ctx, kind: Shot['kind']): void {

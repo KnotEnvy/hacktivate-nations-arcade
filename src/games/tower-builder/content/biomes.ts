@@ -10,10 +10,10 @@ export interface Biome {
 
 export const BIOMES: readonly Biome[] = [
   { name: 'STREET', from: 0, top: '#6fb0d6', bottom: '#f8dfb6' },
-  { name: 'ROOFTOPS', from: 7, top: '#5d8fcc', bottom: '#f6c49b' },
-  { name: 'CLOUDS', from: 14, top: '#4f7fc6', bottom: '#cfe4f0' },
+  { name: 'ROOFTOPS', from: 7, top: '#6a67b4', bottom: '#ff9f72' },
+  { name: 'CLOUDS', from: 14, top: '#2b73cf', bottom: '#d9f1ff' },
   { name: 'STORM', from: 22, top: '#242842', bottom: '#687089' },
-  { name: 'STRATOSPHERE', from: 30, top: '#0f1740', bottom: '#5683bd' },
+  { name: 'STRATOSPHERE', from: 30, top: '#121446', bottom: '#7668c4' },
   { name: 'STARS', from: 40, top: '#05071a', bottom: '#262257' },
 ];
 

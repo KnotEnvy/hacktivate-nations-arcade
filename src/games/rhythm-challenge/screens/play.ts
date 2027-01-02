@@ -3,7 +3,6 @@
  * on it, strikes are placed on it by their own timestamps, and the picture is
  * drawn from it, so a slow or missing frame moves nothing.
  */
-import { Shake } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { Transport } from '../audio/clock';
 import { LOOKAHEAD } from '../audio/scheduler';
@@ -16,7 +15,7 @@ import {
   MISS,
 } from '../audio/sfx';
 import { compileChart } from '../chart/compile';
-import { LANES, type ChartNote, type Difficulty } from '../chart/types';
+import { LANES, laneAt, type ChartNote, type Difficulty } from '../chart/types';
 import {
   beatSeconds,
   compileSong,
@@ -32,6 +31,7 @@ import { stocked } from '../render/cover';
 import {
   Highway,
   laneLayout,
+  type LaneLayout,
   scrollSpeed,
   travelStretch,
 } from '../render/highway';
@@ -74,15 +74,18 @@ const STALL = 0.6;
 const REWIND = 1.6;
 /** Expiry runs this far behind so a strike still in the queue is not missed. */
 const SETTLE = 0.03;
+/** Runs of hits the room marks, and the page says so. */
+const MARKS = [10, 25, 50, 100];
 /** After a rewind, how far past the old spot strikes are still forgiven. */
 const REPLAY_SLACK = 0.2;
+/** Heard further behind the beat than this, in seconds, a loud tap drags. */
+const HIT_LAG_LIMIT = 0.1;
 
 export class PlayScreen implements Screen {
   readonly name = 'play' as const;
   private readonly transport = new Transport();
   private readonly highway = new Highway();
   private readonly hud = new Hud();
-  private readonly shake = new Shake(9, 0.008, 2.4);
   private readonly backdrops = new LayerCache(4);
   private readonly menu = new Menu();
   private readonly holders = Array.from(
@@ -117,6 +120,10 @@ export class PlayScreen implements Screen {
   private clockTime = 0;
   private sectionAt = -1;
   private banner: { text: string; age: number } | null = null;
+  private milestone: { count: number; age: number } | null = null;
+  private cheer = 0;
+  private marked = 0;
+  private readonly hops = [0, 0, 0, 0];
   private kick = 0;
   private cheered = 0;
   private duckFor = 0;
@@ -239,6 +246,10 @@ export class PlayScreen implements Screen {
     this.countIn(from);
     this.highway.reset();
     this.deltas = [];
+    this.cheer = 0;
+    this.marked = 0;
+    this.milestone = null;
+    this.hops.fill(0);
   }
 
   /** The ticks before the first beat, or those still ahead of `from`. */
@@ -536,8 +547,14 @@ export class PlayScreen implements Screen {
     this.clockTime += dt;
     const { app } = this;
     this.highway.update(dt);
-    this.shake.update(dt);
     this.kick = Math.max(0, this.kick - dt * 1.6);
+    this.cheer = Math.max(0, this.cheer - dt * 0.5);
+    if (this.milestone && (this.milestone.age += dt) > 1.5) {
+      this.milestone = null;
+    }
+    for (let i = 0; i < LANES; i++) {
+      this.hops[i] = Math.max(0, this.hops[i] - dt * 4);
+    }
     if (this.banner && (this.banner.age += dt) > 1.3) this.banner = null;
     if (this.hint && (this.hint.age += dt) > 3.4) this.hint = null;
     if (this.done || this.paused || this.run.failed) return;
@@ -558,6 +575,7 @@ export class PlayScreen implements Screen {
     );
     this.sections(judgeTime);
     this.tutor(judgeTime);
+    this.burn(judgeTime, dt);
     if (this.duckFor > 0 && (this.duckFor -= dt) <= 0) app.rig.duckLead(false);
     if (this.spec.kind !== 'practice') app.showScore(this.run.tally.score);
 
@@ -571,6 +589,16 @@ export class PlayScreen implements Screen {
       this.restartLoop();
     } else if (this.spec.kind !== 'practice' && this.run.over(judgeTime)) {
       this.results(false);
+    }
+  }
+
+  private burn(t: number, dt: number): void {
+    const { states, cursor } = this.run.judge;
+    const to = Math.min(states.length, cursor + 8);
+    for (let i = cursor; i < to; i++) {
+      if (states[i].status !== 'holding') continue;
+      const { note } = states[i];
+      this.highway.burn(this.layout(), this.song.palette, laneAt(note, t), dt);
     }
   }
 
@@ -593,6 +621,7 @@ export class PlayScreen implements Screen {
     } else if (span.kind === 'chorus' || span.kind === 'drop') {
       this.banner = { text: span.label.toUpperCase(), age: 0 };
       this.kick = 1;
+      this.cheer = 0.8;
     }
   }
 
@@ -640,12 +669,15 @@ export class PlayScreen implements Screen {
       if (v.judgement === 'miss') {
         missed = true;
       } else {
+        this.hops[v.lane] = 1;
+        // A first hit means the hint has been understood.
+        if (this.hint && this.hint.age > 0.8) this.hint = null;
         if (v.part !== 'tail') {
           if (v.delta !== 0) this.deltas.push(v.delta);
           if (app.settings.hitSounds) {
             app.rig.sfx(
               hitRecipe(this.noteFor(v.lane), v.judgement === 'perfect'),
-              0.55,
+              this.offset() > HIT_LAG_LIMIT ? 0.3 : 0.85,
               0.995 + app.random() * 0.01,
               (v.lane - 1.5) * 0.25
             );
@@ -658,20 +690,27 @@ export class PlayScreen implements Screen {
     }
     if (missed) {
       if (this.clockTime - this.lastMissSound > 0.12) {
-        app.rig.sfx(MISS, 0.45);
+        app.rig.sfx(MISS, 0.7);
         this.lastMissSound = this.clockTime;
       }
       app.rig.duckLead(true);
       this.duckFor = 0.9;
-      this.shake.add(0.22);
       this.cheered = 0;
+      this.cheer = 0;
+      this.milestone = null;
     }
+    const combo = this.run.tally.combo;
+    const marks = MARKS.filter(m => combo >= m).length;
+    if (marks > this.marked) {
+      this.milestone = { count: MARKS[marks - 1], age: 0 };
+      this.cheer = 1;
+    }
+    this.marked = marks;
     const milestone = Math.floor(this.run.tally.combo / 50);
     if (milestone > this.cheered) {
       this.cheered = milestone;
       app.rig.sfx(CHEER, 0.8);
       this.kick = 1;
-      this.shake.add(0.3);
     }
     if (this.deltas.length > 40) this.deltas.splice(0, this.deltas.length - 40);
   }
@@ -690,17 +729,24 @@ export class PlayScreen implements Screen {
       sheet(c, palette.paper, height);
       // High contrast: nothing printed behind the lanes and readouts.
       if (highContrast) return;
-      // The sleeve art, huge and faint, in a round window each side.
-      for (const [cx, cy] of [
-        [10, height > H ? height * 0.62 : 340],
-        [792, height > H ? height * 0.28 : 150],
-      ]) {
+      // The sleeve art, huge and faint, in a round window each side. The
+      // upright lanes fill the page, so there it is one print behind them,
+      // which the lanes' wash turns down again.
+      const tall = height > H;
+      for (const [cx, cy, grow] of tall
+        ? [[W / 2, 640, 1.75]]
+        : [
+            [10, 340, 1],
+            [792, 150, 1],
+          ]) {
         c.save();
+        c.translate(cx, cy);
+        c.scale(grow, grow);
         c.beginPath();
-        c.arc(cx, cy, 214, 0, Math.PI * 2);
+        c.arc(0, 0, 214, 0, Math.PI * 2);
         c.clip();
-        c.globalAlpha = 0.13;
-        this.app.covers.draw(c, song, cx - 220, cy - 220, 440, 6, null);
+        c.globalAlpha = tall ? 0.36 : 0.15;
+        this.app.covers.draw(c, song, -220, -220, 440, 6, null);
         c.restore();
       }
     });
@@ -720,6 +766,8 @@ export class PlayScreen implements Screen {
     const time = this.songTime - latency + app.settings.visualOffset;
 
     this.backdrop(ctx, song, palette);
+    const hint =
+      this.hint && hintText(this.hint.kind, app.touch, app.settings.keys);
     const hud = {
       layout,
       palette,
@@ -739,10 +787,10 @@ export class PlayScreen implements Screen {
       still: settings.reducedMotion,
       noFail: this.mods.noFail,
       clock: this.clockTime,
+      mood: this.mood(layout),
+      hint,
+      milestone: this.milestone,
     };
-    if (tall) this.hud.crowdBehind(ctx, hud);
-    ctx.save();
-    this.shake.apply(ctx);
     this.highway.render(ctx, {
       layout,
       palette,
@@ -759,9 +807,11 @@ export class PlayScreen implements Screen {
         text: this.banner.text,
         alpha: 0.34 * Math.min(1, (1.3 - this.banner.age) * 3),
       },
+      combo: this.run.tally.combo,
+      pulse: settings.reducedMotion || !settings.flashes ? 0 : this.pulse(time),
     });
-    ctx.restore();
 
+    if (tall) this.hud.crowdFront(ctx, hud);
     this.hud.render(ctx, hud);
     const quit = this.spec.kind === 'practice' ? 'DONE' : 'LEAVE';
     drawQuit(ctx, palette, quit, tall);
@@ -778,9 +828,6 @@ export class PlayScreen implements Screen {
         this.resumeAt > time + 0.05
           ? Math.ceil((this.resumeAt - time) / this.beat)
           : null,
-      hint:
-        this.hint &&
-        hintText(this.hint.kind, this.app.touch, app.settings.keys),
       lastLoop: this.spec.kind === 'practice' ? this.lastLoop : null,
       tall: tall ? { height: layout.height, top: layout.top } : undefined,
     });
@@ -797,6 +844,36 @@ export class PlayScreen implements Screen {
       );
       this.menu.render(ctx);
     }
+  }
+
+  /** 1 as a beat falls, quickly gone; the downbeat the strongest. */
+  private pulse(time: number): number {
+    const beats = this.timeline.beats;
+    let low = 0;
+    let high = beats.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (beats[mid].t <= time) low = mid + 1;
+      else high = mid;
+    }
+    const last = beats[low - 1];
+    if (!last) return 0;
+    const left = Math.max(0, 1 - (time - last.t) / this.beat);
+    return left * left * left * (last.down ? 1 : 0.55);
+  }
+
+  private mood(layout: LaneLayout) {
+    return {
+      cheer: this.cheer,
+      // Heads jump under the lane that was just hit.
+      hop: (x: number) =>
+        this.hops[
+          Math.max(
+            0,
+            Math.min(LANES - 1, Math.floor((x - layout.x) / layout.w))
+          )
+        ],
+    };
   }
 
   private tag(song: SongDef): string {

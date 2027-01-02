@@ -11,6 +11,7 @@ import {
   ROWS,
   type Branch,
   type Crest,
+  type Paint,
   type Piece,
   type SimEvent,
   type TargetMode,
@@ -48,6 +49,8 @@ export interface BattleHooks {
   sound(name: SfxName): void;
   /** A build command changed the sheet between waves. */
   changed(world: World): void;
+  /** A block went down on these squares, for the drawing to land it. */
+  laid(cells: readonly number[], paint: Paint): void;
   marched(world: World): void;
   event(event: SimEvent): void;
   cleared(world: World): void;
@@ -218,6 +221,7 @@ export class Battle {
     const before = this.world.bastions.length;
     const outcome = layPiece(this.world, piece.uid, col, row);
     if (!this.run(outcome, 'lay')) return false;
+    this.hooks.laid(cells, piece.paint);
     if (this.world.bastions.length > before) {
       this.hooks.sound('fuse');
       this.say('Bastion! Pick its crest');

@@ -193,6 +193,37 @@ export class TrayView {
     ctx.drawImage(this.tallBench.art, 0, 0, 800, height);
   }
 
+  /** The copper edge glows hotter with every link of a chain. */
+  drawHeat(ctx: Ctx, heat: number, time: number, tall: Tall | null): void {
+    if (heat < 1.5) return;
+    const { flashes, reducedMotion } = getPlayerSettings();
+    const color =
+      heat >= 10
+        ? '#ff4fd8'
+        : heat >= 5
+          ? '#ff4f6e'
+          : heat >= 3
+            ? '#ff8a3c'
+            : '#ffc247';
+    const beat =
+      flashes && !reducedMotion ? 0.85 + 0.15 * Math.sin(time * 14) : 1;
+    const strength = Math.min(1, 0.35 + heat * 0.12) * beat;
+    const rim = tall ? TALL_RIM : RIM;
+    const { x, y, size } = TRAY;
+    ctx.strokeStyle = color;
+    for (const [width, alpha] of [
+      [rim * 2 + 12, 0.28],
+      [rim, 0.95],
+    ]) {
+      ctx.globalAlpha = alpha * strength;
+      ctx.lineWidth = width;
+      const out = rim / 2;
+      roundRectPath(ctx, x - out, y - out, size + rim, size + rim, 18);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   drawCrust(ctx: Ctx, crust: number[][]): void {
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {

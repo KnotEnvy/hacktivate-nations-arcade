@@ -1,5 +1,6 @@
 // The course's own sounds: wooden knocks, felt, a ceramic cup and garden chimes.
 
+import type { LoopRecipe } from '@/services/sfxLoop';
 import type { SfxLayer, SfxRecipe } from '@/services/sfxSynth';
 import type { Services } from '@/lib/types';
 
@@ -16,6 +17,15 @@ const chime = (freqs: number[], step: number, gain = 0.3): SfxRecipe => ({
     { wave: 'sine', freq: f * 3.01, delay: i * step, decay: 0.12, gain: gain * 0.22 },
   ]),
 });
+
+/** A small hard ball on felt, fed every frame while it rolls. */
+export const ROLL: LoopRecipe = {
+  layers: [
+    { wave: 'noise', gain: 0.8, filter: { type: 'lowpass', freq: 400, q: 0.5 } },
+    { wave: 'noise', gain: 0.4, filter: { type: 'lowpass', freq: 150, q: 0.8 }, throb: { hz: 4.3, depth: 0.15 } },
+    { wave: 'sine', freq: 92, gain: 0.05 },
+  ],
+};
 
 export const SFX = {
   putt: {
@@ -40,6 +50,9 @@ export const SFX = {
       { wave: 'noise', decay: 0.34, gain: 0.55, filter: { type: 'lowpass', freq: 3200, to: 340 } },
       { wave: 'sine', freq: 340, to: 900, delay: 0.1, decay: 0.08, gain: 0.22 },
       { wave: 'sine', freq: 280, to: 720, delay: 0.21, decay: 0.08, gain: 0.16 },
+      // The plunge under the spray.
+      { wave: 'sine', freq: 190, to: 62, decay: 0.22, gain: 0.34 },
+      { wave: 'noise', delay: 0.16, decay: 0.2, gain: 0.14, filter: { type: 'highpass', freq: 3400 } },
     ],
   },
   jump: { layers: [{ wave: 'triangle', freq: 260, to: 720, decay: 0.2, gain: 0.3 }] },
@@ -51,11 +64,39 @@ export const SFX = {
       { wave: 'sine', freq: 940, delay: 0.13, decay: 0.12, gain: 0.2 },
     ],
   },
+  /** The ball against the flagstick: a thin, hollow rod that shivers. */
+  stick: {
+    layers: [
+      { wave: 'sine', freq: 1240, decay: 0.16, gain: 0.34 },
+      { wave: 'sine', freq: 1985, decay: 0.07, gain: 0.16 },
+      { wave: 'triangle', freq: 415, decay: 0.05, gain: 0.3 },
+      { wave: 'noise', decay: 0.012, gain: 0.3, filter: { type: 'bandpass', freq: 2600, q: 1.2 } },
+      { wave: 'sine', freq: 1240, delay: 0.055, decay: 0.1, gain: 0.1 },
+    ],
+  },
   cup: {
     layers: [
       { wave: 'sine', freq: 760, to: 300, decay: 0.09, gain: 0.5 },
       ...wood(230, 0.09, 0.5, 0.12),
       ...wood(205, 0.19, 0.34, 0.1),
+      // It rattles to rest at the bottom.
+      ...wood(262, 0.27, 0.16, 0.05),
+      ...wood(247, 0.32, 0.09, 0.04),
+    ],
+  },
+  /** The weight behind a hard putt. */
+  thump: {
+    layers: [
+      { wave: 'sine', freq: 170, to: 64, decay: 0.13, gain: 0.5 },
+      { wave: 'noise', decay: 0.03, gain: 0.22, filter: { type: 'lowpass', freq: 500 } },
+    ],
+  },
+  /** It stopped on the doorstep. */
+  near: {
+    layers: [
+      { wave: 'sine', freq: 659, decay: 0.16, gain: 0.24 },
+      { wave: 'sine', freq: 554, delay: 0.14, decay: 0.3, gain: 0.22 },
+      { wave: 'triangle', freq: 277, delay: 0.14, decay: 0.24, gain: 0.12 },
     ],
   },
   tunnelIn: { layers: [{ wave: 'noise', attack: 0.04, decay: 0.3, gain: 0.4, filter: { type: 'bandpass', freq: 900, to: 220, q: 3 } }] },
@@ -71,10 +112,10 @@ export const SFX = {
 
 export type SfxName = keyof typeof SFX;
 
-export function play(services: Services, name: SfxName, volume = 1, pan = 0): void {
+export function play(services: Services, name: SfxName, volume = 1, pan = 0, pitch = 1): void {
   services.audio?.playSfx?.(SFX[name], {
     volume,
-    rate: 0.96 + Math.random() * 0.08,
+    rate: pitch * (0.96 + Math.random() * 0.08),
     pan,
   });
 }

@@ -2,6 +2,7 @@
  * What a player can read on the bench: spent buttons, the first lesson, when
  * speed arrives and where a finger's card goes.
  */
+import type { Battle } from '../ui/battle';
 import { makeCanvas, makeCtx } from '@/games/shared/gameTestHarness';
 import { BOARD, C, CELL } from '../render/kit';
 import { rig, type Rig } from '../testing/rig';
@@ -85,6 +86,16 @@ it('tells a phone player when the speed buttons arrive', () => {
   r.frames(10);
   expect(ids()).toContain('speed');
   expect(ids()).not.toContain('speed-later');
+});
+
+it('keeps the block in hand when the wave starts, to lay straight away', () => {
+  const r = toSheet();
+  const battle = r.eyes().battle as unknown as Battle;
+  battle.pick(0);
+  const inHand = battle.selection;
+  expect(inHand.kind).toBe('piece');
+  click(r, 'march');
+  expect(battle.selection).toEqual(inHand);
 });
 
 it('points the first lesson at the block, clear of what is already there', () => {

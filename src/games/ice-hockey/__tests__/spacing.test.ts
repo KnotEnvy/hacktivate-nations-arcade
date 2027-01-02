@@ -72,7 +72,7 @@ describe('the phone pad', () => {
       (definition.touch !== 'native' &&
         definition.touch?.buttons.find(b => b.code === code)?.label) ||
       '';
-    expect(label('Space')).toBe('Shoot · OK');
-    expect(label('KeyX')).toBe('Pass · Back');
+    expect(label('Space')).toBe('Shoot/OK');
+    expect(label('KeyX')).toBe('Pass/Back');
   });
 });

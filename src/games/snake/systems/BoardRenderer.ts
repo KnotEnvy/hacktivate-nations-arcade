@@ -1,10 +1,14 @@
 // ===== src/games/snake/systems/BoardRenderer.ts =====
 //
-// The terrarium: a moss bed with a two-tone checker, a bevelled glass-case
-// frame with a faint inner glow, four corner brackets, and a few spores
-// drifting over it. The bed, checker and frame never change, so they are
-// painted once into an offscreen canvas and blitted each frame; the HUD
-// bands behind the chrome are cached the same way.
+// The terrarium: a bed of moss under glass. The squares are still there (a
+// two-tone checker), but the bed is a living floor: nap and tufts, pebbles
+// and clover, light falling in pools through leaves whose shadows lie in the
+// corners, and the shade of the case along its walls. Round it, a bevelled
+// frame with four corner brackets; over it, a few drifting spores.
+//
+// The bed and frame never change, so they are painted once, at the screen's
+// own resolution, and copied dot for dot each frame; the HUD bands behind
+// the chrome are cached too.
 
 import { withAlpha, roundRectPath } from '@/games/shared/hud/canvasUi';
 import {
@@ -75,10 +79,9 @@ function makeLayer(
 }
 
 export class BoardRenderer {
-  private boardLayer: HTMLCanvasElement | null = null;
+  private bedLayer: HTMLCanvasElement | null = null;
+  private bedKey = '';
   private bandLayer: HTMLCanvasElement | null = null;
-  private tallLayer: HTMLCanvasElement | null = null;
-  private tallKey = '';
   private readonly motes: Mote[] = [];
 
   constructor() {
@@ -97,31 +100,30 @@ export class BoardRenderer {
 
   /** Board frame and bed, at a shake offset. */
   drawBoard(ctx: CanvasRenderingContext2D): void {
-    if (!this.boardLayer) {
-      this.boardLayer = makeLayer();
-      const lctx = this.boardLayer?.getContext('2d');
-      if (lctx) paintBoard(lctx, WIDE_BED);
-    }
-    if (this.boardLayer) {
-      ctx.drawImage(this.boardLayer, 0, 0);
-    } else {
-      paintBoard(ctx, WIDE_BED);
-    }
+    this.drawBed(ctx, WIDE_BED, 'wide');
+  }
+
+  /** The upright bed and its frame. */
+  drawTallBoard(ctx: CanvasRenderingContext2D, t: Tall): void {
+    this.drawBed(
+      ctx,
+      {
+        ...t.board,
+        cell: t.cell,
+        cols: ROWS,
+        rows: COLS,
+        frame: TALL_FRAME,
+        radius: BOARD_RADIUS * t.k,
+      },
+      `tall:${t.height}`
+    );
   }
 
   /**
-   * The upright bed and its frame, painted once at the screen's own
-   * resolution so it is copied dot for dot.
+   * A bed painted once at the screen's own resolution, so it is copied dot
+   * for dot: sharper than a stretched copy, and cheaper.
    */
-  drawTallBoard(ctx: CanvasRenderingContext2D, t: Tall): void {
-    const bed: Bed = {
-      ...t.board,
-      cell: t.cell,
-      cols: ROWS,
-      rows: COLS,
-      frame: TALL_FRAME,
-      radius: BOARD_RADIUS * t.k,
-    };
+  private drawBed(ctx: CanvasRenderingContext2D, bed: Bed, name: string): void {
     const x = bed.x - bed.frame;
     const y = bed.y - bed.frame;
     const w = bed.w + bed.frame * 2;
@@ -132,18 +134,20 @@ export class BoardRenderer {
       CANVAS_W,
       typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
     );
-    const key = `${t.height}:${res}`;
-    if (key !== this.tallKey) {
-      this.tallKey = key;
-      this.tallLayer = makeLayer(Math.ceil(w * res), Math.ceil(h * res));
-      const lctx = this.tallLayer?.getContext('2d');
+    const key = `${name}:${res}`;
+    if (key !== this.bedKey) {
+      this.bedKey = key;
+      this.bedLayer = makeLayer(Math.ceil(w * res), Math.ceil(h * res));
+      const lctx = this.bedLayer?.getContext('2d');
       if (lctx) {
+        lctx.save();
         lctx.scale(res, res);
         lctx.translate(-x, -y);
         paintBoard(lctx, bed);
+        lctx.restore();
       }
     }
-    if (this.tallLayer) ctx.drawImage(this.tallLayer, x, y, w, h);
+    if (this.bedLayer) ctx.drawImage(this.bedLayer, x, y, w, h);
     else paintBoard(ctx, bed);
   }
 
@@ -164,6 +168,7 @@ export class BoardRenderer {
   /** Spores drifting over the bed; a pure function of time. */
   drawMotes(ctx: CanvasRenderingContext2D, time: number): void {
     ctx.save();
+    ctx.fillStyle = PAL.bone;
     for (const m of this.motes) {
       const x = wrap(
         m.x + m.vx * time + Math.sin(time * 0.6 + m.phase) * 7,
@@ -172,7 +177,12 @@ export class BoardRenderer {
       const y = wrap(m.y + m.vy * time, BOARD_H);
       const twinkle = 0.6 + 0.4 * Math.sin(time * 1.3 + m.phase * 3);
       ctx.globalAlpha = m.alpha * twinkle;
-      ctx.fillStyle = PAL.bone;
+      // The smallest are a dot either way: a square is one call, not three.
+      if (m.size < 1.3) {
+        const d = m.size * 1.8;
+        ctx.fillRect(BOARD_X + x - d / 2, BOARD_Y + y - d / 2, d, d);
+        continue;
+      }
       ctx.beginPath();
       ctx.arc(BOARD_X + x, BOARD_Y + y, m.size, 0, Math.PI * 2);
       ctx.fill();
@@ -255,8 +265,18 @@ function paintBoard(ctx: CanvasRenderingContext2D, bed: Bed): void {
   ctx.lineWidth = 1;
   roundRectPath(ctx, fx + 0.5, fy + 0.5, fw - 1, fh - 1, radius + frame);
   ctx.stroke();
+  // The frame's own bevel: a bright lip on top, a dark one underneath.
+  ctx.fillStyle = 'rgba(190, 255, 225, 0.16)';
+  ctx.fillRect(fx + radius + frame, fy + 1.5, fw - (radius + frame) * 2, 1.5);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillRect(
+    fx + radius + frame,
+    fy + fh - 3,
+    fw - (radius + frame) * 2,
+    1.5
+  );
 
-  // The bed and its checker.
+  // The bed: the checker, then everything that makes it a floor.
   ctx.save();
   clipBed();
   ctx.fillStyle = PAL.bedA;
@@ -267,6 +287,7 @@ function paintBoard(ctx: CanvasRenderingContext2D, bed: Bed): void {
       ctx.fillRect(left + x * cell, top + y * cell, cell, cell);
     }
   }
+  paintMoss(ctx, bed);
   // Light pooling in the middle, darker toward the glass.
   const cx = left + width / 2;
   const cy = top + height / 2;
@@ -278,11 +299,27 @@ function paintBoard(ctx: CanvasRenderingContext2D, bed: Bed): void {
     cy,
     Math.max(width, height) * 0.62
   );
-  pool.addColorStop(0, 'rgba(120, 220, 170, 0.07)');
-  pool.addColorStop(0.6, 'rgba(0, 0, 0, 0)');
-  pool.addColorStop(1, 'rgba(0, 8, 8, 0.32)');
+  pool.addColorStop(0, 'rgba(130, 235, 180, 0.1)');
+  pool.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
+  pool.addColorStop(1, 'rgba(0, 8, 8, 0.36)');
   ctx.fillStyle = pool;
   ctx.fillRect(left, top, width, height);
+  paintCanopy(ctx, bed);
+  // The walls of the case shade the floor beside them, most along the top.
+  const shade = cell * 1.1;
+  const walls: Array<[number, number, number, number, number]> = [
+    [left, top, left, top + shade, 0.42],
+    [left, top, left + shade, top, 0.3],
+    [left, top + height, left, top + height - shade, 0.2],
+    [left + width, top, left + width - shade, top, 0.2],
+  ];
+  for (const [x0, y0, x1, y1, a] of walls) {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, `rgba(0, 10, 10, ${a})`);
+    g.addColorStop(1, 'rgba(0, 10, 10, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(left, top, width, height);
+  }
   // Faint inner glow along the glass.
   for (const [w, a] of [
     [10, 0.03],
@@ -321,6 +358,215 @@ function paintBoard(ctx: CanvasRenderingContext2D, bed: Bed): void {
     ctx.lineTo(x + sx * arm, y);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+/** A small repeatable generator, so the bed is the same every time. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * The floor itself, in the bed's own tones so nothing on it can be mistaken
+ * for something to eat: moss nap, dapples of light, tufts, pebbles, clover.
+ * Sizes follow the square, so the upright bed gets the same floor, larger.
+ */
+function paintMoss(ctx: CanvasRenderingContext2D, bed: Bed): void {
+  const { x: left, y: top, w: width, h: height, cell } = bed;
+  const rnd = seeded(7151);
+  const u = cell / 24;
+  const at = (): [number, number] => [
+    left + rnd() * width,
+    top + rnd() * height,
+  ];
+
+  // Dapples: soft pools of light and shade, a few squares across.
+  for (let i = 0; i < 26; i++) {
+    const [x, y] = at();
+    const r = cell * (1.6 + rnd() * 2.6);
+    const light = i % 3 !== 0;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(
+      0,
+      light ? 'rgba(120, 230, 170, 0.075)' : 'rgba(0, 12, 12, 0.2)'
+    );
+    g.addColorStop(1, light ? 'rgba(120, 230, 170, 0)' : 'rgba(0, 12, 12, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Nap: the moss's own grain, thousands of flecks.
+  const flecks = Math.round((width * height) / (u * u * 38));
+  for (let i = 0; i < flecks; i++) {
+    const [x, y] = at();
+    const light = rnd() < 0.55;
+    ctx.fillStyle = light
+      ? `rgba(130, 235, 165, ${(0.05 + rnd() * 0.11).toFixed(3)})`
+      : `rgba(0, 14, 12, ${(0.12 + rnd() * 0.2).toFixed(3)})`;
+    const s = (rnd() < 0.7 ? 1 : 1.8) * u;
+    ctx.fillRect(x, y, s, s);
+  }
+
+  // Tufts, seen from above: blades falling outward from one root.
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 64; i++) {
+    const [x, y] = at();
+    const blades = 5 + Math.floor(rnd() * 3);
+    const tone = rnd();
+    ctx.strokeStyle =
+      tone < 0.5
+        ? 'rgba(110, 215, 150, 0.26)'
+        : tone < 0.8
+          ? 'rgba(70, 170, 130, 0.3)'
+          : 'rgba(160, 240, 170, 0.22)';
+    ctx.lineWidth = 1.1 * u;
+    const turn = rnd() * Math.PI * 2;
+    ctx.beginPath();
+    for (let b = 0; b < blades; b++) {
+      const a = turn + (b / blades) * Math.PI * 2 + (rnd() - 0.5) * 0.5;
+      const len = (2.4 + rnd() * 3.2) * u;
+      const bend = a + (rnd() - 0.5) * 0.9;
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(
+        x + Math.cos(a) * len * 0.6,
+        y + Math.sin(a) * len * 0.6,
+        x + Math.cos(bend) * len,
+        y + Math.sin(bend) * len
+      );
+    }
+    ctx.stroke();
+  }
+
+  // Clover: three round leaves on a sprig.
+  for (let i = 0; i < 22; i++) {
+    const [x, y] = at();
+    const r = (2 + rnd() * 1.4) * u;
+    const turn = rnd() * Math.PI * 2;
+    ctx.fillStyle = 'rgba(0, 14, 12, 0.3)';
+    for (let k = 0; k < 3; k++) {
+      const a = turn + (k * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(
+        x + Math.cos(a) * r + u,
+        y + Math.sin(a) * r + 1.4 * u,
+        r,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+    ctx.fillStyle = rnd() < 0.5 ? '#1f6f55' : '#2a8261';
+    for (let k = 0; k < 3; k++) {
+      const a = turn + (k * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(170, 245, 190, 0.28)';
+    for (let k = 0; k < 3; k++) {
+      const a = turn + (k * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(
+        x + Math.cos(a) * r - 0.5 * u,
+        y + Math.sin(a) * r - 0.6 * u,
+        r * 0.45,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+  }
+
+  // Pebbles: wet stone, a shadow on one side and a glint on the other.
+  for (let i = 0; i < 18; i++) {
+    const [x, y] = at();
+    const rx = (2.6 + rnd() * 3) * u;
+    const ry = rx * (0.6 + rnd() * 0.3);
+    const turn = rnd() * Math.PI;
+    ctx.fillStyle = 'rgba(0, 12, 12, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(x + 1.2 * u, y + 1.8 * u, rx, ry, turn, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rnd() < 0.5 ? '#2c5f5c' : '#3a706a';
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(200, 245, 230, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(
+      x - rx * 0.25,
+      y - ry * 0.3,
+      rx * 0.4,
+      ry * 0.3,
+      turn,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+}
+
+/**
+ * Leaves hang over the corners of the case. Only their shadows reach the
+ * floor, so they frame the bed without ever covering a square.
+ */
+function paintCanopy(ctx: CanvasRenderingContext2D, bed: Bed): void {
+  const { x: left, y: top, w: width, h: height, cell } = bed;
+  const rnd = seeded(3307);
+  const corners: Array<[number, number, number]> = [
+    [left, top, Math.PI * 0.25],
+    [left + width, top, Math.PI * 0.75],
+    [left, top + height, -Math.PI * 0.25],
+    [left + width, top + height, -Math.PI * 0.75],
+  ];
+  ctx.fillStyle = 'rgba(0, 14, 12, 0.3)';
+  for (const [x, y, toward] of corners) {
+    const fronds = 4 + Math.floor(rnd() * 2);
+    for (let f = 0; f < fronds; f++) {
+      const a = toward + (f / (fronds - 1) - 0.5) * 1.5;
+      const len = cell * (3.2 + rnd() * 2.4);
+      frond(ctx, x, y, a, len, cell * 0.5);
+    }
+  }
+}
+
+/** One fern frond's shadow: leaflets either side of a stem, shrinking. */
+function frond(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  length: number,
+  leaf: number
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const pairs = 7;
+  ctx.beginPath();
+  for (let i = 1; i <= pairs; i++) {
+    const k = i / pairs;
+    const px = length * k;
+    const size = leaf * (1.25 - k * 0.8);
+    for (const side of [-1, 1]) {
+      ctx.moveTo(px, 0);
+      ctx.quadraticCurveTo(
+        px - size * 0.2,
+        side * size * 1.1,
+        px + size * 0.9,
+        side * size * 1.5
+      );
+      ctx.quadraticCurveTo(px + size * 0.7, side * size * 0.4, px, 0);
+    }
+  }
+  ctx.fill();
+  ctx.fillRect(0, -length * 0.008, length, length * 0.016);
   ctx.restore();
 }
 

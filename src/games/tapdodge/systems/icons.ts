@@ -7,7 +7,7 @@
 // nothing depends on an emoji font.
 
 import { UI } from '@/games/shared/hud/canvasUi';
-import { GEM } from './palette';
+import { GEM, HAZARD } from './palette';
 
 /** The signage plate outline: top-left and bottom-right corners cut. */
 export function platePath(
@@ -359,4 +359,87 @@ export function gemPath(
   ctx.lineTo(x, y + s);
   ctx.lineTo(x - s, y - s * 0.2);
   ctx.closePath();
+}
+
+/**
+ * A small picture of a beam, for the start card: LOW is a spiked fence
+ * sitting on the road, HIGH an open frame held up on pylons with air under
+ * it. The same two shapes the road shows, so the word meets the thing.
+ */
+export function beamPicture(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  band: 'low' | 'high'
+): void {
+  const u = w / 84;
+  const h = 38 * u;
+  const span = w - 8 * u;
+  ctx.save();
+  ctx.translate(x, y);
+  if (band === 'low') {
+    const ry = h - 13 * u;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+    ctx.fillRect(4 * u, ry + 7 * u, span, 4 * u);
+    ctx.fillStyle = HAZARD.signalDeep;
+    ctx.fillRect(4 * u, ry, span, 7 * u);
+    ctx.fillStyle = HAZARD.signal;
+    ctx.fillRect(4 * u, ry, span, 4 * u);
+    for (let sx = 10 * u; sx + 10 * u <= w - 9 * u; sx += 13 * u) {
+      ctx.fillStyle = HAZARD.signalDeep;
+      ctx.beginPath();
+      ctx.moveTo(sx + 5 * u, ry);
+      ctx.lineTo(sx + 5 * u, ry - 14 * u);
+      ctx.lineTo(sx + 10 * u, ry);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = HAZARD.signalSoft;
+      ctx.beginPath();
+      ctx.moveTo(sx, ry);
+      ctx.lineTo(sx + 5 * u, ry - 14 * u);
+      ctx.lineTo(sx + 5 * u, ry);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = HAZARD.hot;
+    ctx.fillRect(4 * u, ry, span, 1.5 * u);
+    for (const px of [0, w - 8 * u]) {
+      ctx.fillStyle = HAZARD.steel;
+      ctx.fillRect(px, ry - u, 8 * u, 10 * u);
+      ctx.fillStyle = HAZARD.steelLight;
+      ctx.fillRect(px, ry - 6 * u, 8 * u, 5 * u);
+    }
+  } else {
+    const top = 6 * u;
+    const low = top + 12 * u;
+    // Its shadow lies on the road, well clear of the frame above it.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+    ctx.fillRect(6 * u, h - 4 * u, w - 12 * u, 3 * u);
+    ctx.strokeStyle = HAZARD.signalDeep;
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath();
+    for (let sx = 11 * u; sx + 10 * u <= w - 9 * u; sx += 14 * u) {
+      ctx.moveTo(sx, low);
+      ctx.lineTo(sx + 10 * u, top);
+    }
+    ctx.stroke();
+    for (const ry of [top, low]) {
+      ctx.fillStyle = HAZARD.signalDeep;
+      ctx.fillRect(4 * u, ry - 0.5 * u, span, 3.5 * u);
+      ctx.fillStyle = HAZARD.signal;
+      ctx.fillRect(4 * u, ry - 2 * u, span, 3.5 * u);
+      ctx.fillStyle = HAZARD.hot;
+      ctx.fillRect(4 * u, ry - 2 * u, span, u);
+    }
+    for (const px of [0, w - 8 * u]) {
+      ctx.fillStyle = HAZARD.steel;
+      ctx.fillRect(px, top + 2 * u, 8 * u, h - top - 4 * u);
+      ctx.fillStyle = HAZARD.steelLight;
+      ctx.fillRect(px, top - 6 * u, 8 * u, 8 * u);
+      ctx.fillStyle = HAZARD.signal;
+      ctx.fillRect(px + 2 * u, top - 4 * u, 4 * u, 3 * u);
+    }
+  }
+  ctx.restore();
 }

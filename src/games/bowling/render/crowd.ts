@@ -9,12 +9,15 @@ const SHIRTS = ['#d2642a', '#62d3c5', '#e8a93c', '#8a4fa8', '#c23b4f', '#5f8f4a'
 const SKIN = ['#f0c19a', '#8d5a3a', '#dfa878', '#c98d66'];
 const HAIR = ['#2a1710', '#b5462c', '#e2b14e', '#45332a', '#d9d4cc'];
 
-/** `mood` runs from -1 (groan) through 0 to 1 (on their feet). */
-export function drawCrowd(ctx: Ctx, time: number, mood: number): void {
+/**
+ * `mood` runs from -1 (groan) through 0 to 1 (on their feet). `seats` are the
+ * places along the rail, and an upright picture has fewer of them in view.
+ */
+export function drawCrowd(ctx: Ctx, time: number, mood: number, seats: readonly number[] = SEATS): void {
   const cheer = Math.max(0, mood);
   const groan = Math.max(0, -mood);
   const calm = getPlayerSettings().reducedMotion;
-  SEATS.forEach((x, i) => {
+  seats.forEach((x, i) => {
     const bob = calm ? 0 : Math.sin(time * (1.3 + (i % 3) * 0.25) + i * 2.1) * 1.2;
     const hop = calm ? 0 : cheer * Math.abs(Math.sin(time * 9 + i)) * 9;
     const y = 180 - hop + bob + groan * 4;

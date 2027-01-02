@@ -2,19 +2,23 @@
 // way out along the counter.
 
 import { BOOTHS } from '../content/booths';
+import { marquee } from '../render/tall';
 import { lookOf } from '../render/booth';
 import {
   board,
   BRASS,
   BRASS_HI,
+  BRASS_LO,
   CREAM,
   CREAM_DIM,
   GOOD,
   INK,
   medal,
   rrect,
+  starPath,
   text,
   ticket,
+  formatScore,
   type Ctx,
 } from '../render/kit';
 import {
@@ -28,13 +32,14 @@ import {
 import type { Frame } from './controls';
 import type { Host, Screen } from './host';
 import { drawButton, focusRing, Menu, type Widget } from './menu';
-import { drawMenuBack } from './scenery';
+import { drawMenuBack, drawTallMenuBack } from './scenery';
 
 const TENT = { y: 160, w: 142, h: 300, gap: 8, x: 29 };
 
 export class MapScreen implements Screen {
   readonly name = 'map' as const;
   readonly menu = new Menu();
+  private builtFor: number;
 
   constructor(
     private readonly host: Host,
@@ -42,6 +47,7 @@ export class MapScreen implements Screen {
   ) {
     this.menu.onMove = () => host.audio.play('menu');
     this.menu.onPress = locked => host.audio.play(locked ? 'deny' : 'pick');
+    this.builtFor = host.height;
     const widgets = this.build();
     // Start on the newest booth that is open.
     const latest = BOOTHS.reduce(
@@ -51,14 +57,36 @@ export class MapScreen implements Screen {
     this.menu.set(widgets, focus ?? `booth${latest}`);
   }
 
+  /** The canvas changed shape: lay the same things out again. */
+  private sync(): void {
+    if (this.builtFor === this.host.height) return;
+    this.builtFor = this.host.height;
+    this.menu.set(this.build());
+  }
+
+  /** Upright: the booths as rows down the screen, the counter below. */
+  private tallRows(): Array<{ x: number; y: number; w: number; h: number }> {
+    const top = 250;
+    const room = this.host.height - top - 300;
+    const h = Math.min(176, Math.floor(room / BOOTHS.length) - 10);
+    const y = top + Math.max(0, (room - BOOTHS.length * (h + 10)) / 2);
+    return BOOTHS.map((_, i) => ({ x: 20, y: y + i * (h + 10), w: 760, h }));
+  }
+
   private build(): Widget[] {
     const { host } = this;
+    const tall = host.height > 600;
+    const rows = tall ? this.tallRows() : [];
     const tents: Widget[] = BOOTHS.map((_, i) => ({
       id: `booth${i}`,
-      x: TENT.x + i * (TENT.w + TENT.gap),
-      y: TENT.y,
-      w: TENT.w,
-      h: TENT.h,
+      ...(tall
+        ? rows[i]
+        : {
+            x: TENT.x + i * (TENT.w + TENT.gap),
+            y: TENT.y,
+            w: TENT.w,
+            h: TENT.h,
+          }),
       locked: !boothOpen(host.save, i),
       press: () => host.toBooth(i),
     }));
@@ -77,25 +105,163 @@ export class MapScreen implements Screen {
       { id: 'options', press: () => host.toOptions() },
       { id: 'close', press: () => host.closeUp() },
     ];
-    return [
-      ...tents,
-      ...bottom.map((b, i) => ({
-        ...b,
-        x: 14 + i * 156,
-        y: 506,
-        w: 148,
-        h: 78,
-      })),
-    ];
+    // Upright, the two shows take a row of their own above the rest.
+    const H = host.height;
+    const place = (i: number) =>
+      !tall
+        ? { x: 14 + i * 156, y: 506, w: 148, h: 78 }
+        : i < 2
+          ? { x: 20 + i * 384, y: H - 284, w: 376, h: 126 }
+          : { x: 20 + (i - 2) * 256, y: H - 144, w: 248, h: 126 };
+    return [...tents, ...bottom.map((b, i) => ({ ...b, ...place(i) }))];
   }
 
   update(_dt: number, frame: Frame): void {
+    this.sync();
     this.menu.update(frame);
+  }
+
+  private renderTall(ctx: Ctx): void {
+    const { host } = this;
+    const { save } = host;
+    const scene = {
+      booth: 0,
+      time: host.time,
+      still: host.still,
+      excite: 0,
+    };
+    drawTallMenuBack(ctx, scene, host.height, 0.35);
+    marquee(ctx, 'LANTERN ROW', 16, 124, {
+      time: host.time,
+      still: host.still,
+      size: 58,
+      w: 750,
+    });
+    board(ctx, 20, 154, 376, 80);
+    medal(ctx, 66, 194, 28, 3);
+    text(ctx, `${medalCount(save)} of 90`, 108, 196, {
+      size: 40,
+      display: true,
+      align: 'left',
+      maxWidth: 270,
+    });
+    board(ctx, 404, 154, 376, 80);
+    ticket(ctx, 456, 194, 58);
+    text(ctx, formatScore(save.tickets), 504, 196, {
+      size: 40,
+      display: true,
+      align: 'left',
+      color: '#ffcf4a',
+      maxWidth: 260,
+    });
+
+    for (const widget of this.menu.widgets) {
+      const focused = this.menu.isFocused(widget.id);
+      if (widget.id.startsWith('booth')) {
+        this.drawRow(ctx, widget, Number(widget.id.slice(5)), focused);
+      } else if (!host.over) {
+        this.drawCounterButton(ctx, widget, focused, true);
+      }
+      if (focused && this.menu.keyboard) focusRing(ctx, widget, host.time);
+    }
+  }
+
+  /** One booth as a row: its awning, its name, its six medals. */
+  private drawRow(
+    ctx: Ctx,
+    widget: Widget,
+    booth: number,
+    focused: boolean
+  ): void {
+    const { save } = this.host;
+    const { x, y, w, h, locked } = widget;
+    const look = lookOf(booth);
+    board(ctx, x, y, w, h, {
+      fill: locked
+        ? 'rgba(36, 24, 36, 0.96)'
+        : focused
+          ? 'rgba(78, 34, 66, 0.97)'
+          : 'rgba(36, 16, 32, 0.96)',
+      rim: focused ? BRASS_HI : locked ? BRASS_LO : BRASS,
+    });
+    // A strip of its awning down the left.
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = locked
+        ? i % 2
+          ? '#3b2c3b'
+          : '#31233a'
+        : i % 2
+          ? CREAM
+          : look.stripe;
+      ctx.fillRect(x + 12 + i * 15, y + 10, 15, h - 32);
+      ctx.beginPath();
+      ctx.arc(x + 19.5 + i * 15, y + h - 22, 7.5, 0, Math.PI);
+      ctx.fill();
+    }
+    text(ctx, BOOTHS[booth].name, x + 88, y + h / 2 - 22, {
+      size: 40,
+      display: true,
+      align: 'left',
+      color: locked ? '#9a889a' : CREAM,
+      maxWidth: 380,
+    });
+    text(
+      ctx,
+      locked ? 'Beat the last boss' : BOOTHS[booth].knack,
+      x + 88,
+      y + h / 2 + 26,
+      { size: 30, align: 'left', color: CREAM_DIM, maxWidth: 380 }
+    );
+    if (locked) {
+      const cx = x + w - 90;
+      const cy = y + h / 2;
+      ctx.strokeStyle = '#b9a6b9';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 12, 17, Math.PI, 0);
+      ctx.lineTo(cx + 17, cy);
+      ctx.moveTo(cx - 17, cy - 12);
+      ctx.lineTo(cx - 17, cy);
+      ctx.stroke();
+      ctx.fillStyle = '#b9a6b9';
+      rrect(ctx, cx - 27, cy - 2, 54, 40, 8);
+      ctx.fill();
+      return;
+    }
+    const drills = BOOTHS[booth].drills;
+    drills.forEach((d, i) => {
+      medal(
+        ctx,
+        x + w - 250 + i * 44,
+        y + h / 2 - 20,
+        d.boss ? 22 : 19,
+        medalOf(save, d.id)
+      );
+    });
+    const done = drills.filter(d => medalOf(save, d.id) > 0).length;
+    const all = done === drills.length;
+    text(
+      ctx,
+      all ? 'Cleared' : `${done} of ${drills.length}`,
+      x + w - 140,
+      y + h / 2 + 30,
+      { size: 32, color: all ? GOOD : BRASS_HI }
+    );
+    if (all) {
+      ctx.fillStyle = GOOD;
+      starPath(ctx, x + w - 232, y + h / 2 + 30, 14);
+      ctx.fill();
+    }
   }
 
   render(ctx: Ctx): void {
     const { host } = this;
     const { save } = host;
+    this.sync();
+    if (host.height > 600) {
+      this.renderTall(ctx);
+      return;
+    }
     drawMenuBack(
       ctx,
       {
@@ -143,7 +309,12 @@ export class MapScreen implements Screen {
     }
   }
 
-  private drawCounterButton(ctx: Ctx, widget: Widget, focused: boolean): void {
+  private drawCounterButton(
+    ctx: Ctx,
+    widget: Widget,
+    focused: boolean,
+    tall = false
+  ): void {
     const { save } = this.host;
     const info: Record<string, [string, string]> = {
       daily: [
@@ -167,7 +338,11 @@ export class MapScreen implements Screen {
       close: ['Close up', 'end night'],
     };
     const [label, note] = info[widget.id];
-    drawButton(ctx, widget, label, focused, { size: 23, note });
+    drawButton(ctx, widget, label, focused, {
+      size: tall ? 38 : 23,
+      note,
+      noteSize: tall ? 30 : 20,
+    });
   }
 
   private drawTent(

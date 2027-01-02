@@ -38,10 +38,10 @@ const HOUSES: readonly House[] = [
 ];
 
 export const TOWN_LIGHTS: readonly LightSource[] = [
-  ...TOWN_LAMPS.map(([tx, ty]) => ({ x: (tx + 0.5) * TILE, y: ty * TILE, radius: 105, flicker: 0.25 })),
+  ...TOWN_LAMPS.map(([tx, ty]) => ({ x: (tx + 0.5) * TILE, y: ty * TILE, radius: 105, flicker: 0.25, warm: 2.4 })),
   // The windows throw their light out onto the flagstones.
   ...HOUSES.flatMap(h =>
-    h.windows.map(tx => ({ x: (tx + 0.5) * TILE, y: (h.y1 + 0.9) * TILE, radius: 58, flicker: 0.15 })),
+    h.windows.map(tx => ({ x: (tx + 0.5) * TILE, y: (h.y1 + 0.9) * TILE, radius: 58, flicker: 0.15, warm: 2.6 })),
   ),
 ];
 
@@ -105,8 +105,50 @@ function lamp(ctx: CanvasRenderingContext2D, x: number, y: number, biome: BiomeP
   fill(ctx, '#1d1712', x - 6, y - 17, 12, 3);
 }
 
-/** Drawn after the tiles and before anyone walks, so the hero passes in front. */
-function drawTownscape(ctx: CanvasRenderingContext2D, biome: BiomePalette): void {
+/** A ring of dressed stone set into the cobbles. */
+function round(ctx: CanvasRenderingContext2D, x: number, y: number, stone: string): void {
+  for (const [half, tall, color] of [
+    [30, 14, 'rgba(6, 4, 14, 0.35)'],
+    [28, 12, stone],
+    [22, 8, 'rgba(6, 4, 14, 0.28)'],
+    [20, 6, stone],
+  ] as const) {
+    fill(ctx, color, x - half, y - tall + 4, half * 2, tall * 2 - 8);
+    fill(ctx, color, x - half + 6, y - tall, half * 2 - 12, tall * 2);
+  }
+  fill(ctx, 'rgba(255, 244, 214, 0.22)', x - 22, y - 12, 44, 1);
+}
+
+/** The smith's anvil on its block, and the coals beside it. */
+function anvil(ctx: CanvasRenderingContext2D, x: number, y: number, biome: BiomePalette): void {
+  fill(ctx, 'rgba(6, 4, 14, 0.4)', x - 11, y + 6, 40, 4);
+  fill(ctx, '#3a2818', x - 7, y - 2, 14, 9);
+  fill(ctx, '#5a4028', x - 7, y - 2, 14, 2);
+  fill(ctx, '#2a2c36', x - 10, y - 9, 20, 7);
+  fill(ctx, '#2a2c36', x - 14, y - 9, 5, 3);
+  fill(ctx, '#8a8ea0', x - 10, y - 9, 20, 2);
+  fill(ctx, '#3a3026', x + 14, y - 6, 14, 13);
+  fill(ctx, '#1c1610', x + 16, y - 4, 10, 6);
+  fill(ctx, biome.flameOuter, x + 17, y - 3, 8, 4);
+  fill(ctx, biome.flameInner, x + 19, y - 2, 3, 2);
+}
+
+/**
+ * The houses and lamps: painted with the floor and kept, under everyone who
+ * walks, so the hero passes in front.
+ */
+export function drawTownscape(ctx: CanvasRenderingContext2D, biome: BiomePalette, spots?: LastlightView['spots']): void {
+  if (spots) {
+    // Each keeper has a paved round of their own; the gate has its threshold.
+    for (const [spot, stone] of [
+      [spots.smith, '#8b7a6a'],
+      [spots.alchemist, '#7a8a7c'],
+      [spots.quests, '#9a8662'],
+    ] as const) round(ctx, spot.x, spot.y + 12, stone);
+    anvil(ctx, spots.smith.x + 24, spots.smith.y + 12, biome);
+    fill(ctx, 'rgba(255, 196, 110, 0.16)', spots.gate.x - 30, spots.gate.y - 28, 60, 12);
+    fill(ctx, 'rgba(255, 196, 110, 0.28)', spots.gate.x - 22, spots.gate.y - 24, 44, 6);
+  }
   for (const h of HOUSES) house(ctx, h, biome);
   for (const [tx, ty] of TOWN_LAMPS) lamp(ctx, (tx + 0.5) * TILE, (ty + 0.5) * TILE, biome);
 }
@@ -116,8 +158,66 @@ interface Spot {
   y: number;
 }
 
+/**
+ * Every door says what is behind it: name boards over the keepers, the board
+ * and the gate. Drawn on the screen after the dark, at the chrome's own type
+ * size, so they are as bright and as large as any other label.
+ */
+export function drawTownBoards(
+  ctx: CanvasRenderingContext2D,
+  town: LastlightView,
+  view: { tall: boolean; zoom: number; top: number; h: number },
+  camX: number,
+  camY: number,
+  /** Whether the hero has opened the way to the planes. */
+  waysOpen: boolean,
+  /** A banner is up: its band of the world is left to it. */
+  bannerUp: boolean,
+  /** So is a walk-up prompt, across the foot. */
+  promptUp: boolean,
+): void {
+  const size = view.tall ? 28 : 17;
+  // The wide view's readouts, chart and banner all live along the top.
+  const clearTop = view.tall ? view.top + (bannerUp ? 116 : 0) : 132;
+  const foot = view.top + view.h - (promptUp ? (view.tall ? 300 : 150) : 0);
+  const { smith, alchemist, inn, temple, quests, gate, waydoor } = town.spots;
+  const boards: Array<[string, Spot, number]> = [
+    ['FORGE', smith, 50],
+    ['POTIONS', alchemist, 54],
+    ['INN', inn, 50],
+    ['TEMPLE', temple, 58],
+    ['QUESTS', quests, 30],
+    ['THE DEPTHS', gate, 30],
+  ];
+  if (waysOpen) boards.push(['WAYDOOR', waydoor, 40]);
+  for (const [name, spot, lift] of boards) {
+    const at = (spot.x - camX) * view.zoom;
+    const y = Math.round(view.top + (spot.y - lift - camY) * view.zoom);
+    // Only for a place that is on screen, whole, and clear of other words.
+    if (y - size - 8 < clearTop || y > foot || at < 20 || at > 780) continue;
+    const half = (name.length * size * 0.6 + size * 0.9) / 2 + 4;
+    board(ctx, name, Math.round(Math.max(half, Math.min(800 - half, at))), y, size);
+  }
+}
+
+/** A small hanging board with a place's name on it. */
+function board(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number): void {
+  ctx.font = `bold ${size}px monospace`;
+  const w = Math.ceil((ctx.measureText?.(name)?.width ?? name.length * size * 0.6) + size * 0.9);
+  const h = size + 7;
+  const left = Math.round(x - w / 2);
+  const top = Math.round(y - h);
+  fill(ctx, '#120b06', left - 1, top - 1, w + 2, h + 2);
+  fill(ctx, '#4a2f18', left, top, w, h);
+  fill(ctx, '#6e4a26', left, top, w, 2);
+  fill(ctx, '#c9973f', left, top + h - 1, w, 1);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffe9b8';
+  ctx.fillText(name, x, top + size + 1);
+}
+
 export interface LastlightView {
-  spots: Record<'smith' | 'alchemist' | 'inn' | 'temple' | 'quests', Spot>;
+  spots: Record<'smith' | 'alchemist' | 'inn' | 'temple' | 'quests' | 'gate' | 'waydoor', Spot>;
   banners: readonly Spot[];
 }
 
@@ -127,10 +227,8 @@ export function drawLastlight(
   tiles: TileRenderer,
   town: LastlightView,
   live: { color: string; accent: string } | null,
-  biome: BiomePalette,
   time: number,
 ): void {
-  drawTownscape(ctx, biome);
   const { smith, alchemist, inn, temple, quests } = town.spots;
   tiles.drawMerchant(ctx, smith.x, smith.y, time, 'smith');
   tiles.drawMerchant(ctx, alchemist.x, alchemist.y, time, 'alchemist');

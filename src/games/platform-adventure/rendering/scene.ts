@@ -2,7 +2,7 @@
 // lights that cut it.
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { dimScenery, mark, markBox } from '@/games/shared/fx/comfort';
-import { VIEW_H, VIEW_W, ZOOM } from '../core/config';
+import { VIEW_W, ZOOM } from '../core/config';
 import { TILE_SIZE as T } from '../data/TileTypes';
 import type { LevelSession } from '../systems/level';
 import { Background } from './background';
@@ -11,9 +11,10 @@ import { drawGuard } from './guards';
 import { HeroArt } from './hero';
 import { Lighting, type Light } from './lighting';
 import { glow, stroke } from './paint';
-import { drawDoor, drawItem, drawLip, drawMechanisms, drawOwl, drawSeeker, drawSpectral, drawTorch, drawTrap } from './props';
+import { drawDoor, drawItem, drawLip, drawMechanisms, drawOwl, drawSeeker, drawSpectral, drawTorch, drawTrap, LANTERN } from './props';
 import { Terrain } from './terrain';
 import { themeFor, type Theme } from './theme';
+import { view } from './view';
 
 export interface SceneOptions {
     /** Kael gave his torch away: he sees far less. */
@@ -71,7 +72,7 @@ export class Scene {
         const still = options.reducedMotion ? STILL : time;
         this.background.draw(ctx, camX, camY, still, options.reducedMotion);
         // The far cavern drops back behind the ledges and the people on them
-        dimScenery(ctx, 0, 0, VIEW_W, VIEW_H, 0.5);
+        dimScenery(ctx, 0, 0, VIEW_W, view.h, 0.5);
         ctx.save();
         ctx.scale(ZOOM, ZOOM);
         this.terrain?.draw(ctx, camX, camY);
@@ -102,14 +103,16 @@ export class Scene {
         // What shines keeps shining through the dark
         ctx.save();
         ctx.scale(ZOOM, ZOOM);
-        for (const t of world.torches) glow(ctx, theme.crystal, t.x - camX, t.y - camY - 4, 22, 0.5);
+        for (const t of world.torches) glow(ctx, LANTERN, t.x - camX, t.y - camY - 4, 24, 0.55);
         for (const c of world.crystals) glow(ctx, theme.crystal2, c.x - camX, c.y - camY, 30, 0.45);
         for (const item of world.collectibles) {
-            if (!item.collected && item.type === 'gem') glow(ctx, theme.crystal, item.x - camX, item.y - camY, 14, 0.4);
+            if (!item.collected && item.type === 'gem') glow(ctx, '#ffffff', item.x - camX, item.y - camY, 13, 0.5);
         }
         effects.draw(ctx, camX, camY);
         this.outline(ctx, session, camX, camY);
         ctx.restore();
+        // High contrast keeps every edge of the chamber in view
+        if (!options.highContrast) this.background.drawFront(ctx, camX * ZOOM, options.reducedMotion);
     }
 
     /** High contrast: what can hurt, what can be taken, and where Kael is. */
@@ -129,7 +132,7 @@ export class Scene {
     }
 
     private light(x: number, y: number, radius: number, strength: number): void {
-        if (x < -radius || x > VIEW_W + radius || y < -radius || y > VIEW_H + radius) return;
+        if (x < -radius || x > VIEW_W + radius || y < -radius || y > view.h + radius) return;
         const spot = this.lights[this.lit] ?? (this.lights[this.lit] = { x: 0, y: 0, radius: 0, strength: 0 });
         // The dark is drawn at screen size
         spot.x = x * ZOOM;
@@ -152,7 +155,7 @@ export class Scene {
         for (const item of world.collectibles) {
             if (item.collected) continue;
             const owl = item.type === 'owl';
-            this.light(item.x - camX, item.y - camY, owl ? 300 : item.type === 'gem' ? 58 : 84, owl ? 1 : 0.75);
+            this.light(item.x - camX, item.y - camY, owl ? 300 : item.type === 'gem' ? 66 : 84, owl ? 1 : item.type === 'gem' ? 0.85 : 0.75);
         }
         if (world.door) this.light((world.door.tileX + 0.5) * T - camX, (world.door.tileY + 0.3) * T - camY, 130, 0.8);
         for (const p of world.plates) this.light((p.tileX + 0.5) * T - camX, (p.tileY + 0.7) * T - camY, 62, 0.7);
@@ -161,7 +164,7 @@ export class Scene {
             if (!guard.isAlive) continue;
             const boss = guard.type === 'captain' || guard.type === 'shadow';
             // Eyes and steel catch enough to be read before they strike
-            this.light(guard.centerX - camX, guard.y + 22 - camY, boss ? 140 : guard.isEngaged ? 96 : 66, boss ? 0.8 : 0.6);
+            this.light(guard.centerX - camX, guard.y + 22 - camY, boss ? 140 : guard.isEngaged ? 100 : 82, boss ? 0.8 : 0.7);
         }
         if (world.seeker && session.run.seekerChoice !== 'left') this.light(world.seeker.x - camX, world.seeker.y + 24 - camY, 100, 0.7);
     }
@@ -176,7 +179,7 @@ export function drawTriumph(ctx: CanvasRenderingContext2D, session: LevelSession
     const x = (session.player.centerX - camX) * ZOOM;
     const y = (session.player.y - camY) * ZOOM - 30 - rise * 50;
     ctx.fillStyle = `rgba(6,5,18,${0.45 * rise})`;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(0, 0, VIEW_W, view.h);
     glow(ctx, '#ffd978', x, y, 140 + rise * 240, 0.55);
     for (let i = 0; i < 12; i++) {
         const a = age * 0.5 + (i * Math.PI) / 6;

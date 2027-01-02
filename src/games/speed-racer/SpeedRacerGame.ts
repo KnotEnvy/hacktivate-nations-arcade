@@ -2,13 +2,16 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { createRng } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import type { GameManifest } from '@/lib/types';
-import { SFX, type SfxName } from './audio/sfx';
+import { LOOPS, SFX, type SfxName } from './audio/sfx';
 import { STAGES, type RivalId } from './content/stages';
 import { WIDTH } from './render/canvas';
 import { Effects } from './render/effects';
 import { banner, drawHud, hint, recap } from './render/hud';
 import { Scene } from './render/scene';
+import { dashTop, drawTallHud, tallBanner, tallHint, tallRecap, wreckCall } from './render/tallHud';
+import { lineOf, viewFor, type View } from './render/view';
 import { Coach, type Lesson } from './sim/coach';
+import { driftTier } from './sim/player';
 import { Race } from './sim/race';
 import { RIVALS, WEAPON_NAMES } from './sim/tuning';
 import type { DriveInput, RaceEvent } from './sim/types';
@@ -57,10 +60,10 @@ export class SpeedRacerGame extends BaseGame {
   private banners: Banner[] = [];
   private lesson: { lesson: Lesson; alpha: number } | null = null;
   private clock = 0;
-  private engineIn = 0;
-  private screechIn = 0;
   private rotorIn = 0;
   private gunSounds = 0;
+  private tierHeard = 0;
+  private hurtAt = -Infinity;
   private touchDevice = false;
   private jitter: () => number = Math.random;
 
@@ -82,6 +85,22 @@ export class SpeedRacerGame extends BaseGame {
     this.newRun();
   }
 
+  /** The picture follows the canvas, which is taller on an upright phone. */
+  private shape(): View {
+    const view = viewFor(this.canvas?.height ?? 600);
+    if (view !== this.scene.view) {
+      this.scene.setView(view);
+      this.fx.grow = view.tall ? 1.4 : 1;
+    }
+    return view;
+  }
+
+  /** The phone was turned: the race carries on, on the new picture. */
+  protected onResize(): void {
+    this.fx.clearScreen();
+    this.shape();
+  }
+
   private newRun(): void {
     const seed = this.options.seed ?? Math.floor(Math.random() * 1e9);
     this.race = new Race(createRng(seed));
@@ -93,7 +112,9 @@ export class SpeedRacerGame extends BaseGame {
     this.stale.clear();
     this.drivingInput = IDLE;
     this.lesson = null;
-    this.clock = this.engineIn = this.screechIn = this.rotorIn = 0;
+    this.clock = this.rotorIn = 0;
+    this.tierHeard = 0;
+    this.hurtAt = -Infinity;
     this.banners = [];
     this.announce(this.manifest.title.toUpperCase(), `Section 1  ${STAGES[0].name}`, '#ffd35c', 2.4);
     this.services.audio.playMusic?.(STAGES[0].music, 1);
@@ -127,6 +148,7 @@ export class SpeedRacerGame extends BaseGame {
 
   protected onUpdate(dt: number): void {
     const step = Math.min(dt, 1 / 30);
+    this.shape();
     this.clock += step;
     this.press.update(this.services.input, CODES, step);
     this.drivingInput = this.readInput();
@@ -166,27 +188,42 @@ export class SpeedRacerGame extends BaseGame {
     });
   }
 
-  /** Engine, tyres and rotors: short pulses that follow what the car is doing. */
+  /** Engine, tyres and rotors, following what the car is doing. */
   private loops(dt: number): void {
     const p = this.race.player;
     if (this.race.phase === 'over') return;
-    if ((this.engineIn -= dt) <= 0) {
-      this.engineIn = 0.13;
-      this.services.audio.playSfx?.(SFX.engine, { rate: 0.6 + p.speed / 330, volume: p.boosting ? 0.34 : 0.22 });
+    // The engine labours in a slide and opens up under nitro.
+    const load = p.boosting ? 1.06 : p.drifting ? 0.95 : 1;
+    this.services.audio.playLoop?.(LOOPS.engine, {
+      rate: (0.45 + p.speed / 500) * load,
+      volume: (p.boosting ? 0.2 : 0.105 + p.speed / 8000) * Math.min(1, p.speed / 150),
+    });
+    if (p.drifting || p.spin > 0) {
+      this.services.audio.playLoop?.(LOOPS.skid, {
+        // The note bends with the slide and never sits still.
+        rate: 0.92 + Math.min(2.4, p.charge) * 0.08 + Math.sin(this.clock * 9) * 0.03 + Math.sin(this.clock * 3.7) * 0.05,
+        volume: 0.33,
+        pan: p.x * 0.4,
+      });
     }
-    if (p.drifting && (this.screechIn -= dt) <= 0) {
-      this.screechIn = 0.15;
-      this.sound('screech', 1 + Math.min(2.4, p.charge) * 0.14, 0.6, p.x);
+    // Each turbo charge stored rings once, a step higher than the last.
+    const tier = p.drifting ? driftTier(p.charge) : 0;
+    if (tier > this.tierHeard) {
+      this.sound('tier', 0.8 + tier * 0.2, 0.9, p.x);
+      this.scene.tierUp();
     }
+    this.tierHeard = tier;
     if (this.race.chopper && (this.rotorIn -= dt) <= 0) {
       this.rotorIn = 0.72;
-      this.sound('chopper', 1, 0.45, this.race.chopper.x);
+      this.sound('chopper', 1, 0.85, this.race.chopper.x);
     }
   }
 
   private react(event: RaceEvent): void {
     const fx = this.fx;
     const race = this.race;
+    const view = this.scene.view;
+    const line = (y: number) => lineOf(view, y);
     const player = () => this.scene.locate(race.player.z, race.player.x);
     switch (event.type) {
       case 'go':
@@ -213,7 +250,7 @@ export class SpeedRacerGame extends BaseGame {
       }
       case 'score': {
         const at = this.scene.locate(event.z, event.x, 2.6);
-        fx.say(at.x, Math.max(200, at.y), `+${event.points}${event.combo > 1 ? `  x${event.combo}` : ''}`, '#ffd35c', 26);
+        fx.say(at.x, Math.max(line(200), at.y), `+${event.points}${event.combo > 1 ? `  x${event.combo}` : ''}`, '#ffd35c', 26);
         this.sound('combo', 0.85 + event.combo * 0.12, 0.8, event.x);
         break;
       }
@@ -227,6 +264,11 @@ export class SpeedRacerGame extends BaseGame {
       case 'damage': {
         const at = player();
         fx.sparks(at.x, at.y - 40, 22, '#ffb3a0');
+        // Warm sparks off both flanks, where the rim lights.
+        for (const side of [-1, 1]) fx.sparks(at.x + side * 60 * view.zoom, at.y - 30 * view.zoom, 9, '#ffb13c');
+        this.scene.hit();
+        fx.shards(at.x, at.y - 40 * view.zoom, view.zoom);
+        this.hurtAt = this.clock;
         fx.shake.add(0.8);
         fx.wound();
         fx.hitStop.trigger(0.1);
@@ -250,16 +292,17 @@ export class SpeedRacerGame extends BaseGame {
         break;
       case 'boost':
         this.sound('boost');
+        this.scene.boost();
         fx.shake.add(0.3);
         fx.flashScreen('#ffd0f0', 0.14);
         break;
       case 'turbo':
         this.sound('turbo', 0.85 + event.tier * 0.12);
-        fx.say(WIDTH / 2, 420, `TURBO ${'I'.repeat(event.tier)}`, ['#5ff0ff', '#ffd35c', '#ff6fa8'][event.tier - 1], 24);
+        fx.say(WIDTH / 2, line(420), `TURBO ${'I'.repeat(event.tier)}`, ['#5ff0ff', '#ffd35c', '#ff6fa8'][event.tier - 1], 24);
         break;
       case 'nearMiss': {
         const at = player();
-        fx.say(at.x, 388, `NEAR MISS  +${event.points}`, '#9df3ff', 22);
+        fx.say(at.x, line(388), `NEAR MISS  +${event.points}`, '#9df3ff', 22);
         this.sound('near', 1, 0.8, race.player.x);
         break;
       }
@@ -270,7 +313,7 @@ export class SpeedRacerGame extends BaseGame {
         else if (event.what === 'mine') this.sound('shot', 0.55, 0.45);
         else {
           this.sound('warn', 1.5, 0.45);
-          if (race.stats.van_pickups > 0 && !this.banners.length) fx.say(WIDTH / 2, 206, 'Supply truck ahead', '#8fffc0', 22);
+          if (race.stats.van_pickups > 0 && !this.banners.length) fx.say(WIDTH / 2, line(206), 'Supply truck ahead', '#8fffc0', 22);
         }
         break;
       case 'chopper':
@@ -310,7 +353,7 @@ export class SpeedRacerGame extends BaseGame {
         break;
       case 'extraLife':
         this.sound('life');
-        fx.say(WIDTH / 2, 176, 'SPARE CAR EARNED', '#ffd35c', 26);
+        fx.say(WIDTH / 2, line(176), 'SPARE CAR EARNED', '#ffd35c', 26);
         break;
       case 'wreck': {
         const at = player();
@@ -328,20 +371,32 @@ export class SpeedRacerGame extends BaseGame {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
-    this.scene.draw(ctx, this.race, this.fx, this.drivingInput, this.clock);
-    this.fx.drawOverlay(ctx);
-    drawHud(ctx, this.race, this.clock);
+    const view = this.shape();
+    const race = this.race;
+    this.scene.draw(ctx, race, this.fx, this.drivingInput, this.clock);
+    this.fx.drawOverlay(ctx, view.h);
+    const broken = this.clock - this.hurtAt;
+    if (view.tall) drawTallHud(ctx, race, this.clock, view.h, broken);
+    else drawHud(ctx, race, this.clock, broken);
+    const wrecked = race.phase === 'wreck';
     const next = this.banners[0];
-    if (next) banner(ctx, next.title, next.line, next.colour, next.age, next.life, next.face);
-    else if (this.lesson) {
+    if (next) {
+      if (view.tall) tallBanner(ctx, next.title, next.line, next.colour, next.age, next.life, dashTop(race), next.face);
+      else banner(ctx, next.title, next.line, next.colour, next.age, next.life, next.face);
+    } else if (this.lesson && !wrecked) {
       const { lesson, alpha } = this.lesson;
-      hint(ctx, lesson.text, lesson.keys[this.touchDevice ? 1 : 0], alpha);
+      const keys = lesson.keys[this.touchDevice ? 1 : 0];
+      if (view.tall) tallHint(ctx, lesson.text, keys, alpha, dashTop(race));
+      else hint(ctx, lesson.text, keys, alpha);
     }
     this.fx.drawPopups(ctx);
+    if (wrecked) wreckCall(ctx, race.phaseT, race.lives - 1, view.tall ? view.horizon + 60 : 210, view.tall);
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    const view = this.shape();
     this.scene.draw(ctx, this.race, this.fx, IDLE, this.clock);
-    recap(ctx, this.race);
+    if (view.tall) tallRecap(ctx, this.race, view.h);
+    else recap(ctx, this.race);
   }
 }

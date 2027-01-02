@@ -5,17 +5,19 @@ import type { SfxRecipe } from '@/services/sfxSynth';
 
 export const SFX = {
   stride: {
+    repeats: true,
     layers: [
       {
         wave: 'noise',
         attack: 0.03,
         decay: 0.11,
-        gain: 0.16,
-        filter: { type: 'bandpass', freq: 3400, to: 1900, q: 1.4 },
+        gain: 0.19,
+        filter: { type: 'bandpass', freq: 2100, to: 1350, q: 1.8 },
       },
     ],
   },
   stop: {
+    gain: 0.35,
     layers: [
       {
         wave: 'noise',
@@ -28,6 +30,7 @@ export const SFX = {
     ],
   },
   stick: {
+    repeats: true,
     layers: [
       { wave: 'triangle', freq: 240, to: 130, decay: 0.05, gain: 0.35 },
       {
@@ -92,6 +95,7 @@ export const SFX = {
     ],
   },
   pad: {
+    repeats: true,
     layers: [
       { wave: 'sine', freq: 150, to: 70, decay: 0.11, gain: 0.65 },
       {

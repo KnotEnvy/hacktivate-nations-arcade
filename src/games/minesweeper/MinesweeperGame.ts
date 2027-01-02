@@ -21,6 +21,7 @@ import { BaseGame } from '@/games/shared/BaseGame';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { OwnedBests } from '@/games/shared/save/ownedBests';
 import { getPlayerSettings } from '@/lib/playerSettings';
+import { screenFlash } from '@/games/shared/fx/comfort';
 import { UI } from '@/games/shared/hud/canvasUi';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
@@ -95,6 +96,10 @@ const DRIFT = 14;
  */
 export const TALL_DRIFT = 24;
 const BIG_CASCADE = 12;
+/** Rings of a flood over which its ticks climb one octave. */
+const CASCADE_STEPS = 14;
+/** Seconds the blast lights the well's edges. */
+const IMPACT_GLOW = 0.5;
 /** A mine's own blast sound plays at most this many times per loss. */
 export const EXPLOSION_BUDGET = 6;
 
@@ -195,16 +200,18 @@ export class MinesweeperGame extends BaseGame {
   private peek: { cells: CellRef[]; until: number } | null = null;
   private pendingChord: (CellRef & { cells: CellRef[]; t: number }) | null =
     null;
-  private pops: Array<CellRef & { t: number }> = [];
+  private pops: Array<CellRef & { t: number; depth: number }> = [];
+  /** When the hit mine went off, on the game's clock; -1 before it has. */
+  private impactT = -1;
   private keyNudge = 0;
 
   // Systems
   private particles = new ParticleSystem();
   private shake = new ScreenShake();
-  private sfx = new SoundBoard((name, volume) =>
+  private sfx = new SoundBoard((name, volume, rate) =>
     this.services?.audio?.playSfx?.(
       SFX[name],
-      volume === undefined ? undefined : { volume }
+      volume === undefined && rate === undefined ? undefined : { volume, rate }
     )
   );
   private boardRenderer = new BoardRenderer(800, 600);
@@ -263,6 +270,7 @@ export class MinesweeperGame extends BaseGame {
     }
     this.layout = this.fieldLayout(width, height);
     if (this.layout.scroll) this.view = viewOf(this.layout);
+    this.particles.setTile(this.layout.cell);
     this.sizeRenderer(width, height);
   }
 
@@ -326,6 +334,8 @@ export class MinesweeperGame extends BaseGame {
     this.view = { col: spec.cols / 2, row: spec.rows / 2 };
     this.layout = this.fieldLayout();
     if (this.layout.scroll) this.view = viewOf(this.layout);
+    this.particles.setTile(this.layout.cell);
+    this.impactT = -1;
     this.fx = [];
     for (let r = 0; r < spec.rows; r++) {
       const row: CellFx[] = [];
@@ -749,8 +759,10 @@ export class MinesweeperGame extends BaseGame {
       for (const o of opened) {
         const at = this.clock + o.depth * POP_STAGGER;
         this.fx[o.row][o.col].revealT = at;
-        this.pops.push({ row: o.row, col: o.col, t: at });
+        this.pops.push({ row: o.row, col: o.col, t: at, depth: o.depth });
       }
+      // The press going home, under the ticks of whatever it opened.
+      this.sfx.play('press', { volume: 0.75, gap: 0.05 });
       if (opened.length >= BIG_CASCADE) {
         const c = cellCentre(this.layout, row, col);
         const depth = opened[opened.length - 1].depth;
@@ -763,7 +775,9 @@ export class MinesweeperGame extends BaseGame {
           FIELD.lit,
           2
         );
-        this.sfx.play('cascade', { volume: 0.8, gap: 0.2 });
+        this.sfx.play('cascade', { volume: 0.9, gap: 0.2 });
+        // The ground gives a little when a wide field opens.
+        this.quake(Math.min(3, 1.2 + opened.length / 40), 0.16);
       }
     }
     if (result.mine) {
@@ -781,8 +795,13 @@ export class MinesweeperGame extends BaseGame {
       if (p.t <= this.clock) {
         const c = cellCentre(this.layout, p.row, p.col);
         this.particles.flakes(c.x, c.y, this.layout.cell);
-        // One click per 40ms across the whole cascade, never a buzz.
-        this.sfx.play('open', { gap: 0.04, volume: 0.55 });
+        // One click per 40ms across the whole cascade, never a buzz, each
+        // ring of the flood a step higher than the last.
+        this.sfx.play('open', {
+          gap: 0.04,
+          volume: p.depth === 0 ? 0.7 : 0.55,
+          rate: Math.pow(2, Math.min(p.depth, CASCADE_STEPS) / CASCADE_STEPS),
+        });
       } else {
         this.pops[kept++] = p;
       }
@@ -871,6 +890,7 @@ export class MinesweeperGame extends BaseGame {
     const s = this.layout.cell;
     if (this.impactPending && this.hitstop <= 0 && this.hit) {
       this.impactPending = false;
+      this.impactT = this.clock;
       const c = cellCentre(this.layout, this.hit.row, this.hit.col);
       this.quake(7, 0.45);
       this.particles.burst(c.x, c.y, 1.6);
@@ -914,7 +934,9 @@ export class MinesweeperGame extends BaseGame {
   /** Screen shake at the player's chosen strength. */
   private quake(amplitude: number, duration: number): void {
     const scale = getPlayerSettings().screenShake;
-    if (scale > 0) this.shake.shake(amplitude * scale, duration);
+    // Larger tiles are a closer look at the field: the jolt grows with them.
+    const size = Math.max(1, Math.min(1.6, this.layout.cell / 36));
+    if (scale > 0) this.shake.shake(amplitude * scale * size, duration);
   }
 
   private startVictory(origin: CellRef | null): void {
@@ -1067,7 +1089,26 @@ export class MinesweeperGame extends BaseGame {
     ctx.rect(w.x, w.y, w.w, w.h);
     ctx.clip();
     this.particles.render(ctx);
+    this.renderImpact(ctx);
     ctx.restore();
+  }
+
+  /** The blast lighting the well's edges red for a moment. */
+  private renderImpact(ctx: CanvasRenderingContext2D): void {
+    if (this.impactT < 0) return;
+    const k = (this.clock - this.impactT) / IMPACT_GLOW;
+    if (k < 0 || k >= 1) return;
+    const alpha = screenFlash(0.42 * (1 - k) * (1 - k));
+    if (alpha <= 0) return;
+    const w = this.layout.well;
+    const cx = w.x + w.w / 2;
+    const cy = w.y + w.h / 2;
+    const far = Math.hypot(w.w, w.h) / 2;
+    const g = ctx.createRadialGradient(cx, cy, far * 0.45, cx, cy, far);
+    g.addColorStop(0, 'rgba(255, 90, 70, 0)');
+    g.addColorStop(1, `rgba(255, 90, 70, ${alpha.toFixed(3)})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(w.x, w.y, w.w, w.h);
   }
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
@@ -1076,8 +1117,10 @@ export class MinesweeperGame extends BaseGame {
     ctx.save();
     ctx.translate(o.x, o.y);
     this.hud.renderHeader(ctx, v);
+    // The desk's console is part of the instrument: its keys shake with it.
+    if (this.layout.side) this.hud.renderFooter(ctx, v);
     ctx.restore();
-    this.hud.renderFooter(ctx, v);
+    if (!this.layout.side) this.hud.renderFooter(ctx, v);
     this.hud.renderTag(ctx, v);
     this.hud.renderProof(ctx, v);
     this.hud.renderReadyCard(ctx, v);
@@ -1113,7 +1156,8 @@ export class MinesweeperGame extends BaseGame {
       mapShown: false,
       readyCard: 0,
       facePressed: false,
-      hint: '',
+      // Only the desk's console still has words: how the survey came out.
+      hint: layout.side ? this.hintText() : '',
     };
     this.hud.renderHeader(ctx, v);
     if (!layout.done) this.hud.renderFooter(ctx, v);
@@ -1278,39 +1322,54 @@ export class MinesweeperGame extends BaseGame {
   }
 
   private hintText(): string {
-    const verb = this.modality === 'mouse' ? 'click' : 'tap';
+    // A phone's words name touches, whatever was last pressed: nobody
+    // holding one has a Space bar, and its board carries no letters to name
+    // a square by.
+    const phone = this.layout.tall || this.touchScreen;
+    const verb = !phone && this.modality === 'mouse' ? 'click' : 'tap';
     const Verb = verb === 'click' ? 'Click' : 'Tap';
-    if (this.layout.tall && this.modality !== 'keyboard') {
+    if (this.layout.tall) {
       if (this.gameState === 'ready') {
-        return `${Verb} to open · hold to flag · the first ${verb} is always safe`;
+        return 'Tap to open · hold to flag · the first tap is always safe';
       }
       if (this.gameState !== 'playing') return '';
-      if (this.flagMode) return `Flag mode: a ${verb} plants a flag`;
+      if (this.flagMode) return 'Flag mode: a tap plants a flag';
       return this.layout.scroll
         ? 'Drag the field to look around · hold a square to flag it'
-        : `${Verb} a number to open around it once it is flagged`;
+        : 'Tap a number to open around it once it is flagged';
     }
+    const keys = !phone && this.modality === 'keyboard';
     if (this.gameState === 'ready') {
-      if (this.modality === 'keyboard') {
+      if (keys) {
         return 'Arrows move · Space opens · F flags · the first tile is always safe';
       }
       if (this.flagMode) {
         return `Flag mode is on · your first ${verb} still opens, safely`;
       }
-      if (this.modality === 'mouse') {
+      if (verb === 'click') {
         return 'Click to reveal · right-click or hold to flag · first click is always safe';
       }
       return 'Tap to reveal · hold to flag · first tap is always safe';
     }
     if (this.gameState === 'playing') {
-      if (this.modality === 'keyboard') {
-        const ref = gridRef(this.cursor.row, this.cursor.col);
-        return `${ref} · Space opens or chords · F flags · arrows move`;
+      if (keys) {
+        // A square is named only where the field shows its letters.
+        const ref = this.layout.side
+          ? `${gridRef(this.cursor.row, this.cursor.col)} · `
+          : '';
+        return `${ref}Space opens or chords · F flags · arrows move`;
       }
       if (this.flagMode) {
         return `Flag mode · ${verb}s plant flags · ${verb} a number to chord`;
       }
       return `${Verb} a number to chord · it opens the rest once its flags are placed`;
+    }
+    // The desk's console has a window for it: how the survey came out.
+    if (this.layout.side && this.outcome === 'won') {
+      return 'Clean survey · every mine is flagged';
+    }
+    if (this.layout.side && this.outcome === 'lost' && this.hit) {
+      return `Mine struck at ${gridRef(this.hit.row, this.hit.col)} · survey lost`;
     }
     return '';
   }

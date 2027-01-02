@@ -31,6 +31,54 @@ const MAX_PARTICLES = 600;
 
 export class ParticleSystem {
   private particles: Particle[] = [];
+  /** Its own dice for the newer flourishes: they never draw on Math.random. */
+  private seed = 0x2f6e2b1;
+
+  private roll(): number {
+    let t = (this.seed += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  /** Motes that rise and bloom in a column: a level gained, a blessing. */
+  lift(x: number, y: number, color: string, count: number, spread = 16): void {
+    for (let i = 0; i < count; i++) {
+      const life = 0.6 + this.roll() * 0.5;
+      this.push({
+        x: x + (this.roll() - 0.5) * spread * 2,
+        y: y + (this.roll() - 0.5) * 10,
+        vx: (this.roll() - 0.5) * 14,
+        vy: -50 - this.roll() * 70,
+        life,
+        maxLife: life,
+        size: 2 + this.roll() * 2.5,
+        color,
+        gravity: -20,
+        shrink: true,
+        glow: true,
+      });
+    }
+  }
+
+  /** A spray that leaps up and falls back: coin out of a thrown lid. */
+  fountain(x: number, y: number, color: string, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const life = 0.55 + this.roll() * 0.3;
+      this.push({
+        x,
+        y,
+        vx: (this.roll() - 0.5) * 150,
+        vy: -120 - this.roll() * 110,
+        life,
+        maxLife: life,
+        size: 2 + this.roll() * 2,
+        color,
+        gravity: 520,
+        glow: true,
+      });
+    }
+  }
 
   private push(p: Particle): void {
     if (this.particles.length >= MAX_PARTICLES) this.particles.shift();

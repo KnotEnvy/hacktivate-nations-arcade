@@ -354,6 +354,10 @@ export function glow(
   ctx.restore();
 }
 
+/** A stamp lands a little large and settles; a still page shows it settled. */
+export const stampScale = (age: number): number =>
+  getPlayerSettings().reducedMotion ? 1 : 1 + 0.4 * Math.max(0, 1 - Math.max(0, age) / 0.16) ** 2;
+
 export interface Light {
   x: number;
   y: number;
@@ -571,6 +575,8 @@ export interface TextStyle {
   italic?: boolean;
   /** Condense the words to fit, rather than run past this width. */
   maxWidth?: number;
+  /** A dark edge all round, for words that cross the moon or a lit sky. */
+  edge?: boolean;
 }
 
 export function text(
@@ -589,12 +595,18 @@ export function text(
     shadow = true,
     italic = false,
     maxWidth,
+    edge = false,
   } = style;
   const font = mono ? monoFont(size, weight) : sansFont(size, weight);
   ctx.font = italic ? `italic ${font}` : font;
   ctx.textAlign = align;
   ctx.textBaseline = 'alphabetic';
-  if (shadow) {
+  if (edge && typeof ctx.strokeText === 'function') {
+    ctx.strokeStyle = 'rgba(8,6,14,0.9)';
+    ctx.lineWidth = Math.max(3, size * 0.2);
+    ctx.lineJoin = 'round';
+    ctx.strokeText(value, x, y + 0.5, maxWidth);
+  } else if (shadow) {
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
     ctx.fillText(value, x + 1, y + 1.5, maxWidth);
   }

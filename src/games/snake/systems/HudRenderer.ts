@@ -169,12 +169,12 @@ export function drawTopHud(ctx: CanvasRenderingContext2D, s: HudState): void {
   }
   ctx.textAlign = 'center';
   ctx.font = displayFont(13, 800);
-  ctx.fillStyle = live ? PAL.bone : withAlpha(PAL.sage, 0.5);
+  ctx.fillStyle = live ? PAL.bone : withAlpha(PAL.sage, 0.75);
   ctx.fillText(live ? String(s.combo) : '-', fx, fy + 5);
   label(ctx, 'FEAST', fx + 26, 20);
   ctx.textAlign = 'left';
   ctx.font = monoFont(15, 800);
-  ctx.fillStyle = live ? PAL.sprout : withAlpha(PAL.sage, 0.5);
+  ctx.fillStyle = live ? PAL.sprout : withAlpha(PAL.sage, 0.75);
   ctx.fillText(`x${formatMult(live ? s.comboMultiplier : 1)}`, fx + 26, 44);
 
   // LIVES, as eggs. The one just lost splits open; the last one wobbles.
@@ -302,7 +302,7 @@ function drawControlHints(
     cx += 26;
   }
   ctx.font = sansFont(11, 600);
-  ctx.fillStyle = PAL.lichen;
+  ctx.fillStyle = PAL.sage;
   ctx.textAlign = 'left';
   ctx.fillText('or', cx + 4, cy + 4);
   cx += 22;
@@ -316,7 +316,7 @@ function drawControlHints(
     cx += 26;
   }
   ctx.font = sansFont(11, 600);
-  ctx.fillStyle = PAL.lichen;
+  ctx.fillStyle = PAL.sage;
   ctx.textAlign = 'left';
   ctx.fillText('or', cx + 4, cy + 4);
   cx += 26;
@@ -472,9 +472,11 @@ export function drawRibbon(
 ): void {
   if (r.age < 0 || r.age >= r.life) return;
   const titleSize = tall ? 40 : compact ? 32 : 20;
-  const eyebrowSize = tall ? 28 : compact ? 20 : 9;
+  const eyebrowSize = tall ? 28 : compact ? 20 : 10;
   const cx = BOARD_X + BOARD_W / 2;
   const cy = tall ? tall.board.y + 140 : BOARD_Y + 74;
+  // It arrives at nearly its full width with its words already on it, and
+  // only settles the last tenth: a banner is never an empty box.
   const open = getPlayerSettings().reducedMotion
     ? 1
     : ease.outBack(Math.min(1, r.age / 0.3));
@@ -484,7 +486,7 @@ export function drawRibbon(
   const tw = ctx.measureText(r.title).width;
   ctx.font = sansFont(eyebrowSize, 800);
   const ew = trackedWidth(ctx, r.eyebrow, 1.6);
-  const half = ((Math.max(tw, ew) + 70) / 2) * Math.max(0.05, open);
+  const half = ((Math.max(tw, ew) + 70) / 2) * (0.9 + 0.1 * open);
   const hh = tall ? 54 : compact ? 42 : 26;
   const notch = 14;
   ctx.globalAlpha = fade;
@@ -502,23 +504,20 @@ export function drawRibbon(
   ctx.fillRect(cx - half, cy - hh, half * 2, 2);
   ctx.fillRect(cx - half, cy + hh - 2, half * 2, 2);
 
-  if (open > 0.6) {
-    ctx.globalAlpha = fade * Math.min(1, (open - 0.6) / 0.4);
-    ctx.textBaseline = 'alphabetic';
-    label(
-      ctx,
-      r.eyebrow,
-      cx,
-      cy - (tall ? 14 : compact ? 10 : 6),
-      'center',
-      r.accent,
-      eyebrowSize
-    );
-    ctx.font = displayFont(titleSize, 800);
-    ctx.fillStyle = PAL.bone;
-    ctx.textAlign = 'center';
-    ctx.fillText(r.title, cx, cy + (tall ? 36 : compact ? 28 : 17));
-  }
+  ctx.textBaseline = 'alphabetic';
+  label(
+    ctx,
+    r.eyebrow,
+    cx,
+    cy - (tall ? 14 : compact ? 10 : 6),
+    'center',
+    r.accent,
+    eyebrowSize
+  );
+  ctx.font = displayFont(titleSize, 800);
+  ctx.fillStyle = PAL.bone;
+  ctx.textAlign = 'center';
+  ctx.fillText(r.title, cx, cy + (tall ? 36 : compact ? 28 : 17));
   ctx.restore();
 }
 
@@ -530,7 +529,7 @@ function drawTopHudCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
   ctx.save();
   ctx.textBaseline = 'alphabetic';
   const tag = (text: string, x: number, align: 'left' | 'right' = 'left') =>
-    label(ctx, text, x, 17, align, PAL.lichen, 14);
+    label(ctx, text, x, 17, align, PAL.sage, 14);
 
   tag('SCORE', BOARD_X);
   ctx.font = displayFont(30, 800);
@@ -579,11 +578,11 @@ function drawTopHudCompact(ctx: CanvasRenderingContext2D, s: HudState): void {
   }
   ctx.textAlign = 'center';
   ctx.font = displayFont(18, 800);
-  ctx.fillStyle = live ? PAL.bone : withAlpha(PAL.sage, 0.5);
+  ctx.fillStyle = live ? PAL.bone : withAlpha(PAL.sage, 0.75);
   ctx.fillText(live ? String(s.combo) : '-', fx, 45);
   ctx.textAlign = 'left';
   ctx.font = monoFont(20, 800);
-  ctx.fillStyle = live ? PAL.sprout : withAlpha(PAL.sage, 0.5);
+  ctx.fillStyle = live ? PAL.sprout : withAlpha(PAL.sage, 0.75);
   ctx.fillText(`x${formatMult(live ? s.comboMultiplier : 1)}`, fx + 25, 45);
 
   tag('LIVES', RIGHT, 'right');
@@ -672,7 +671,7 @@ function drawTopHudTall(ctx: CanvasRenderingContext2D, s: HudState): void {
   ctx.save();
   ctx.textBaseline = 'alphabetic';
   const tag = (text: string, x: number, align: 'left' | 'right' = 'left') =>
-    label(ctx, text, x, 34, align, PAL.lichen, 28);
+    label(ctx, text, x, 34, align, PAL.sage, 28);
 
   tag('SCORE', EDGE);
   ctx.font = displayFont(44, 800);
@@ -702,13 +701,13 @@ function drawTopHudTall(ctx: CanvasRenderingContext2D, s: HudState): void {
   }
 
   // Second row: length, pace and the feast ring.
-  label(ctx, 'LENGTH', EDGE, 122, 'left', PAL.lichen, 28);
+  label(ctx, 'LENGTH', EDGE, 122, 'left', PAL.sage, 28);
   ctx.font = displayFont(40, 800);
   ctx.fillStyle = PAL.bone;
   digits(ctx, String(s.length), EDGE, 166, 31);
 
   const px = 200;
-  label(ctx, 'PACE', px, 122, 'left', PAL.lichen, 28);
+  label(ctx, 'PACE', px, 122, 'left', PAL.sage, 28);
   for (let i = 0; i < PACE_TIERS.length; i++) {
     const pop = i === s.paceTier ? s.paceFlash : 0;
     ctx.save();
@@ -730,7 +729,7 @@ function drawTopHudTall(ctx: CanvasRenderingContext2D, s: HudState): void {
   const fx = 650;
   const fy = 140;
   const live = s.combo > 1;
-  label(ctx, 'FEAST', fx - 52, fy + 10, 'right', PAL.lichen, 28);
+  label(ctx, 'FEAST', fx - 52, fy + 10, 'right', PAL.sage, 28);
   ctx.lineWidth = 7;
   ctx.strokeStyle = withAlpha(PAL.sage, 0.18);
   ctx.beginPath();
@@ -752,11 +751,11 @@ function drawTopHudTall(ctx: CanvasRenderingContext2D, s: HudState): void {
   }
   ctx.textAlign = 'center';
   ctx.font = displayFont(34, 800);
-  ctx.fillStyle = live ? PAL.bone : withAlpha(PAL.sage, 0.5);
+  ctx.fillStyle = live ? PAL.bone : withAlpha(PAL.sage, 0.75);
   ctx.fillText(live ? String(s.combo) : '-', fx, fy + 12);
   ctx.textAlign = 'right';
   ctx.font = monoFont(32, 800);
-  ctx.fillStyle = live ? PAL.sprout : withAlpha(PAL.sage, 0.5);
+  ctx.fillStyle = live ? PAL.sprout : withAlpha(PAL.sage, 0.75);
   ctx.fillText(
     `x${formatMult(live ? s.comboMultiplier : 1)}`,
     CANVAS_W - EDGE,
@@ -824,7 +823,7 @@ function drawFootTall(
     ctx.restore();
     ctx.textAlign = 'center';
     ctx.font = sansFont(28, 600);
-    ctx.fillStyle = PAL.lichen;
+    ctx.fillStyle = PAL.sage;
     ctx.fillText('swipe anywhere', mid + 14, y + 10);
   }
   ctx.restore();
@@ -944,7 +943,7 @@ export function drawTallEnd(
   ctx.fill();
   ctx.fillStyle = PAL.sage;
   ctx.fillRect(x + 24, y, w - 48, 4);
-  label(ctx, 'SHED AT', mid, y + 76, 'center', PAL.lichen, 42);
+  label(ctx, 'SHED AT', mid, y + 76, 'center', PAL.sage, 42);
   ctx.textAlign = 'center';
   ctx.font = displayFont(84, 800);
   ctx.fillStyle = PAL.bone;
@@ -979,8 +978,8 @@ function label(
   x: number,
   y: number,
   align: 'left' | 'right' | 'center' = 'left',
-  color: string = PAL.lichen,
-  size = 9
+  color: string = PAL.sage,
+  size = 10
 ): void {
   ctx.save();
   ctx.font = sansFont(size, 800);

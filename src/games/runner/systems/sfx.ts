@@ -1,6 +1,7 @@
 // The runner's own sounds: springy and bright on the good beats, low and
 // gritty when something hurts. Played with AudioManager.playSfx.
 
+import type { LoopRecipe } from '@/services/sfxLoop';
 import type { SfxRecipe } from '@/services/sfxSynth';
 
 /** A short run of notes, for the chimes and fanfares. */
@@ -20,30 +21,46 @@ const notes = (
   })),
 });
 
+/** Boots scraping along for as long as the slide is held. */
+export const SCRAPE: LoopRecipe = {
+  layers: [
+    { wave: 'noise', gain: 0.3, filter: { type: 'lowpass', freq: 980 }, throb: { hz: 17, depth: 0.2 } },
+    { wave: 'noise', gain: 0.3, filter: { type: 'lowpass', freq: 300 } },
+  ],
+};
+
 export const SFX = {
   jump: {
-    layers: [{ wave: 'square', freq: 260, to: 620, decay: 0.13, gain: 0.14 }],
+    repeats: true,
+    layers: [
+      // A sole pushing off, with a short soft spring over it.
+      { wave: 'noise', decay: 0.05, gain: 0.26, filter: { type: 'bandpass', freq: 700, to: 1300, q: 0.8 } },
+      { wave: 'triangle', freq: 165, to: 265, decay: 0.1, gain: 0.34 },
+      { wave: 'triangle', freq: 330, to: 470, decay: 0.085, gain: 0.17 },
+    ],
+  },
+  /** One footfall: soft, since a run has thousands. */
+  step: {
+    repeats: true,
+    layers: [
+      { wave: 'noise', decay: 0.045, gain: 0.2, filter: { type: 'bandpass', freq: 780, to: 420, q: 0.8 } },
+      { wave: 'sine', freq: 150, to: 88, decay: 0.05, gain: 0.2 },
+    ],
   },
   land: {
+    repeats: true,
     layers: [
-      {
-        wave: 'noise',
-        decay: 0.09,
-        gain: 0.22,
-        filter: { type: 'lowpass', freq: 520 },
-      },
-      { wave: 'sine', freq: 130, to: 60, decay: 0.08, gain: 0.22 },
+      { wave: 'noise', decay: 0.11, gain: 0.34, filter: { type: 'lowpass', freq: 820, to: 300 } },
+      { wave: 'sine', freq: 165, to: 58, decay: 0.13, gain: 0.44 },
+      // The second foot.
+      { wave: 'noise', delay: 0.07, decay: 0.05, gain: 0.14, filter: { type: 'bandpass', freq: 700, q: 0.8 } },
+      { wave: 'sine', freq: 140, to: 80, delay: 0.07, decay: 0.05, gain: 0.16 },
     ],
   },
   slide: {
     layers: [
-      {
-        wave: 'noise',
-        attack: 0.03,
-        decay: 0.22,
-        gain: 0.2,
-        filter: { type: 'bandpass', freq: 1800, to: 500, q: 1.2 },
-      },
+      { wave: 'noise', attack: 0.05, decay: 0.34, gain: 0.25, filter: { type: 'bandpass', freq: 1350, to: 380, q: 0.9 } },
+      { wave: 'noise', attack: 0.02, decay: 0.16, gain: 0.26, filter: { type: 'lowpass', freq: 600, to: 220 } },
     ],
   },
   /** Played at a rising rate as the combo climbs. */

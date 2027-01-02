@@ -2,10 +2,10 @@
 // All retro drawing: tiles in camera space plus the chunky code-drawn sprites
 // for hero, monsters, boss and loot. No assets — everything is fillRect art.
 
-import { BiomePalette, PALETTE, TILE, mixHex } from '../data/constants';
+import { BiomePalette, PALETTE } from '../data/constants';
 import { ITEMS } from '../data/items';
 import { ShopItemPlan } from '../dungeon/DungeonGenerator';
-import { Tile, TileMap } from '../dungeon/TileMap';
+import { TileMap } from '../dungeon/TileMap';
 import { Enemy } from '../entities/Enemy';
 import { Boss } from '../entities/Boss';
 import { Chest } from '../entities/Chest';
@@ -19,10 +19,12 @@ import { Cast } from './cast';
 import { VendorId, VENDORS } from './figures/folk';
 import { blink } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { drawCliff, drawCrackedWall, drawDoor, drawFloor, drawStairs, drawWall } from './terrain';
+import { glow } from './glow';
+import { Stonework } from './stonework';
 
 export class TileRenderer {
   private readonly cast = new Cast();
+  private readonly stone = new Stonework();
   private floor: TileMap | null = null;
 
   /** Bolts + daggers (mage mana bolts glow arcane; plain daggers stay steel). */
@@ -57,7 +59,10 @@ export class TileRenderer {
     }
   }
 
-  /** Draw the visible tile window. ctx is already camera-translated. */
+  /**
+   * Draw the visible tile window. ctx is already camera-translated. `scenery`
+   * paints what stands on the floor and never moves; `sceneryKey` names it.
+   */
   renderTiles(
     ctx: CanvasRenderingContext2D,
     map: TileMap,
@@ -68,12 +73,9 @@ export class TileRenderer {
     time: number,
     stairsLocked: boolean,
     biome: BiomePalette,
+    scenery: ((g: CanvasRenderingContext2D) => void) | null = null,
+    sceneryKey = '',
   ): void {
-    const x0 = Math.max(0, Math.floor(camX / TILE));
-    const y0 = Math.max(0, Math.floor(camY / TILE));
-    const x1 = Math.min(map.cols - 1, Math.floor((camX + viewW) / TILE) + 1);
-    const y1 = Math.min(map.rows - 1, Math.floor((camY + viewH) / TILE) + 1);
-
     const drift = getPlayerSettings().reducedMotion ? 0 : time; // the planes hold still
     // The floor's flame lights the cast; a new floor starts them afresh.
     if (map !== this.floor) {
@@ -81,133 +83,7 @@ export class TileRenderer {
       this.cast.reset();
     }
     this.cast.rim = biome.flameOuter;
-    for (let ty = y0; ty <= y1; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        const tile = map.get(tx, ty);
-        const px = tx * TILE;
-        const py = ty * TILE;
-        if (tile === Tile.Void) {
-          // THE FINALE — the out-of-bounds used to be SKIPPED outright, which
-          // left pure-black rectangles that read as unrendered holes rather
-          // than as anything at all (rubric R2.4). It is not one thing in both
-          // worlds: on a plane it genuinely IS the edge of the world and takes
-          // the same starfield as the void walls, but in the dungeon it is
-          // solid unlit bedrock, where stars would be nonsense.
-          if (biome.style === 'void') this.drawVoid(ctx, px, py, tx, ty, biome);
-          else this.drawBedrock(ctx, px, py, tx, ty, biome);
-          continue;
-        }
-        switch (tile) {
-          case Tile.Floor:
-            drawFloor(ctx, map, biome, tx, ty, drift);
-            break;
-          case Tile.Wall:
-          case Tile.TorchWall:
-            // Past the gate a solid tile is not masonry, it is where the plane
-            // stops. Nothing about it CHANGES (collision, sight, pathing and
-            // secret seals read the same tile); it is drawn as a drop.
-            if (biome.style === 'void') {
-              this.drawVoid(ctx, px, py, tx, ty, biome);
-              drawCliff(ctx, map, biome, tx, ty);
-            } else {
-              drawWall(ctx, map, biome, tx, ty);
-            }
-            if (tile === Tile.TorchWall) this.drawTorch(ctx, px, py, time, tx, ty, biome);
-            break;
-          case Tile.CrackedWall:
-            drawCrackedWall(ctx, map, biome, tx, ty);
-            break;
-          case Tile.Door:
-          case Tile.LockedDoor:
-            drawDoor(ctx, map, biome, tx, ty, tile === Tile.LockedDoor);
-            break;
-          case Tile.Stairs:
-            drawStairs(ctx, biome, tx, ty, stairsLocked, time);
-            break;
-        }
-      }
-    }
-  }
-
-  /**
-   * Wave Q2 — the edge of the world. A flat well of the plane's own dark with
-   * a scatter of far lights, positioned by a hash of the TILE (never the
-   * clock), so the field is rock-steady as the camera moves and identical on
-   * every frame and every replay of the same floor. fillRect only — jest's
-   * canvas stub knows nothing fancier.
-   */
-  /**
-   * THE FINALE — the dungeon's out-of-bounds: solid rock the torches never
-   * reach. Deliberately NOT pure black (that reads as a missing tile) and
-   * deliberately NOT the starfield (that belongs to the planes): the biome's
-   * own wall tone taken most of the way down, with a sparse deterministic
-   * grain so a large expanse still reads as a surface rather than a void.
-   */
-  private drawBedrock(
-    ctx: CanvasRenderingContext2D,
-    px: number,
-    py: number,
-    tx: number,
-    ty: number,
-    biome: BiomePalette,
-  ): void {
-    ctx.fillStyle = mixHex(biome.wallFace, '#000000', 0.62);
-    ctx.fillRect(px, py, TILE, TILE);
-    // Same cheap hash as the starfield — per TILE, never the clock, so it is
-    // rock-steady under a moving camera and identical on every replay.
-    let h = (tx * 83492791) ^ (ty * 29874361);
-    h = (h ^ (h >>> 13)) >>> 0;
-    if (h % 3 !== 0) return; // most tiles stay plain; grain is an accent
-    ctx.fillStyle = mixHex(biome.wallFace, '#000000', 0.48);
-    const gx = px + (h % TILE);
-    h = (h * 1664525 + 1013904223) >>> 0;
-    const gy = py + (h % TILE);
-    ctx.fillRect(gx, gy, 3, 2);
-  }
-
-  private drawVoid(
-    ctx: CanvasRenderingContext2D,
-    px: number,
-    py: number,
-    tx: number,
-    ty: number,
-    biome: BiomePalette,
-  ): void {
-    ctx.fillStyle = biome.wallFace;
-    ctx.fillRect(px, py, TILE, TILE);
-    // A cheap deterministic hash; the low bits scatter well enough for stars.
-    let h = (tx * 73856093) ^ (ty * 19349663);
-    h = (h ^ (h >>> 13)) >>> 0;
-    const stars = h % 3; // 0-2 far lights per tile: sparse, never a texture
-    for (let i = 0; i < stars; i++) {
-      h = (h * 1664525 + 1013904223) >>> 0;
-      const sx = px + (h % TILE);
-      h = (h * 1664525 + 1013904223) >>> 0;
-      const sy = py + (h % TILE);
-      const bright = (h >>> 16) % 4 === 0;
-      ctx.fillStyle = bright ? biome.flameInner : biome.wallTop;
-      ctx.fillRect(sx, sy, bright ? 2 : 1, bright ? 2 : 1);
-    }
-  }
-
-  private drawTorch(
-    ctx: CanvasRenderingContext2D,
-    px: number,
-    py: number,
-    time: number,
-    tx: number,
-    ty: number,
-    biome: BiomePalette,
-  ): void {
-    // Sconce.
-    ctx.fillStyle = biome.cold ? '#3a4258' : '#241a10';
-    ctx.fillRect(px + 13, py + 16, 6, 10);
-    // Animated flame — two stacked blocks that jitter deterministically.
-    const flick = Math.sin(time * 11 + tx * 3.1 + ty * 1.7);
-    ctx.fillStyle = biome.flameOuter;
-    ctx.fillRect(px + 12, py + 8 + (flick > 0.3 ? 1 : 0), 8, 8);
-    ctx.fillStyle = biome.flameInner;
-    ctx.fillRect(px + 14, py + 10 + (flick > -0.2 ? 1 : 0), 4, 5);
+    this.stone.render(ctx, map, biome, camX, camY, viewW, viewH, time, drift, stairsLocked, scenery, sceneryKey);
   }
 
   // ------------------------------------------------------------- the cast
@@ -225,6 +101,12 @@ export class TileRenderer {
       const sweep = (player.meleeArcDeg() * Math.PI) / 180;
       const from = angle - sweep / 2 + sweep * swingProgress * 0.4;
       const to = angle + sweep / 2 - sweep * (1 - swingProgress) * 0.1;
+      // The blade's wake: a broad pale body under two bright edges.
+      ctx.strokeStyle = `rgba(255, 214, 160, ${(0.34 - swingProgress * 0.3).toFixed(3)})`;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.arc(px, py, player.meleeRange() - 9, from, to);
+      ctx.stroke();
       ctx.strokeStyle = `rgba(255, 232, 200, ${0.9 - swingProgress * 0.8})`;
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -234,6 +116,20 @@ export class TileRenderer {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(px, py, player.meleeRange() - 11, from, to);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+    if (player.dashTimer > 0 && !getPlayerSettings().reducedMotion) {
+      // Three streaks of wind behind the sprint.
+      ctx.strokeStyle = 'rgba(214, 236, 255, 0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const side of [-9, 0, 9]) {
+        const sx = player.x - player.dashDirY * side - player.dashDirX * 12;
+        const sy = player.y + player.dashDirX * side - player.dashDirY * 12 - 6;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - player.dashDirX * (side ? 22 : 34), sy - player.dashDirY * (side ? 22 : 34));
+      }
       ctx.stroke();
       ctx.lineWidth = 1;
     }
@@ -492,12 +388,22 @@ export class TileRenderer {
       ctx.fillRect(px - 9, py - 4, 18, 9);
       return;
     }
+    // Closed, it keeps a promise of gold about it.
+    glow(ctx, px, py - 2, 26, '#ffc24a', 0.3 + 0.12 * blink(0.5 + 0.5 * Math.sin(time * 2.4 + px), 0.5));
+    ctx.fillStyle = 'rgba(6, 4, 14, 0.45)';
+    ctx.fillRect(px - 12, py + 8, 24, 3);
+    ctx.fillStyle = hollow;
+    ctx.fillRect(px - 12, py - 12, 24, 22);
     ctx.fillStyle = body;
     ctx.fillRect(px - 11, py - 7, 22, 16);
     ctx.fillStyle = lid;
     ctx.fillRect(px - 11, py - 11, 22, 7); // lid
+    ctx.fillStyle = cold ? '#7a8cb4' : '#b07a3c';
+    ctx.fillRect(px - 11, py - 11, 22, 1); // the lid's lit edge
     ctx.fillStyle = band;
     ctx.fillRect(px - 11, py - 1, 22, 2); // band
+    ctx.fillRect(px - 8, py - 11, 2, 20);
+    ctx.fillRect(px + 6, py - 11, 2, 20);
     // The padlock.
     ctx.fillStyle = PALETTE.gold;
     ctx.fillRect(px - 3, py - 3, 7, 8);
@@ -563,97 +469,113 @@ export class TileRenderer {
     const bob = Math.round(Math.sin(pickup.bobPhase) * 2);
     const px = Math.round(pickup.x);
     const py = Math.round(pickup.y) + bob;
+    const r = (color: string, x: number, y: number, w: number, h: number): void => {
+      ctx.fillStyle = color;
+      ctx.fillRect(px + x, py + y, w, h);
+    };
+    // Every find sits in a little light of its own colour.
+    const breath = 0.75 + 0.25 * blink(0.5 + 0.5 * Math.sin(time * 4 + pickup.bobPhase), 0.5);
+    ctx.fillStyle = 'rgba(6, 4, 14, 0.4)';
+    ctx.fillRect(px - 5, Math.round(pickup.y) + 8, 10, 3);
 
     switch (pickup.kind) {
       case 'gold': {
-        ctx.fillStyle = PALETTE.gold;
-        ctx.fillRect(px - 4, py - 4, 8, 8);
-        ctx.fillStyle = '#b8860b';
-        ctx.fillRect(px - 1, py - 3, 2, 6);
-        // Wave K — a passing glint catches the torchlight.
-        if (blink(Math.floor(time * 3 + pickup.bobPhase) % 4 === 0 ? 1 : 0) === 1) {
-          ctx.fillStyle = '#fff6d8';
-          ctx.fillRect(px - 3, py - 3, 2, 2);
-        }
+        glow(ctx, px, py, 13, '#ffb93a', 0.55 * breath);
+        r('#8a5a0a', -3, -6, 6, 12);
+        r('#8a5a0a', -6, -3, 12, 6);
+        r('#8a5a0a', -5, -5, 10, 10);
+        r(PALETTE.gold, -3, -5, 6, 10);
+        r(PALETTE.gold, -5, -3, 10, 6);
+        r(PALETTE.gold, -4, -4, 8, 8);
+        r('#b8860b', -1, -3, 2, 6);
+        r('#fff1b8', -4, -4, 3, 1);
+        // A passing glint catches the torchlight.
+        if (blink(Math.floor(time * 3 + pickup.bobPhase) % 4 === 0 ? 1 : 0) === 1) r('#ffffff', -3, -3, 2, 2);
         break;
       }
       case 'heart': {
-        // Wave K — a soft beat: the heart glows on its pulse.
-        if (blink(Math.sin(time * 4 + pickup.bobPhase) > 0.55 ? 1 : 0) === 1) {
-          ctx.globalAlpha = 0.25;
-          ctx.fillStyle = PALETTE.heart;
-          ctx.fillRect(px - 8, py - 6, 16, 15);
-          ctx.globalAlpha = 1;
-        }
-        ctx.fillStyle = PALETTE.heart;
-        ctx.fillRect(px - 6, py - 4, 5, 5);
-        ctx.fillRect(px + 1, py - 4, 5, 5);
-        ctx.fillRect(px - 4, py - 1, 8, 5);
-        ctx.fillRect(px - 2, py + 4, 4, 3);
+        glow(ctx, px, py, 16, '#ff4d5e', 0.6 * breath);
+        r('#7a1020', -8, -6, 16, 9);
+        r('#7a1020', -6, 3, 12, 3);
+        r('#7a1020', -3, 6, 6, 3);
+        r(PALETTE.heart, -7, -5, 6, 7);
+        r(PALETTE.heart, 1, -5, 6, 7);
+        r(PALETTE.heart, -5, 0, 10, 4);
+        r(PALETTE.heart, -3, 4, 6, 2);
+        r(PALETTE.heart, -1, 6, 2, 2);
+        r('#ffb0b8', -6, -4, 2, 2);
         break;
       }
       case 'dagger': {
-        ctx.fillStyle = PALETTE.dagger;
-        ctx.fillRect(px - 1, py - 7, 3, 10);
-        ctx.fillStyle = '#8a6a1e';
-        ctx.fillRect(px - 4, py + 3, 9, 3);
+        glow(ctx, px, py, 13, '#cfe6ff', 0.4 * breath);
+        r('#3a4658', -2, -10, 5, 13);
+        r(PALETTE.dagger, -1, -9, 3, 11);
+        r('#ffffff', -1, -9, 1, 9);
+        r('#8a6a1e', -5, 2, 11, 2);
+        r('#c99a3a', -5, 2, 11, 1);
+        r('#5a3a1a', -1, 4, 3, 4);
         break;
       }
       case 'potion': {
-        ctx.fillStyle = PALETTE.potion;
-        ctx.fillRect(px - 4, py - 2, 8, 8);
-        ctx.fillStyle = '#cfe9f2';
-        ctx.fillRect(px - 2, py - 7, 4, 5);
+        glow(ctx, px, py, 14, '#5ad4ff', 0.55 * breath);
+        r('#1c4a5e', -6, -3, 12, 11);
+        r('#1c4a5e', -3, -9, 6, 7);
+        r(PALETTE.potion, -5, -2, 10, 9);
+        r('#cfe9f2', -2, -8, 4, 6);
+        r('#8a5a2a', -2, -10, 4, 2);
+        r('#ffffff', -4, 0, 2, 4);
         break;
       }
       case 'key': {
-        ctx.fillStyle = PALETTE.keyGold;
-        ctx.fillRect(px - 5, py - 5, 6, 6);
-        ctx.fillStyle = '#2b2118';
-        ctx.fillRect(px - 3, py - 3, 2, 2);
-        ctx.fillStyle = PALETTE.keyGold;
-        ctx.fillRect(px + 1, py - 1, 6, 2);
-        ctx.fillRect(px + 4, py + 1, 2, 3);
+        glow(ctx, px, py, 14, '#ffd24a', 0.6 * breath);
+        r('#6a4a0a', -8, -6, 9, 9);
+        r('#6a4a0a', 0, -3, 9, 4);
+        r(PALETTE.keyGold, -7, -5, 7, 7);
+        r('#2b2118', -5, -3, 3, 3);
+        r(PALETTE.keyGold, 0, -2, 8, 2);
+        r(PALETTE.keyGold, 5, 0, 2, 3);
+        r(PALETTE.keyGold, 2, 0, 2, 2);
+        r('#fff6d8', -7, -5, 3, 1);
         break;
       }
       case 'relic-shrine': {
         // Pedestal with a pulsing gem.
-        ctx.fillStyle = '#4d4238';
-        ctx.fillRect(px - 8, py + 2, 16, 8);
-        ctx.fillRect(px - 5, py - 2, 10, 5);
         const pulse = blink(0.5 + 0.5 * Math.sin(time * 5));
-        ctx.fillStyle = `rgba(200, 120, 255, ${0.6 + 0.4 * pulse})`;
-        ctx.fillRect(px - 4, py - 10, 8, 8);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(px - 2, py - 8, 2, 2);
+        glow(ctx, px, py - 6, 24, '#b86bff', 0.5 + 0.35 * pulse);
+        r('#2a241e', -9, 3, 18, 8);
+        r('#5e5246', -8, 2, 16, 8);
+        r('#7a6c5c', -8, 2, 16, 1);
+        r('#5e5246', -5, -2, 10, 5);
+        r('#7a6c5c', -5, -2, 10, 1);
+        ctx.fillStyle = `rgba(200, 120, 255, ${0.7 + 0.3 * pulse})`;
+        ctx.fillRect(px - 4, py - 11, 8, 8);
+        ctx.fillRect(px - 2, py - 13, 4, 12);
+        r('#ffffff', -2, -9, 2, 2);
         break;
       }
       case 'scroll': {
-        // v3 — unidentified scroll: rolled parchment with a wax-red ribbon.
-        ctx.fillStyle = '#e8dcbc';
-        ctx.fillRect(px - 6, py - 3, 12, 7);
-        ctx.fillStyle = '#cfc09a';
-        ctx.fillRect(px - 6, py - 3, 12, 2);
-        ctx.fillStyle = '#c22f2f';
-        ctx.fillRect(px - 1, py - 4, 2, 9);
+        // An unread scroll: rolled parchment with a wax-red ribbon.
+        glow(ctx, px, py, 14, '#ffe08a', 0.45 * breath);
+        r('#5a4a2a', -7, -4, 14, 9);
+        r('#e8dcbc', -6, -3, 12, 7);
+        r('#cfc09a', -6, -3, 12, 2);
+        r('#fff8e0', -6, 3, 12, 1);
+        r('#c22f2f', -1, -4, 2, 9);
         const shimmer = blink(Math.floor(time * 4 + pickup.bobPhase) % 3 === 0 ? 1 : 0) === 1;
-        if (shimmer) {
-          ctx.fillStyle = 'rgba(255, 224, 138, 0.5)';
-          ctx.fillRect(px - 7, py - 5, 2, 2);
-        }
+        if (shimmer) r('#ffffff', -7, -5, 2, 2);
         break;
       }
       case 'item': {
-        // v5 Wave F — a banded strongbox, its clasp glowing the find's color.
-        const glow = pickup.itemId ? ITEMS[pickup.itemId].color : PALETTE.gold;
-        ctx.fillStyle = '#5a3a22';
-        ctx.fillRect(px - 7, py - 4, 14, 10);
-        ctx.fillStyle = '#3a2414';
-        ctx.fillRect(px - 7, py - 1, 14, 2);
+        // A banded strongbox, its clasp glowing the find's colour.
+        const tint = pickup.itemId ? ITEMS[pickup.itemId].color : PALETTE.gold;
         const pulse = blink(0.5 + 0.5 * Math.sin(time * 5 + pickup.bobPhase));
-        ctx.globalAlpha = 0.6 + 0.4 * pulse;
-        ctx.fillStyle = glow;
-        ctx.fillRect(px - 2, py - 3, 4, 5);
+        if (/^#[0-9a-f]{6}$/i.test(tint)) glow(ctx, px, py, 17, tint, 0.45 + 0.3 * pulse);
+        r('#24160c', -8, -5, 16, 12);
+        r('#6a4428', -7, -4, 14, 10);
+        r('#8a5c36', -7, -4, 14, 2);
+        r('#3a2414', -7, -1, 14, 2);
+        ctx.globalAlpha = 0.7 + 0.3 * pulse;
+        r(tint, -2, -3, 4, 5);
         ctx.globalAlpha = 1;
         break;
       }

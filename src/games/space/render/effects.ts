@@ -10,8 +10,9 @@ import {
 } from '@/games/shared/fx/juice';
 import { displayFont } from '@/games/shared/hud/canvasUi';
 import { VIEW } from '../data/constants';
-import type { GameEvent, PopupTone } from '../sim/types';
-import { dab, disc, makeLayer, poly, type Layer } from './layer';
+import type { GameEvent, PickupKind, PopupTone } from '../sim/types';
+import { dab, disc, makeLayer, poly, stamp, turned, type Layer } from './layer';
+import { PICKUP_COLOR } from './scene';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -21,6 +22,15 @@ const SHARD = 2;
 const FIRE = 3;
 const RING = 4;
 const BOMBER = 5;
+const BURST = 6;
+/** Score pops are lettered this much larger on a tall canvas. */
+const TALL_LETTERS = 1.35;
+/** Fire and wreckage are this much fuller on a phone's tall sky. */
+const TALL_BODY = 1.3;
+/** Kills this close together in space and time share one score. */
+const SAME_BURST = { x: 90, y: 60, seconds: 0.35 };
+/** Field units between two lines of pops. */
+const LINE = 25;
 
 const TONES: Record<PopupTone, [string, number]> = {
   score: ['#f4f1e6', 20],
@@ -36,7 +46,16 @@ interface Popup {
   text: string;
   tone: PopupTone;
   t: number;
+  /** A run of kills added into one figure. */
+  sum?: number;
+  /** A pickup's name, plated in its own colour. */
+  plate?: string;
 }
+
+const sizeOf = (p: { tone: PopupTone; plate?: string }) =>
+  p.plate ? 25 : TONES[p.tone][1];
+/** Roughly how wide a pop is lettered, in field units. */
+const widthOf = (text: string, size: number) => text.length * size * 0.66;
 
 export class Effects {
   readonly shake = new Shake(12, 0.014);
@@ -50,6 +69,9 @@ export class Effects {
   private time = 0;
   private fire: Layer | null = null;
   private smoke: Layer | null = null;
+  private shard: Layer | null = null;
+  private burst: Layer | null = null;
+  private taken: { kind: PickupKind; x: number; y: number } | null = null;
 
   paint(): void {
     this.fire = makeLayer(64, 64, ctx => {
@@ -59,6 +81,38 @@ export class Effects {
       g.addColorStop(0.65, 'rgba(214, 66, 36, 0.6)');
       g.addColorStop(1, 'rgba(90, 20, 20, 0)');
       disc(ctx, 32, 32, 32, g);
+    });
+    this.shard = makeLayer(20, 20, ctx => {
+      poly(ctx, [
+        [0, 6],
+        [20, 4],
+        [12, 20],
+      ]);
+      ctx.fillStyle = '#c99274';
+      ctx.fill();
+      ctx.strokeStyle = '#ffd9a8';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+    // the instant of the blast: a jagged white star with an orange skirt
+    this.burst = makeLayer(96, 96, ctx => {
+      const rng = createRng(9);
+      dab(ctx, 48, 48, 48, '255, 150, 60', 0.75);
+      for (const [reach, color] of [
+        [46, 'rgba(255, 190, 90, 0.9)'],
+        [27, 'rgba(255, 253, 232, 1)'],
+      ] as const) {
+        poly(
+          ctx,
+          Array.from({ length: 22 }, (_, i): [number, number] => {
+            const a = (i / 22) * Math.PI * 2;
+            const r = reach * (i % 2 ? 0.34 + rng() * 0.12 : 0.6 + rng() * 0.4);
+            return [48 + Math.cos(a) * r, 48 + Math.sin(a) * r];
+          })
+        );
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
     });
     this.smoke = makeLayer(64, 64, ctx => {
       const rng = createRng(3);
@@ -80,6 +134,7 @@ export class Effects {
     this.popups.length = 0;
     this.pending.length = 0;
     this.flash = 0;
+    this.taken = null;
     this.shake.reset();
     this.hitStop.reset();
   }
@@ -113,10 +168,18 @@ export class Effects {
   }
 
   explode(x: number, y: number, r: number): void {
-    this.pool.spawn({ x, y, life: 0.34, kind: FIRE, size: r * 2.6 });
-    this.scatter(x, y, 4, r * 3, FIRE, '#fff', 0.42, r * 1.1);
-    this.scatter(x, y, 4, r * 2, SMOKE, '#000', 0.9, r * 1.5);
-    this.scatter(x, y, 12, 320, SPARK, '#ffd08a', 0.45, 2.4);
+    this.pool.spawn({
+      x,
+      y,
+      life: 0.22,
+      kind: BURST,
+      size: r * 4.2,
+      rotation: this.rng() * Math.PI * 2,
+    });
+    this.pool.spawn({ x, y, life: 0.38, kind: FIRE, size: r * 2.8 });
+    this.scatter(x, y, 4, r * 3, FIRE, '#fff', 0.44, r * 1.15);
+    this.scatter(x, y, 3, r * 2, SMOKE, '#000', 0.9, r * 1.6);
+    this.scatter(x, y, 9, 340, SPARK, '#ffd08a', 0.45, 2.8);
     this.scatter(x, y, 6, 180, SHARD, '#b9856a', 0.8, r * 0.28);
     this.pool.spawn({
       x,
@@ -128,16 +191,52 @@ export class Effects {
     });
   }
 
-  popup(x: number, y: number, text: string, tone: PopupTone): void {
-    if (this.popups.length > 24) this.popups.shift();
-    const big = text.length > 9;
-    this.popups.push({
-      x: big ? Math.max(120, Math.min(VIEW.w - 120, x)) : x,
-      y,
-      text,
-      tone,
-      t: 0,
-    });
+  /**
+   * Pops never pile up: a run of kills in one place adds into one figure, and
+   * anything else steps above whatever is already there.
+   */
+  popup(
+    x: number,
+    y: number,
+    text: string,
+    tone: PopupTone,
+    plate?: string
+  ): void {
+    const score =
+      !plate && (tone === 'score' || tone === 'combo') && /^\+\d+$/.test(text)
+        ? Number(text)
+        : undefined;
+    if (score !== undefined) {
+      const near = this.popups.find(
+        p =>
+          p.sum !== undefined &&
+          p.t < SAME_BURST.seconds &&
+          Math.abs(p.x - x) < SAME_BURST.x &&
+          Math.abs(p.y - y) < SAME_BURST.y
+      );
+      if (near && near.sum !== undefined) {
+        near.sum += score;
+        near.text = `+${near.sum}`;
+        if (tone === 'combo') near.tone = tone;
+        near.t = 0;
+        return;
+      }
+    }
+    if (this.popups.length > 14) this.popups.shift();
+    const size = sizeOf({ tone, plate });
+    const half = widthOf(text, size) / 2 + 12;
+    const at = Math.max(half, Math.min(VIEW.w - half, x));
+    let line = Math.max(40, y);
+    for (let pass = 0; pass < 8; pass++) {
+      const under = this.popups.find(
+        p =>
+          Math.abs(p.y - line) < LINE &&
+          Math.abs(p.x - at) < half + widthOf(p.text, sizeOf(p)) / 2
+      );
+      if (!under) break;
+      line = under.y - LINE;
+    }
+    this.popups.push({ x: at, y: line, text, tone, t: 0, sum: score, plate });
   }
 
   private light(rgb: string, amount: number): void {
@@ -166,9 +265,19 @@ export class Effects {
         this.shake.add(event.elite ? 0.35 : event.r > 25 ? 0.3 : 0.12);
         if (event.elite || event.r > 27) this.hitStop.trigger(0.05);
         break;
-      case 'popup':
-        this.popup(event.x, event.y, event.text, event.tone);
+      case 'popup': {
+        // the words that follow a pickup are its name
+        const took = this.taken;
+        const name =
+          took && event.tone === 'good' && event.x === took.x
+            ? PICKUP_COLOR[took.kind]
+            : undefined;
+        if (name) this.taken = null;
+        // a name starts clear of the ship that took it
+        const y = name ? event.y - 26 : event.y;
+        this.popup(event.x, y, event.text, event.tone, name);
         break;
+      }
       case 'hurt':
         this.scatter(event.x, event.y, 22, 300, SPARK, '#ff8f80', 0.5, 3);
         this.scatter(event.x, event.y, 3, 80, SMOKE, '#000', 0.8, 30);
@@ -191,7 +300,25 @@ export class Effects {
         this.popup(event.x, event.y - 18, 'WINGMAN DOWN', 'bad');
         break;
       case 'pickup':
-        this.scatter(event.x, event.y, 14, 190, SPARK, '#d8fff0', 0.4, 2.4);
+        this.taken = { kind: event.kind, x: event.x, y: event.y };
+        this.scatter(
+          event.x,
+          event.y,
+          12,
+          190,
+          SPARK,
+          PICKUP_COLOR[event.kind],
+          0.4,
+          2.6
+        );
+        this.pool.spawn({
+          x: event.x,
+          y: event.y,
+          life: 0.35,
+          kind: RING,
+          size: 54,
+          color: PICKUP_COLOR[event.kind],
+        });
         break;
       case 'bomb':
         this.light('255, 236, 204', 0.42);
@@ -242,6 +369,22 @@ export class Effects {
         this.shake.add(1);
         this.hitStop.trigger(0.15);
         this.light('255, 245, 220', 0.45);
+        // three shock rings and a shower of gold
+        for (const [size, life] of [
+          [180, 0.5],
+          [340, 0.85],
+          [520, 1.2],
+        ]) {
+          this.pool.spawn({
+            x: event.x,
+            y: event.y,
+            life,
+            kind: RING,
+            size,
+            color: '#ffe6a8',
+          });
+        }
+        this.scatter(event.x, event.y, 46, 460, SPARK, '#ffd36a', 1.3, 3.4);
         for (let i = 0; i < 14; i++) {
           this.pending.push({
             at: this.time + i * 0.11,
@@ -288,68 +431,72 @@ export class Effects {
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const p = this.popups[i];
       p.t += dt;
+      // one speed for all of them, so lines that start apart stay apart
       p.y -= 34 * dt;
-      if (p.t > 1.1) this.popups.splice(i, 1);
+      if (p.t > (p.plate ? 1.4 : 1.1)) this.popups.splice(i, 1);
     }
   }
 
-  draw(ctx: Ctx): void {
+  /** `k` spreads positions down a tall sky; every piece keeps its shape. */
+  draw(ctx: Ctx, k = 1): void {
     // Reduce motion keeps the fireball and the bombers, and drops the smoke,
     // sparks, shards and rings that fly off.
-    const still = getPlayerSettings().reducedMotion;
+    const settings = getPlayerSettings();
+    const still = settings.reducedMotion;
+    const body = k > 1 ? TALL_BODY : 1;
     this.pool.forEach((p, t) => {
       if (still && p.kind !== FIRE && p.kind !== BOMBER) return;
-      if (p.kind === SMOKE && this.smoke) {
-        const s = p.size * (1.7 - t);
+      const y = p.y * k;
+      if (p.kind === BURST) {
+        // a flash by another name: gone when flashes are off
+        if (!settings.flashes) return;
+        const s = p.size * body * (1.2 - t * 0.5);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = Math.min(1, t * 1.3);
+        stamp(ctx, turned(this.burst, p.rotation, 12), p.x, y, s, s);
+        ctx.globalCompositeOperation = 'source-over';
+      } else if (p.kind === SMOKE && this.smoke) {
+        const s = p.size * body * (1.7 - t);
         ctx.globalAlpha = Math.min(1, t * 1.4);
-        ctx.drawImage(this.smoke.canvas, p.x - s / 2, p.y - s / 2, s, s);
+        ctx.drawImage(this.smoke.canvas, p.x - s / 2, y - s / 2, s, s);
       } else if (p.kind === FIRE && this.fire) {
-        const s = p.size * (1.35 - t * 0.55);
+        const s = p.size * body * (1.35 - t * 0.55);
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = t;
-        ctx.drawImage(this.fire.canvas, p.x - s / 2, p.y - s / 2, s, s);
+        ctx.drawImage(this.fire.canvas, p.x - s / 2, y - s / 2, s, s);
         ctx.globalCompositeOperation = 'source-over';
       } else if (p.kind === SPARK) {
         ctx.globalAlpha = t;
         ctx.strokeStyle = p.color;
         ctx.lineWidth = p.size * t + 0.5;
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
+        ctx.moveTo(p.x, y);
+        ctx.lineTo(p.x - p.vx * 0.035, y - p.vy * k * 0.035);
         ctx.stroke();
       } else if (p.kind === SHARD) {
+        const s = p.size * body * 2.4;
         ctx.globalAlpha = Math.min(1, t * 2);
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation);
-        poly(ctx, [
-          [-p.size, -p.size * 0.4],
-          [p.size, -p.size * 0.6],
-          [p.size * 0.2, p.size],
-        ]);
-        ctx.fillStyle = p.color;
-        ctx.fill();
-        ctx.restore();
+        stamp(ctx, turned(this.shard, p.rotation, 24), p.x, y, s, s);
       } else if (p.kind === RING) {
         ctx.globalAlpha = t;
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 1 + t * 5;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 - t * t) + 4, 0, Math.PI * 2);
+        ctx.arc(p.x, y, (p.size * (1 - t * t) + 4) * body, 0, Math.PI * 2);
         ctx.stroke();
       } else if (p.kind === BOMBER) {
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = 'rgba(255, 226, 190, 0.5)';
-        ctx.fillRect(p.x - 3, p.y + 20, 6, 120);
+        ctx.fillRect(p.x - 3, y + 20, 6, 120);
         poly(ctx, [
-          [p.x, p.y - 34],
-          [p.x + 9, p.y - 6],
-          [p.x + 36, p.y + 14],
-          [p.x + 8, p.y + 14],
-          [p.x, p.y + 24],
-          [p.x - 8, p.y + 14],
-          [p.x - 36, p.y + 14],
-          [p.x - 9, p.y - 6],
+          [p.x, y - 34],
+          [p.x + 9, y - 6],
+          [p.x + 36, y + 14],
+          [p.x + 8, y + 14],
+          [p.x, y + 24],
+          [p.x - 8, y + 14],
+          [p.x - 36, y + 14],
+          [p.x - 9, y - 6],
         ]);
         ctx.fillStyle = '#0d1420';
         ctx.fill();
@@ -361,27 +508,38 @@ export class Effects {
     ctx.globalAlpha = 1;
   }
 
-  drawPopups(ctx: Ctx): void {
+  drawPopups(ctx: Ctx, k = 1): void {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const p of this.popups) {
-      const [color, size] = TONES[p.tone];
+      const color = p.plate ?? TONES[p.tone][0];
+      const base = sizeOf(p);
+      const size = k > 1 ? base * TALL_LETTERS : base;
       const punch = p.t < 0.12 && !getPlayerSettings().reducedMotion;
       const pop = punch ? 1 + (0.12 - p.t) * 3 : 1;
-      ctx.globalAlpha = Math.min(1, (1.1 - p.t) * 2.5);
+      const y = p.y * k;
+      ctx.globalAlpha = Math.min(1, ((p.plate ? 1.4 : 1.1) - p.t) * 2.5);
       ctx.font = displayFont(Math.round(size * pop), 800);
-      ctx.fillStyle = 'rgba(8, 6, 14, 0.8)';
-      ctx.fillText(p.text, p.x + 1.5, p.y + 1.5);
-      ctx.fillStyle = color;
-      ctx.fillText(p.text, p.x, p.y);
+      if (p.plate) {
+        const wide = widthOf(p.text, size) + 18;
+        ctx.fillStyle = 'rgba(8, 8, 18, 0.84)';
+        ctx.fillRect(p.x - wide / 2, y - size * 0.68, wide, size * 1.3);
+        ctx.fillStyle = color;
+        ctx.fillRect(p.x - wide / 2, y + size * 0.62, wide, 3);
+      } else {
+        ctx.fillStyle = 'rgba(8, 6, 14, 0.8)';
+        ctx.fillText(p.text, p.x + 1.5, y + 1.5);
+        ctx.fillStyle = color;
+      }
+      ctx.fillText(p.text, p.x, y);
     }
     ctx.globalAlpha = 1;
   }
 
-  drawFlash(ctx: Ctx): void {
+  drawFlash(ctx: Ctx, height: number = VIEW.h): void {
     const alpha = screenFlash(this.flash);
     if (alpha <= 0.01) return;
     ctx.fillStyle = `rgba(${this.flashRgb}, ${alpha})`;
-    ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+    ctx.fillRect(0, 0, VIEW.w, height);
   }
 }

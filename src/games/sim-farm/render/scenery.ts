@@ -27,8 +27,9 @@ import {
   well,
   workshop,
 } from './buildings';
-import { fieldRect, WORKSHOP_X, WORKSHOP_Y } from './layout';
+import { fieldRect, WORKSHOP_X, WORKSHOP_Y, type Rect } from './layout';
 import { PALETTES, type Palette } from './palette';
+import type { Offset, Stage } from './stage';
 import { bush, pine, tree, tuft } from './trees';
 
 export interface SceneSpec {
@@ -424,7 +425,9 @@ function river(ctx: Ctx, p: Palette, spec: SceneSpec): void {
   }
 }
 
-function meadow(ctx: Ctx, p: Palette, season: number): void {
+function meadow(ctx: Ctx, p: Palette, season: number, bottom = 600): void {
+  // A longer meadow gets its share of grass and litter.
+  const area = (bottom - 176) / 424;
   paintPoly(
     ctx,
     [
@@ -434,15 +437,15 @@ function meadow(ctx: Ctx, p: Palette, season: number): void {
       [500, 170],
       [660, 176],
       [810, 170],
-      [810, 610],
-      [-10, 610],
+      [810, bottom + 10],
+      [-10, bottom + 10],
     ],
     p.meadow,
     400,
     {
       jitter: 2,
       size: 22,
-      dabs: 620,
+      dabs: Math.round(620 * area),
       light: p.meadowLight,
       shade: p.meadowDark,
       alpha: 0.4,
@@ -450,16 +453,16 @@ function meadow(ctx: Ctx, p: Palette, season: number): void {
     }
   );
   const r = rng(410 + season);
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 300 * area; i++) {
     const x = r() * 800;
-    const y = 182 + r() * 320;
+    const y = 182 + r() * (bottom - 280);
     tuft(ctx, x, y, 4 + r() * 4, season === 3 ? p.grass : r() < 0.5 ? p.grass : p.meadowLight, i);
   }
   // Season's litter: blossom, daisies, fallen leaves, drifts.
-  const count = season === 1 ? 110 : season === 3 ? 70 : 190;
+  const count = area * (season === 1 ? 110 : season === 3 ? 70 : 190);
   for (let i = 0; i < count; i++) {
     const x = r() * 800;
-    const y = 184 + r() * 316;
+    const y = 184 + r() * (bottom - 284);
     const c = p.speck[i % p.speck.length];
     if (season === 2) {
       dab(ctx, x, y, 6, 3.4, r() * 3, c, 0.85);
@@ -519,9 +522,9 @@ function paths(ctx: Ctx, p: Palette): void {
 }
 
 /** The fenced, stone-edged ground the player owns, and what lies fallow. */
-function fieldGround(ctx: Ctx, p: Palette, spec: SceneSpec): void {
+function fieldGround(ctx: Ctx, p: Palette, field: Rect): void {
   const r = rng(450);
-  const { x, y, w, h } = fieldRect(spec.land);
+  const { x, y, w, h } = field;
   // A worn earth apron around the beds.
   roughRectPath(ctx, x - 7, y - 7, w + 14, h + 14, r, 3);
   wash(ctx, blend(p.meadow, p.path, p.snow ? 0.15 : 0.42), {
@@ -616,10 +619,7 @@ function yard(ctx: Ctx, p: Palette, spec: SceneSpec): void {
   well(ctx, spec.well, p);
   if (spec.barrel) barrels(ctx, p);
   coop(ctx, spec.coop > 0, p);
-  // Hive stand.
-  brushLine(ctx, 10, 344, 122, 344, 5, '#8a6240');
-  brushLine(ctx, 18, 344, 18, 354, 4, '#8a6240');
-  brushLine(ctx, 114, 344, 114, 354, 4, '#8a6240');
+  hiveStand(ctx);
   // Pasture.
   paintBlob(ctx, 734, 408, 60, 80, blend(p.meadow, p.meadowDark, 0.45), 610, {
     wobble: 0.08,
@@ -631,15 +631,24 @@ function yard(ctx: Ctx, p: Palette, spec: SceneSpec): void {
   paintPoly(ctx, [[752, 474], [790, 474], [784, 488], [758, 488]], '#8a5a3c', 614);
   dab(ctx, 771, 474, 34, 7, 0, p.snow ? '#e3ebf4' : '#d9b95a');
   pond(ctx, p, season);
-  if (spec.lanterns) {
-    brushLine(ctx, 126, 178, 400, 186, 1.2, '#4a3426', 0);
-    brushLine(ctx, 400, 186, 672, 178, 1.2, '#4a3426', 0);
-    for (let i = 0; i < 13; i++) {
-      const x = 140 + i * 43;
-      const y = 186 + Math.sin(i * 1.9) * 2;
-      dab(ctx, x, y, 18, 18, 0, '#ffd77a', 0.35);
-      paintBlob(ctx, x, y, 5, 7, i % 2 ? '#e0563f' : '#f2b23c', 620 + i);
-    }
+  if (spec.lanterns) lanterns(ctx, 178);
+}
+
+function hiveStand(ctx: Ctx): void {
+  brushLine(ctx, 10, 344, 122, 344, 5, '#8a6240');
+  brushLine(ctx, 18, 344, 18, 354, 4, '#8a6240');
+  brushLine(ctx, 114, 344, 114, 354, 4, '#8a6240');
+}
+
+/** The lantern feast's string, hung from `y`. */
+function lanterns(ctx: Ctx, y: number): void {
+  brushLine(ctx, 126, y, 400, y + 8, 1.2, '#4a3426', 0);
+  brushLine(ctx, 400, y + 8, 672, y, 1.2, '#4a3426', 0);
+  for (let i = 0; i < 13; i++) {
+    const x = 140 + i * 43;
+    const at = y + 8 + Math.sin(i * 1.9) * 2;
+    dab(ctx, x, at, 18, 18, 0, '#ffd77a', 0.35);
+    paintBlob(ctx, x, at, 5, 7, i % 2 ? '#e0563f' : '#f2b23c', 620 + i);
   }
 }
 
@@ -649,7 +658,125 @@ function workshops(ctx: Ctx, p: Palette, spec: SceneSpec): void {
   }
 }
 
-export function paintScene(spec: SceneSpec): Layer {
+/** Draw something where its part of the valley has moved to. */
+function moved(ctx: Ctx, by: Offset, draw: () => void): void {
+  ctx.save();
+  ctx.translate(by.x, by.y);
+  draw();
+  ctx.restore();
+}
+
+/** The stock's paddock on a tall screen: long and low, trough at the end. */
+function paddock(ctx: Ctx, p: Palette, r: Rect): void {
+  const { x, y, w, h } = r;
+  paintBlob(
+    ctx,
+    x + w / 2,
+    y + h * 0.58,
+    w / 2 - 6,
+    h * 0.42,
+    blend(p.meadow, p.meadowDark, 0.45),
+    610,
+    { wobble: 0.08, rim: null }
+  );
+  fence(ctx, x + 4, y + 8, x + w - 4, y + 4, p, 611);
+  fence(ctx, x + 4, y + 8, x + 2, y + h - 8, p, 612);
+  fence(ctx, x + w - 4, y + 4, x + w - 2, y + h - 8, p, 613);
+  const tx = x + w - 48;
+  const ty = y + h - 22;
+  paintPoly(
+    ctx,
+    [[tx, ty], [tx + 38, ty], [tx + 32, ty + 14], [tx + 6, ty + 14]],
+    '#8a5a3c',
+    614
+  );
+  dab(ctx, tx + 19, ty, 34, 7, 0, p.snow ? '#e3ebf4' : '#d9b95a');
+}
+
+/** The valley and yard painted for an upright phone, as `stage` has them. */
+/** The sun's colour in spring, summer, autumn and winter. */
+const SUN = ['255,236,170', '255,208,112', '255,176,96', '206,228,255'] as const;
+
+/**
+ * A low sun from the top right: a glow, a few long shafts across the valley
+ * and a little shade at the edges to gather the eye.
+ */
+function sunlight(ctx: Ctx, season: number, h: number, top: number): void {
+  const sun = SUN[season];
+  const x = 690;
+  const y = top + 30;
+  const glow = ctx.createRadialGradient(x, y, 20, x, y, 520);
+  glow.addColorStop(0, `rgba(${sun},0.42)`);
+  glow.addColorStop(0.45, `rgba(${sun},0.16)`);
+  glow.addColorStop(1, `rgba(${sun},0)`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 800, h);
+  ctx.fillStyle = `rgba(${sun},0.07)`;
+  for (const [from, to, wide] of [
+    [-40, 300, 90],
+    [120, 620, 130],
+    [330, 900, 70],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y - 40);
+    ctx.lineTo(x + 20, y - 40);
+    ctx.lineTo(from + wide, y + to * 0.9);
+    ctx.lineTo(from - wide, y + to * 0.9);
+    ctx.fill();
+  }
+  const shade = ctx.createRadialGradient(400, h * 0.46, 260, 400, h * 0.5, Math.max(520, h * 0.66));
+  shade.addColorStop(0, 'rgba(40,26,44,0)');
+  shade.addColorStop(1, 'rgba(40,26,44,0.26)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 800, h);
+}
+
+function tallScene(spec: SceneSpec, stage: Stage, scale: number): Layer {
+  const layer = makeLayer(800, stage.h, scale);
+  const { ctx } = layer;
+  const p = PALETTES[spec.season];
+  const season = spec.season;
+  const { shift, spots } = stage;
+  ctx.fillStyle = p.skyTop;
+  ctx.fillRect(0, 0, 800, shift.far.y + 2);
+  moved(ctx, shift.far, () => {
+    sky(ctx, p, season);
+    mountains(ctx, p);
+    hills(ctx, p, season);
+    village(ctx, p, spec);
+    river(ctx, p, spec);
+    meadow(ctx, p, season, stage.h - shift.far.y);
+    hedge(ctx, p, season, { ...spec, mill: 0, kitchen: 0, dairy: 0, press: 0, loom: 0 });
+  });
+  for (const kind of ['mill', 'kitchen', 'dairy', 'press', 'loom'] as const) {
+    const at = stage.shops[kind];
+    if (spec[kind]) workshop(ctx, kind, at.x, at.y, p);
+  }
+  tree(ctx, 138, spots.house.y + 70, 17, season, p, 604);
+  tree(ctx, 664, spots.barn.y + 82, 16, season, p, 605);
+  moved(ctx, shift.house, () => house(ctx, spec.house, p, season === 3));
+  moved(ctx, shift.barn, () => barn(ctx, spec.byre > 0, p, season === 3));
+  moved(ctx, shift.well, () => well(ctx, spec.well, p));
+  if (spec.barrel) moved(ctx, shift.well, () => barrels(ctx, p));
+  paddock(ctx, p, stage.paddock);
+  moved(ctx, shift.coop, () => coop(ctx, spec.coop > 0, p));
+  moved(ctx, shift.hives, () => hiveStand(ctx));
+  moved(ctx, shift.pond, () => pond(ctx, p, season));
+  if (spec.lanterns) lanterns(ctx, spots.house.y - 2);
+  // The way from the yard to the beds, and the beds themselves.
+  fieldGround(ctx, p, stage.field);
+  sunlight(ctx, season, stage.h, shift.far.y);
+  paper(ctx, 0, 0, 800, stage.h, 0.75);
+  return layer;
+}
+
+/** `stage` and `scale` are for a tall screen; the 4:3 picture is fixed. */
+export function paintScene(
+  spec: SceneSpec,
+  stage?: Stage,
+  scale = 1
+): Layer {
+  if (stage?.tall) return tallScene(spec, stage, scale);
   const layer = makeLayer(800, 600, 2);
   const { ctx } = layer;
   const p = PALETTES[spec.season];
@@ -663,7 +790,8 @@ export function paintScene(spec: SceneSpec): Layer {
   hedge(ctx, p, spec.season, spec);
   workshops(ctx, p, spec);
   yard(ctx, p, spec);
-  fieldGround(ctx, p, spec);
+  fieldGround(ctx, p, fieldRect(spec.land));
+  sunlight(ctx, spec.season, 600, 0);
   paper(ctx, 0, 0, 800, 600, 0.75);
   return layer;
 }

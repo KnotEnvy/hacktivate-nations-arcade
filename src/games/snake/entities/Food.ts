@@ -10,6 +10,9 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { CELL, PAL } from '../constants';
 import { standUp } from '../systems/Layout';
 
+/** The apple fills its square. */
+export const APPLE_R = CELL * 0.5;
+
 export class Food {
   /** Seconds since this apple appeared (drives the pop-in). */
   private age = 0;
@@ -53,35 +56,48 @@ export class Food {
       ? 1
       : ease.outBack(Math.min(1, this.age / 0.32));
     const pulse = Math.sin(idleTime(time) * 3.2);
-    const r = (CELL / 2 - 3) * Math.max(0.01, pop) * (1 + pulse * 0.03);
+    const r = APPLE_R * Math.max(0.01, pop) * (1 + pulse * 0.03);
 
-    const glow = 0.18 + 0.08 * pulse + hunger * 0.3;
-    const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 2.3);
+    // The apple lights the moss round it, so the eye finds it at once.
+    const glow = 0.3 + 0.08 * pulse + hunger * 0.3;
+    const reach = APPLE_R * 3.1;
+    const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, reach);
     halo.addColorStop(0, withAlpha(PAL.apple, glow));
+    halo.addColorStop(0.45, withAlpha(PAL.apple, glow * 0.32));
     halo.addColorStop(1, withAlpha(PAL.apple, 0));
     ctx.save();
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 2.3, 0, Math.PI * 2);
+    ctx.arc(cx, cy, reach, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
     if (turned) standUp(ctx, cx, cy);
-    drawApple(ctx, cx, cy, r);
+    drawApple(ctx, cx, cy, r, true);
     ctx.restore();
     mark(ctx, 'pickup', cx, cy, CELL * 0.58);
   }
 }
 
-/** An apple of radius `r` centred on (cx, cy). */
+/**
+ * An apple of radius `r` centred on (cx, cy). `grounded` lays its shadow on
+ * the moss under it.
+ */
 export function drawApple(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  r: number
+  r: number,
+  grounded = false
 ): void {
   ctx.save();
+  if (grounded) {
+    ctx.fillStyle = 'rgba(0, 12, 10, 0.4)';
+    ctx.beginPath();
+    ctx.ellipse(cx + r * 0.2, cy + r * 0.8, r * 0.95, r * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.beginPath();
   ctx.moveTo(cx, cy - r * 0.62);
   ctx.bezierCurveTo(
@@ -133,7 +149,7 @@ export function drawApple(
   ctx.fill();
 
   // Highlight.
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
   ctx.beginPath();
   ctx.ellipse(
     cx - r * 0.45,

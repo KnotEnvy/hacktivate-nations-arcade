@@ -4,6 +4,7 @@ import { VIEW_H, VIEW_W } from '../core/constants';
 import { createRng } from '@/games/shared/fx/juice';
 import type { StageId } from '../sim/types';
 import { CACHE_SCALE, light, makeSprite, stamp, type Sprite } from './cache';
+import type { Layout } from './layout';
 import { PALETTES, type StagePalette } from './palette';
 
 const TILE = 1600;
@@ -426,6 +427,130 @@ function skyMid(ctx: Ctx, rng: Rng, p: StagePalette): void {
   }
 }
 
+/** Height of the ironwork that frames the top of a tall screen. */
+const OVERHEAD_H = 230;
+
+/** An upright screen sees the distance bigger, so the skyline fills its sky. */
+const TALL_FAR = 1.6;
+/** The line in the far art that stays put when it is enlarged. */
+const FAR_BASE = 440;
+
+/**
+ * What hangs over an upright screen's extra sky: a signal gantry, the wires of
+ * the line, a ladle crane or the cable run. All in the backdrop's colours, so
+ * none of it reads as something to stand on or shoot.
+ */
+function overhead(ctx: Ctx, rng: Rng, p: StagePalette, stage: StageId): void {
+  ctx.fillStyle = p.mid;
+  ctx.strokeStyle = p.mid;
+  if (stage === 'yard') {
+    truss(ctx, -20, 46, TILE + 20, 46, 34);
+    for (let x = 130; x < TILE; x += 400) {
+      line(ctx, x, 0, x, 30, 10);
+      // Lamps on drop rods, each under a broad shade so none reads as a pickup.
+      const drop = 40 + rng() * 70;
+      line(ctx, x + 170, 60, x + 170, 62 + drop, 4);
+      brush(ctx, rng, [[x + 158, 60 + drop], [x + 182, 60 + drop], [x + 206, 84 + drop], [x + 134, 84 + drop]], 0);
+      ctx.fillStyle = p.glow;
+      ctx.fillRect(x + 148, 85 + drop, 44, 4);
+      ctx.fillStyle = p.mid;
+    }
+  } else if (stage === 'foundry') {
+    box(ctx, rng, 0, 30, TILE, 22, 0);
+    for (let x = 90; x < TILE; x += 260) {
+      const len = 40 + rng() * 120;
+      for (let y = 52; y < 52 + len; y += 12) {
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 4, 7, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // A tipping ladle, glowing at the lip.
+      brush(ctx, rng, [[x - 34, 66 + len], [x + 34, 66 + len], [x + 22, 116 + len], [x - 22, 116 + len]], 1);
+      light(ctx, x, 66 + len, 44, p.glow, 0.7);
+      ctx.fillStyle = p.mid;
+    }
+  } else {
+    // Telegraph wire over the night run, cable and cars for the sky line.
+    const sag = stage === 'train' ? 26 : 44;
+    for (const y of stage === 'train' ? [52, 74, 96] : [48, 96]) {
+      ctx.beginPath();
+      ctx.lineWidth = stage === 'train' ? 2 : 3.5;
+      ctx.moveTo(0, y);
+      for (let x = 400; x <= TILE; x += 400) ctx.quadraticCurveTo(x - 200, y + sag * 2, x, y);
+      ctx.stroke();
+    }
+    for (let x = 200; x < TILE; x += 400) {
+      if (stage === 'train') {
+        line(ctx, x - 200, 36, x - 200, 112, 7);
+        line(ctx, x - 224, 52, x - 176, 52, 4);
+        line(ctx, x - 220, 74, x - 180, 74, 4);
+      } else {
+        const y = 92 + rng() * 10;
+        line(ctx, x, y, x, y + 42, 3);
+        box(ctx, rng, x - 30, y + 42, 60, 36, 0);
+        light(ctx, x - 10, y + 58, 12, p.glow, 0.8);
+        ctx.fillStyle = p.near;
+      }
+    }
+  }
+}
+
+/** Stars, sun and brushed smoke over a sky as tall as the canvas. */
+function tallSky(ctx: Ctx, p: StagePalette, stage: StageId, layout: Layout): void {
+  const { height, top } = layout;
+  const g = ctx.createLinearGradient(0, 0, 0, height);
+  g.addColorStop(0, p.skyTop);
+  g.addColorStop((top * 0.4) / height, p.skyTop);
+  g.addColorStop((top + VIEW_H * 0.45) / height, p.skyMid);
+  g.addColorStop((top + VIEW_H * 0.86) / height, p.skyLow);
+  g.addColorStop(1, p.skyMid);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, VIEW_W, height);
+  const rng = createRng(7);
+  if (stage === 'train' || stage === 'skyhook') {
+    ctx.fillStyle = '#ffe9d0';
+    for (let i = 0; i < 150; i++) {
+      ctx.globalAlpha = 0.15 + rng() * 0.55;
+      const s = rng() < 0.1 ? 2.6 : 1.4;
+      ctx.fillRect(rng() * VIEW_W, rng() * (top + 260), s, s);
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (stage !== 'foundry') {
+    // A bigger sun than the wide view's, riding higher: the tall screen has room for it.
+    const sx = stage === 'train' ? 610 : stage === 'skyhook' ? 220 : 540;
+    const sy = stage === 'train' ? top * 0.6 + 100 : top + (stage === 'skyhook' ? 270 : 210);
+    const r = stage === 'train' ? 52 : 130;
+    light(ctx, sx, sy, r * 3.1, p.glow, 0.55);
+    ctx.fillStyle = stage === 'train' ? '#ffe3c4' : p.glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+    if (stage !== 'train') {
+      ctx.fillStyle = p.skyLow;
+      for (let i = 0; i < 6; i++) ctx.fillRect(sx - r, sy + 16 + i * 20, r * 2, 3 + i);
+    }
+  } else {
+    // The works' own glow from below, and vent light high in the roof.
+    light(ctx, 400, height - VIEW_H * 0.4, 520, '#ff6a1f', 0.3);
+    light(ctx, 150, top * 0.5, 260, '#ff6a1f', 0.18);
+  }
+  ctx.strokeStyle = p.skyTop;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 30; i++) {
+    ctx.globalAlpha = 0.1 + rng() * 0.18;
+    ctx.lineWidth = 5 + rng() * 20;
+    const y = 30 + rng() * (top + 220);
+    const x = rng() * VIEW_W - 60;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 90, y - 12 - rng() * 20, x + 160 + rng() * 200, y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
 type Painter = (c: Ctx, r: Rng, p: StagePalette) => void;
 
 /** Distance, middle and near layers. */
@@ -441,8 +566,12 @@ export class Backdrop {
   private far: Sprite | null;
   private mid: Sprite | null;
   private near: Sprite | null;
+  private high: Sprite | null = null;
+  private big: Sprite | null | undefined;
+  private highFor = 0;
+  private gantry: Sprite | null | undefined;
 
-  constructor(private readonly stage: StageId, scale: number) {
+  constructor(private readonly stage: StageId, private readonly scale: number) {
     const p = PALETTES[stage];
     this.sky = makeSprite(
       VIEW_W,
@@ -504,22 +633,84 @@ export class Backdrop {
     this.near = makeSprite(TILE, VIEW_H, ctx => near(ctx, createRng(13), p), scale);
   }
 
-  private tile(ctx: Ctx, sprite: Sprite | null, offset: number, y: number): void {
+  /**
+   * `above` is the room over the layer on a tall screen. Its topmost row is
+   * drawn out to fill it, so masts and chains run on instead of stopping short.
+   */
+  private tile(ctx: Ctx, sprite: Sprite | null, offset: number, y: number, above = 0): void {
     // Whole backing pixels: a resampled full-screen blit costs several times more.
     const snap = (v: number) => Math.round(v * CACHE_SCALE) / CACHE_SCALE;
-    const x = snap(-((offset % TILE) + TILE) % TILE);
-    for (let at = x; at < VIEW_W; at += TILE) stamp(ctx, sprite, at, snap(y));
+    const across = sprite?.w ?? TILE;
+    const x = snap(-((offset % across) + across) % across);
+    for (let at = x; at < VIEW_W; at += across) {
+      stamp(ctx, sprite, at, snap(y));
+      if (above > 0 && sprite) {
+        ctx.drawImage(sprite.canvas, 0, 0, sprite.canvas.width, 1, at, snap(y) - above, sprite.w, above);
+      }
+    }
+  }
+
+  private farther(): Sprite | null {
+    if (this.big === undefined) {
+      const p = PALETTES[this.stage];
+      const [far] = PAINTERS[this.stage];
+      this.big = makeSprite(
+        TILE * TALL_FAR,
+        VIEW_H * TALL_FAR,
+        ctx => {
+          ctx.scale(TALL_FAR, TALL_FAR);
+          far(ctx, createRng(31), p);
+        },
+        // Hazy distance: one backing pixel each is plenty.
+        1
+      );
+    }
+    return this.big;
+  }
+
+  /** The tall sky is painted for one canvas height, and again if that changes. */
+  private skyFor(layout: Layout): Sprite | null {
+    if (this.highFor !== layout.height) {
+      const p = PALETTES[this.stage];
+      this.high = makeSprite(VIEW_W, layout.height, ctx => tallSky(ctx, p, this.stage, layout), 1);
+      this.highFor = layout.height;
+    }
+    return this.high;
   }
 
   /** `drift` scrolls scenery on its own: the train is always moving. */
-  draw(ctx: Ctx, camX: number, camY: number, drift: number, heightSpan: number): void {
-    stamp(ctx, this.sky, 0, 0);
+  draw(ctx: Ctx, camX: number, camY: number, drift: number, heightSpan: number, layout?: Layout): void {
+    const tall = layout?.tall ? layout : null;
     // Scenery sinks a little as the camera climbs.
     const climb = heightSpan > 0 ? 1 - camY / heightSpan : 0;
     const moving = this.stage === 'train';
+    const p = PALETTES[this.stage];
+    if (tall) {
+      stamp(ctx, this.skyFor(tall), 0, 0);
+      // Only the foundry's ironwork goes on to the roof; elsewhere it is open sky.
+      const above = this.stage === 'foundry' ? tall.top : 0;
+      ctx.save();
+      ctx.translate(0, tall.top);
+      const rise = FAR_BASE * (TALL_FAR - 1);
+      this.tile(ctx, this.farther(), camX * 0.12 + (moving ? drift * 46 : 0), climb * 60 - rise, above && above - rise);
+      this.tile(ctx, this.mid, camX * 0.34 + (moving ? drift * 230 : 0), climb * 120, above);
+      ctx.fillStyle = p.skyLow;
+      ctx.globalAlpha = 0.1;
+      ctx.fillRect(0, VIEW_H * 0.55, VIEW_W, VIEW_H * 0.45);
+      ctx.globalAlpha = 1;
+      this.tile(ctx, this.near, camX * 0.62 + (moving ? drift * 620 : 0), climb * 190, above);
+      ctx.restore();
+      if (tall.top > 150) {
+        if (this.gantry === undefined) {
+          this.gantry = makeSprite(TILE, OVERHEAD_H, c => overhead(c, createRng(5), p, this.stage), this.scale);
+        }
+        this.tile(ctx, this.gantry, camX * 0.5 + (moving ? drift * 340 : 0), Math.min(206, tall.top - 40));
+      }
+      return;
+    }
+    stamp(ctx, this.sky, 0, 0);
     this.tile(ctx, this.far, camX * 0.12 + (moving ? drift * 46 : 0), climb * 60);
     this.tile(ctx, this.mid, camX * 0.34 + (moving ? drift * 230 : 0), climb * 120);
-    const p = PALETTES[this.stage];
     // Haze keeps the play layer the darkest thing on screen.
     ctx.fillStyle = p.skyLow;
     ctx.globalAlpha = 0.1;

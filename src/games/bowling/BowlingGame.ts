@@ -6,7 +6,7 @@ import { PressTracker } from '@/games/shared/input/PressTracker';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, RunPhase } from '@/lib/types';
 
-import { play, type SoundId } from './audio/sfx';
+import { play, roll, type SoundId } from './audio/sfx';
 import { BALLS, BALL_ORDER, type BallId } from './content/balls';
 import { RIVALS } from './content/rivals';
 import { TRICKS } from './content/tricks';
@@ -24,19 +24,24 @@ import { PATTERNS, type PatternId } from './logic/oil';
 import { ALL_PINS, mph, type Hit, type ShotResult, type Throw } from './logic/physics';
 import { ballUnlocked, bowlSave, totalStars, trickOpen, tricksCleared, type BowlSave } from './logic/save';
 import { postedScore, scoreSheet } from './logic/scoring';
-import { project } from './render/camera';
-import { drawAim, drawBanner, drawCall, drawHeldBall, drawSetup, drawTrace, drawTurkey, WILD, type CallView } from './render/hud';
+import { project, setLens } from './render/camera';
+import { drawAim, drawBanner, drawCall, drawHeldBall, drawSetup, drawTallBanner, drawTrace, drawTurkey, SWEET, WILD, type CallView } from './render/hud';
+import { BURST_TIME, drawBurst, drawParty, drawStreak, drawVerdict, Hops, PARTY_TIME, type Burst } from './render/juice';
 import { drawPortrait, type Mood } from './render/portrait';
-import { drawRivalTurn, type RivalNote } from './render/rival';
+import { drawRivalTurn, drawTallRivalTurn, type RivalNote } from './render/rival';
 import { drawScene, pinCamera } from './render/scene';
 import { drawScoreboard, drawTrickBoard, type BoardRow } from './render/scoreboard';
-import { CONFIRM, Controls } from './state/controls';
+import { drawTallScoreboard, drawTallTrickBoard } from './render/tallBoard';
+import { drawTallSetup } from './render/tallDeck';
+import { viewFor, type View } from './render/view';
+import { CONFIRM, Controls, WIDE_LANE } from './state/controls';
 import { Deck, SWEEP_TIME } from './state/deck';
 import { RivalTurn, type RivalEvents } from './state/rivalTurn';
 import { buttonAt, navigate, type Button, type Direction } from './ui/buttons';
 import * as layout from './ui/layout';
 import * as menus from './ui/menus';
-import { plate, text } from './ui/paint';
+import { plate, star, text } from './ui/paint';
+import * as tallMenus from './ui/tallMenus';
 
 export type Screen = 'title' | 'ladder' | 'intro' | 'tricks' | 'rack' | 'play';
 export type Phase = 'setup' | 'meter' | 'rolling' | 'call' | 'sweep' | 'rival' | 'result' | 'trickResult';
@@ -114,10 +119,16 @@ export class BowlingGame extends BaseGame {
   private rivalNote: RivalNote | null = null;
   private result: ResultCard = { score: 0, rivalScore: 0, stats: [], news: [], coins: 0 };
   private hover = { x: -1, y: -1 };
-  private rollIn = 0;
   private knockIn = 0;
   private struck = false;
   private throws = 0;
+
+  // Drawing only. Its own luck, so the lane's is not disturbed.
+  private fxRng = createRng(2);
+  private readonly hops = new Hops();
+  private burst: Burst | null = null;
+  private party = PARTY_TIME;
+  private verdict: { word: string; color: string; age: number; stance: number } | null = null;
 
   protected onInit(): void {
     this.begin();
@@ -136,6 +147,7 @@ export class BowlingGame extends BaseGame {
     this.shake.reset();
     this.hitStop.reset();
     this.particles.clear();
+    this.clearFx();
     this.deck = new Deck(() => this.rng());
     this.turn = new RivalTurn(() => this.rng());
     this.rivalNote = null;
@@ -153,6 +165,28 @@ export class BowlingGame extends BaseGame {
     this.endGameOutcome = 'abandoned';
   }
 
+  /** The canvas as it is shaped now, with the lens set to match. */
+  private shape(): View {
+    const view = viewFor(this.canvas.height, this.mode === 'league' ? 2 : 1);
+    setLens(view.lens);
+    return view;
+  }
+
+  private clearFx(): void {
+    this.hops.clear();
+    this.burst = null;
+    this.verdict = null;
+    this.party = PARTY_TIME;
+  }
+
+  /** Turning the phone moves the camera only: the ball, the card and the match stay. */
+  protected onResize(): void {
+    this.particles.clear();
+    this.burst = null;
+    this.controls.drop();
+    this.hover = { x: -1, y: -1 };
+  }
+
   // ---------------------------------------------------------------- update --
 
   protected runPhase(): RunPhase {
@@ -161,6 +195,7 @@ export class BowlingGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    this.shape();
     this.clock += dt;
     this.stateTime += dt;
     this.press.update(this.services.input, CODES, dt);
@@ -172,6 +207,9 @@ export class BowlingGame extends BaseGame {
     this.shake.update(dt);
     this.particles.update(dt);
     this.mood *= Math.exp(-dt * 0.9);
+    this.party = Math.min(PARTY_TIME, this.party + dt);
+    if (this.burst && (this.burst.age += dt) >= BURST_TIME) this.burst = null;
+    if (this.verdict) this.verdict.age += dt;
 
     if (this.screen === 'play') this.updatePlay(dt);
     else this.updateMenu();
@@ -195,22 +233,25 @@ export class BowlingGame extends BaseGame {
   }
 
   private buttons(): Button[] {
+    const h = this.canvas.height;
     switch (this.screen) {
       case 'title':
-        return layout.titleButtons(this.lanes().length);
+        return layout.titleButtons(this.lanes().length, h);
       case 'ladder':
-        return layout.ladderButtons(this.save.beaten);
+        return layout.ladderButtons(this.save.beaten, h);
       case 'intro':
-        return layout.introButtons();
+        return layout.introButtons(h);
       case 'tricks':
-        return layout.trickButtons(i => trickOpen(this.save, i), this.isRunning && this.runStars > 0);
+        return layout.trickButtons(i => trickOpen(this.save, i), this.isRunning && this.runStars > 0, h);
       case 'rack':
-        return layout.rackButtons(i => ballUnlocked(this.save, BALL_ORDER[i]));
-      default:
-        if (this.phase === 'result') return layout.resultButtons();
+        return layout.rackButtons(i => ballUnlocked(this.save, BALL_ORDER[i]), h);
+      default: {
+        if (this.phase === 'result') return layout.resultButtons(h);
         if (this.phase === 'trickResult')
-          return layout.trickResultButtons(this.hasNextTrick());
-        return layout.setupButtons(this.touchUi);
+          return layout.trickResultButtons(this.hasNextTrick(), h);
+        const view = this.shape();
+        return layout.setupButtons(this.touchUi, view.tall ? view.deck : undefined);
+      }
     }
   }
 
@@ -405,15 +446,19 @@ export class BowlingGame extends BaseGame {
       ? this.turn.step === 'call' || (this.turn.step === 'rolling' && (ball?.z ?? 0) > 430)
       : this.phase === 'call' || (this.phase === 'rolling' && (ball?.z ?? 0) > 430);
     const rate = closeUp ? 4.5 : 6;
-    this.zoom += ((closeUp ? 1 : 0) - this.zoom) * Math.min(1, dt * rate);
+    // The camera leans in after the ball before it closes on the pins.
+    const rolling = theirs ? this.turn.step === 'rolling' : this.phase === 'rolling';
+    const follow = rolling && ball ? 0.22 * Math.min(1, ball.z / 430) : 0;
+    this.zoom += ((closeUp ? 1 : follow) - this.zoom) * Math.min(1, dt * rate);
     if (this.deck.updateSweep(dt)) this.sound('setPins', 0.8);
 
     switch (this.phase) {
-      case 'setup':
-        this.handle(
-          this.controls.aim(this.press, dt, layout.setupButtons(this.touchUi))
-        );
+      case 'setup': {
+        const view = this.shape();
+        const lane = view.tall ? { left: 0, right: 800, top: view.board, bottom: view.deck } : WIDE_LANE;
+        this.handle(this.controls.aim(this.press, dt, this.buttons(), lane));
         break;
+      }
       case 'meter':
         this.handle(this.controls.swinging(this.press, dt));
         break;
@@ -484,8 +529,30 @@ export class BowlingGame extends BaseGame {
     this.throws++;
     this.struck = false;
     this.slow = 0;
-    this.rollIn = 0.1;
     this.sound('release', 0.6 + power * 0.4, project(t.stance, 0, 0).x);
+    this.clearFx();
+    if (power > WILD) this.verdict = { word: 'TOO HARD', color: '#ff9b8a', age: 0, stance: t.stance };
+    else if (power >= SWEET[0] && power <= SWEET[1]) this.verdict = { word: 'SMOOTH', color: '#9df3d8', age: 0, stance: t.stance };
+    this.shake.add(0.1 + power * 0.08);
+    this.dust(t.stance, 10);
+  }
+
+  /** A puff off the boards where the ball comes down. */
+  private dust(stance: number, count: number): void {
+    const at = project(stance, 0, 4);
+    for (let i = 0; i < count; i++) {
+      this.particles.spawn({
+        x: at.x + (this.fxRng() - 0.5) * 60,
+        y: at.y - this.fxRng() * 8,
+        vx: (this.fxRng() - 0.5) * 240,
+        vy: -20 - this.fxRng() * 60,
+        gravity: 160,
+        drag: 4,
+        life: 0.25 + this.fxRng() * 0.25,
+        size: 3 + this.fxRng() * 5,
+        color: 'rgba(255,240,205,0.9)',
+      });
+    }
   }
 
   private updateRolling(dt: number): void {
@@ -498,14 +565,13 @@ export class BowlingGame extends BaseGame {
     const result = this.deck.update(step, hits);
     this.knockIn = Math.max(0, this.knockIn - dt);
     for (const hit of hits) this.react(hit);
+    this.hops.watch(this.deck.pins, step);
     const ball = this.deck.delivery?.ball;
     if (ball && !ball.done && ball.z < 700) {
-      this.rollIn -= step;
-      if (this.rollIn <= 0) {
-        this.rollIn = 0.12;
-        const speed = mph(Math.hypot(ball.vx, ball.vz));
-        this.sound(ball.gutter ? 'gutter' : 'roll', ball.gutter ? 0.25 : 0.35 + speed / 45, project(ball.x, 0, ball.z).x, speed / 17);
-      }
+      const speed = mph(Math.hypot(ball.vx, ball.vz));
+      // It fades a little down the lane, and the big moment slows it too.
+      const volume = (0.25 + speed / 48) * (1 - ball.z / 1700);
+      roll(this.services, ball.gutter, this.slow > 0 ? speed * 0.5 : speed, volume, (project(ball.x, 0, ball.z).x - 400) / 600);
     }
     if (result) this.settle(result);
   }
@@ -516,10 +582,11 @@ export class BowlingGame extends BaseGame {
     if (hit.kind === 'ball-pin') {
       if (!this.struck) {
         this.struck = true;
-        this.sound('crash', 0.5 + loud * 0.5, at.x);
+        this.sound('crash', 0.5 + loud * 0.5, at.x, 0.94 + this.fxRng() * 0.12);
         this.shake.add(Math.min(0.62, hit.power / 260));
         this.hitStop.trigger(0.06);
         if (!getPlayerSettings().reducedMotion) this.slow = 0.4;
+        this.burst = { x: at.x, y: at.y - 6 * at.s, r: (5 + loud * 6) * at.s, age: 0 };
       } else if (this.knockIn <= 0) {
         this.sound('pinLow', loud, at.x);
         this.knockIn = 0.04;
@@ -559,18 +626,43 @@ export class BowlingGame extends BaseGame {
 
   private confetti(count: number): void {
     const colors = ['#f4b63b', '#ee7b25', '#d2442c', '#62d3c5', '#fdf1d4'];
+    const view = this.shape();
+    // It falls further, and shows larger, on an upright phone.
+    const far = view.tall ? 1.8 : 1;
     for (let i = 0; i < count; i++) {
       this.particles.spawn({
         x: this.rng() * 800,
-        y: 100 + this.rng() * 40,
+        y: view.board - 8 + this.rng() * 40,
         vx: (this.rng() - 0.5) * 90,
         vy: 60 + this.rng() * 150,
         gravity: 60,
         spin: (this.rng() - 0.5) * 12,
-        life: 1.4 + this.rng() * 0.8,
-        size: 4 + this.rng() * 4,
+        life: (1.4 + this.rng() * 0.8) * far,
+        size: (4 + this.rng() * 4) * far,
         color: colors[i % colors.length],
         kind: 1,
+      });
+    }
+  }
+
+  /** Stars flung out of the deck when every pin goes. */
+  private starburst(count: number): void {
+    const at = project(0, 12, 738);
+    const colors = ['#fff0b3', '#ffb45e', '#9df3d8', '#ffffff'];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + this.fxRng() * 0.4;
+      const v = (60 + this.fxRng() * 90) * at.s * 0.9;
+      this.particles.spawn({
+        x: at.x,
+        y: at.y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v * 0.6 - 60,
+        gravity: 180,
+        drag: 1.6,
+        life: 0.6 + this.fxRng() * 0.4,
+        size: (1.4 + this.fxRng() * 2) * at.s,
+        color: colors[i % colors.length],
+        kind: 2,
       });
     }
   }
@@ -599,13 +691,19 @@ export class BowlingGame extends BaseGame {
       this.mood = 1;
       this.confetti(this.match.tally.streak >= 3 ? 90 : 46);
       this.sound(this.match.tally.streak === 3 ? 'turkey' : 'strike');
+      this.sound('boom');
       this.sound('cheer', 0.9);
+      this.party = 0;
+      this.shake.add(0.4);
+      this.starburst(18);
     } else if (call.kind === 'spare') {
       duration = 1.6;
       this.mood = 0.75;
       this.confetti(22);
       this.sound('spare');
       this.sound('cheer', 0.5);
+      this.party = 0.9;
+      this.starburst(8);
     } else if (call.kind === 'split') {
       duration = 1.5;
       this.mood = -0.8;
@@ -709,6 +807,7 @@ export class BowlingGame extends BaseGame {
       this.sound('select');
     } else {
       this.turn.update(dt, this.match, this.rivalEvents);
+      this.hops.watch(this.turn.deck.pins, dt);
     }
     if (this.turn.step !== 'done') return;
     this.sound('tick');
@@ -720,6 +819,7 @@ export class BowlingGame extends BaseGame {
     release: stance => {
       this.rivalNote = null;
       this.struck = false;
+      this.clearFx();
       this.sound('release', 0.45, project(stance, 0, 0).x);
     },
     hit: hit => this.rivalHit(hit),
@@ -729,7 +829,10 @@ export class BowlingGame extends BaseGame {
       const mood: Mood = cleared ? 'happy' : felled < (first ? 7 : 1) ? 'sad' : 'calm';
       const quote = mood === 'happy' ? rival.cheer : mood === 'sad' ? rival.groan : '';
       this.rivalNote = { title, quote, mood, age: 0 };
-      if (cleared) this.sound('cheer', 0.35);
+      if (cleared) {
+        this.sound('cheer', 0.35);
+        this.party = 0.9;
+      }
     },
   };
 
@@ -738,9 +841,10 @@ export class BowlingGame extends BaseGame {
     const loud = Math.min(1, hit.power / 150);
     if (hit.kind === 'ball-pin' && !this.struck) {
       this.struck = true;
-      this.sound('crash', 0.3 + loud * 0.3, at.x);
+      this.sound('crash', 0.3 + loud * 0.3, at.x, 0.94 + this.fxRng() * 0.12);
       this.shake.add(Math.min(0.25, hit.power / 600));
       this.splinters(at.x, at.y, 4);
+      this.burst = { x: at.x, y: at.y - 6 * at.s, r: (4 + loud * 4) * at.s, age: 0 };
     } else if (hit.kind === 'gutter') {
       this.sound('gutter', 0.5, at.x);
     } else if ((hit.kind === 'ball-pin' || hit.kind === 'pin-pin') && this.knockIn <= 0) {
@@ -825,33 +929,52 @@ export class BowlingGame extends BaseGame {
 
   /** The same picture, with nothing left in it that asks for a press. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
-    this.onRender(ctx);
+    const view = this.shape();
+    // Upright, the shell shrinks the last picture: only large lettering reads.
+    if (!view.tall || (this.screen === 'play' && this.phase === 'result')) {
+      this.onRender(ctx);
+      return;
+    }
+    const tally = this.match.tally;
+    if (this.mode === 'trick') {
+      tallMenus.drawTallSummary(ctx, 'TRICK SHOTS', `${totalStars(this.save)}`, [`of ${TRICKS.length * 3} stars`, `+${this.runStars} this visit`], view.h);
+    } else {
+      tallMenus.drawTallSummary(ctx, 'RUN ENDED', `${this.score}`, [`Strikes ${tally.strikes}`, `Spares ${tally.spares}`], view.h);
+    }
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const t = this.decor;
+    const view = this.shape();
     const buttons = this.buttons();
+    const h = view.h;
     switch (this.screen) {
       case 'title': {
         const lanes = this.lanes();
         const lane = lanes[this.lane % lanes.length];
-        menus.drawTitle(ctx, { time: t, focus: this.focus, buttons, save: this.save, lane: `${PATTERNS[lane.pattern].name} oil`, touch: this.touchUi });
+        const title = { time: t, focus: this.focus, buttons, save: this.save, lane: `${PATTERNS[lane.pattern].name} oil`, touch: this.touchUi };
+        if (view.tall) tallMenus.drawTallTitle(ctx, title, h);
+        else menus.drawTitle(ctx, title);
         break;
       }
       case 'ladder':
-        menus.drawLadder(ctx, t, this.focus, buttons, this.save);
+        if (view.tall) tallMenus.drawTallLadder(ctx, t, this.focus, buttons, this.save, h);
+        else menus.drawLadder(ctx, t, this.focus, buttons, this.save);
         break;
       case 'intro':
-        menus.drawIntro(ctx, t, this.focus, buttons, RIVALS[this.rung], this.save, this.rung);
+        if (view.tall) tallMenus.drawTallIntro(ctx, t, this.focus, buttons, RIVALS[this.rung], this.save, this.rung, h);
+        else menus.drawIntro(ctx, t, this.focus, buttons, RIVALS[this.rung], this.save, this.rung);
         break;
       case 'tricks':
-        menus.drawTricks(ctx, t, this.focus, buttons, this.save, this.runStars);
+        if (view.tall) tallMenus.drawTallTricks(ctx, t, this.focus, buttons, this.save, this.runStars, h);
+        else menus.drawTricks(ctx, t, this.focus, buttons, this.save, this.runStars);
         break;
       case 'rack':
-        menus.drawRack(ctx, t, this.focus, buttons, this.save);
+        if (view.tall) tallMenus.drawTallRack(ctx, t, this.focus, buttons, this.save, h);
+        else menus.drawRack(ctx, t, this.focus, buttons, this.save);
         break;
       case 'play':
-        this.renderPlay(ctx, buttons);
+        this.renderPlay(ctx, buttons, view);
         break;
     }
   }
@@ -861,39 +984,51 @@ export class BowlingGame extends BaseGame {
     return getPlayerSettings().reducedMotion ? 0 : this.clock;
   }
 
-  private renderPlay(ctx: CanvasRenderingContext2D, buttons: Button[]): void {
+  private renderPlay(ctx: CanvasRenderingContext2D, buttons: Button[], view: View): void {
     const lining =
       this.isRunning && (this.phase === 'setup' || this.phase === 'meter');
     const c = this.controls;
     const theirs = this.phase === 'rival';
     const deck = theirs ? this.turn.deck : this.deck;
     ctx.save();
-    this.shake.apply(ctx);
-    pinCamera(ctx, this.zoom);
-    drawScene(ctx, { venue: this.venue(), time: this.decor, mood: this.mood, deck, zoom: this.zoom });
+    this.shake.apply(ctx, 400, view.h / 2);
+    pinCamera(ctx, this.zoom, view);
+    drawScene(ctx, { venue: this.venue(), time: this.decor, mood: this.mood, deck, zoom: this.zoom, view, hop: pin => this.hops.height(pin) });
+    drawParty(ctx, this.party, view);
+    const rolling = theirs ? this.turn.step === 'rolling' : this.phase === 'rolling';
+    if (rolling && deck.delivery) drawStreak(ctx, deck.trace, deck.delivery.ball);
     if (theirs && this.turn.step === 'ready') {
       drawHeldBall(ctx, RIVALS[this.rung].bowler.ball, this.turn.stance, 0, this.decor);
     }
     if (lining) {
       drawTrace(ctx, this.deck.trace);
-      drawAim(ctx, c.stance, c.target, c.hook, this.decor);
+      drawAim(ctx, c.stance, c.target, c.hook, this.decor, view.lens.zoom);
       const back = this.phase === 'meter' ? (c.meter ?? 0) * 9 : 0;
       drawHeldBall(ctx, this.save.ball, c.stance, back, this.decor);
     }
+    drawBurst(ctx, this.burst);
     // Splinters and confetti only drift, so Reduce motion leaves them out.
     const calm = getPlayerSettings().reducedMotion;
     this.particles.forEach((p, life) => {
-      if (calm || p.kind !== 0) return;
+      if (calm || p.kind === 1) return;
       ctx.globalAlpha = Math.min(1, life * 2);
+      if (p.kind === 2) {
+        star(ctx, p.x, p.y, p.size, p.color, 4);
+        return;
+      }
       ctx.fillStyle = p.color;
       ctx.fillRect(p.x, p.y, p.size, p.size);
     });
     ctx.globalAlpha = 1;
+    if (this.verdict) {
+      const at = project(this.verdict.stance, 14, 12);
+      drawVerdict(ctx, this.verdict.word, this.verdict.color, at.x, at.y, this.verdict.age, view.lens.zoom);
+    }
     ctx.restore();
 
-    this.renderBoard(ctx);
+    this.renderBoard(ctx, view);
     if (lining) {
-      drawSetup(ctx, {
+      const setup = {
         buttons,
         stance: c.stance,
         target: c.target,
@@ -904,9 +1039,11 @@ export class BowlingGame extends BaseGame {
         lastPower: this.lastPower,
         touch: this.touchUi,
         time: this.decor,
-      });
-      this.renderCorners(ctx);
-      if (this.isRunning) this.renderHints(ctx);
+      };
+      if (view.tall) drawTallSetup(ctx, setup, view.deck);
+      else drawSetup(ctx, setup);
+      this.renderCorners(ctx, view);
+      if (this.isRunning) this.renderHints(ctx, view);
     }
     this.particles.forEach((p, life) => {
       if (calm || p.kind !== 1) return;
@@ -919,23 +1056,31 @@ export class BowlingGame extends BaseGame {
       ctx.restore();
     });
     if (this.phase === 'call' && this.call) {
-      drawCall(ctx, this.call);
-      if (this.call.detail === 'TURKEY') drawTurkey(ctx, this.call.age);
+      // Upright, the card sits under the pins, grown to read on a phone.
+      if (view.tall) drawCall(ctx, this.call, view.deck - 40, 1.4);
+      else drawCall(ctx, this.call);
+      if (this.call.detail === 'TURKEY') drawTurkey(ctx, this.call.age, view.tall ? view.deck - 250 : 372);
     }
     if (theirs) {
-      drawRivalTurn(ctx, { rival: RIVALS[this.rung], frame: this.turn.frame, note: this.rivalNote, touch: this.touchUi });
+      const turn = { rival: RIVALS[this.rung], frame: this.turn.frame, note: this.rivalNote, touch: this.touchUi };
+      if (view.tall) drawTallRivalTurn(ctx, turn, view.deck, view.h);
+      else drawRivalTurn(ctx, turn);
     }
     if (this.phase === 'result') {
-      menus.drawResult(ctx, {
+      const card = {
         ...this.result,
         time: this.decor,
         focus: this.focus,
         buttons: this.isRunning ? buttons : [],
         rival: this.mode === 'league' ? RIVALS[this.rung] : null,
-      });
+      };
+      if (view.tall) tallMenus.drawTallResult(ctx, card, view.h);
+      else menus.drawResult(ctx, card);
     }
     if (this.phase === 'trickResult') {
-      menus.drawTrickResult(ctx, this.focus, buttons, TRICKS[this.trick].name, this.stars, this.decor);
+      const name = TRICKS[this.trick].name;
+      if (view.tall) tallMenus.drawTallTrickResult(ctx, this.focus, buttons, name, this.stars, this.decor, view.h);
+      else menus.drawTrickResult(ctx, this.focus, buttons, name, this.stars, this.decor);
     }
   }
 
@@ -944,16 +1089,18 @@ export class BowlingGame extends BaseGame {
     return this.coarse || this.press.isTouch();
   }
 
-  private renderBoard(ctx: CanvasRenderingContext2D): void {
+  private renderBoard(ctx: CanvasRenderingContext2D, view: View): void {
     if (this.mode === 'trick') {
-      drawTrickBoard(ctx, {
+      const trick = {
         number: this.trick + 1,
         name: TRICKS[this.trick].name,
         hint: TRICKS[this.trick].hint,
         used: this.phase === 'setup' || this.phase === 'meter' ? this.attempt - 1 : this.attempt,
         attempts: ATTEMPTS,
         stars: this.save.trickStars[this.trick],
-      });
+      };
+      if (view.tall) drawTallTrickBoard(ctx, trick, view.board);
+      else drawTrickBoard(ctx, trick);
       return;
     }
     const live = this.phase === 'setup' || this.phase === 'meter' || this.phase === 'rolling';
@@ -967,12 +1114,20 @@ export class BowlingGame extends BaseGame {
       });
     }
     const pattern = this.deck.oil.pattern;
-    drawScoreboard(ctx, { rows, note: `${pattern.name} oil, ${pattern.feet} ft. ${pattern.tip}`, time: this.decor });
+    const board = { rows, note: `${pattern.name} oil, ${pattern.feet} ft. ${pattern.tip}`, time: this.decor };
+    if (view.tall) drawTallScoreboard(ctx, board, view.board);
+    else drawScoreboard(ctx, board);
   }
 
-  private renderCorners(ctx: CanvasRenderingContext2D): void {
+  private renderCorners(ctx: CanvasRenderingContext2D, view: View): void {
     if (this.mode !== 'league') return;
     const rival = RIVALS[this.rung];
+    if (view.tall) {
+      // The board already names them; the face stands by the lane.
+      plate(ctx, 662, view.board + 10, 126, 138, 'rgba(36,17,9,0.92)', '#e8a93c', 18);
+      drawPortrait(ctx, rival.portrait, 725, view.board + 142, 128, 'calm');
+      return;
+    }
     // The taller touch controls take the left side, so the rival stands right.
     const [x, y] = this.touchUi ? [660, 108] : [8, 214];
     plate(ctx, x, y, 132, 170, 'rgba(36,17,9,0.92)', '#e8a93c', 14);
@@ -980,10 +1135,15 @@ export class BowlingGame extends BaseGame {
     text(ctx, rival.nickname, x + 66, y + 150, 16, '#fdf1d4', 'center', 122);
   }
 
-  private renderHints(ctx: CanvasRenderingContext2D): void {
+  private renderHints(ctx: CanvasRenderingContext2D, view: View): void {
     const touch = this.touchUi;
+    const say = (value: string) => {
+      // On the wall, clear of the pins and of the rival's face in the league.
+      if (view.tall) drawTallBanner(ctx, value, view.board + 44, this.mode === 'league' ? 650 : 788);
+      else drawBanner(ctx, value);
+    };
     if (this.advice && this.phase === 'setup') {
-      drawBanner(ctx, this.advice);
+      say(this.advice);
       return;
     }
     if (this.save.games > 0 || this.mode === 'trick') return;
@@ -991,7 +1151,7 @@ export class BowlingGame extends BaseGame {
     if (this.throws === 0) hint = touch ? 'Press BOWL to swing, tap to throw' : 'Space to swing, Space again to throw';
     else if (this.throws === 1) hint = 'The red line is your last ball';
     else if (this.throws === 2) hint = touch ? 'Drag the lane to move your aim' : 'Arrows change stance, aim and hook';
-    if (hint && this.phase === 'setup') drawBanner(ctx, hint);
+    if (hint && this.phase === 'setup') say(hint);
   }
 
   protected onDestroy(): void {

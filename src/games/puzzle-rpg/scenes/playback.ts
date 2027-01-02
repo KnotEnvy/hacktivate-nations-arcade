@@ -1,7 +1,7 @@
 // Turns a resolved turn into motion. The rules have already run; this keeps a
 // picture of how things stood and walks it forward event by event.
 
-import { HitStop, ParticlePool, Shake } from '@/games/shared/fx/juice';
+import { createRng, HitStop, ParticlePool, Shake } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Sounds, SfxName } from '../audio/sfx';
 import type { BattleEvent, BattleState, Foe, Tile } from '../battle/types';
@@ -36,6 +36,18 @@ export interface Floater {
   color: string;
   size: number;
   life: number;
+  /** Seconds on screen: a number lands large and settles. */
+  age: number;
+}
+
+/** Ink thrown outward by a blow: a ring that opens and thins. */
+export interface Ring {
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+  age: number;
+  life: number;
 }
 
 export interface Streak {
@@ -64,12 +76,28 @@ export class Effects {
   struck = new Map<number, number>();
   fading: Array<{ foe: Foe; spot: Spot; age: number }> = [];
   banner: { text: string; life: number } | null = null;
+  rings: Ring[] = [];
+  /** How much larger this page writes its numbers, for keeping them apart. */
+  grow = 1;
+  /** Seconds since the last foe fell and the lanterns took the field. */
+  won: number | null = null;
+  /** Flourishes roll their own dice: the game's are for the fights. */
+  private readonly roll = createRng(7919);
 
   float(sx: number, sy: number, value: string, color: string, size = 18): void {
-    const { x, y } = this.place(sx, sy);
-    // Stack numbers that would land on each other.
-    const near = this.floaters.filter(f => Math.abs(f.x - x) < 30 && f.life > 0.55).length;
-    this.floaters.push({ x, y: y - near * 17, value, color, size, life: 0.95 });
+    const at = this.place(sx, sy);
+    // A number that would land on another goes above it, a full line clear.
+    const { grow } = this;
+    const wide = (f: { value: string; size: number }) => f.value.length * Math.max(grow > 1 ? 28 : 0, f.size * grow) * 0.31;
+    const tall = (f: { size: number }) => Math.max(grow > 1 ? 28 : 0, f.size * grow);
+    let y = at.y;
+    const mine = { value, size };
+    for (const f of this.floaters) {
+      if (f.life <= 0.4 || Math.abs(f.x - at.x) >= wide(f) + wide(mine)) continue;
+      y = Math.min(y, f.y - Math.max(tall(f), tall(mine)) * 0.86);
+    }
+    const x = at.x;
+    this.floaters.push({ x, y, value, color, size, life: 0.95, age: 0 });
     if (this.floaters.length > 24) this.floaters.shift();
   }
 
@@ -89,11 +117,56 @@ export class Effects {
     this.streaks.push({ from: this.place(from.x, from.y), to: this.place(to.x, to.y), color, age: 0 });
   }
 
+  /** How large the stage is drawn on this page. */
+  private get zoom(): number {
+    return this.place(1, 0).x - this.place(0, 0).x;
+  }
+
+  /** A ring of ink opening from a point of the stage. Still pages go without. */
+  ring(sx: number, sy: number, r: number, color: string, life = 0.32): void {
+    if (getPlayerSettings().reducedMotion) return;
+    const { x, y } = this.place(sx, sy);
+    this.rings.push({ x, y, r: r * this.zoom, color, age: 0, life });
+    if (this.rings.length > 12) this.rings.shift();
+  }
+
+  /** Embers that climb from a point of the stage. */
+  embers(sx: number, sy: number, color: string, count: number, spread = 30): void {
+    const at = this.place(sx, sy);
+    this.rise(at.x, at.y, color, count, this.zoom, spread * this.zoom);
+  }
+
+  /** Embers that climb from a square of the board, as the brush crosses it. */
+  embersCell(cell: number, color: string, count: number): void {
+    const at = cellCentre(cell, this.grid);
+    const k = this.grid.cell / BOARD.cell;
+    this.rise(at.x, at.y, color, count, k, 14 * k);
+  }
+
+  private rise(x: number, y: number, color: string, count: number, k: number, spread: number): void {
+    if (getPlayerSettings().reducedMotion) count = Math.ceil(count / 3);
+    const { roll } = this;
+    for (let i = 0; i < count; i++) {
+      this.particles.spawn({
+        x: x + (roll() - 0.5) * 2 * spread,
+        y: y + (roll() - 0.5) * spread,
+        vx: (roll() - 0.5) * 70 * k,
+        vy: -(50 + roll() * 110) * k,
+        gravity: -40 * k,
+        drag: 1.6,
+        life: 0.4 + roll() * 0.5,
+        size: (1.4 + roll() * 2.4) * k,
+        color,
+      });
+    }
+  }
+
   /** Forget whatever is in flight: it was thrown on a page that has changed. */
   clear(): void {
     this.particles.clear();
     this.floaters = [];
     this.streaks = [];
+    this.rings = [];
   }
 
   private burst(x: number, y: number, color: string, count: number, k: number): void {
@@ -120,8 +193,12 @@ export class Effects {
     this.shake.update(dt);
     for (const f of this.floaters) {
       f.life -= dt;
+      f.age += dt;
       f.y -= dt * 26;
     }
+    for (const r of this.rings) r.age += dt;
+    this.rings = this.rings.filter(r => r.age < r.life);
+    if (this.won !== null) this.won += dt;
     this.floaters = this.floaters.filter(f => f.life > 0);
     for (const s of this.streaks) s.age += dt;
     this.streaks = this.streaks.filter(s => s.age < 0.28);
@@ -229,6 +306,7 @@ export class Playback {
         foe.hp = Math.max(0, foe.hp - e.dmg);
         fx.struck.set(e.foe, 0.2);
         fx.splash(at.x, at.y - 46, color, 8);
+        fx.ring(at.x, at.y - 46, e.glanced ? 26 : Math.min(84, 38 + (e.dmg / foe.maxHp) * 90), e.glanced ? INK.paperDim : color);
         fx.float(at.x + (Math.random() - 0.5) * 26, at.y - 84, `${e.dmg}`, e.glanced ? INK.paperDim : INK.paper, e.glanced ? 20 : e.dmg >= 60 ? 32 : 24);
         if (e.glanced && !fx.floaters.some(f => f.value === 'glances')) fx.float(at.x, at.y - 118, 'glances', INK.danger, 22);
         const heavy = e.dmg / foe.maxHp;
@@ -251,6 +329,9 @@ export class Playback {
         if (foe) fx.fading.push({ foe: { ...foe }, spot: at, age: 0 });
         fx.splash(at.x, at.y - 40, '#1b1528', 26);
         fx.splash(at.x, at.y - 40, INK.lamp, 14);
+        fx.ring(at.x, at.y - 44, 110, INK.lampHot, 0.45);
+        fx.ring(at.x, at.y - 44, 70, '#1b1528', 0.36);
+        fx.embers(at.x, at.y - 30, INK.lamp, 12, 34);
         shown.foes = shown.foes.filter(f => f.uid !== e.foe);
         fx.freeze.trigger(0.1);
         sounds.play('lamp', 0.7);
@@ -273,7 +354,8 @@ export class Playback {
       case 'open': {
         const at = this.foeAt(e.foe);
         const open = e.tone > 1;
-        fx.float(at.x, at.y - 144, open ? 'Opening!' : 'Warded', open ? INK.lampHot : INK.danger, 24);
+        fx.float(at.x, at.y - 144, open ? 'Opening!' : 'Warded', open ? INK.lampHot : INK.danger, open ? 30 : 24);
+        if (open) fx.ring(at.x, at.y - 46, 96, INK.lampHot, 0.4);
         break;
       }
       case 'mark': {
@@ -319,6 +401,7 @@ export class Playback {
           fx.recoil[e.hero] = 0.45;
           fx.float(at.x, at.y - 112, `-${e.dmg}`, INK.danger, 26);
           fx.splash(at.x, at.y - 44, '#c8362a', 7);
+          fx.ring(at.x, at.y - 52, 46, INK.danger, 0.3);
           fx.shake.add(0.25);
           sounds.play('hurt', 0.8);
         } else {
@@ -365,6 +448,16 @@ export class Playback {
       }
       case 'end':
         sounds.play(e.result === 'win' ? 'bell' : 'gloom');
+        if (e.result === 'win') {
+          fx.won = 0;
+          state.heroes.forEach((h, i) => {
+            if (h.hp <= 0) return;
+            const at = heroSpot(i);
+            fx.embers(at.x, at.y - 50, INK.lamp, 10, 44);
+          });
+          const mid = heroSpot((state.heroes.length - 1) / 2);
+          fx.ring(mid.x, mid.y - 64, 170, INK.lamp, 0.7);
+        }
         break;
     }
   }

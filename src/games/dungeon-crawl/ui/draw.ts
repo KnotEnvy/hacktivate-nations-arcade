@@ -105,20 +105,28 @@ export function frame(
 ): void {
   ctx.fillStyle = fill;
   ctx.fillRect(x, y, w, h);
+  // Lamplight falls across the head of the page.
+  ctx.fillStyle = 'rgba(255, 176, 96, 0.055)';
+  ctx.fillRect(x + 2, y + 2, w - 4, Math.min(h - 4, 40));
   ctx.lineWidth = 2;
   ctx.strokeStyle = accent;
   ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
   ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(255, 201, 77, 0.16)';
+  ctx.strokeStyle = 'rgba(255, 201, 77, 0.2)';
   ctx.strokeRect(x + 5.5, y + 5.5, w - 11, h - 11);
-  ctx.fillStyle = accent;
+  // The iron catches the light along its upper edge.
+  ctx.fillStyle = 'rgba(255, 232, 190, 0.5)';
+  ctx.fillRect(x + 7, y, w - 14, 1);
   for (const [cx, cy] of [
     [x, y],
     [x + w - 7, y],
     [x, y + h - 7],
     [x + w - 7, y + h - 7],
   ]) {
+    ctx.fillStyle = accent;
     ctx.fillRect(cx, cy, 7, 7);
+    ctx.fillStyle = 'rgba(255, 240, 210, 0.6)';
+    ctx.fillRect(cx + 2, cy + 2, 2, 2);
   }
 }
 
@@ -131,10 +139,25 @@ export function bar(
   frac: number,
   color: string,
 ): void {
-  ctx.fillStyle = '#241d38';
+  const full = Math.max(0, Math.min(1, frac));
+  ctx.fillStyle = '#1a1428';
   ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w * Math.max(0, Math.min(1, frac)), h);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillRect(x, y, w, Math.max(1, Math.round(h * 0.25)));
+  if (full > 0) {
+    const fw = w * full;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, fw, h);
+    // A bar with some body: light along the top, shade along the foot.
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillRect(x, y + 1, fw, Math.max(1, Math.round(h * 0.3)));
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillRect(x, y + h - Math.max(1, Math.round(h * 0.25)), fw, Math.max(1, Math.round(h * 0.25)));
+    if (full < 1) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.fillRect(x + fw - 2, y, 2, h);
+    }
+  }
   ctx.lineWidth = 1;
   ctx.strokeStyle = PALETTE.hudBorder;
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
@@ -153,6 +176,10 @@ export function button(
 ): void {
   ctx.fillStyle = primary ? '#4a2a0e' : '#221a13';
   ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = primary ? 'rgba(255, 190, 96, 0.16)' : 'rgba(255, 220, 170, 0.06)';
+  ctx.fillRect(x + 2, y + 2, w - 4, Math.round(h * 0.42));
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillRect(x + 2, y + h - 6, w - 4, 4);
   ctx.lineWidth = 2;
   ctx.strokeStyle = primary ? PALETTE.emberBright : '#6b5a46';
   ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);

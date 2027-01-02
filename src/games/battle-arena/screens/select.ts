@@ -24,17 +24,21 @@ import {
   TEAL,
   text,
 } from '../render/ui';
-import { CREAM, INK } from '../render/view';
+import { CREAM, INK, upright } from '../render/view';
 import type { Progress } from '../save/progress';
 import type { KindId } from '../sim/types';
 import type { Hot } from './menu';
 import { portrait } from './portrait';
+import { drawSelectTall, selectHotsTall } from './tall';
 
 const tileX = (i: number) => 22 + i * 128;
 const HEAVY = { x: 296, y: 278, w: 236, h: 106 };
 const SPECIAL = { x: 542, y: 278, w: 236, h: 106 };
 
-export const selectHots = (): Hot[] => [
+export const selectHots = (): Hot[] =>
+  upright() ? selectHotsTall() : wideHots();
+
+const wideHots = (): Hot[] => [
   { id: 'heavy', ...HEAVY },
   { id: 'special', ...SPECIAL },
   ...KIND_IDS.map((id, i) => ({ id, x: tileX(i), y: 396, w: 116, h: 122 })),
@@ -54,6 +58,11 @@ export function drawSelect(
   time: number,
   mode: string
 ): void {
+  if (upright()) {
+    const who = shownKind(p, focus);
+    const heavy = HEAVY_NAMES[who];
+    return drawSelectTall(ctx, p, focus, time, mode, who, heavy);
+  }
   ctx.fillStyle = 'rgba(42, 18, 48, 0.78)';
   ctx.fillRect(0, 0, 800, 600);
   headline(ctx, mode.toUpperCase(), 400, 46, 34);

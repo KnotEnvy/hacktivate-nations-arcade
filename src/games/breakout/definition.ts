@@ -16,6 +16,7 @@ export const definition: GameDefinition = {
   id: 'breakout',
   // Readouts above the court and thumb room under it on an upright phone.
   upright: true,
+  showsScore: true,
   controls: [
     { action: 'Move', keys: 'Mouse, or arrows / A D', touch: 'Drag' },
     { action: 'Serve', keys: 'Click or Space', touch: 'Tap' },

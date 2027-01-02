@@ -15,10 +15,24 @@ export class TitleScreen extends MenuScreen {
     this.dim = 0.38;
   }
 
+  /** Where the name board and the buttons go on this picture. */
+  private layout() {
+    const { tall, height } = this.app;
+    if (!tall) {
+      return { board: 92, boardH: 122, x: 220, y: 238, w: 360, h: 60, gap: 12 };
+    }
+    const h = Math.max(112, Math.min(150, (height - 420) / 4));
+    const gap = 18;
+    const all = 220 + 30 + 4 * h + 3 * gap + 90;
+    const board = Math.max(12, (height - all) / 2);
+    return { board, boardH: 220, x: 70, y: board + 250, w: 660, h, gap };
+  }
+
   protected build(): Button[] {
     const { app } = this;
     const season = app.profile.season;
     const running = season && season.stage !== 'done';
+    const at = this.layout();
     const make = (
       id: string,
       i: number,
@@ -28,10 +42,11 @@ export class TitleScreen extends MenuScreen {
       primary = false
     ): Button => ({
       id,
-      x: 220,
-      y: 238 + i * 72,
-      w: 360,
-      h: 60,
+      x: at.x,
+      y: at.y + i * (at.h + at.gap),
+      w: at.w,
+      h: at.h,
+      size: app.tall ? 44 : undefined,
       label,
       sub,
       primary,
@@ -62,24 +77,29 @@ export class TitleScreen extends MenuScreen {
   }
 
   protected paint(ctx: Ctx): void {
+    const { tall } = this.app;
+    const at = this.layout();
     // The name on a dockside board.
     ctx.fillStyle = 'rgba(5, 11, 26, 0.96)';
-    ctx.fillRect(0, 92, 800, 122);
+    ctx.fillRect(0, at.board, 800, at.boardH);
     ctx.fillStyle = INK.you;
-    ctx.fillRect(0, 92, 800, 3);
-    ctx.fillRect(0, 211, 800, 3);
-    text(ctx, 'ICE HOCKEY', 400, 141, {
-      font: displayFont(68, 800),
+    ctx.fillRect(0, at.board, 800, 3);
+    ctx.fillRect(0, at.board + at.boardH - 3, 800, 3);
+    text(ctx, 'ICE HOCKEY', 400, at.board + (tall ? 92 : 49), {
+      font: displayFont(tall ? 96 : 68, 800),
       color: INK.cream,
+      max: 770,
     });
-    text(ctx, 'QUAYSIDE WINTER LEAGUE', 400, 188, {
-      font: displayFont(20, 700),
+    text(ctx, 'QUAYSIDE WINTER LEAGUE', 400, at.board + (tall ? 174 : 96), {
+      font: displayFont(tall ? 32 : 20, 700),
       color: '#8fd8ff',
+      max: 760,
     });
     const { career } = this.app.profile;
     const record = career.wins + career.losses + career.ties;
+    const foot = tall ? at.y + 4 * at.h + 3 * at.gap + 24 : 534;
     ctx.fillStyle = 'rgba(5, 11, 26, 0.92)';
-    ctx.fillRect(0, 534, 800, 44);
+    ctx.fillRect(0, foot, 800, tall ? 60 : 44);
     text(
       ctx,
       record
@@ -88,8 +108,8 @@ export class TitleScreen extends MenuScreen {
           ? 'Tap to choose'
           : 'Arrows and Enter, or click',
       400,
-      556,
-      { font: sansFont(20, 700), halo: 5 }
+      foot + (tall ? 31 : 22),
+      { font: sansFont(tall ? 30 : 20, 700), halo: 5 }
     );
   }
 }

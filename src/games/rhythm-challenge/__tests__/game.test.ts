@@ -1,8 +1,9 @@
 import { gameSaveKey } from '@/games/shared/save/GameSave';
+import type { SfxOptions, SfxRecipe } from '@/services/sfxSynth';
 import { definition } from '../definition';
 import type { Progress } from '../state/progress';
 import { GRADES } from '../systems/score';
-import { chartOf, Stage } from '../testing/stage';
+import { chartOf, OUTPUT_LATENCY, Stage } from '../testing/stage';
 
 const SAVE = gameSaveKey('rhythm-challenge', 'guest');
 const saved = (): Progress => JSON.parse(localStorage.getItem(SAVE) ?? '{}');
@@ -64,6 +65,34 @@ describe('playing a set', () => {
       'game_rhythm-challenge'
     );
     stage.game.destroy();
+  });
+
+  it('taps out loud, and softly where a tap would be heard far behind', () => {
+    const tapVolumes = (latency: number) => {
+      localStorage.setItem(
+        'hna-rhythm-device',
+        JSON.stringify({ inputOffset: 0, calibrated: true })
+      );
+      const stage = new Stage();
+      const heard = new Set<number | undefined>();
+      Object.assign(stage.services.audio, {
+        getOutputLatency: () => latency,
+        playSfx: (recipe: SfxRecipe, options?: SfxOptions) => {
+          if (options?.when !== undefined) stage.clicks.push(options.when);
+          // The tap is the one with the paper click in it.
+          if (recipe.layers[2]?.filter?.freq === 3800) {
+            heard.add(options?.volume);
+          }
+        },
+      });
+      const { notes, origin } = startFirstSong(stage);
+      stage.perform(notes, origin, latency - OUTPUT_LATENCY);
+      stage.run(20);
+      stage.game.destroy();
+      return [...heard];
+    };
+    expect(tapVolumes(0.02)).toEqual([0.85]);
+    expect(tapVolumes(0.15)).toEqual([0.3]);
   });
 
   it('keeps the beat through hitches, a frozen tab and a pause', () => {

@@ -9,21 +9,22 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { ENEMY_BY_ID } from '../content/enemies';
 import { SPELLS } from '../content/spells';
 import type { SfxName } from '../audio/sfx';
-import { SIZE, adjacent, block3, colOf, rowOf, type Color, type GemType } from '../logic/board';
+import { COLORS, SIZE, adjacent, block3, colOf, rowOf, type Color, type GemType } from '../logic/board';
 import { aiRng, chooseEnemyAction, rankMoves, type Action } from '../logic/ai';
 import { doCast, doSwap } from '../logic/battle';
 import { BOT_SKILLS } from '../logic/bot';
 import { besides } from '../logic/spells';
 import { canAfford, canCast, costOf, manaCap, type BattleEvent, type BattleState, type Side } from '../logic/state';
 import type { Mood } from '../render/art/kit';
-import { ALARM, GEM_COLORS, GOLD_LIGHT, INK, VERMILION } from '../render/theme';
+import { text } from '../render/text';
+import { ALARM, GEM_COLORS, GOLD_LIGHT, INK, LAPIS_DEEP, VERMILION } from '../render/theme';
 import type { Widget } from '../ui/widgets';
 import { BOARD_PX, BOARD_X, BOARD_Y, BoardView, CELL, cellAt, cellX, cellY } from './boardView';
-import { Fx } from './fx';
+import { Fx, type Flood } from './fx';
 import { TALL_CELL, TALL_GILT, inside, tallDuel, toCanvas, toWindow, type Point, type TallDuel } from './layout';
-import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, relicNote, relicSpot, ribbon, spellCard, type EnemyPanel, type HeroPanel, type Shown, type SpellCard } from './panels';
+import { CARD, LEFT, RELICS_SHOWN, RIGHT, cardX, enemyPanel, heroPanel, manaSpot, portraitRect, relicNote, relicSpot, ribbon, spellCard, TURN_BAND, type EnemyPanel, type HeroPanel, type Shown, type SpellCard } from './panels';
 import { gemSprite } from '../render/gems';
-import { tallEnemy, tallFace, tallHero, tallIntent, tallManaSpot, tallRelicTap, tallSpeech, tallSpellCard, tallWords } from './tallPanels';
+import { tallEnemy, tallFace, tallHero, tallIntent, tallManaSpot, tallPortrait, tallPurse, tallRelicTap, tallSpeech, tallSpellCard, tallWords } from './tallPanels';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -74,6 +75,12 @@ const KEY_STEPS: Array<[string, number, number]> = [
   ['ArrowDown', 1, 0],
   ['KeyS', 1, 0],
 ];
+
+/** How long a lesson stays in the ribbon. */
+const TIP_LIFE = 4.5;
+
+/** What a spell pours over the window, by the colour it costs most of. */
+const FLOODS: Record<Color, Flood> = { ember: 'fire', dusk: 'ink', tide: 'tide', leaf: 'leaf' };
 
 export const BATTLE_KEYS = [
   ...KEY_STEPS.map(k => k[0]),
@@ -130,6 +137,9 @@ export class BattleScene {
   private over = 0;
   private finished = false;
   private teachStep: number;
+  /** Seconds the present lesson has been up, and which lesson it is. */
+  private tipAge = 0;
+  private tipStep = -1;
   private time = 0;
   private relicTip: number | null = null;
   /** Touch screens get touch wording and no key numbers. */
@@ -207,7 +217,7 @@ export class BattleScene {
         enemyBlow: enemy,
         heroBlow: hero,
         enemyMana: { x: 400, y: t.strip.y + t.strip.h / 2 },
-        purse: { x: t.hero.x + t.hero.w - 120, y: t.hero.y + t.hero.h - 30 },
+        purse: tallPurse(t.hero),
         heal: { x: enemy.x, y: enemy.y + 10 },
         heroHeal: { x: hero.x, y: hero.y + 10 },
         ward: { x: enemy.x, y: enemy.y + 40 },
@@ -218,13 +228,16 @@ export class BattleScene {
         mana: (color: Color) => tallManaSpot(t.hero, color),
       };
     }
+    const pic = this.portrait('player');
+    const face = pic.y + pic.h / 2;
+    const bar = pic.y + pic.h + 16;
     return {
       cell,
       middle,
-      enemyHit: { x: RIGHT.x + 86, y: 140 },
-      heroHit: { x: LEFT.x + 86, y: 130 },
-      enemyBlow: { x: RIGHT.x + 86, y: 226 },
-      heroBlow: { x: LEFT.x + 86, y: 216 },
+      enemyHit: { x: RIGHT.x + 86, y: face },
+      heroHit: { x: LEFT.x + 86, y: face },
+      enemyBlow: { x: RIGHT.x + 86, y: bar },
+      heroBlow: { x: LEFT.x + 86, y: bar },
       enemyMana: { x: RIGHT.x + 86, y: 340 },
       purse: { x: LEFT.x + 20, y: 460 },
       heal: { x: RIGHT.x + 86, y: 150 },
@@ -236,6 +249,26 @@ export class BattleScene {
       rise: { x: LEFT.x + 84, y: 130 },
       mana: manaSpot,
     };
+  }
+
+  /** The window on the canvas. */
+  private windowRect(): { x: number; y: number; w: number; h: number } {
+    const at = toCanvas(this.tall, { x: BOARD_X, y: BOARD_Y });
+    const side = BOARD_PX * (this.tall?.scale ?? 1);
+    return { x: at.x, y: at.y, w: side, h: side };
+  }
+
+  private portrait(side: Side): { x: number; y: number; w: number; h: number } {
+    const mine = side === 'player';
+    if (this.tall) return tallPortrait(mine ? this.tall.hero : this.tall.enemy, !mine);
+    return portraitRect(mine ? 'hero' : 'enemy', this.state.enemyId);
+  }
+
+  private flood(spellId: string): void {
+    const cost = SPELLS[spellId].cost;
+    const lead = COLORS.reduce((a, b) => ((cost[b] ?? 0) > (cost[a] ?? 0) ? b : a));
+    const r = this.windowRect();
+    this.fx.flood(FLOODS[lead], r.x, r.y, r.w, r.h);
   }
 
   /** True while events are still being shown. */
@@ -339,6 +372,9 @@ export class BattleScene {
   private readInput(input: PressTracker): void {
     this.touch ||= input.isTouch();
     const at = input.pointerPosition();
+    if (input.pointerJustPressed() || input.anyJustPressed([...BATTLE_KEYS])) {
+      this.tipAge = TIP_LIFE;
+    }
     // The window keeps its own coordinates on either page.
     const p = toWindow(this.tall, at);
     const over = cellAt(p.x, p.y);
@@ -470,11 +506,23 @@ export class BattleScene {
     }
     this.rush = 1;
     this.idle += dt;
+    this.ageTip(dt);
     const wantsHint = this.teachStep === 0 || this.idle > 8;
     if (wantsHint && !this.hint && !this.aiming) {
       const best = rankMoves(this.state, 'player', { ...BOT_SKILLS.steady.judge, noise: 0, caution: 0 }, aiRng(this.state))[0];
       this.hint = best ? best.move : null;
     }
+  }
+
+  /** A lesson's time runs only while it is what the ribbon is saying. */
+  private ageTip(dt: number): void {
+    if (this.tipStep !== this.teachStep) {
+      this.tipStep = this.teachStep;
+      this.tipAge = 0;
+    }
+    const waiting = this.teachStep === 2 && !this.state.loadout.some(id => canCast(this.state, 'player', id));
+    // Nor while the beast's greeting is still up where the lesson goes.
+    if (!this.notice && !waiting && this.speech <= 0) this.tipAge += dt;
   }
 
   private think(dt: number): void {
@@ -543,6 +591,15 @@ export class BattleScene {
           this.announce(`Cascade ×${ev.chain}`, '', 0.8);
           fx.gild(spot.middle.x, spot.middle.y, 8 + ev.chain * 4);
         }
+        // Four or more at once: gilt ruled along the line, leaf off each pane.
+        for (const match of ev.step.matches) {
+          if (match.shape === 'three' || match.type === 'blot') continue;
+          for (const i of match.cells) fx.gild(spot.cell(i).x, spot.cell(i).y, 4);
+          if (match.shape === 'angle') continue;
+          const a = spot.cell(Math.min(...match.cells));
+          const b = spot.cell(Math.max(...match.cells));
+          fx.paint(a.x, a.y, b.x, b.y, '#ffdf6b', 34 * fx.scale);
+        }
         for (const { index, gem } of ev.step.cleared) {
           const { x, y } = spot.cell(index);
           fx.shatter(x, y, GEM_COLORS[gem.type].main);
@@ -578,6 +635,23 @@ export class BattleScene {
         if (through > 0) {
           fx.float(at.x, at.y, `-${through}`, ev.source === 'venom' ? '#9be36a' : ev.source === 'scorch' ? '#ffb057' : ALARM, through >= 9 ? 30 : 23);
           fx.splat(at.x, at.y, ev.source === 'venom' ? '#3f8f3a' : '#7a1408', 6 + Math.min(10, through));
+          const face = this.portrait(ev.side);
+          if (ev.source === 'scorch') {
+            fx.flood('fire', face.x, face.y, face.w, face.h);
+          } else if (through >= 3) {
+            // A stroke of the brush across the picture, longer the harder.
+            const s = Math.min(1, 0.45 + through / 22);
+            const cx = face.x + face.w / 2;
+            const cy = face.y + face.h * 0.52;
+            const color = ev.source === 'venom' ? '#3f8f3a' : '#d9301c';
+            fx.paint(cx - face.w * 0.48 * s, cy - face.h * 0.34 * s, cx + face.w * 0.48 * s, cy + face.h * 0.3 * s, color, 30 * s);
+          }
+          if (ev.source === 'spell') {
+            const from = this.portrait(ev.side === 'enemy' ? 'player' : 'enemy');
+            for (let i = 0; i < 7; i++) {
+              fx.stream(from.x + from.w / 2, from.y + from.h / 2, at.x, at.y, '#ffb547');
+            }
+          }
         }
         const big = through >= 9;
         host.shake.add(Math.min(0.75, 0.15 + through * 0.035));
@@ -622,6 +696,7 @@ export class BattleScene {
         host.sfx('cast');
         this.announce(`${nameOf(ev.side)} ${ev.side === 'player' ? 'cast' : 'casts'} ${spell.name}`, spell.text, 1.4, ev.side === 'enemy');
         (ev.side === 'player' ? this.heroPose : this.enemyPose).attack = 0.45;
+        this.flood(ev.spellId);
         return ev.side === 'player' ? 0.24 : 0.65;
       }
       case 'charge':
@@ -643,6 +718,7 @@ export class BattleScene {
         host.sfx('cast', 0.7);
         this.enemyPose.attack = 0.55;
         host.shake.add(0.5);
+        this.flood(ev.spellId);
         this.announce(`${SPELLS[ev.spellId].name}!`, SPELLS[ev.spellId].text, 1.5, true);
         break;
       case 'extra':
@@ -670,9 +746,14 @@ export class BattleScene {
           host.sfx('victory');
           fx.gild(spot.bind.x, spot.bind.y, 50);
           fx.splat(spot.ink.x, spot.ink.y, '#131f47', 18);
+          const face = this.portrait('enemy');
+          fx.seal(face.x + face.w / 2, face.y + face.h * 0.55, Math.min(face.w, face.h) * 0.3);
+          fx.rain(800);
           this.announce(`${enemy.name} is bound!`, '', 2.5);
         } else {
           host.sfx('defeat');
+          const r = this.windowRect();
+          fx.flood('ink', r.x, r.y, r.w, r.h);
           this.announce('Your candle gutters out', '', 2.5, true);
         }
         break;
@@ -690,16 +771,17 @@ export class BattleScene {
       return { title: `${spell.name}: pick ${what}`, detail: touch ? 'Tap its card to cancel.' : 'Press X to cancel.', warn: false };
     }
     if (this.turnShown === 'enemy') return { title: `${enemy.name} thinks…`, detail: '', warn: true };
-    if (this.teachStep === 0) return { title: 'Swap gems to line up three', detail: touch ? 'Tap two, or drag.' : 'Click two, or drag.', warn: false };
-    if (this.teachStep === 1) return { title: 'Skulls hurt. Colours feed spells.', detail: 'Four in a line: move again.', warn: false };
-    if (this.teachStep === 2 && this.state.loadout.some(id => canCast(this.state, 'player', id))) {
+    const tip = this.tipAge < TIP_LIFE;
+    if (tip && this.teachStep === 0) return { title: 'Swap gems to line up three', detail: touch ? 'Tap two, or drag.' : 'Click two, or drag.', warn: false };
+    if (tip && this.teachStep === 1) return { title: 'Skulls hurt. Colours feed spells.', detail: 'Four in a line: move again.', warn: false };
+    if (tip && this.teachStep === 2 && this.state.loadout.some(id => canCast(this.state, 'player', id))) {
       return { title: 'A spell is ready!', detail: touch ? 'Tap its card below.' : 'Press its number.', warn: false };
     }
     if (this.state.charge) {
       const c = this.state.charge;
       return { title: 'Your turn: strike now!', detail: `${c.need - c.broken} more harm stops it.`, warn: true };
     }
-    const first = this.context.firstWin && this.state.round === 1;
+    const first = tip && this.context.firstWin && this.state.round === 1;
     return { title: 'Your turn', detail: first ? 'Coins are paid when you win.' : '', warn: false };
   }
 
@@ -829,6 +911,62 @@ export class BattleScene {
     };
   }
 
+  /**
+   * Whose move it is, at a glance: gilt round the leaf of whoever is moving
+   * (red for the beast) and dusk over the picture that waits.
+   */
+  private drawTurn(c: Ctx): void {
+    if (this.state.winner) return;
+    const mine = this.turnShown === 'player';
+    const leaf = this.tall ? (mine ? this.tall.hero : this.tall.enemy) : mine ? LEFT : RIGHT;
+    const waiting = this.portrait(mine ? 'enemy' : 'player');
+    c.globalAlpha = 0.28;
+    c.fillStyle = LAPIS_DEEP;
+    c.fillRect(waiting.x + 6, waiting.y + 6, waiting.w - 12, waiting.h - 12);
+    c.globalAlpha = 1;
+    const breathe = getPlayerSettings().reducedMotion ? 0 : Math.sin(this.time * 3.4);
+    const ink = mine ? '#f2b01e' : '#e0341c';
+    // Hugging the leaf's edge, so it covers nothing written on it.
+    for (const [color, width] of [
+      [INK, 9],
+      [ink, 5.5 + breathe],
+      ['#fff3c0', 1.5],
+    ] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.strokeRect(leaf.x + 1, leaf.y + 1, leaf.w - 2, leaf.h - 2);
+    }
+    const words = mine ? 'YOUR TURN' : 'ITS TURN';
+    const color = mine ? INK : '#fff6e0';
+    if (!this.tall) {
+      // A banner in the leaf's own band, notched at both ends: nothing moves for it.
+      const { y, h } = TURN_BAND;
+      const x = leaf.x + 6;
+      const w = leaf.w - 12;
+      for (const [fill, pad] of [[INK, 0], [ink, 2.5]] as const) {
+        c.fillStyle = fill;
+        c.beginPath();
+        c.moveTo(x + pad, y + pad);
+        c.lineTo(x + w - pad, y + pad);
+        c.lineTo(x + w - 7 - pad, y + h / 2);
+        c.lineTo(x + w - pad, y + h - pad);
+        c.lineTo(x + pad, y + h - pad);
+        c.lineTo(x + 7 + pad, y + h / 2);
+        c.fill();
+      }
+      text(c, words, x + w / 2, y + h - 4, { weight: 800, color, align: 'center', maxWidth: w - 26 });
+      return;
+    }
+    const face = this.portrait(mine ? 'player' : 'enemy');
+    if (face.w >= 140) {
+      c.fillStyle = INK;
+      c.fillRect(face.x, face.y, face.w, 40);
+      c.fillStyle = ink;
+      c.fillRect(face.x + 3, face.y + 3, face.w - 6, 34);
+      text(c, words, face.x + face.w / 2, face.y + 30, { weight: 800, color, align: 'center', maxWidth: face.w - 10 });
+    }
+  }
+
   /** `over`: the run has ended, so there is no turn left to prompt. */
   draw(c: Ctx, over = false): void {
     const s = this.state;
@@ -861,8 +999,9 @@ export class BattleScene {
     const tall = this.tall;
     if (tall) {
       tallHero(c, tall.hero, mine);
-      tallEnemy(c, tall.enemy, theirs);
-      this.drawStrip(c, tall, theirs, over);
+      const told = tallEnemy(c, tall.enemy, theirs);
+      if (!over) this.drawTurn(c);
+      this.drawStrip(c, tall, theirs, over, told);
       c.save();
       c.translate(tall.dx, tall.dy);
       c.scale(tall.scale, tall.scale);
@@ -870,8 +1009,9 @@ export class BattleScene {
       this.overlays(c);
       c.restore();
     } else {
-      heroPanel(c, mine);
+      heroPanel(c, mine, s.enemyId);
       enemyPanel(c, theirs);
+      if (!over) this.drawTurn(c);
       this.board.draw(c, this.time);
       this.overlays(c);
       if (!over) {
@@ -892,18 +1032,19 @@ export class BattleScene {
   }
 
   /**
-   * The tall page has one band for both the ribbon and the beast's intent:
-   * what needs saying now, and otherwise what the beast will do next.
+   * The tall page's band: what needs saying now, and otherwise whose turn it is,
+   * or what the beast will do next where its card had no room for all of it.
    */
-  private drawStrip(c: Ctx, tall: TallDuel, theirs: EnemyPanel, over: boolean): void {
+  private drawStrip(c: Ctx, tall: TallDuel, theirs: EnemyPanel, over: boolean, told: boolean): void {
     const words = this.ribbonText();
     const urgent = !over && (this.notice || this.aiming || this.turnShown === 'enemy');
-    // The charge card already says what to do about a charge. A tip gives way
-    // to the next move after a few still seconds, except the very first one.
-    const prompt = !over && !this.state.charge && words.detail && (this.teachStep === 0 || this.idle < 5);
+    // The charge card already says what to do about a charge. A lesson gives
+    // way to the beast's next move after a few seconds or the first press.
+    const prompt = !over && !this.state.charge && words.detail;
     if (urgent) tallWords(c, tall.strip, words.title, words.detail, words.warn);
     else if (theirs.speech) tallSpeech(c, tall.strip, theirs.speech);
-    else if (prompt) tallWords(c, tall.strip, words.title, words.detail, words.warn);
+    // With the beast's card saying it all, the band says whose turn it is.
+    else if (prompt || told) tallWords(c, tall.strip, words.title, words.detail, words.warn);
     else tallIntent(c, tall.strip, theirs);
   }
 

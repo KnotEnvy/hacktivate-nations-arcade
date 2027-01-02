@@ -5,7 +5,7 @@ import type { PressTracker } from '@/games/shared/input/PressTracker';
 import { LANE_HALF } from '../logic/oil';
 import { ARROW_Z } from '../logic/physics';
 import { boardOf, boardX } from '../logic/boards';
-import { unproject } from '../render/camera';
+import { project, unproject } from '../render/camera';
 import type { Setting } from '../render/hud';
 import { buttonAt, type Button } from '../ui/buttons';
 
@@ -15,6 +15,18 @@ const HOLD = 0.25;
 /** Seconds for the meter to climb from empty to full. */
 const SWEEP = 1.05;
 const SETTINGS: Setting[] = ['stand', 'aim', 'spin'];
+/** A drag starting nearer than this far down the lane moves the feet. */
+const FEET_Z = 113.3;
+
+/** The part of the picture that is the lane, for dragging. */
+export interface LaneArea {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export const WIDE_LANE: LaneArea = { left: 208, right: 596, top: 200, bottom: 600 };
 
 export type ControlEvent =
   | { kind: 'swing' }
@@ -83,8 +95,14 @@ export class Controls {
     }
   }
 
+  /** The finger let go of the lane, as when the phone turns under it. */
+  drop(): void {
+    this.drag = null;
+    this.repeatFor = null;
+  }
+
   /** One frame of input while lining up a ball. */
-  aim(press: PressTracker, dt: number, buttons: Button[]): ControlEvent | null {
+  aim(press: PressTracker, dt: number, buttons: Button[], lane: LaneArea = WIDE_LANE): ControlEvent | null {
     const key = (codes: string[]) => press.anyJustPressed(codes);
     if (key(CONFIRM)) return this.swing();
     if (key(['KeyB'])) return { kind: 'ball' };
@@ -110,8 +128,8 @@ export class Controls {
       if (hit) {
         const setting = hit.id.slice(0, -1) as Setting;
         tick = this.startRepeat(hit.id, hit.id.endsWith('+') ? 1 : -1, setting) || tick;
-      } else if (at.y > 200 && at.x > 208 && at.x < 596) {
-        this.drag = at.y > 468 ? 'stance' : 'aim';
+      } else if (at.y > lane.top && at.y < lane.bottom && at.x > lane.left && at.x < lane.right) {
+        this.drag = at.y > project(0, 0, FEET_Z).y ? 'stance' : 'aim';
       }
     }
     if (this.drag) {

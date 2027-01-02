@@ -2,6 +2,7 @@
 
 import type { Soundscape } from '../audio/soundscape';
 import type { Ctx } from '../render/kit';
+import type { Framing } from '../render/scene';
 import type { Profile } from '../season/save';
 import type { Intent } from './input';
 import type { Backdrop } from './screens/backdrop';
@@ -53,8 +54,12 @@ export interface App {
   readonly touch: boolean;
   /** The picture is small on screen, so print and camera get bigger. */
   readonly small: boolean;
-  /** How big the rink is drawn during play; 1 is the whole sheet. */
-  readonly zoom: number;
+  /** The canvas height: 600, or taller on an upright phone. */
+  readonly height: number;
+  /** An upright phone: panels stack and the rink turns to run up the screen. */
+  readonly tall: boolean;
+  /** How the camera should hold the rink during play, for this picture. */
+  readonly framing: Framing;
   time: number;
   save(): void;
   go(screen: Screen): void;

@@ -411,6 +411,7 @@ export class BlockPuzzleGame extends BaseGame {
       } else if (e.type === 'levelUp') {
         this.moods.add(moodIndex(e.level));
         this.backdrop.set(moodIndex(e.level));
+        this.fx.levelUp(MOODS[moodIndex(e.level)].lamp);
         this.banner = 1.3;
         this.sfx('levelUp');
       } else if (e.type === 'spawn') {
@@ -422,7 +423,11 @@ export class BlockPuzzleGame extends BaseGame {
   private celebrate(e: Extract<RoundEvent, { type: 'clear' }>): void {
     const lines = e.rows.length;
     const { award } = e;
-    this.fx.clear(e.rows, e.contents);
+    this.fx.clear(
+      e.rows,
+      e.contents,
+      MOODS[moodIndex(this.round?.level ?? 1)].lamp
+    );
 
     let title = e.twist ? `TWIST ${ROW_NAMES[lines]}` : ROW_NAMES[lines];
     let color = e.twist ? '#dcc0ff' : lines === 4 ? '#ffe4d2' : '#ffffff';
@@ -437,11 +442,12 @@ export class BlockPuzzleGame extends BaseGame {
           ? `  COMBO x${award.combo}`
           : '';
     const loud = e.perfect || lines === 4 || !!e.twist;
+    // The word grows with the clear: one row speaks, four shout.
     this.fx.say(
       title,
       `+${award.points.toLocaleString('en-US')}${extra}`,
       color,
-      loud
+      loud ? 42 : [26, 30, 35][lines - 1]
     );
     if (loud) {
       this.fx.blaze();
@@ -545,6 +551,7 @@ export class BlockPuzzleGame extends BaseGame {
       time: this.time,
       darkRows: Math.max(0, Math.min(20, dark)),
       flare: screenFlash(this.fx.flare),
+      wipeY: this.fx.wipeY,
     };
   }
 
@@ -555,12 +562,22 @@ export class BlockPuzzleGame extends BaseGame {
     this.onGlass(ctx);
     this.fx.shake.apply(ctx);
     this.wellView.drawCase(ctx, look);
+    // A landing's weight: everything behind the glass dips and springs back.
+    const dip = this.fx.dip;
+    if (dip) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(WELL.x, WELL.y, WELL.w, WELL.h);
+      ctx.clip();
+      ctx.translate(0, dip);
+    }
     this.fx.drawUnder(ctx);
     this.wellView.drawStack(ctx, round.board, look);
     if (this.gameState === 'playing') {
       this.wellView.drawFalling(ctx, round, look);
     }
     this.fx.drawOver(ctx);
+    if (dip) ctx.restore();
     this.drawBanner(ctx);
     this.fx.drawPopup(ctx);
     if (this.gameState === 'ready') {

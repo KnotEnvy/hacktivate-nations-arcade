@@ -5,14 +5,19 @@ import { blink } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { STAGES, type RivalId } from '../content/stages';
 import type { Race } from '../sim/race';
+import { driftTier } from '../sim/player';
 import { CIVILIAN_LIMIT, MAX_HP, RIVALS, WEAPON_NAMES } from '../sim/tuning';
 import type { Cause, Weapon } from '../sim/types';
 import { box, disc, label, poly, stroke, WIDTH, type Ctx } from './canvas';
 
-const PANEL = 'rgba(18,9,40,0.72)';
-const EDGE = 'rgba(122,240,255,0.55)';
+export const PANEL = 'rgba(18,9,40,0.72)';
+export const EDGE = 'rgba(122,240,255,0.55)';
 
-function panel(g: Ctx, x: number, y: number, w: number, h: number, edge = EDGE): void {
+/** The three turbo charges of a drift, by colour. */
+export const DRIFT_COLOURS = ['#c9c2e0', '#5ff0ff', '#ffd35c', '#ff6fa8'];
+export const driftTierOf = (charge: number): number => driftTier(charge);
+
+export function panel(g: Ctx, x: number, y: number, w: number, h: number, edge = EDGE): void {
   box(g, x, y, w, h, 12, edge);
   box(g, x + 1.5, y + 1.5, w - 3, h - 3, 11, '#140a2c');
   box(g, x + 1.5, y + 1.5, w - 3, Math.min(28, (h - 3) * 0.42), 11, 'rgba(140,110,230,0.13)');
@@ -39,14 +44,14 @@ export function weaponIcon(g: Ctx, weapon: Weapon, x: number, y: number, s: numb
   }
 }
 
-function carIcon(g: Ctx, x: number, y: number, fill: string): void {
+export function carIcon(g: Ctx, x: number, y: number, fill: string): void {
   box(g, x - 9, y - 1, 18, 8, 3, fill);
   poly(g, [x - 6, y, x - 4, y - 7, x + 4, y - 7, x + 6, y], fill);
   box(g, x - 8, y + 5, 4, 4, 1, fill);
   box(g, x + 4, y + 5, 4, 4, 1, fill);
 }
 
-function personIcon(g: Ctx, x: number, y: number, lost: boolean): void {
+export function personIcon(g: Ctx, x: number, y: number, lost: boolean): void {
   const fill = lost ? '#ff5a6e' : '#d8f6ff';
   disc(g, x, y - 6, 4, fill);
   box(g, x - 5.5, y - 1, 11, 11, 4, fill);
@@ -89,12 +94,12 @@ export function portrait(g: Ctx, id: RivalId, x: number, y: number, r: number): 
   g.restore();
 }
 
-function bar(g: Ctx, x: number, y: number, w: number, h: number, value: number, fill: string): void {
+export function bar(g: Ctx, x: number, y: number, w: number, h: number, value: number, fill: string): void {
   box(g, x, y, w, h, h / 2, 'rgba(255,255,255,0.16)');
   if (value > 0.01) box(g, x, y, Math.max(h, w * Math.min(1, value)), h, h / 2, fill);
 }
 
-export function drawHud(g: Ctx, race: Race, time: number): void {
+export function drawHud(g: Ctx, race: Race, time: number, brokenFor = Infinity): void {
   const p = race.player;
 
   panel(g, 10, 10, 190, race.combo > 1 ? 92 : 62);
@@ -119,6 +124,13 @@ export function drawHud(g: Ctx, race: Race, time: number): void {
     const x = 74 + i * 34;
     const full = i < p.hp;
     poly(g, [x, 507, x + 28, 507, x + 23, 521, x - 5, 521], full ? (low ? '#ff5a6e' : '#5ff0c0') : 'rgba(255,255,255,0.14)');
+    // The plate just lost drops away.
+    if (i === p.hp && brokenFor < 0.6 && !getPlayerSettings().reducedMotion) {
+      const y = 507 + brokenFor * brokenFor * 110;
+      g.globalAlpha = 1 - brokenFor / 0.6;
+      poly(g, [x, y, x + 28, y, x + 23, y + 14, x - 5, y + 14], '#ff5a6e');
+      g.globalAlpha = 1;
+    }
   }
   label(g, 'LIVES', 22, 543, 13, '#9df3ff');
   for (let i = 0; i < race.lives; i++) carIcon(g, 84 + i * 22, 542, '#fff6dc');
@@ -144,9 +156,9 @@ export function drawHud(g: Ctx, race: Race, time: number): void {
   stroke(g, [352 + 154 * 0.3, 572, 352 + 154 * 0.3, 586], '#fff6dc', 2);
 
   if (p.drifting) {
-    const tier = p.charge >= 2.4 ? 3 : p.charge >= 1.4 ? 2 : p.charge >= 0.6 ? 1 : 0;
-    const colour = ['#c9c2e0', '#5ff0ff', '#ffd35c', '#ff6fa8'][tier];
-    label(g, tier ? `DRIFT ${'I'.repeat(tier)}` : 'DRIFT', 400, 548, 20, colour, 'center');
+    const tier = driftTierOf(p.charge);
+    // Over the roof, clear of the sparks at the wheels.
+    label(g, tier ? `DRIFT ${'I'.repeat(tier)}` : 'DRIFT', 400, 458, 22, DRIFT_COLOURS[tier], 'center');
   }
 
   const rival = race.rival;
@@ -191,7 +203,7 @@ export function hint(g: Ctx, text: string, keys: string, alpha: number): void {
   g.restore();
 }
 
-const ENDINGS: Record<Cause, [string, string]> = {
+export const ENDINGS: Record<Cause, [string, string]> = {
   ram: ['Rammed off the road', 'Shoot rammers early, or brake when they flash.'],
   bullet: ['Shot to pieces', 'Red fire flies straight. Change lane.'],
   bomb: ['Caught by a bomb', 'Leave the ring before it closes.'],

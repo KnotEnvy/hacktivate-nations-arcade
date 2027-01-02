@@ -214,7 +214,7 @@ export class SnakeGame extends BaseGame {
   private readyFadeAge = 99;
   private ribbons: Ribbon[] = [];
   private lastSound: Partial<Record<keyof typeof SFX, number>> = {};
-  /** False until the keys and finger held on the way in are let go. */
+  /** False until a finger or button held on the way in is let go. */
   private armed = false;
 
   /** Which way up the board was last frame; null before the first. */
@@ -516,9 +516,12 @@ export class SnakeGame extends BaseGame {
   }
 
   private updateReady(): void {
-    // A key or finger still down from the Start button says nothing.
-    if (!this.armed) this.armed = !this.anythingHeld();
-    const dirs = this.armed ? this.readDirections() : [];
+    // A finger or mouse button still resting where it pressed Start says
+    // nothing until it is lifted. Keys get no such wait: the shell hands over
+    // only presses made once the run is live, so an arrow that lands on the
+    // very first frame is the player's first turn, not a leftover.
+    if (!this.armed) this.armed = !this.pointerHeld();
+    const dirs = this.readDirections();
     // Pressing back over the body is not a turn: it must not start the snake
     // moving the other way from the key.
     const turned = dirs.some(d => d !== OPPOSITE[this.turns.heading]);
@@ -527,6 +530,7 @@ export class SnakeGame extends BaseGame {
     if (turned || tapped || counted) {
       this.turns.pushAll(dirs);
       this.readyFadeAge = 0;
+      this.play('start');
       this.startMoving();
     }
   }
@@ -538,7 +542,10 @@ export class SnakeGame extends BaseGame {
   }
 
   private updatePlaying(dt: number): void {
+    const waiting = this.turns.queued().length;
     this.turns.pushAll(this.readDirections());
+    // A turn that registered is heard at once, before the snake takes it.
+    if (this.turns.queued().length > waiting) this.play('turn', 0.03, 0.55);
     // Turns are still taken in; nothing on the board moves or ages.
     if (this.holdFor > 0) return;
     this.comboSystem.update(dt);
@@ -607,7 +614,7 @@ export class SnakeGame extends BaseGame {
       const py = BOARD_Y + (c.y + 0.5) * CELL;
       const colors = [PAL.snakeBody, PAL.snakeStripe, PAL.snakeHead];
       this.particles.burst(px, py, i === 0 ? 10 : per, 'chunk', colors, 110, 4);
-      this.play('pop', 0.09, 0.6);
+      this.play('pop', 0.09, 0.6, 1.2 - 0.55 * (i / Math.max(1, total)));
       this.deathPopped += 1;
     }
     if (this.stateTime >= DEATH_POP_TIME + DEATH_HOLD) {
@@ -943,13 +950,9 @@ export class SnakeGame extends BaseGame {
 
   // ======================================================== input ====
 
-  private anythingHeld(): boolean {
+  private pointerHeld(): boolean {
     const input = this.services.input;
-    return (
-      KEY_CODES.some(code => input.isKeyPressed(code)) ||
-      input.isMousePressed(0) ||
-      input.getTouches().length > 0
-    );
+    return input.isMousePressed(0) || input.getTouches().length > 0;
   }
 
   /** Directions pressed this frame: key edges, then a swipe (re-armed). */
@@ -1045,18 +1048,19 @@ export class SnakeGame extends BaseGame {
       this.squash = 1;
       this.bulges.push(0);
       this.screenShake.shake(1.5, 0.12);
-      this.play('apple', 0.05);
+      this.play('apple', 0.05, 1, this.feastPitch());
     } else if (m.kind === 'coin') {
       this.particles.burst(x, y, 8, 'spark', [UI.coin, '#fff4d6'], 110, 4.5);
-      this.popupAbove(x, y, 14, m.text, PAL.bone);
+      this.popupAbove(x, y, 14, `COIN ${m.text}`, UI.coin);
       this.rainbowTimer = 1.2;
       this.screenShake.shake(1.2, 0.1);
-      this.play('coin', 0.05);
+      this.play('coin', 0.05, 1, this.feastPitch());
     } else if (m.type) {
       const color = POWERUP_CONFIGS[m.type].color;
       this.particles.ring(x, y, 8, 40, color, 0.5, 3);
       this.particles.burst(x, y, 12, 'dot', [color], 130, 2.4);
-      this.popupAbove(x, y, 16, m.text, color, 13);
+      // Its name, large and a little longer: this was a good thing to eat.
+      this.popupAbove(x, y, 18, `${m.text}!`, color, 16, 1.3);
       this.screenShake.shake(2.5, 0.16);
       this.play('power');
     }
@@ -1096,11 +1100,25 @@ export class SnakeGame extends BaseGame {
     if (this.ribbons.length > 3) this.ribbons.splice(1, 1);
   }
 
-  private play(name: keyof typeof SFX, minGap = 0, volume = 1): void {
+  private play(
+    name: keyof typeof SFX,
+    minGap = 0,
+    volume = 1,
+    rate = 1
+  ): void {
     const last = this.lastSound[name];
     if (last !== undefined && this.gameTime - last < minGap) return;
     this.lastSound[name] = this.gameTime;
-    this.services?.audio?.playSfx?.(SFX[name], { volume });
+    // Pitch is named only when it is bent.
+    this.services?.audio?.playSfx?.(
+      SFX[name],
+      rate === 1 ? { volume } : { volume, rate }
+    );
+  }
+
+  /** A feast climbs the scale: each bite in a run rings a step higher. */
+  private feastPitch(): number {
+    return 1 + 0.045 * Math.min(8, Math.max(0, this.comboSystem.getCombo() - 1));
   }
 
   // ======================================================= render ====

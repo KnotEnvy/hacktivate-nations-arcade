@@ -1,6 +1,6 @@
 // ===== src/games/tapdodge/entities/Player.ts =====
 //
-// The ship: a compact wedge with a cockpit and two engine nozzles. It is
+// The ship: a delta interceptor with a glass canopy and two nozzles. It is
 // always either ON a lane centre or travelling to one — there is no free
 // position, so it can never straddle two lanes and clip two hazards.
 //
@@ -17,7 +17,6 @@
 import { blink, idleTime, mark } from '@/games/shared/fx/comfort';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { SHIP } from '../systems/palette';
-import { wedgePath } from '../systems/icons';
 import { Rect, SHIP_Y, clampLane, laneCenter } from '../systems/layout';
 
 export type DodgeKind = 'jump' | 'duck';
@@ -25,8 +24,9 @@ export type DodgeKind = 'jump' | 'duck';
 export const DODGE_TIME = 0.45;
 export const DODGE_COOLDOWN = 0.25;
 export const SHIP_HITBOX = 30;
-const SHIP_W = 34;
-const SHIP_H = 40;
+const SHIP_W = 40;
+const SHIP_H = 42;
+const HULL_SCALE = 1.1;
 
 /** Hop: exponential approach, never slower than HOP_MIN_V px/s. */
 const HOP_K = 22;
@@ -234,7 +234,9 @@ export class Player {
     ctx.globalAlpha = alpha;
     ctx.translate(this.x, this.y - rise);
     ctx.rotate(reducedMotion ? 0 : this.bank);
-    ctx.scale(sx, sy);
+    // A hop rolls the ship as well as turning it: the wings foreshorten.
+    const roll = reducedMotion ? 1 : 1 - Math.abs(this.bank) * 0.9;
+    ctx.scale(sx * roll, sy);
 
     // The one glow.
     const glow = ctx.createRadialGradient(0, 4, 2, 0, 4, 34);
@@ -243,26 +245,11 @@ export class Player {
     ctx.fillStyle = glow;
     ctx.fillRect(-34, -30, 68, 68);
 
+    // Drawn a little larger than it is: the hitbox is the fuselage.
+    ctx.scale(HULL_SCALE, HULL_SCALE);
     this.renderFlames(ctx, look);
-
-    wedgePath(ctx, 0, 0, SHIP_W, SHIP_H);
-    const hull = ctx.createLinearGradient(0, -SHIP_H / 2, 0, SHIP_H / 2);
-    hull.addColorStop(0, SHIP.hull);
-    hull.addColorStop(1, SHIP.hullShade);
-    ctx.fillStyle = hull;
-    ctx.fill();
-    ctx.strokeStyle = SHIP.outline;
-    ctx.lineWidth = 1.5;
-    if (look.ghost) ctx.setLineDash([4, 3]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = SHIP.cockpit;
-    ctx.beginPath();
-    ctx.ellipse(0, -3, 4.5, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.fillRect(-1.5, -8, 2, 4);
+    this.renderHull(ctx, look.ghost);
+    ctx.scale(1 / HULL_SCALE, 1 / HULL_SCALE);
 
     if (ducking) {
       // Skid marks either side: this ship is down on the road.
@@ -333,21 +320,114 @@ export class Player {
     ctx.restore();
   }
 
+  /**
+   * A delta interceptor from above: swept wings with lit tips, a spine the
+   * light breaks over (port side bright, starboard in shade), a glass canopy
+   * and two nozzles.
+   */
+  private renderHull(ctx: CanvasRenderingContext2D, ghost: boolean): void {
+    const side = (k: number) => {
+      ctx.moveTo(0, -23);
+      ctx.lineTo(k * 4, -13);
+      ctx.lineTo(k * 6.5, -2);
+      ctx.lineTo(k * 20, 12);
+      ctx.lineTo(k * 20, 17.5);
+      ctx.lineTo(k * 10.5, 14);
+      ctx.lineTo(k * 9.5, 19);
+      ctx.lineTo(k * 3.5, 19);
+      ctx.lineTo(k * 2.5, 15);
+      ctx.lineTo(0, 16);
+    };
+    // Starboard, in shade.
+    ctx.beginPath();
+    side(1);
+    ctx.closePath();
+    const shade = ctx.createLinearGradient(0, -SHIP_H / 2, 0, SHIP_H / 2);
+    shade.addColorStop(0, '#b9c6e4');
+    shade.addColorStop(1, '#6e7ca4');
+    ctx.fillStyle = shade;
+    ctx.fill();
+    // Port, in the light.
+    ctx.beginPath();
+    side(-1);
+    ctx.closePath();
+    const lit = ctx.createLinearGradient(0, -SHIP_H / 2, 0, SHIP_H / 2);
+    lit.addColorStop(0, '#ffffff');
+    lit.addColorStop(1, SHIP.hullShade);
+    ctx.fillStyle = lit;
+    ctx.fill();
+
+    // Wing stripes and tip lamps in the ship's own ice blue.
+    ctx.fillStyle = SHIP.cockpit;
+    for (const k of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(k * 11, 4.5);
+      ctx.lineTo(k * 15, 8.5);
+      ctx.lineTo(k * 15, 12.5);
+      ctx.lineTo(k * 11, 9.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(k * 20 - 1.5, 11.5, 3, 6);
+    }
+    // Nozzles.
+    ctx.fillStyle = '#27304a';
+    ctx.fillRect(-9.5, 15.5, 6, 3.5);
+    ctx.fillRect(3.5, 15.5, 6, 3.5);
+
+    // One outline round the whole ship.
+    ctx.beginPath();
+    side(1);
+    side(-1);
+    ctx.strokeStyle = SHIP.outline;
+    ctx.lineWidth = 1.4;
+    ctx.lineJoin = 'round';
+    if (ghost) ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -21);
+    ctx.lineTo(0, -12);
+    ctx.moveTo(0, 6);
+    ctx.lineTo(0, 15);
+    ctx.stroke();
+
+    // The canopy: dark glass, a band of sky in it, one glint.
+    ctx.fillStyle = '#123a52';
+    ctx.beginPath();
+    ctx.ellipse(0, -3.5, 4.6, 8.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = SHIP.cockpit;
+    ctx.beginPath();
+    ctx.ellipse(0, -4.2, 3.4, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.beginPath();
+    ctx.ellipse(-1.2, -7, 1.1, 2.6, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   private renderFlames(ctx: CanvasRenderingContext2D, look: ShipLook): void {
     const len =
-      7 +
-      10 * Math.max(0, look.speedFactor - 1) +
-      Math.sin(idleTime(look.time) * 40) * 1.5;
-    for (const nx of [-7, 7]) {
-      const top = SHIP_H * 0.32;
-      const g = ctx.createLinearGradient(0, top, 0, top + len);
-      g.addColorStop(0, SHIP.flame);
-      g.addColorStop(1, 'rgba(140, 245, 255, 0)');
-      ctx.fillStyle = g;
+      10 +
+      12 * Math.max(0, look.speedFactor - 1) +
+      Math.sin(idleTime(look.time) * 40) * 2;
+    const top = 18;
+    for (const nx of [-6.5, 6.5]) {
+      // A blue plume round a white-hot core.
+      ctx.fillStyle = 'rgba(98, 230, 255, 0.5)';
       ctx.beginPath();
-      ctx.moveTo(nx - 3.5, top);
-      ctx.lineTo(nx + 3.5, top);
+      ctx.moveTo(nx - 3.6, top);
+      ctx.lineTo(nx + 3.6, top);
       ctx.lineTo(nx, top + len);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(235, 252, 255, 0.95)';
+      ctx.beginPath();
+      ctx.moveTo(nx - 1.8, top);
+      ctx.lineTo(nx + 1.8, top);
+      ctx.lineTo(nx, top + len * 0.55);
       ctx.closePath();
       ctx.fill();
     }

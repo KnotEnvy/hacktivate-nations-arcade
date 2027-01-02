@@ -1,45 +1,31 @@
 // The tube: a layer that fades slowly (the afterglow), a quarter-size copy of
-// it for bloom, and the glass in front.
-import { createRng } from '@/games/shared/fx/juice';
+// it for bloom, and the glass in front. The afterglow is kept in field units,
+// so it follows the field wherever the layout puts it.
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { VIEW } from '../data/constants';
 import { Beam, type Ctx } from './beam';
+import { enterField, layoutFor, uprightAngle, type Layout } from './layout';
 
 interface Layer {
   canvas: HTMLCanvasElement;
   ctx: Ctx;
 }
 
-function layer(scale: number, paint?: (ctx: Ctx) => void): Layer | null {
+function layer(
+  scale: number,
+  paint?: (ctx: Ctx) => void,
+  w = VIEW.w,
+  h: number = VIEW.h
+): Layer | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = VIEW.w * scale;
-  canvas.height = VIEW.h * scale;
+  canvas.width = w * scale;
+  canvas.height = h * scale;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   ctx.scale(scale, scale);
   paint?.(ctx);
   return { canvas, ctx };
-}
-
-function paintGlass(ctx: Ctx): void {
-  const g = ctx.createRadialGradient(400, 300, 40, 400, 300, 520);
-  g.addColorStop(0, '#06170f');
-  g.addColorStop(0.65, '#030b08');
-  g.addColorStop(1, '#010302');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  // the graticule
-  ctx.fillStyle = 'rgba(93, 255, 160, 0.13)';
-  for (let x = 40; x < VIEW.w; x += 40) {
-    for (let y = 20; y < VIEW.h; y += 40) ctx.fillRect(x, y, 1, 1);
-  }
-  const rng = createRng(7);
-  for (let i = 0; i < 90; i++) {
-    ctx.fillStyle = `rgba(190, 255, 220, ${0.08 + rng() * 0.22})`;
-    const s = rng() < 0.1 ? 2 : 1;
-    ctx.fillRect(rng() * VIEW.w, rng() * VIEW.h, s, s);
-  }
 }
 
 function paintFront(ctx: Ctx): void {
@@ -52,17 +38,36 @@ function paintFront(ctx: Ctx): void {
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
 }
 
+/** A tall tube only darkens toward its corners: scanlines would alias there. */
+function paintTallFront(ctx: Ctx, h: number): void {
+  const g = ctx.createRadialGradient(400, h / 2, h * 0.3, 400, h / 2, h * 0.66);
+  g.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, VIEW.w, h);
+}
+
+export interface Painters {
+  /** The base of the frame: everything behind the beam. */
+  ground: (ctx: Ctx) => void;
+  /** Leaves trails. In field units. */
+  moving: (beam: Beam) => void;
+  /** Redrawn sharp over the glow, in field units. */
+  still: (beam: Beam) => void;
+  /** Readouts and notices, in canvas units. */
+  over: (beam: Beam) => void;
+}
+
 export class Phosphor {
   private glow: Layer | null = null;
   private bloom: Layer | null = null;
-  private glass: Layer | null = null;
   private front: Layer | null = null;
+  private tallFront: { h: number; layer: Layer | null } | null = null;
   private stale = 0;
 
   paint(): void {
     this.glow = layer(2);
     this.bloom = layer(0.25);
-    this.glass = layer(1, paintGlass);
     this.front = layer(2, paintFront);
   }
 
@@ -76,27 +81,28 @@ export class Phosphor {
     this.stale += dt;
   }
 
-  /** `moving` leaves trails; `still` is redrawn sharp on top. */
   present(
     ctx: Ctx,
-    moving: (beam: Beam) => void,
-    still: (beam: Beam) => void
+    { ground, moving, still, over }: Painters,
+    layout: Layout = layoutFor(VIEW.h)
   ): void {
     // High contrast takes the tube away: plain black, no bloom or scanlines.
     const { highContrast, reducedMotion } = getPlayerSettings();
-    if (this.glass && !highContrast) {
-      ctx.drawImage(this.glass.canvas, 0, 0, VIEW.w, VIEW.h);
-    } else {
-      ctx.fillStyle = highContrast ? '#000000' : '#030b08';
-      ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-    }
+    ground(ctx);
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
+    ctx.save();
+    enterField(ctx, layout);
+    const face = uprightAngle(layout);
+    // off the field is off the monitor
+    ctx.beginPath();
+    ctx.rect(0, 0, VIEW.w, VIEW.h);
+    ctx.clip();
     const glow = this.glow;
     if (!glow) {
-      moving(new Beam(ctx));
+      moving(new Beam(ctx, face));
     } else {
       if (this.stale > 0) {
         const g = glow.ctx;
@@ -108,7 +114,7 @@ export class Phosphor {
         g.globalCompositeOperation = 'source-over';
         g.lineJoin = 'round';
         g.lineCap = 'round';
-        moving(new Beam(g));
+        moving(new Beam(g, face));
         this.stale = 0;
         const b = this.bloom;
         if (b) {
@@ -118,17 +124,40 @@ export class Phosphor {
       }
       ctx.globalCompositeOperation = 'lighter';
       if (this.bloom && !highContrast) {
-        ctx.globalAlpha = 1;
         ctx.drawImage(this.bloom.canvas, 0, 0, VIEW.w, VIEW.h);
-        ctx.globalAlpha = 1;
       }
       ctx.drawImage(glow.canvas, 0, 0, VIEW.w, VIEW.h);
     }
     ctx.globalCompositeOperation = 'lighter';
-    still(new Beam(ctx));
+    still(new Beam(ctx, face));
     ctx.restore();
-    if (this.front && !highContrast) {
-      ctx.drawImage(this.front.canvas, 0, 0, VIEW.w, VIEW.h);
+
+    ctx.globalCompositeOperation = 'lighter';
+    over(new Beam(ctx));
+    ctx.restore();
+
+    if (!highContrast) this.drawFront(ctx, layout);
+  }
+
+  private drawFront(ctx: Ctx, layout: Layout): void {
+    if (!layout.tall) {
+      if (this.front) ctx.drawImage(this.front.canvas, 0, 0, VIEW.w, VIEW.h);
+      return;
     }
+    const { h } = layout;
+    if (this.tallFront?.h !== h) {
+      // a smooth shade loses nothing at half size
+      this.tallFront = {
+        h,
+        layer: layer(0.5, own => paintTallFront(own, h), VIEW.w, h),
+      };
+    }
+    const front = this.tallFront.layer;
+    if (!front) return;
+    // nearest sample: a gradient this gentle looks the same and costs less
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(front.canvas, 0, 0, VIEW.w, h);
+    ctx.restore();
   }
 }

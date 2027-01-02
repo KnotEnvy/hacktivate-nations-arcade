@@ -4,7 +4,15 @@ import { mark } from '@/games/shared/fx/comfort';
 import { createRng } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { Team } from '../content/teams';
-import { attackDir, CX, CY, dist, targetGoalX, wrapAngle } from '../sim/rink';
+import {
+  attackDir,
+  CX,
+  CY,
+  dist,
+  RINK_W,
+  targetGoalX,
+  wrapAngle,
+} from '../sim/rink';
 import type { Goalie, Match, MatchEvent, Skater } from '../sim/types';
 import { Effects } from './effects';
 import {
@@ -26,7 +34,18 @@ import {
   type Pose,
 } from './players';
 import { drawSnow } from './snow';
-import { Camera, type Focus, type Point, type View } from './view';
+import {
+  applyView,
+  Camera,
+  SCENERY,
+  unturn,
+  type Focus,
+  type Point,
+  type View,
+} from './view';
+
+/** Bodies this close to the puck can bury it. */
+const CROWD = 34;
 
 interface Trail {
   x: number;
@@ -43,6 +62,8 @@ interface Body extends Pose {
 export interface SceneOptions {
   /** Draw the marker under the driven skater. */
   marker: boolean;
+  /** A fixed shot in place of the camera's. */
+  view?: View;
 }
 
 export interface Framing {
@@ -52,6 +73,8 @@ export interface Framing {
   replay?: boolean;
   /** Who to keep in shot; the driven skater if left out. */
   keep?: Point;
+  /** The canvas height; above 600 the rink is turned to run up the screen. */
+  height?: number;
 }
 
 export class Scene {
@@ -184,15 +207,20 @@ export class Scene {
     this.excitement += (target - this.excitement) * Math.min(1, dt * 2);
 
     // The replay keeps the match camera when Reduce motion is on: no close-up.
+    const height = framing.height ?? 600;
+    const keep = framing.keep ?? this.kept(m);
     if (framing.replay && !getPlayerSettings().reducedMotion) {
-      this.view = this.camera.close(dt, m.puck, !this.replaying);
-    } else {
-      this.view = this.camera.follow(
+      this.view = this.camera.close(dt, m.puck, !this.replaying, height);
+    } else if (height > 600) {
+      this.view = this.camera.upright(
         dt,
         framing.zoom,
+        height,
         this.focus(m),
-        framing.keep ?? this.kept(m)
+        keep
       );
+    } else {
+      this.view = this.camera.follow(dt, framing.zoom, this.focus(m), keep);
     }
     this.replaying = !!framing.replay;
 
@@ -309,33 +337,94 @@ export class Scene {
   }
 
   draw(ctx: Ctx, m: Match, options: SceneOptions): void {
-    const view = this.view;
+    const view = options.view ?? this.view;
+    const turn = unturn(view);
     const { shake } = this.effects;
     ctx.save();
     ctx.fillStyle = INK.night;
-    ctx.fillRect(0, 0, 800, 600);
+    ctx.fillRect(0, 0, 800, view.height);
     shake.apply(ctx);
-    ctx.translate(view.tx, view.ty);
-    ctx.scale(view.zoom, view.zoom);
+    applyView(ctx, view);
 
     const calm = getPlayerSettings().reducedMotion;
     this.ground.draw(ctx);
     if (!calm) drawHarbourLife(ctx, this.time);
     this.drawStand(ctx);
+    if (view.turned) {
+      // Quay and boats lie on their sides past the ends: let them go dark.
+      ctx.fillStyle = 'rgba(5, 10, 22, 0.82)';
+      ctx.fillRect(SCENERY.x, SCENERY.y, -18 - SCENERY.x, SCENERY.h);
+      const far = RINK_W + 18;
+      ctx.fillRect(far, SCENERY.y, SCENERY.x + SCENERY.w - far, SCENERY.h);
+    }
     this.effects.drawLamps(ctx);
 
     for (const s of m.skaters) {
-      if (s.active) drawReflection(ctx, s.x, s.y, this.jersey[s.side].body);
+      if (s.active) {
+        drawReflection(ctx, s.x, s.y, this.jersey[s.side].body, turn);
+      }
     }
     for (const g of m.goalies) {
-      drawReflection(ctx, g.x, g.y, this.jersey[g.side].body);
+      drawReflection(ctx, g.x, g.y, this.jersey[g.side].body, turn);
     }
-    if (options.marker) this.drawUnderMarkers(ctx, m);
-    this.drawPlayers(ctx, m);
+    if (options.marker) this.drawUnderMarkers(ctx, m, turn);
+    this.drawPlayers(ctx, m, turn);
+    this.findPuck(ctx, m);
+    if (options.marker) this.drawHolder(ctx, m, turn);
     this.outline(ctx, m);
     this.effects.draw(ctx);
     ctx.restore();
     drawSnow(ctx, this.time, view);
+  }
+
+  /** With bodies on top of it, the puck is ringed brightly above them all. */
+  private findPuck(ctx: Ctx, m: Match): void {
+    const { puck } = m;
+    if (m.phase !== 'play' || puck.keeper >= 0) return;
+    let bodies = 0;
+    for (const s of m.skaters) {
+      if (s.active && dist(s.x, s.y, puck.x, puck.y) < CROWD) bodies++;
+    }
+    for (const g of m.goalies) {
+      if (dist(g.x, g.y, puck.x, puck.y) < CROWD) bodies++;
+    }
+    if (bodies < 2) return;
+    const calm = getPlayerSettings().reducedMotion;
+    const r = 17 + (calm ? 0 : Math.sin(this.time * 9) * 1.5);
+    ctx.beginPath();
+    ctx.arc(puck.x, puck.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = INK.outline;
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.strokeStyle = '#9ff6ff';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  }
+
+  /** A small white arrow over whoever has the puck. */
+  private drawHolder(ctx: Ctx, m: Match, turn: number): void {
+    const s = m.skaters[m.puck.owner];
+    if (m.phase !== 'play' || !s?.active) return;
+    const mine = s.id === m.controlled;
+    // Your own charge bar already says you have it, and sits where this would.
+    if (mine && s.charge >= 0) return;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(turn);
+    // Over your own chevron, or where a team-mate's would be.
+    const y = mine ? -48 : -27;
+    ctx.beginPath();
+    ctx.moveTo(-8, y - 10);
+    ctx.lineTo(8, y - 10);
+    ctx.lineTo(0, y);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = INK.outline;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
   }
 
   /** High contrast: your skater, the puck and the opposition told by shape. */
@@ -355,13 +444,15 @@ export class Scene {
   private drawStand(ctx: Ctx): void {
     const lively = this.roar > 0 || this.excitement > 0.55;
     const calm = getPlayerSettings().reducedMotion;
-    const beat = calm ? 0 : Math.floor(this.time * (this.roar > 0 ? 7 : 2.4)) % 2;
+    const beat = calm
+      ? 0
+      : Math.floor(this.time * (this.roar > 0 ? 7 : 2.4)) % 2;
     const frame = this.roar > 0 ? (beat ? 2 : 1) : beat && lively ? 1 : 0;
     drawCrowd(ctx, this.crowd[frame], this.time, this.roar > 0);
     drawFestoon(ctx, this.festoon);
   }
 
-  private drawUnderMarkers(ctx: Ctx, m: Match): void {
+  private drawUnderMarkers(ctx: Ctx, m: Match, turn: number): void {
     const s = m.skaters[m.controlled];
     if (!s || !s.active) return;
     ctx.lineCap = 'round';
@@ -379,28 +470,30 @@ export class Scene {
     const left = Math.max(0.04, s.stamina / 100);
     ctx.strokeStyle = s.stamina < 30 ? '#ffffff' : INK.you;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, 25, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2);
+    const noon = turn - Math.PI / 2;
+    ctx.arc(s.x, s.y, 25, noon, noon + left * Math.PI * 2);
     ctx.stroke();
   }
 
-  private drawPlayers(ctx: Ctx, m: Match): void {
+  private drawPlayers(ctx: Ctx, m: Match, turn: number): void {
     const { puck } = m;
     // Lower on the screen is nearer the floodlit viewer.
+    const depth = (at: Point) => (turn ? -at.x : at.y);
     const order: Array<{ y: number; draw: () => void }> = [];
     for (const s of m.skaters) {
       if (s.active) {
         order.push({
-          y: s.y,
+          y: depth(s),
           draw: () =>
-            drawSkater(ctx, s, this.jersey[s.side], this.bodies[s.id]),
+            drawSkater(ctx, s, this.jersey[s.side], this.bodies[s.id], turn),
         });
       }
     }
     for (const g of m.goalies) {
       order.push({
-        y: g.y,
+        y: depth(g),
         draw: () =>
-          drawGoalie(ctx, g, this.jersey[g.side], this.keepers[g.side]),
+          drawGoalie(ctx, g, this.jersey[g.side], this.keepers[g.side], turn),
       });
     }
     order.sort((a, b) => a.y - b.y);
@@ -420,7 +513,7 @@ export class Scene {
     }
     for (const s of m.skaters) {
       if (!s.active && s.y > 424) {
-        drawSkater(ctx, s, this.jersey[s.side]);
+        drawSkater(ctx, s, this.jersey[s.side], undefined, turn);
       }
     }
   }

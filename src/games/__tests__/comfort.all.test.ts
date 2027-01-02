@@ -531,9 +531,29 @@ const SCENES: Record<string, (gc: Rig) => void> = {
     const play = g.screen;
     play.run.tally.crowd = 10; // the low-crowd warning
     play.kick = 1; // the pulse across the page
-    play.shake.add(0.8);
     play.highway.hit(play.layout(), play.song.palette, 0, 'miss', 0);
     gc.step(3);
+    // The page holds still while a song plays: only the results stamp shakes
+    // it. Each frame from here draws the song, then the results over it.
+    const { spec: played, run } = play;
+    g.go({
+      name: 'results',
+      outcome: {
+        spec: played,
+        tally: run.tally,
+        failed: false,
+        progress: 1,
+        blocks: 0,
+      },
+      reward: null,
+    });
+    const results = g.screen;
+    const drawResults = results.render.bind(results);
+    results.render = (ctx: CanvasRenderingContext2D) => {
+      play.render(ctx);
+      drawResults(ctx);
+    };
+    gc.step(28); // just after the stamp lands
   },
   'dungeon-crawl'(gc) {
     const g = gc.game;
@@ -622,6 +642,8 @@ describe.each(Object.keys(SCENES))('%s', id => {
     (await frame(id, settings)).join('\n');
 
   beforeAll(async () => {
+    // A game may paint a picture once and keep it, so the first frame is longer.
+    await drawn({});
     plain = await drawn({});
   }, 60_000);
 

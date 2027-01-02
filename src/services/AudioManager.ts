@@ -1,5 +1,8 @@
 import { playRecipe, type SfxOptions, type SfxRecipe } from '@/services/sfxSynth';
+import { SfxLoop, type LoopOptions, type LoopRecipe } from '@/services/sfxLoop';
 import { preferredMusic } from '@/services/musicPrefs';
+import { effectBoost, recipeLoudness } from './music/loudness';
+import { SCENE_MUSIC, THEMES, type ThemeName } from './music/themes';
 import {
   ProceduralMusicEngine,
   TRACK_DEFINITIONS,
@@ -92,6 +95,8 @@ export type ExtendedMusicName =
   // Space tracks
   | 'space_exploration'
   | 'space_battle'
+  // The games' own themes
+  | ThemeName
   | 'lab_custom';
 
 export type MusicName = LegacyMusicName | ExtendedMusicName;
@@ -148,6 +153,23 @@ if (storageAllowed()) {
   }
 }
 
+/**
+ * How loud each built-in sound is on its own (its loudest tenth of a second at
+ * the default sliders, from tools/sfx-levels.cjs), so that the soft ones can be
+ * brought up to where they are heard over the music.
+ */
+const BUILT_IN_LOUDNESS: Record<SoundName, number> = {
+  coin: -19.7, jump: -19.6, whoosh: -19.6, powerup: -17.3, powerUp: -17.3, ufoSpawn: -17.3,
+  click: -28.5, switch_click: -28.5, collision: -22.9, game_over: -18.4, win: -19.4,
+  success: -18, achievement: -18, waveComplete: -18, unlock: -22.4, extraLife: -22.4, error: -29.8,
+  laser: -29.6, shoot: -29.6, enemyShoot: -29.6, hit: -26.6, playerHit: -26.6,
+  explosion: -16.2, bomb: -16.2, bounce: -28.9, hole: -24.2, splash: -25.3, land: -24.1,
+  footstep_stone: -32, sword_draw: -32, sword_sheathe: -36, sword_swing: -41.4, sword_clash: -24.4,
+  gate_open: -24.6, hurt_grunt: -28.2, death_cry: -23.7, pin_hit: -21.7, pin_scatter: -25, gutter: -20.6,
+};
+/** Decibels for games that make their own music, to sit with everyone else's. */
+const OWN_MUSIC_LEVELS: Record<string, number> = { 'target-shooter': 12 };
+
 const MAX_SFX_VOICES = 32;
 /** Over and above those, so a warning is heard in the busiest scene. */
 const WARNING_VOICES = 4;
@@ -181,6 +203,7 @@ export class AudioManager {
   private musicVolume = 0.4;
   private muted = false;
   private sfxEnds: number[] = [];
+  private loops = new WeakMap<LoopRecipe, SfxLoop>();
   private currentMusic: { oscillator: OscillatorNode; gain: GainNode } | null = null;
   private audioContextFactory: { new(): AudioContext } | null = null;
 
@@ -205,6 +228,7 @@ export class AudioManager {
   private playingPick: string | null = null;
   private pendingMusic: number | null = null;
   private musicBus: GainNode | null = null;
+  private ownMusic: { game: string; bus: GainNode } | null = null;
   private currentTrackVariant: 'primary' | 'secondary' = 'primary';
 
   // Pause/resume state
@@ -244,6 +268,7 @@ export class AudioManager {
     }
 
     this.context = context;
+    this.loops = new WeakMap();
     this.loadSettings();
     this.masterGain = this.context.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -258,6 +283,7 @@ export class AudioManager {
       window.addEventListener(type, this.unlock, true);
     }
 
+    this.ownMusic = null;
     this.musicBus = this.context.createGain();
     this.musicBus.connect(this.masterGain);
     this.proceduralEngine = new ProceduralMusicEngine(this.context, this.musicBus);
@@ -348,7 +374,7 @@ export class AudioManager {
         this.context,
         recipe.warning ? this.masterGain : this.sfxBus,
         recipe,
-        (options.volume ?? 1) * this.sfxVolume,
+        (options.volume ?? 1) * this.sfxVolume * effectBoost(recipeLoudness(recipe)),
         options
       );
       this.sfxEnds.push(end);
@@ -357,6 +383,21 @@ export class AudioManager {
       if (end - now > 0.6 && (options.volume ?? 1) >= 0.6) {
         this.duckMusic(Math.min(end - now, 1.5));
       }
+    } catch {
+      // A sound must never stop a run.
+    }
+  }
+
+  /**
+   * Keep a lasting sound going: call it every frame while the thing it belongs
+   * to happens. It fades by itself a quarter of a second after the last call.
+   */
+  playLoop(recipe: LoopRecipe, options: LoopOptions = {}): void {
+    if (!this.context || !this.sfxBus || this.muted || this.context.state === 'suspended') return;
+    try {
+      let loop = this.loops.get(recipe);
+      if (!loop) this.loops.set(recipe, (loop = new SfxLoop(this.context, this.sfxBus, recipe)));
+      loop.feed((options.volume ?? 1) * this.sfxVolume, options.rate, options.pan);
     } catch {
       // A sound must never stop a run.
     }
@@ -372,22 +413,35 @@ export class AudioManager {
     return this.context?.outputLatency || this.context?.baseLatency || 0;
   }
 
+  /** False until there is audio to play through. */
+  isReady(): boolean {
+    return this.context !== null;
+  }
+
   /**
-   * The live context and master bus, for a game that synthesises its own music.
-   * Master volume and mute apply to anything connected there. Null until audio
-   * exists.
+   * The live context and a way into the master bus, for a game that synthesises
+   * its own music. Master volume and mute apply to anything connected there.
+   * Null until audio exists.
    */
   getOutput(): { context: AudioContext; destination: AudioNode } | null {
-    return this.context && this.masterGain
-      ? { context: this.context, destination: this.masterGain }
-      : null;
+    if (!this.context || !this.masterGain) return null;
+    const level = OWN_MUSIC_LEVELS[this.gameMusicId ?? ''];
+    if (!level) return { context: this.context, destination: this.masterGain };
+    if (this.ownMusic?.game !== this.gameMusicId) {
+      this.ownMusic?.bus.disconnect();
+      const bus = this.context.createGain();
+      bus.gain.value = Math.pow(10, level / 20);
+      bus.connect(this.masterGain);
+      this.ownMusic = { game: this.gameMusicId!, bus };
+    }
+    return { context: this.context, destination: this.ownMusic!.bus };
   }
 
   playSound(name: SoundName, options: AudioOptions = {}): void {
     if (!this.context || !this.masterGain) return;
     if (this.muted) return;
 
-    const volume = this.getEffectiveVolume(options.volume);
+    const volume = this.getEffectiveVolume(options.volume) * effectBoost(BUILT_IN_LOUDNESS[name]);
     const ctx = this.context;
     const now = ctx.currentTime;
     const stinger = STINGERS[name];
@@ -1590,7 +1644,12 @@ export class AudioManager {
     if (this.gameMusicId && this.playPreferredMusic(this.gameMusicId, fadeSeconds)) {
       return;
     }
-    this.startMusic(name, fadeSeconds);
+    const scene = this.gameMusicId && SCENE_MUSIC[this.gameMusicId]?.[name];
+    // A game asking for what is already playing keeps it going.
+    if (scene && this.musicPlaying && !this.isPaused && this.currentMusicName === scene) {
+      return;
+    }
+    this.startMusic(scene || name, fadeSeconds);
   }
 
   private playPreferredMusic(gameId: string, fadeSeconds: number): boolean {
@@ -1653,6 +1712,7 @@ export class AudioManager {
   playGameMusic(gameId: string, variant: 'primary' | 'secondary' = 'primary', fadeSeconds = 0.5): void {
     if (!this.context || !this.masterGain) return;
 
+    if (this.gameMusicId !== gameId) this.settleMusic();
     this.gameMusicId = gameId;
     this.currentTrackVariant = variant;
     if (variant === 'primary' && this.playPreferredMusic(gameId, fadeSeconds)) {
@@ -1665,6 +1725,13 @@ export class AudioManager {
       Object.keys(TRACK_DEFINITIONS).find(k => TRACK_DEFINITIONS[k] === tracks.secondary) || 'arcade_bounce';
 
     this.startMusic(trackName as MusicName, fadeSeconds);
+  }
+
+  /** One game's tension and tempo must not follow the player into the next. */
+  private settleMusic(): void {
+    if (this.gameMusicId === null) return;
+    this.proceduralEngine?.setMusicIntensity(1);
+    this.proceduralEngine?.setBpmOverride(null);
   }
 
   /**
@@ -1701,6 +1768,7 @@ export class AudioManager {
 
     // Coming back from a game, its track gives way to the hub's own.
     const leavingGame = this.gameMusicId !== null;
+    this.settleMusic();
     this.gameMusicId = null;
     if (leavingGame || !this.musicPlaying || !this.currentMusicName) {
       this.playNextHubTrack(2.0);
@@ -1846,7 +1914,12 @@ export class AudioManager {
    * Get all tracks organized by category
    */
   getTracksByCategory(): Record<string, string[]> {
+    const themes = Object.keys(THEMES);
+    const scenes = new Set<string>(Object.values(SCENE_MUSIC).flatMap(names => Object.values(names)));
+    const primary = new Set(Object.values(GAME_TRACK_MAPPING).map(tracks => tracks.primary));
     return {
+      'Game Themes': themes.filter(name => primary.has(name)),
+      'More Places': themes.filter(name => scenes.has(name) && !primary.has(name)),
       'Hub/Menu': ['hub_sb32_intro', 'hub_welcome', 'hub_ambient', 'hub_energetic'],
       'Action': ['action_intense', 'action_chase'],
       'Puzzle': ['puzzle_focus', 'puzzle_discovery'],

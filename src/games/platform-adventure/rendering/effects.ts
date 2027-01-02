@@ -4,13 +4,25 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { screenFlash } from '@/games/shared/fx/comfort';
 import { ParticlePool } from '@/games/shared/fx/juice';
 import { monoFont } from '@/games/shared/hud/canvasUi';
-import { VIEW_H, VIEW_W, ZOOM } from '../core/config';
+import { VIEW_W, ZOOM } from '../core/config';
 import { disc, fillPoly, glow, rgba, stroke } from './paint';
+import { view } from './view';
 
 const DOT = 0;
 const SHARD = 1;
 const DUST = 2;
 const SPARK = 3;
+
+/** A mark left where something struck: it grows and is gone, and never drifts. */
+interface Mark {
+    kind: 'star' | 'ring';
+    x: number;
+    y: number;
+    color: string;
+    size: number;
+    life: number;
+    max: number;
+}
 
 interface Popup {
     x: number;
@@ -23,12 +35,14 @@ interface Popup {
 export class Effects {
     private readonly pool = new ParticlePool(360);
     private popups: Popup[] = [];
+    private marks: Mark[] = [];
     private flash = { color: '#ffffff', alpha: 0, fade: 1 };
     private moteTimer = 0;
 
     clear(): void {
         this.pool.clear();
         this.popups = [];
+        this.marks = [];
         this.flash.alpha = 0;
     }
 
@@ -75,7 +89,7 @@ export class Effects {
         this.moteTimer = 0.14;
         this.pool.spawn({
             x: camX + (Math.random() * VIEW_W) / ZOOM,
-            y: camY + (Math.random() * VIEW_H) / ZOOM,
+            y: camY + (Math.random() * view.h) / ZOOM,
             vx: (Math.random() - 0.5) * 9,
             vy: -5 - Math.random() * 9,
             life: 2.5 + Math.random() * 2,
@@ -83,6 +97,18 @@ export class Effects {
             color,
             kind: DOT,
         });
+    }
+
+    /** The point of a blow: a four-pointed star inside a widening ring. */
+    impact(x: number, y: number, color: string, size = 1): void {
+        this.marks.push({ kind: 'star', x, y, color, size, life: 0.2, max: 0.2 });
+        if (this.marks.length > 10) this.marks.shift();
+    }
+
+    /** Weight coming down on stone: a flat ring running out along the floor. */
+    thud(x: number, y: number, size = 1): void {
+        this.marks.push({ kind: 'ring', x, y, color: '#c3cfdf', size, life: 0.26, max: 0.26 });
+        if (this.marks.length > 10) this.marks.shift();
     }
 
     popup(x: number, y: number, text: string, color = '#eaf6ff'): void {
@@ -102,6 +128,10 @@ export class Effects {
             p.y -= rise * dt;
         }
         this.popups = this.popups.filter(p => p.life > 0);
+        if (this.marks.length) {
+            for (const m of this.marks) m.life -= dt;
+            this.marks = this.marks.filter(m => m.life > 0);
+        }
         this.flash.alpha = Math.max(0, this.flash.alpha - this.flash.fade * dt);
     }
 
@@ -112,7 +142,7 @@ export class Effects {
             if (calm && p.kind !== SPARK) return;
             const x = p.x - camX;
             const y = p.y - camY;
-            if (x < -20 || x > VIEW_W + 20 || y < -20 || y > VIEW_H + 20) return;
+            if (x < -20 || x > VIEW_W + 20 || y < -20 || y > view.h + 20) return;
             ctx.globalAlpha = Math.min(1, t * 1.8);
             if (p.kind === SHARD) {
                 const c = Math.cos(p.rotation) * p.size;
@@ -129,11 +159,44 @@ export class Effects {
                 if (p.size > 2.4) glow(ctx, '#ffffff', x, y, p.size * 3, 0.25);
             }
         });
+        for (const m of this.marks) {
+            const x = m.x - camX;
+            const y = m.y - camY;
+            if (x < -60 || x > VIEW_W + 60 || y < -60 || y > view.h + 60) continue;
+            // With Reduce motion on it is one still shape that fades
+            const t = calm ? 0.5 : 1 - m.life / m.max;
+            const fade = m.life / m.max;
+            if (m.kind === 'ring') {
+                if (calm) continue;
+                ctx.globalAlpha = fade * 0.6;
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = m.color;
+                ctx.beginPath();
+                ctx.ellipse(x, y, (8 + t * 36) * m.size, (2 + t * 3) * m.size, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                continue;
+            }
+            const reach = (10 + t * 12) * m.size;
+            const waist = 2.2 * m.size * fade + 0.6;
+            ctx.globalAlpha = Math.min(1, fade * 1.5);
+            fillPoly(ctx, [
+                [x - reach, y], [x - waist, y - waist], [x, y - reach * 0.8], [x + waist, y - waist],
+                [x + reach, y], [x + waist, y + waist], [x, y + reach * 0.8], [x - waist, y + waist],
+            ], m.color);
+            fillPoly(ctx, [[x - reach * 0.5, y], [x, y - waist], [x + reach * 0.5, y], [x, y + waist]], '#ffffff');
+            ctx.globalAlpha = fade * 0.7;
+            ctx.lineWidth = 1.5 + fade * 2;
+            ctx.strokeStyle = m.color;
+            ctx.beginPath();
+            ctx.arc(x, y, (7 + t * 20) * m.size, 0, Math.PI * 2);
+            ctx.stroke();
+        }
         ctx.globalAlpha = 1;
     }
 
     drawPopups(ctx: CanvasRenderingContext2D, camX: number, camY: number): void {
-        ctx.font = monoFont(19, 800);
+        // Drawn inside the chamber's zoom: upright, 23 there is 28 on the canvas
+        ctx.font = monoFont(view.tall ? 23 : 19, 800);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         for (const p of this.popups) {
@@ -151,6 +214,6 @@ export class Effects {
         const alpha = screenFlash(this.flash.alpha);
         if (alpha <= 0.005) return;
         ctx.fillStyle = rgba(this.flash.color, alpha);
-        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+        ctx.fillRect(0, 0, VIEW_W, view.h);
     }
 }

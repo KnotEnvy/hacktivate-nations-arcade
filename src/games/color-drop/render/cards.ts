@@ -1,7 +1,11 @@
 // Tickets that come and go over the tray: what the level wants, that it is set,
 // that the moves ran out, and the run's summary.
 
-import { displayFont, sansFont } from '@/games/shared/hud/canvasUi';
+import {
+  displayFont,
+  roundRectPath,
+  sansFont,
+} from '@/games/shared/hud/canvasUi';
 import type { LevelSpec } from '../logic/levels';
 import { CREAM, INK, TRAY } from './layout';
 import { faint, goalIcon, goalTitle, red, ticket } from './hud';
@@ -63,17 +67,33 @@ export function drawOrder(
   ctx.textAlign = 'left';
 }
 
+/** The order filled. `stamp` runs 0 to 1 as the stamp comes down. */
 export function drawBanner(
   ctx: Ctx,
   title: string,
   detail: string,
-  slide: number
+  slide: number,
+  stamp: number
 ): void {
   ctx.globalAlpha = Math.min(1, slide * 1.6);
-  const y = 236;
-  ticket(ctx, CX - 190, y, 380, detail ? 120 : 92);
-  heading(ctx, title, y + 58, INK, 34);
-  if (detail) line(ctx, detail, y + 94, '#8a2f55');
+  const y = 202;
+  ticket(ctx, CX - 190, y, 380, 188);
+  heading(ctx, title, y + 130, INK, 34);
+  line(ctx, detail, y + 166, '#8a2f55');
+  ctx.save();
+  ctx.translate(CX, y + 54);
+  ctx.rotate(-0.07);
+  const drop = 1 + (1 - stamp) * 1.3;
+  ctx.scale(drop, drop);
+  ctx.globalAlpha = Math.min(1, stamp * 1.5);
+  ctx.strokeStyle = red();
+  ctx.lineWidth = 6;
+  roundRectPath(ctx, -158, -34, 316, 64, 12);
+  ctx.stroke();
+  ctx.font = displayFont(36, 800);
+  ctx.fillStyle = red();
+  ctx.fillText('ORDER FILLED', 0, 12, 292);
+  ctx.restore();
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
 }

@@ -129,8 +129,10 @@ function face(ctx: Ctx, b: Button, focused: boolean): void {
     });
   }
   if (b.sub) {
-    text(ctx, b.sub, b.x + b.w / 2, cy + size / 2 + 4, {
-      font: sansFont(20, 700),
+    // Buttons laid out for an upright phone are lettered bigger all through.
+    const small = size >= 28 ? 28 : 20;
+    text(ctx, b.sub, b.x + b.w / 2, cy + size / 2 + 4 + (small - 20) / 2, {
+      font: sansFont(small, 700),
       color: b.primary ? '#3b4a6b' : INK.creamDim,
       max: b.w - 20,
     });

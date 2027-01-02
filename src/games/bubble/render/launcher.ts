@@ -32,6 +32,8 @@ export interface LauncherState {
   dish: { x: number; y: number; r: number };
   /** The upright tank writes over the water above the line. */
   upright: boolean;
+  /** Whether the how-to words are still wanted. */
+  hint: boolean;
 }
 
 /** Two short lines to the right of the wand, or one over the upright tank. */
@@ -69,6 +71,7 @@ export function drawLauncher(
 ): void {
   const { run, angle, kick, swapAge, time, coarse, live, dish, upright } =
     state;
+  const { hint } = state;
   scene.drawDish(ctx, dish);
   scene.drawWand(ctx, angle, kick);
   const slide = Math.min(1, swapAge / 0.16);
@@ -130,11 +133,11 @@ export function drawLauncher(
       color: '#ffffff',
       outline: true,
     });
-  } else if (run.levelIndex === 0 && run.stats.shots === 0) {
+  } else if (hint && run.levelIndex === 0 && run.stats.shots === 0) {
     const first = coarse ? 'Drag to aim' : 'Click or Space';
     const second = coarse ? 'lift to fire' : 'to fire';
     caption(ctx, first, second, upright ? `${first}, ${second}` : null);
-  } else if (run.levelIndex === 0 && run.stats.shots === 1) {
+  } else if (hint && run.levelIndex === 0 && run.stats.shots === 1) {
     caption(
       ctx,
       'Match three',

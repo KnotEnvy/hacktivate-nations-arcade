@@ -1,7 +1,15 @@
 // One kind of button for every screen: the same list answers mouse, finger,
 // keys and gamepad.
 
-import { C, box, frame, icon, text, type IconName } from '../render/kit';
+import {
+  C,
+  box,
+  font,
+  frame,
+  icon,
+  text,
+  type IconName,
+} from '../render/kit';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -84,6 +92,8 @@ export interface ButtonOptions {
   off?: boolean;
   press?: () => void;
   info?: Info;
+  /** Keep the picture next to its word, not at the button's edge. */
+  beside?: boolean;
   /** Small second line, such as a price. */
   sub?: string;
   subSize?: number;
@@ -118,6 +128,7 @@ export function button(
     sub,
     subColor = C.brass,
     subSize = 13,
+    beside,
   } = options;
   return {
     id,
@@ -138,7 +149,18 @@ export function button(
       const mid = y + (h - 3) / 2 - lift;
       const color = off ? C.creamDim : C.cream;
       const up = subSize > 13 ? 13 : 8;
-      if (glyph && label) {
+      if (glyph && label && beside) {
+        const labelY = sub ? mid - up : mid;
+        ctx.font = font.sans(size, 700);
+        const word = Math.min(ctx.measureText(label).width, w - size * 1.8);
+        const from = x + (w - word - size * 1.3) / 2;
+        icon(ctx, glyph, from + size * 0.45, labelY, size * 0.45, color);
+        text(ctx, label, from + size * 1.3, labelY, {
+          size,
+          color,
+          max: word,
+        });
+      } else if (glyph && label) {
         const labelY = sub ? mid - up : mid;
         icon(ctx, glyph, x + 16, labelY, size * 0.45, color);
         text(ctx, label, x + w / 2 + 10, labelY, {

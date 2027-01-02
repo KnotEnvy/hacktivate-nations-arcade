@@ -18,6 +18,7 @@ import {
   findMatches,
   findMoves,
   inside,
+  NO_COLOR,
   same,
   swapCells,
   type Pos,
@@ -44,9 +45,11 @@ import {
 import {
   CELL,
   CREAM,
+  FLAVOURS,
   HEIGHT,
   HINT_AREA,
   PLUM,
+  SIDE_POT,
   TRAY,
   cellAt,
   centre,
@@ -55,6 +58,7 @@ import {
   type Tall,
 } from './render/layout';
 import { drawDrop } from './render/art';
+import { PotView, lacquerFor, surfaceY } from './render/pot';
 import { TrayView } from './render/tray';
 import { createColorSave, parseColorSave, type ColorSave } from './state/save';
 import { Fx } from './view/fx';
@@ -66,6 +70,14 @@ import { Stage, type Cue } from './view/stage';
  */
 export type ColorState = 'playing' | 'won' | 'order' | 'ending' | 'over';
 
+/** The ticket's pot, as the pot paints it: before it is scaled down. */
+const sidePotArt = () => ({
+  x: 0,
+  y: 0,
+  w: SIDE_POT.w / SIDE_POT.scale,
+  h: SIDE_POT.h / SIDE_POT.scale,
+});
+
 const BANNER_TIME = 1.1;
 const ORDER_TIME = 2.6;
 /** A ticket cannot be dismissed by the press that was already on its way. */
@@ -74,6 +86,9 @@ const ENDING_TIME = 2.2;
 const BUFFER_TIME = 1.5;
 const IDLE_HINT = 6;
 const DRAG = 26;
+/** The opening nudge leaves after this, or at the first touch or key. */
+const COACH_TIME = 4;
+const STAMP_TIME = 0.24;
 
 const ARROWS = {
   ArrowUp: [-1, 0],
@@ -123,6 +138,12 @@ export class ColorDropGame extends BaseGame {
   private readonly fx = new Fx();
   private stage = new Stage(this.fx);
   private readonly tray = new TrayView();
+  private readonly pot = new PotView();
+  /** The chain on screen as heat; 1 as the score jumps. Both fade. */
+  private heat = 0;
+  private scorePop = 0;
+  private coachAge = 0;
+  private touched = false;
   private readonly tracker = new PressTracker();
   private store = createColorSave();
   private save: ColorSave = parseColorSave(null);
@@ -187,6 +208,10 @@ export class ColorDropGame extends BaseGame {
     this.fx.reset();
     this.gameState = 'playing';
     this.coach = true;
+    this.coachAge = 0;
+    this.touched = false;
+    this.heat = 0;
+    this.scorePop = 0;
     this.phase = 0;
     this.notice = 0;
     this.tags = { key: '', list: [] };
@@ -232,6 +257,9 @@ export class ColorDropGame extends BaseGame {
     this.tracker.update(this.services.input, CODES, dt);
     if (this.tracker.isTouch()) this.touch = true;
     this.time += dt;
+    this.coachAge += dt;
+    this.scorePop = Math.max(0, this.scorePop - dt * 4);
+    if (!this.stage.busy) this.heat = Math.max(0, this.heat - dt * 5);
     this.notice = Math.max(0, this.notice - dt);
     this.fx.update(dt);
     this.react(this.stage.update(dt));
@@ -274,6 +302,9 @@ export class ColorDropGame extends BaseGame {
     this.shownChain = Math.max(this.shownChain, wave.combo);
     this.bestChain = Math.max(this.bestChain, wave.combo);
     this.shownScore += wave.points;
+    if (wave.points && !getPlayerSettings().reducedMotion) this.scorePop = 1;
+    this.heat = Math.max(this.heat, wave.combo);
+    this.sendLacquer(wave);
     const goal = this.run.spec.goal;
     if (goal.kind === 'score') this.shownHave += wave.points;
     else if (goal.kind === 'collect') {
@@ -306,6 +337,64 @@ export class ColorDropGame extends BaseGame {
       this.fx.shout(word, color, size);
       this.sfx('boil', 1 + combo * 0.03, 0.7);
     }
+  }
+
+  /** Whatever counts toward the order leaves the tray for it. */
+  private sendLacquer(wave: Wave): void {
+    const { goal } = this.run.spec;
+    const wait = wave.primed.length ? 0.34 : 0;
+    const hits =
+      goal.kind === 'crust'
+        ? wave.crust.map(c => ({ pos: c.pos, color: '#e8b376', delay: 0 }))
+        : wave.cleared
+            .filter(c => goal.kind === 'score' || c.drop.color === goal.color)
+            .map(c => ({
+              pos: c.pos,
+              color:
+                c.drop.color === NO_COLOR
+                  ? '#fff2f8'
+                  : FLAVOURS[c.drop.color].base,
+              delay: c.delay,
+            }));
+    const step = Math.max(1, Math.ceil(hits.length / 14));
+    const tall = this.tall;
+    for (let i = 0; i < hits.length; i += step) {
+      const hit = hits[i];
+      const at = centre(hit.pos);
+      const from = tall
+        ? { x: at.x * tall.scale + tall.dx, y: at.y * tall.scale + tall.dy }
+        : at;
+      const to = this.orderTarget(i);
+      this.fx.bead(
+        from.x,
+        from.y,
+        to.x,
+        to.y,
+        hit.color,
+        wait + hit.delay + 0.08 + (i / step) * 0.018
+      );
+    }
+  }
+
+  /** Where the order is kept: a pot, or the ticket that counts it. */
+  private orderTarget(i: number): { x: number; y: number } {
+    const tall = this.tall;
+    const share = this.shownHave / this.run.spec.goal.need;
+    const spread = 0.2 + ((i * 0.618) % 1) * 0.6;
+    if (!tall) {
+      const { x, y, w, scale } = SIDE_POT;
+      return {
+        x: x + w * spread,
+        y: y + surfaceY(sidePotArt(), share) * scale,
+      };
+    }
+    if (tall.pot) {
+      return {
+        x: tall.pot.x + tall.pot.w * (0.12 + ((i * 0.618) % 1) * 0.76),
+        y: surfaceY(tall.pot, share),
+      };
+    }
+    return { x: tall.goal.x + 62, y: tall.goal.y + tall.goal.h / 2 + 8 };
   }
 
   /** The replay has caught up with the rules. */
@@ -349,6 +438,12 @@ export class ColorDropGame extends BaseGame {
       this.idle = 0;
     }
 
+    if (
+      this.tracker.pointerJustPressed() ||
+      CODES.some(code => this.tracker.justPressed(code))
+    ) {
+      this.touched = true;
+    }
     this.readPointer();
     this.readKeys();
 
@@ -557,12 +652,17 @@ export class ColorDropGame extends BaseGame {
     this.run.clearLevel();
     this.bank();
     this.sfx('level');
+    this.fx.rain();
   }
 
   private updateWon(dt: number): void {
     const run = this.run;
+    const before = this.phase;
     this.phase += dt;
     if (!this.boiled) {
+      // The stamp lands on the order.
+      if (before < STAMP_TIME && this.phase >= STAMP_TIME)
+        this.fx.shake.add(0.4);
       if (this.phase < BANNER_TIME) return;
       this.boiled = true;
       const waves = run.moves > 0 ? run.boil() : [];
@@ -648,6 +748,7 @@ export class ColorDropGame extends BaseGame {
   private drawBoard(ctx: CanvasRenderingContext2D, tags: Tag[]): void {
     ctx.save();
     this.fx.shake.apply(ctx);
+    this.tray.drawHeat(ctx, this.heat, this.time, this.tall);
     this.tray.drawCrust(ctx, this.shownCrust);
     this.fx.drawStains(ctx);
     const playing = this.gameState === 'playing';
@@ -662,7 +763,8 @@ export class ColorDropGame extends BaseGame {
     this.fx.drawOver(ctx);
     this.drawHeld(ctx);
     drawGains(ctx, tags);
-    this.fx.drawText(ctx);
+    // Upright, the word for a hot chain has its own line above the tray.
+    this.fx.drawText(ctx, !this.tall);
     ctx.restore();
   }
 
@@ -765,8 +867,14 @@ export class ColorDropGame extends BaseGame {
 
   private drawTopLine(ctx: CanvasRenderingContext2D): void {
     let text = '';
+    if (this.tall && this.fx.shouting) return;
     if (this.notice > 0) text = 'No moves left in the tray. Stirred!';
-    else if (this.coach && this.gameState === 'playing') {
+    else if (
+      this.coach &&
+      !this.touched &&
+      this.coachAge < COACH_TIME &&
+      this.gameState === 'playing'
+    ) {
       text = this.touch
         ? 'Drag a drop onto its neighbour'
         : 'Drag a drop, or use arrows and Space';
@@ -789,7 +897,31 @@ export class ColorDropGame extends BaseGame {
       time: this.time,
       hintReady: this.gameState === 'playing' && !this.stage.busy,
       gains: tags,
+      pop: this.scorePop,
+      bump: getPlayerSettings().reducedMotion ? 0 : this.fx.splash,
     };
+  }
+
+  private drawPot(ctx: CanvasRenderingContext2D): void {
+    const tall = this.tall;
+    if (tall && !tall.pot) return;
+    const { goal } = this.run.spec;
+    const model = {
+      fill: this.shownHave / goal.need,
+      color: lacquerFor(goal),
+      heat: this.heat,
+      splash: this.fx.splash,
+      time: this.time,
+    };
+    if (tall?.pot) {
+      this.pot.draw(ctx, tall.pot, model);
+      return;
+    }
+    ctx.save();
+    ctx.translate(SIDE_POT.x, SIDE_POT.y);
+    ctx.scale(SIDE_POT.scale, SIDE_POT.scale);
+    this.pot.draw(ctx, sidePotArt(), model);
+    ctx.restore();
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
@@ -801,6 +933,9 @@ export class ColorDropGame extends BaseGame {
     this.inTray(ctx, () => this.drawBoard(ctx, tags));
     if (this.tall) drawTallHud(ctx, this.hud(tags), this.tall);
     else drawHud(ctx, this.hud(tags));
+    this.drawPot(ctx);
+    this.fx.drawBeads(ctx);
+    if (this.tall) this.fx.drawShout(ctx, 400, this.tall.lineY - 4, 50);
     this.drawTopLine(ctx);
     const spec = this.run.spec;
     if (this.gameState === 'won' && !this.boiled) {
@@ -811,7 +946,8 @@ export class ColorDropGame extends BaseGame {
           this.run.moves > 0
             ? `${this.run.moves} spare moves boil over!`
             : 'With nothing to spare!',
-          this.slide(0.2)
+          this.slide(0.2),
+          this.slide(STAMP_TIME)
         )
       );
     } else if (this.gameState === 'order') {

@@ -4,12 +4,16 @@
 // What a tier costs, said in full before any coins are taken: a tier opens a
 // shelf but unlocks no game by itself.
 
+import Image from 'next/image';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/Button';
 import { TIER_LABELS } from '@/lib/constants';
 import { totalCost, type GameEntry } from '@/lib/gameLibrary';
 import { getTierGameIncrement, getTierUnlockCost } from '@/lib/unlocks';
 import { formatCoins } from '@/lib/utils';
+
+/** A finger's height on a phone, whichever way it is held. */
+const TOUCH = 'max-sm:h-11 [@media(pointer:coarse)]:h-11';
 
 export type UnlockRequest =
   /** A game in a tier that is still shut: both, for one total. */
@@ -37,9 +41,27 @@ export function UnlockDialog({
       titleId="unlock-title"
       testId="unlock-dialog"
       onClose={onClose}
-      className="w-full max-w-md rounded-panel border border-line bg-surface p-6 shadow-pop"
+      // Never taller than the screen: on a phone held sideways it scrolls, and
+      // leaves its picture out.
+      className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overflow-x-hidden rounded-panel border border-line-strong bg-surface p-6 shadow-pop"
     >
-      <h2 id="unlock-title" className="text-xl font-bold text-ink">
+      {request.kind === 'both' && request.entry.game.thumbnail && (
+        // What the coins are for, above what they cost.
+        <div className="relative -mx-6 -mt-6 mb-5 aspect-[5/2] bg-surface-2 [@media(max-height:480px)]:hidden">
+          <Image
+            src={request.entry.game.thumbnail}
+            alt=""
+            fill
+            sizes="448px"
+            className="object-cover"
+          />
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-gradient-to-t from-surface via-transparent to-transparent"
+          />
+        </div>
+      )}
+      <h2 id="unlock-title" className="font-display text-xl font-bold text-ink">
         {request.kind === 'both' ? `Unlock ${request.entry.game.title}?` : `Open ${name}?`}
       </h2>
       {request.kind === 'both' ? (
@@ -66,13 +88,14 @@ export function UnlockDialog({
       <div className="mt-6 flex flex-wrap gap-2">
         <Button
           variant="coin"
+          className={TOUCH}
           data-testid="unlock-confirm"
           disabled={coins < total}
           onClick={onConfirm}
         >
           Unlock for {formatCoins(total)}
         </Button>
-        <Button variant="ghost" onClick={onClose}>
+        <Button variant="ghost" className={TOUCH} onClick={onClose}>
           Not now
         </Button>
       </div>

@@ -53,6 +53,19 @@ describe('ThemedGameCanvas', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
+  it('keeps the score for screen readers in a game that draws its own', () => {
+    const game = stubbornGame();
+    const { unmount } = render(shell(game));
+    expect(screen.getByText('Score').closest('.sr-only')).toBeNull();
+    unmount();
+
+    game.manifest = { ...game.manifest, id: 'snake' };
+    render(shell(game));
+    start();
+    tick();
+    expect(screen.getByText('Score').closest('.sr-only')).toHaveTextContent('40');
+  });
+
   it('ends the run on End run even if the game does not report it', () => {
     const game = stubbornGame();
     const onGameEnd = jest.fn();

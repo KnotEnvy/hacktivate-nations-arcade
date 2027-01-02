@@ -37,6 +37,7 @@ import {
   CAPSULE_W,
   CARD_TIME,
   CATCH_TIME,
+  BRICK_TOP,
   CLEAR_BEAT,
   CLEAR_POINTS,
   CLEAR_POINTS_PER_LEVEL,
@@ -111,11 +112,14 @@ import {
 } from './systems/HudRenderer';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 import { COURT_H, isTall, tallCourt } from './systems/upright';
+import type { TallCourt } from './systems/upright';
 import {
   drawTallBand,
+  drawTallCard,
   drawTallEnd,
   drawThumbPad,
   tallCoinTarget,
+  type PadView,
 } from './systems/TallHud';
 
 export type BreakoutState = 'ready' | 'playing' | 'lost' | 'clear' | 'gameover';
@@ -176,6 +180,10 @@ export class BreakoutGame extends BaseGame {
   private serveLean = 1;
   private cardOpen = false;
   private cardAlpha = 0;
+  /** The thumb deck's "drag down here": read once dragged, or after 4s. */
+  private hintClock = 0;
+  private hintRead = false;
+  private hintAlpha = 1;
   private slowmo = 0;
   private flash = 0;
   private hurt = 0;
@@ -278,6 +286,9 @@ export class BreakoutGame extends BaseGame {
     this.bricks = makeBricks(this.level, true);
     this.cardOpen = true;
     this.cardAlpha = 0;
+    this.hintClock = 0;
+    this.hintRead = false;
+    this.hintAlpha = 1;
     this.enterReady();
   }
 
@@ -312,6 +323,7 @@ export class BreakoutGame extends BaseGame {
     // Upright, the canvas shows smaller still, and the phone can turn mid-run.
     this.particles.textScale = this.tall ? 2.6 : this.compact ? 1.8 : 1;
     this.particles.coinScale = this.tall ? 2.4 : 1;
+    this.particles.size = this.tall ? 1.7 : this.compact ? 1.3 : 1;
     this.tracker.update(this.services.input, KEYS, dt);
     // A key or finger still down from the Start button is not an input, and
     // neither is letting it go.
@@ -639,7 +651,7 @@ export class BreakoutGame extends BaseGame {
     if (!this.tall) return COIN_TARGET;
     const court = tallCourt(this.canvas.height);
     const at = tallCoinTarget(court);
-    return { x: at.x, y: at.y - court.dy };
+    return { x: at.x, y: (at.y - court.shift) / court.stretch };
   }
 
   /** BLAST: the brick that was hit and everything touching it goes. */
@@ -700,7 +712,9 @@ export class BreakoutGame extends BaseGame {
     this.powerupsCollectedThisGame += 1;
     this.sfx.play('powerup', this.gameTime, 0.05);
     this.particles.ring(c.x, this.paddle.y, 6, 48, def.color, 0.35);
-    this.particles.popup(c.x, this.paddle.y - 26, def.label, def.color, 16);
+    this.particles.ring(this.paddle.cx, this.paddle.y, 10, 96, def.color, 0.45);
+    this.particles.spray(c.x, this.paddle.y, def.color, 10);
+    this.particles.popup(c.x, this.paddle.y - 26, def.label, def.color, 18);
     switch (c.type) {
       case 'widen':
         this.powers.widen = WIDEN_TIME;
@@ -796,6 +810,15 @@ export class BreakoutGame extends BaseGame {
       '#ffffff',
       0.5
     );
+    this.particles.ring(
+      this.lastBreak.x,
+      this.lastBreak.y,
+      6,
+      150,
+      COURT.mint,
+      0.42
+    );
+    this.particles.firework(this.lastBreak.x, this.lastBreak.y, COURT.mint);
     this.services?.analytics?.trackFeatureUsage?.('breakout_level_clear', {
       level: this.level,
       score: this.score,
@@ -851,6 +874,13 @@ export class BreakoutGame extends BaseGame {
         ARENA.left + 20,
         ARENA.right - 20,
         140
+      );
+      this.particles.celebrate(
+        [BRICK_RAMP[0], BRICK_RAMP[4], BRICK_RAMP[7], COURT.mint],
+        ARENA.left + 40,
+        ARENA.right - 40,
+        BRICK_TOP + 10,
+        BRICK_TOP + 170
       );
     }
     this.sfx.play('clear', this.gameTime, 0);
@@ -914,6 +944,10 @@ export class BreakoutGame extends BaseGame {
     const cardTarget = this.cardOpen && this.gameState === 'ready' ? 1 : 0;
     this.cardAlpha += (cardTarget - this.cardAlpha) * Math.min(1, dt * 12);
     if (this.cardAlpha < 0.01 && cardTarget === 0) this.cardAlpha = 0;
+    // Help leaves once it has been used, or after four seconds on show.
+    if (!this.cardOpen) this.hintClock += dt;
+    this.hintRead ||= this.controller.dragged || this.hintClock >= 4;
+    this.hintAlpha = this.hintRead ? Math.max(0, this.hintAlpha - dt * 3) : 1;
   }
 
   // ========================================================== render ====
@@ -937,30 +971,54 @@ export class BreakoutGame extends BaseGame {
     };
   }
 
+  /** Hand every renderer the stretch the court is drawn at this frame. */
+  private stretchTo(court: TallCourt | null): number {
+    const sy = court?.stretch ?? 1;
+    this.arena.sy = sy;
+    this.arena.level = this.level;
+    this.brickArt.sy = sy;
+    this.art.sy = sy;
+    this.art.labelSize = court ? 28 : this.compact ? 18 : 11;
+    this.particles.sy = sy;
+    return sy;
+  }
+
+  /** How strongly the rails run their lights for a cleared set, 0..1. */
+  private lapStrength(): number {
+    if (this.gameState !== 'clear' || !this.clearBeatStarted) return 0;
+    const t = this.stateTime - SLOWMO_TIME;
+    return Math.max(0, Math.min(1, t / 0.15, (CLEAR_BEAT - t) / 0.3));
+  }
+
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const o = this.shake.getOffset();
     const court = this.tall ? tallCourt(this.canvas.height) : null;
+    const sy = this.stretchTo(court);
     if (court) {
       ctx.fillStyle = COURT.void;
       ctx.fillRect(0, 0, VIEW_W, court.height);
     }
     ctx.save();
-    ctx.translate(o.x, o.y + (court?.dy ?? 0));
+    ctx.translate(o.x, o.y + (court?.shift ?? 0));
     if (court) {
       ctx.beginPath();
-      ctx.rect(0, HUD_BAND, VIEW_W, COURT_H);
+      ctx.rect(0, HUD_BAND * sy, VIEW_W, COURT_H * sy);
       ctx.clip();
     }
     this.arena.drawFloor(ctx);
-    dimScenery(ctx, 0, 0, VIEW_W, VIEW_H, 0.5);
+    dimScenery(ctx, 0, 0, VIEW_W, VIEW_H * sy, 0.5);
     if (getPlayerSettings().flashes) {
       this.arena.drawFlashes(ctx, this.railFlashes);
+    }
+    this.arena.drawLap(ctx, this.stateTime - SLOWMO_TIME, this.lapStrength());
+    if (this.lives === 1 && this.gameState !== 'gameover') {
+      this.arena.drawLastBall(ctx, this.gameTime);
     }
     // Clip to the court so a set dropping in comes from behind the far rail
     // and never crosses into the band.
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ARENA.left, ARENA.top, ARENA.right - ARENA.left, VIEW_H);
+    ctx.rect(ARENA.left, ARENA.top * sy, ARENA.right - ARENA.left, VIEW_H * sy);
     ctx.clip();
     this.brickArt.draw(ctx, this.bricks);
     if (this.gameState === 'playing' && requiredLeft(this.bricks) <= 3) {
@@ -970,7 +1028,7 @@ export class BreakoutGame extends BaseGame {
     this.particles.render(ctx);
     for (const c of this.capsules) this.art.capsule(ctx, c);
     this.art.paddle(ctx, this.paddle, this.powers.catch > 0, this.gameTime);
-    this.drawHurtOutline(ctx);
+    this.drawHurtOutline(ctx, sy);
 
     const look = {
       color: STREAK_COLORS[this.streak.mult - 1],
@@ -999,13 +1057,20 @@ export class BreakoutGame extends BaseGame {
   }
 
   /** With flashes off a lost ball is a red box round the paddle, not a wash. */
-  private drawHurtOutline(ctx: CanvasRenderingContext2D): void {
+  private drawHurtOutline(ctx: CanvasRenderingContext2D, sy: number): void {
     if (this.hurt <= 0 || getPlayerSettings().flashes) return;
     const p = this.paddle;
     ctx.save();
     ctx.strokeStyle = UI.bad;
     ctx.lineWidth = 4;
-    roundRectPath(ctx, p.cx - p.w / 2 - 8, p.y - 8, p.w + 16, p.h + 16, 10);
+    roundRectPath(
+      ctx,
+      p.cx - p.w / 2 - 8,
+      p.y * sy - 8,
+      p.w + 16,
+      p.h * sy + 16,
+      10
+    );
     ctx.stroke();
     ctx.restore();
   }
@@ -1013,32 +1078,46 @@ export class BreakoutGame extends BaseGame {
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
     const words = { compact: this.compact, touch: this.touchScreen };
     const court = this.tall ? tallCourt(this.canvas.height) : null;
-    // Upright, the washes and banner belong to the court, further down.
+    const sy = this.stretchTo(court);
+    // Upright, the washes belong to the court, drawn as tall as it is.
     ctx.save();
-    ctx.translate(0, court?.dy ?? 0);
+    if (court) {
+      ctx.beginPath();
+      ctx.rect(0, court.courtY, VIEW_W, court.thumbY - court.courtY);
+      ctx.clip();
+      ctx.translate(0, court.shift);
+      ctx.scale(1, sy);
+    }
     this.hud.overlays(ctx, {
       hurt: screenFlash(this.hurt),
       flash: screenFlash(this.flash),
       slowmo: screenFlash(this.slowmo / SLOWMO_TIME),
       dim: this.dim,
     });
-    if (this.banner) {
-      this.hud.banner(ctx, this.banner, this.compact, this.tall);
-    }
     ctx.restore();
+    if (this.banner) {
+      // The strip keeps its own shape and sits where the court's middle is.
+      ctx.save();
+      if (court) ctx.translate(0, court.shift + 366 * (sy - 1));
+      this.hud.banner(ctx, this.banner, this.compact, this.tall);
+      ctx.restore();
+    }
     if (court) {
       const stuck = this.balls.some(b => b.stuck);
-      drawTallBand(ctx, this.hudState(), court);
-      drawThumbPad(ctx, court, {
+      const pad: PadView = {
         paddleX: this.paddle.cx,
         paddleW: this.paddle.w,
         verb: stuck ? (this.gameState === 'ready' ? 'SERVE' : 'RELEASE') : null,
         card: this.cardAlpha,
+        hint: this.hintAlpha,
         level: this.level,
         touch: this.touchScreen,
-      });
+      };
+      drawTallBand(ctx, this.hudState(), court);
+      drawThumbPad(ctx, court, pad);
+      drawTallCard(ctx, court, pad);
       ctx.save();
-      ctx.translate(0, court.dy);
+      ctx.translate(0, court.shift);
       this.particles.renderOverlay(ctx);
       ctx.restore();
       return;
@@ -1062,25 +1141,31 @@ export class BreakoutGame extends BaseGame {
 
   /** The court as it stood at the final whistle, dimmed under the summary. */
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
-    // Upright, the court sits in the middle behind one large card.
-    const tall = this.tall;
-    const middle = this.canvas.height / 2;
+    // Upright, the court stands where it was played, behind one large card.
+    const court = this.tall ? tallCourt(this.canvas.height) : null;
+    const sy = this.stretchTo(court);
     ctx.save();
-    if (tall) {
+    if (court) {
       ctx.fillStyle = COURT.void;
       ctx.fillRect(0, 0, VIEW_W, this.canvas.height);
-      ctx.translate(0, Math.round(middle - COURT_H / 2) - HUD_BAND);
+      ctx.translate(0, court.shift);
       ctx.beginPath();
-      ctx.rect(0, HUD_BAND, VIEW_W, COURT_H);
+      ctx.rect(0, HUD_BAND * sy, VIEW_W, COURT_H * sy);
       ctx.clip();
     }
     this.arena.drawFloor(ctx);
     this.brickArt.draw(ctx, this.bricks, false);
     this.art.paddle(ctx, this.paddle, false, this.gameTime);
+    ctx.scale(1, sy);
     this.hud.overlays(ctx, { hurt: 0, flash: 0, slowmo: 0, dim: 1 });
     ctx.restore();
-    if (tall) {
-      drawTallEnd(ctx, middle, this.level, this.bricksDestroyedThisGame);
+    if (court) {
+      drawTallEnd(
+        ctx,
+        court.courtY + (court.thumbY - court.courtY) / 2,
+        this.level,
+        this.bricksDestroyedThisGame
+      );
     } else {
       this.hud.band(ctx, this.hudState());
     }

@@ -113,3 +113,15 @@ export class Controls {
     return i;
   }
 }
+
+/**
+ * The stick on a turned rink. Toward the top of the screen is toward the far
+ * net, and right is the far net's right: the command is turned back into rink
+ * directions before the match sees it, so passes and shots follow the thumb.
+ */
+export const turnCommand = (c: Command): Command => ({
+  ...c,
+  // No minus zero: a heading of -0 and of 0 must not differ.
+  mx: -c.my || 0,
+  my: c.mx || 0,
+});

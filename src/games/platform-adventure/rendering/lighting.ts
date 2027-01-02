@@ -1,7 +1,8 @@
 // The dark of the cavern, with holes cut in it wherever something shines.
-import { VIEW_H, VIEW_W } from '../core/config';
+import { VIEW_W } from '../core/config';
 import { makeLayer, type Layer } from './paint';
 import type { Theme } from './theme';
+import { view } from './view';
 
 export interface Light {
     x: number;
@@ -17,11 +18,17 @@ const SHRINK = 2;
 export class Lighting {
     private shade: Layer | null = null;
     private hole: Layer | null = null;
+    /** The canvas height the dark was last cut for. */
+    private height = 0;
 
     /** Canvases are made on first use, never while the game is being constructed. */
     private prepare(): void {
+        if (this.height !== view.h) {
+            // A turned phone needs a sheet of dark its own shape
+            this.height = view.h;
+            this.shade = makeLayer(VIEW_W / SHRINK, view.h / SHRINK, () => {}, 1);
+        }
         if (this.hole) return;
-        this.shade = makeLayer(VIEW_W / SHRINK, VIEW_H / SHRINK, () => {}, 1);
         this.hole = makeLayer(128, 128, ctx => {
             const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
             g.addColorStop(0, 'rgba(0,0,0,1)');
@@ -38,7 +45,7 @@ export class Lighting {
         const shade = this.shade?.canvas.getContext('2d');
         if (!this.shade || !this.hole || !shade) return;
         const w = VIEW_W / SHRINK;
-        const h = VIEW_H / SHRINK;
+        const h = view.h / SHRINK;
         shade.globalCompositeOperation = 'source-over';
         shade.clearRect(0, 0, w, h);
         shade.fillStyle = `rgba(${theme.dark},${Math.min(0.9, theme.gloom + extraGloom)})`;
@@ -57,7 +64,7 @@ export class Lighting {
         // Soft gradients look the same without filtering, at a fraction of the cost
         const smooth = ctx.imageSmoothingEnabled;
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(this.shade.canvas, 0, 0, VIEW_W, VIEW_H);
+        ctx.drawImage(this.shade.canvas, 0, 0, VIEW_W, view.h);
         ctx.imageSmoothingEnabled = smooth;
     }
 }

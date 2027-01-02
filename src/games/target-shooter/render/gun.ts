@@ -48,7 +48,7 @@ const nickel = ['#f4f6fa', '#b6bfcd', '#6a7282'] as const;
 const walnut = [WOOD_HI, WOOD, WOOD_LO] as const;
 
 /** Drawn pointing up from the pivot: negative y is toward the muzzle. */
-function body(ctx: Ctx, id: RifleId, lever: number): void {
+function body(ctx: Ctx, id: RifleId, lever: number, butt: boolean): void {
   const long = LENGTHS[id];
   if (id === 'salt') {
     for (const x of [-15, 3]) {
@@ -114,11 +114,21 @@ function body(ctx: Ctx, id: RifleId, lever: number): void {
   ctx.moveTo(-15, -52);
   ctx.quadraticCurveTo(-18, -18, -40, 34);
   ctx.lineTo(-44, 96);
-  ctx.lineTo(40, 96);
+  if (butt) {
+    // Upright, the counter runs deeper and the whole stock shows: a comb, a
+    // narrow wrist and a butt that swells to its plate.
+    ctx.quadraticCurveTo(-46, 132, -30, 156);
+    ctx.quadraticCurveTo(-24, 196, -52, 282);
+    ctx.lineTo(42, 282);
+    ctx.quadraticCurveTo(30, 196, 28, 156);
+    ctx.quadraticCurveTo(40, 132, 40, 96);
+  } else {
+    ctx.lineTo(40, 96);
+  }
   ctx.lineTo(36, 30);
   ctx.quadraticCurveTo(18, -16, 15, -52);
   ctx.closePath();
-  ctx.fillStyle = WOOD;
+  ctx.fillStyle = butt ? '#6a3d25' : WOOD;
   ctx.fill();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2;
@@ -134,6 +144,45 @@ function body(ctx: Ctx, id: RifleId, lever: number): void {
   ctx.fillStyle = BRASS;
   starPath(ctx, 0, -20, 9);
   ctx.fill();
+  if (butt) stock(ctx);
+}
+
+/** What a deeper counter shows of the stock: its shading and its fittings. */
+function stock(ctx: Ctx): void {
+  // Light down one side, shadow down the other.
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = 'rgba(255, 210, 160, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(-32, 66);
+  ctx.quadraticCurveTo(-36, 132, -22, 160);
+  ctx.quadraticCurveTo(-18, 204, -40, 270);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(16, 5, 4, 0.4)';
+  ctx.beginPath();
+  ctx.moveTo(30, 66);
+  ctx.quadraticCurveTo(30, 132, 19, 160);
+  ctx.quadraticCurveTo(18, 204, 31, 270);
+  ctx.stroke();
+  // A chequered grip at the wrist.
+  ctx.strokeStyle = 'rgba(20, 8, 4, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const y = 128 + i * 9;
+    ctx.moveTo(-18, y);
+    ctx.lineTo(14, y + 22);
+    ctx.moveTo(14, y);
+    ctx.lineTo(-18, y + 22);
+  }
+  ctx.stroke();
+  for (const [x, y, w] of [
+    [-35, 106, 68],
+    [-26, 192, 50],
+  ]) {
+    bar(ctx, x, y, w, 9, BRASS_STOPS, 3);
+  }
+  bar(ctx, -57, 278, 104, 17, BRASS_STOPS, 6);
 }
 
 export function drawRifle(
@@ -141,7 +190,8 @@ export function drawRifle(
   id: RifleId,
   at: Vec,
   recoil: number,
-  reload: number
+  reload: number,
+  butt = false
 ): void {
   const a = aimAngle(at);
   ctx.save();
@@ -152,7 +202,7 @@ export function drawRifle(
   ctx.fillStyle = 'rgba(10, 3, 6, 0.28)';
   rrect(ctx, -10, -LENGTHS[id] + 16, 40, LENGTHS[id], 14);
   ctx.fill();
-  body(ctx, id, Math.max(recoil, reload));
+  body(ctx, id, Math.max(recoil, reload), butt);
   ctx.restore();
 }
 

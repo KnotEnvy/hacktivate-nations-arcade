@@ -8,12 +8,13 @@ import type { TargetKind } from '../core/types';
 
 const REPORTS: Record<RifleId, SfxRecipe> = {
   penny: {
+    repeats: true,
     layers: [
       {
         wave: 'noise',
         decay: 0.13,
         gain: 0.62,
-        filter: { type: 'lowpass', freq: 4200, to: 500 },
+        filter: { type: 'lowpass', freq: 3100, to: 420 },
       },
       { wave: 'triangle', freq: 180, to: 52, decay: 0.12, gain: 0.55 },
       {
@@ -26,24 +27,26 @@ const REPORTS: Record<RifleId, SfxRecipe> = {
     ],
   },
   repeater: {
+    repeats: true,
     gain: 0.85,
     layers: [
       {
         wave: 'noise',
         decay: 0.07,
         gain: 0.55,
-        filter: { type: 'bandpass', freq: 2600, to: 900, q: 0.7 },
+        filter: { type: 'bandpass', freq: 1900, to: 800, q: 0.6 },
       },
       { wave: 'square', freq: 210, to: 90, decay: 0.05, gain: 0.3 },
     ],
   },
   longcase: {
+    repeats: true,
     layers: [
       {
         wave: 'noise',
         decay: 0.2,
         gain: 0.66,
-        filter: { type: 'lowpass', freq: 5200, to: 320 },
+        filter: { type: 'lowpass', freq: 3900, to: 300 },
       },
       { wave: 'sine', freq: 130, to: 36, decay: 0.26, gain: 0.75 },
       {
@@ -56,6 +59,7 @@ const REPORTS: Record<RifleId, SfxRecipe> = {
     ],
   },
   salt: {
+    repeats: true,
     layers: [
       {
         wave: 'noise',
@@ -227,14 +231,13 @@ const RECIPES = {
       },
     ],
   },
+  // The hammer falling on nothing.
   dry: {
+    repeats: true,
     layers: [
-      {
-        wave: 'noise',
-        decay: 0.025,
-        gain: 0.34,
-        filter: { type: 'bandpass', freq: 3200, q: 3 },
-      },
+      { wave: 'noise', decay: 0.03, gain: 0.6, filter: { type: 'bandpass', freq: 2500, q: 2 } },
+      { wave: 'triangle', freq: 860, to: 610, decay: 0.035, gain: 0.26 },
+      { wave: 'noise', delay: 0.055, decay: 0.03, gain: 0.3, filter: { type: 'bandpass', freq: 1300, q: 2 } },
     ],
   },
   casing: {
@@ -243,14 +246,13 @@ const RECIPES = {
       { wave: 'sine', freq: 5200, delay: 0.02, decay: 0.06, gain: 0.06 },
     ],
   },
+  // Into the canvas at the back of the booth.
   miss: {
+    repeats: true,
     layers: [
-      {
-        wave: 'noise',
-        decay: 0.09,
-        gain: 0.2,
-        filter: { type: 'bandpass', freq: 700, to: 300, q: 1.2 },
-      },
+      { wave: 'noise', decay: 0.12, gain: 0.44, filter: { type: 'bandpass', freq: 760, to: 260, q: 0.9 } },
+      { wave: 'sine', freq: 170, to: 72, decay: 0.12, gain: 0.24 },
+      { wave: 'noise', delay: 0.05, decay: 0.12, gain: 0.12, filter: { type: 'bandpass', freq: 1700, to: 900, q: 0.8 } },
     ],
   },
   ricochet: {
@@ -335,14 +337,18 @@ const RECIPES = {
       { wave: 'sine', freq: 2637, delay: 0.14, decay: 0.28, gain: 0.12 },
     ],
   },
+  // A ratchet: six teeth, each a little higher.
   crank: {
-    layers: [0, 1, 2, 3, 4, 5].map(i => ({
-      wave: 'noise' as const,
-      delay: i * 0.085,
-      decay: 0.04,
-      gain: 0.26,
-      filter: { type: 'bandpass' as const, freq: 900 + i * 120, q: 4 },
-    })),
+    layers: [0, 1, 2, 3, 4, 5].flatMap(i => [
+      {
+        wave: 'noise' as const,
+        delay: i * 0.085,
+        decay: 0.045,
+        gain: 0.62,
+        filter: { type: 'bandpass' as const, freq: 900 + i * 120, q: 2.4 },
+      },
+      { wave: 'triangle' as const, freq: 300 + i * 22, to: 220 + i * 16, delay: i * 0.085, decay: 0.035, gain: 0.26 },
+    ]),
   },
   cheer: {
     layers: [

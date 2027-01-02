@@ -27,6 +27,22 @@ describe('AccessibleDialog', () => {
     trigger.remove();
   });
 
+  it('closes on a press outside, and the press does not take focus for itself', () => {
+    const onClose = jest.fn();
+    render(
+      <AccessibleDialog titleId="dialog-title" testId="shade" onClose={onClose}>
+        <h2 id="dialog-title">Settings</h2>
+      </AccessibleDialog>
+    );
+
+    // False: the press was stopped from doing what a press does.
+    expect(fireEvent.mouseDown(screen.getByTestId('shade'))).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // A press inside is left alone.
+    expect(fireEvent.mouseDown(screen.getByRole('dialog'))).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('restores focus even when a field inside asked for it first', () => {
     const trigger = document.createElement('button');
     document.body.appendChild(trigger);

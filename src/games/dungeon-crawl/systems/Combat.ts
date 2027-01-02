@@ -405,6 +405,8 @@ export class Combat {
     this.host.juice.hitStop(JUICE.HITSTOP_KILL); // Wave K — the blow bites
     this.host.particles.burst(enemy.x, enemy.y, enemy.config.color, 14, 130, 0.6);
     this.host.particles.ring(enemy.x, enemy.y, enemy.config.color, 26, 0.28); // Wave K
+    this.host.particles.ring(enemy.x, enemy.y, '#fff2e4', 40, 0.2); // the blow itself, pale and fast
+    this.host.juice.flashLight(enemy.x, enemy.y, JUICE.FLASH_KILL_RADIUS, JUICE.FLASH_KILL_LIFE);
     this.host.playSound('explosion', 0.2);
 
     // v2 — volatile elite death fuse (elite stat bookkeeping is host-side).

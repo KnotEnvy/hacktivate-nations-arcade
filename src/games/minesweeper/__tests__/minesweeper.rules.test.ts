@@ -40,8 +40,10 @@ import {
   MAX_CELL,
   MIN_CELL,
   Rect,
+  SIDE,
   cellCentre,
   computeLayout,
+  hitTest,
   intersects,
 } from '../systems/Layout';
 import type {
@@ -331,7 +333,9 @@ describe('the victory beat (bug: a win ended the run the same frame)', () => {
     seconds(r, 0.5);
     clickCell(r, 8, 8);
     expect(r.g.bestTimeSec).not.toBeNull();
-    expect(new OwnedBests('minesweeper').read('minesweeper_best_easy')).not.toBeNull();
+    expect(
+      new OwnedBests('minesweeper').read('minesweeper_best_easy')
+    ).not.toBeNull();
     seconds(r, 1.2);
     const banner = r.g.hudView().banner;
     expect(banner?.kind).toBe('clear');
@@ -722,10 +726,80 @@ describe('layout (bug: medium and hard ran into the footer)', () => {
     inner.y + inner.h <= outer.y + outer.h;
   const canvas: Rect = { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H };
 
-  for (const d of DIFFICULTY_ORDER) {
+  // Easy and Medium are squarish, so on a desk they stand beside a console
+  // and take the picture's full height. Hard is wide and keeps its bands.
+  for (const d of ['easy', 'medium'] as const) {
+    it(`stands ${d} beside its console, filling 800x600`, () => {
+      const spec = DIFFICULTIES[d];
+      const L = computeLayout(spec.cols, spec.rows);
+      expect(L.side).toBe(true);
+      expect(L.cell).toBeGreaterThanOrEqual(MIN_CELL);
+      expect(L.cell).toBeLessThanOrEqual(SIDE.maxCell);
+      // The whole reason for the console: bigger tiles than bands allowed,
+      // and a field that takes most of the picture's height.
+      expect(L.cell).toBeGreaterThan(d === 'easy' ? MAX_CELL : 28);
+      expect(L.board.h).toBeGreaterThanOrEqual(CANVAS_H * 0.85);
+
+      for (const r of [L.board, L.well, L.header, L.housing, L.footer]) {
+        expect(inside(r, canvas)).toBe(true);
+      }
+      expect(inside(L.board, L.well)).toBe(true);
+      expect(inside(L.well, L.housing)).toBe(true);
+      // Room around the tiles for the grid's letters and numbers.
+      expect(L.board.x - L.well.x).toBeGreaterThanOrEqual(BOARD_MARGIN);
+      expect(L.board.y - L.well.y).toBeGreaterThanOrEqual(BOARD_MARGIN);
+
+      // Every piece of the console sits in the housing, left of the well,
+      // and none touches another.
+      const face: Rect = {
+        x: L.face.x - L.face.r - 4,
+        y: L.face.y - L.face.r - 4,
+        w: (L.face.r + 4) * 2,
+        h: (L.face.r + 4) * 2,
+      };
+      expect(L.note).not.toBeNull();
+      const pieces = [
+        face,
+        L.minesReadout,
+        L.timeReadout,
+        L.keys.easy,
+        L.keys.medium,
+        L.keys.hard,
+        L.flagSwitch,
+        L.hintKey,
+        L.best,
+        L.note as Rect,
+      ];
+      pieces.forEach((r, i) => {
+        expect(inside(r, L.housing)).toBe(true);
+        expect(r.x + r.w).toBeLessThan(L.well.x);
+        for (const other of pieces.slice(i + 1)) {
+          expect(intersects(r, other)).toBe(false);
+        }
+      });
+      // Controls a mouse finds easily, and a window with room for a proof.
+      for (const r of [L.keys.easy, L.flagSwitch, L.hintKey]) {
+        expect(r.h).toBeGreaterThanOrEqual(34);
+      }
+      expect((L.note as Rect).h).toBeGreaterThanOrEqual(110);
+
+      // What is drawn is what answers a click.
+      const mid = (r: Rect) => [r.x + r.w / 2, r.y + r.h / 2] as const;
+      expect(hitTest(L, ...mid(L.keys.medium))).toEqual({
+        kind: 'key',
+        id: 'medium',
+      });
+      expect(hitTest(L, ...mid(L.flagSwitch))?.kind).toBe('flagSwitch');
+      expect(hitTest(L, ...mid(L.hintKey))?.kind).toBe('hint');
+      expect(hitTest(L, L.face.x, L.face.y)?.kind).toBe('face');
+    });
+  }
+
+  for (const d of ['hard'] as const) {
     it(`fits ${d} in bands inside 800x600`, () => {
       const spec = DIFFICULTIES[d];
       const L = computeLayout(spec.cols, spec.rows);
+      expect(L.side).toBe(false);
       expect(L.cell).toBeGreaterThanOrEqual(MIN_CELL);
       expect(L.cell).toBeLessThanOrEqual(MAX_CELL);
 
@@ -812,10 +886,12 @@ describe('layout (bug: medium and hard ran into the footer)', () => {
           expect(intersects(r, other)).toBe(false);
         }
       });
-      // No field gets smaller tiles than it had, and easy gets bigger ones.
-      const wide = computeLayout(spec.cols, spec.rows);
-      expect(L.cell).toBeGreaterThanOrEqual(wide.cell);
-      if (d === 'easy') expect(L.cell).toBeGreaterThan(wide.cell);
+      // No field gets smaller tiles than the desk's bands gave it, and easy
+      // gets bigger ones. (The desk itself now does better still for Easy and
+      // Medium, beside its console, which a phone has no room for.)
+      const bands = { easy: MAX_CELL, medium: 28, hard: 32 }[d];
+      expect(L.cell).toBeGreaterThanOrEqual(bands);
+      if (d === 'easy') expect(L.cell).toBeGreaterThan(bands);
     }
   });
 
@@ -923,6 +999,25 @@ describe('the keyboard', () => {
     key(r, 'KeyF');
     expect(r.g.board.cells[target.row][target.col].flagged).toBe(true);
     expect(r.g.flagMode).toBe(false);
+  });
+
+  it('names a square only where the field shows its letters', () => {
+    const words = (r: Rig) =>
+      (r.g as unknown as { hintText(): string }).hintText();
+    const REF = /^[A-T]\d{1,2} · /;
+    // Easy stands beside its console, lettered round the rim.
+    const easy = rig({ seed: 2 });
+    key(easy, 'ArrowRight');
+    key(easy, 'Space');
+    expect(easy.g.layout.side).toBe(true);
+    expect(words(easy)).toMatch(REF);
+    // Hard keeps its bands, and a ruler with no letters on it.
+    const hard = rig({ seed: 2, difficulty: 'hard' });
+    key(hard, 'ArrowRight');
+    key(hard, 'Space');
+    expect(hard.g.gameState).toBe('playing');
+    expect(hard.g.layout.side).toBe(false);
+    expect(words(hard)).toMatch(/^Space opens or chords/);
   });
 
   it('F with nothing targeted throws the flag-mode switch', () => {

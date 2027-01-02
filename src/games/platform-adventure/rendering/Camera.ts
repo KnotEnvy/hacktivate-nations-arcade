@@ -79,6 +79,19 @@ export class Camera {
     }
 
     /**
+     * The canvas changed shape (a phone was turned). Whoever is being
+     * followed keeps his place between the top and the bottom of the view.
+     */
+    setView(width: number, height: number): void {
+        if (width === this.canvasWidth && height === this.canvasHeight) return;
+        this.x += (this.canvasWidth - width) / 2;
+        this.y += (this.canvasHeight - height) / 2;
+        this.canvasWidth = width;
+        this.canvasHeight = height;
+        this.clampToBounds();
+    }
+
+    /**
      * Set the level bounds for clamping camera position
      */
     setLevelBounds(width: number, height: number): void {
@@ -229,9 +242,11 @@ export class Camera {
         if (this.levelWidth <= 0 || this.levelHeight <= 0) return;
 
         const maxX = Math.max(0, this.levelWidth - this.canvasWidth);
-        const maxY = Math.max(0, this.levelHeight - this.canvasHeight);
+        const maxY = this.levelHeight - this.canvasHeight;
 
         this.x = Math.max(0, Math.min(maxX, this.x));
-        this.y = Math.max(0, Math.min(maxY, this.y));
+        // A view taller than the chamber rests on the chamber's floor, with
+        // the rock it is cut from above
+        this.y = maxY <= 0 ? maxY : Math.max(0, Math.min(maxY, this.y));
     }
 }

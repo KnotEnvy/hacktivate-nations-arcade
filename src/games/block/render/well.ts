@@ -100,6 +100,8 @@ export interface WellLook {
   darkRows: number;
   /** Extra backlight after a big clear, 0..1. */
   flare: number;
+  /** Where a new level's light stands on the glass; -1 when there is none. */
+  wipeY?: number;
 }
 
 export class WellView {
@@ -148,17 +150,20 @@ export class WellView {
 
     const lamp = look.danger > 0 ? DANGER : mood.lamp;
     const pulse = look.danger > 0 ? 0.5 + look.danger * 0.5 : 0.85;
+    const wipe = look.wipeY ?? -1;
     for (let i = 0; i < 6; i++) {
       const y = WELL.y + 40 + i * 96;
+      // A new level's light passing a lamp flares it.
+      const lit = wipe < 0 ? 0 : Math.max(0, 1 - Math.abs(y - wipe - 40) / 110);
       for (const x of [FRAME.x + 6, FRAME.x + FRAME.w - 6]) {
-        ctx.globalAlpha = 0.25 * pulse;
+        ctx.globalAlpha = Math.min(1, 0.25 * pulse + 0.5 * lit);
         ctx.fillStyle = lamp;
         ctx.beginPath();
-        ctx.arc(x, y, 8, 0, Math.PI * 2);
+        ctx.arc(x, y, 8 + 6 * lit, 0, Math.PI * 2);
         ctx.fill();
-        ctx.globalAlpha = pulse;
+        ctx.globalAlpha = Math.min(1, pulse + lit);
         ctx.beginPath();
-        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.arc(x, y, 3 + 2 * lit, 0, Math.PI * 2);
         ctx.fill();
       }
     }

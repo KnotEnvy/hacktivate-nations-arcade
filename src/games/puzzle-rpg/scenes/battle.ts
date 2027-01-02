@@ -17,6 +17,7 @@ import {
 } from '../battle/engine';
 import { adjacent, cellAt, colOf, COLS, rowOf, ROWS } from '../battle/path';
 import type { BattleEvent, BattleState, Difficulty } from '../battle/types';
+import { ELEMENT_INFO } from '../content/elements';
 import { ENEMIES } from '../content/enemies';
 import { HEROES } from '../content/heroes';
 import { NODE_BY_ID, REGIONS } from '../content/regions';
@@ -93,6 +94,8 @@ export class BattleScreen extends Screen {
   private downAt = { x: 0, y: 0 };
   /** Where things stand on an upright phone; null on the 4:3 page. */
   frame: BattleFrame | null = null;
+  /** What the stroke now playing out was read to do, and for how long it has shown. */
+  told: { title: string; effects: string; age: number } | null = null;
 
   constructor(host: Host) {
     super(host);
@@ -110,12 +113,17 @@ export class BattleScreen extends Screen {
   place(x: number, y: number): Spot {
     const stage = this.frame?.stage;
     if (!stage) return { x, y };
-    return { x: 400 + (x - 400) * stage.s, y: stage.y + y * stage.s };
+    return { x: 400 + (x - stage.cx) * stage.s, y: stage.y + y * stage.s };
   }
 
   private fit(): void {
-    this.frame = this.host.tall ? battleFrame(this.host.tall) : null;
+    // A small fight is drawn larger: the scene closes in on whoever is there.
+    const { heroes, foes } = this.state;
+    const crowd = foes.some(f => ENEMIES[f.id].boss || ENEMIES[f.id].pattern.some(i => i.kind === 'summon'));
+    const cast = { heroes: heroes.length, foes: crowd ? 4 : Math.max(1, foes.filter(f => f.hp > 0).length) };
+    this.frame = this.host.tall ? battleFrame(this.host.tall, cast) : null;
     this.fx.grid = this.grid;
+    this.fx.grow = this.frame ? 1.35 : 1;
     this.fx.place = (x, y) => this.place(x, y);
   }
 
@@ -207,6 +215,8 @@ export class BattleScreen extends Screen {
     } else if (canExtend(this.state, this.path, cell)) {
       this.path.push(cell);
       this.host.sounds.step(this.path.length);
+      const tile = this.state.tiles[cell];
+      this.fx.embersCell(cell, tile.k === 'lamp' ? '#ffd9a0' : ELEMENT_INFO[tile.e].color, 3);
       this.teachInk();
     } else return false;
     this.read();
@@ -312,6 +322,8 @@ export class BattleScreen extends Screen {
     this.inkNote = Math.max(0, this.inkNote - 1);
     this.host.save.stats.rings += s.rings - rings;
     this.host.stat('prpg_rings', this.host.save.stats.rings);
+    const { reading } = this;
+    this.told = reading && { title: reading.shapes.length ? reading.shapes.join(' + ') : 'Stroke', effects: reading.effects, age: 0 };
     this.cancel();
     this.playback = new Playback(events, before, s, this.fx, this.host.sounds);
     if (s.result) this.settle(s);
@@ -523,6 +535,7 @@ export class BattleScreen extends Screen {
     this.spared = Math.max(0, this.spared - dt);
 
     if (this.playback) {
+      if (this.told) this.told.age += dt;
       // A tap or a key hurries the telling along.
       if (input.pressed || input.confirm()) this.playback.speed = 3.5;
       if (this.playback.update(moving)) this.finishPlayback();

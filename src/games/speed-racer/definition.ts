@@ -26,6 +26,8 @@ const achievement = (
 
 export const definition: GameDefinition = {
   id: ID,
+  upright: true,
+  showsScore: true,
   controls: [
     { action: 'Steer', keys: 'Left/Right or A/D', touch: 'Stick' },
     { action: 'Fire guns', keys: 'Space', touch: 'Hold Fire' },

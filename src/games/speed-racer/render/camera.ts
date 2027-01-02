@@ -2,12 +2,9 @@
 import { SEG, type Segment, type Track } from '../sim/track';
 import { ROAD_HALF } from '../sim/tuning';
 import { WIDTH } from './canvas';
+import { CAM_HEIGHT, FOCAL, PLAYER_DZ, WIDE, type View } from './view';
 
-export const HORIZON = 250;
-export const FOCAL = 400;
-export const PLAYER_DZ = 6.4;
 export const DRAW = 180;
-const CAM_HEIGHT = 5;
 const CURVE_VIS = 3.2;
 const HILL_VIS = 2;
 const NEAR = 1.6;
@@ -38,6 +35,8 @@ export interface Point {
 
 export class Camera {
   readonly slices: Slice[] = [];
+  /** The shape being drawn; set before `update`. */
+  view: View = WIDE;
   private base = 0;
   private camZ = 0;
   private camX = 0;
@@ -69,9 +68,9 @@ export class Camera {
       slice.off = off;
       slice.high = segment.y1 * HILL_VIS;
       const depth = Math.max(NEAR, slice.z);
-      slice.scale = FOCAL / depth;
+      slice.scale = (FOCAL * this.view.zoom) / depth;
       slice.x = WIDTH / 2 + (off - this.camX) * slice.scale;
-      slice.y = HORIZON + (this.camY - slice.high) * slice.scale;
+      slice.y = this.view.horizon + (this.camY - slice.high) * ((FOCAL * this.view.stretch) / depth);
       slice.w = ROAD_HALF * slice.scale;
       off += slope;
       slope += segment.curve * CURVE_VIS;
@@ -93,9 +92,11 @@ export class Camera {
     const b = this.slices[i + 1];
     const t = z / SEG - Math.floor(z / SEG);
     out.z = depth;
-    out.scale = FOCAL / depth;
+    out.scale = (FOCAL * this.view.zoom) / depth;
     out.x = WIDTH / 2 + (a.off + (b.off - a.off) * t + x * ROAD_HALF - this.camX) * out.scale;
-    out.y = HORIZON + (this.camY - (a.high + (b.high - a.high) * t) - up) * out.scale;
+    // The road plane is stretched; heights above it are drawn like the sprites.
+    const road = (this.camY - (a.high + (b.high - a.high) * t)) * ((FOCAL * this.view.stretch) / depth);
+    out.y = this.view.horizon + road - up * out.scale;
     out.clip = a.clip;
     return out;
   }

@@ -98,9 +98,22 @@ describe('the upright cabinet', () => {
         expect(card.y + card.h).toBeLessThan(t.lineY - 20);
       }
       expect(t.lineY).toBeLessThan(t.tray.y - 10 * t.scale);
-      for (const card of [t.score, t.chain, t.hint]) {
+      const below = [t.score, t.chain, t.hint].filter(c => c !== null);
+      for (const card of below) {
         expect(card.y).toBeGreaterThan(t.tray.y + t.tray.h + 10 * t.scale);
         expect(card.y + card.h).toBeLessThanOrEqual(height);
+      }
+      // The score is always on screen: in the marquee or on its card.
+      expect(Boolean(t.marquee) !== Boolean(t.score)).toBe(true);
+      if (t.marquee) {
+        expect(t.marquee.y).toBeGreaterThan(t.goal.y + t.goal.h);
+        // The message line has its own band under the figures.
+        expect(t.marquee.y + t.marquee.h).toBeLessThanOrEqual(t.lineY - 40);
+      }
+      if (t.pot) {
+        expect(t.pot.y).toBeGreaterThan(t.tray.y + t.tray.h + 10 * t.scale);
+        expect(t.pot.y + t.pot.h).toBeLessThanOrEqual(t.chain.y);
+        expect(t.pot.h).toBeGreaterThanOrEqual(140);
       }
       // 44 css px on a 320 px phone is 110 canvas units.
       expect(Math.min(t.hint.w, t.hint.h)).toBeGreaterThanOrEqual(110);

@@ -145,6 +145,7 @@ export const definition: GameDefinition = {
   ],
   touch: 'native',
   upright: true,
+  showsScore: true,
   gamepad: { 3: 'KeyH' },
   save: true,
   achievements,

@@ -78,31 +78,36 @@ function askReplace(app: App, farm: Farm, title: string, yes: string, run: () =>
   });
 }
 
-function restoreButton(app: App, mode: ModeId, y: number): Widget | null {
+/** Ask to swap a kept copy back in; null when none was kept. */
+export function restoreAsk(app: App, mode: ModeId): (() => void) | null {
   const kept = app.spare(mode);
   if (!kept) return null;
   const current = app.save.farms[mode];
-  return button(
-    `restore-${mode}`,
-    { x: 570, y, w: 96, h: 92 },
-    { label: 'Undo', size: 20 },
-    () =>
-      app.ask({
-        title: 'Bring a farm back?',
-        lines: [
-          `Old ${SLOT_NAMES[mode]} (${dateOf(kept)})`,
-          current ? `swaps with ${dateOf(current)}.` : 'returns to its place.',
-        ],
-        no: 'Not now',
-        yes: 'Bring back',
-        safe: true,
-        back: 'title',
-        run: () => app.restore(mode),
-      })
-  );
+  return () =>
+    app.ask({
+      title: 'Bring a farm back?',
+      lines: [
+        `Old ${SLOT_NAMES[mode]} (${dateOf(kept)})`,
+        current ? `swaps with ${dateOf(current)}.` : 'returns to its place.',
+      ],
+      no: 'Not now',
+      yes: 'Bring back',
+      safe: true,
+      back: 'title',
+      run: () => app.restore(mode),
+    });
 }
 
-export function titleView(app: App, hooks: TitleHooks): View {
+export interface TitleEntry {
+  id: string;
+  label: string;
+  sub: string;
+  press: () => void;
+  /** The slot whose kept copy can be brought back from beside this. */
+  slot?: ModeId;
+}
+
+export function titleEntries(app: App): TitleEntry[] {
   const { campaign, endless } = app.save.farms;
   const entries: Array<[string, string, string, () => void]> = [];
   if (campaign) {
@@ -134,7 +139,19 @@ export function titleView(app: App, hooks: TitleHooks): View {
     `${app.save.life.cleared.length}/${CHALLENGE_IDS.length} cleared`,
     () => app.go('challenges'),
   ]);
-  const widgets: Widget[] = entries.map(([id, label, sub, press], i) =>
+  const slotOf: Record<string, ModeId> = { new: 'campaign', endless: 'endless', challenges: 'challenge' };
+  return entries.map(([id, label, sub, press]) => ({
+    id,
+    label,
+    sub,
+    press,
+    slot: slotOf[id],
+  }));
+}
+
+export function titleView(app: App, hooks: TitleHooks): View {
+  const entries = titleEntries(app);
+  const widgets: Widget[] = entries.map(({ id, label, sub, press }, i) =>
     button(
       id,
       { x: 240, y: 208 + i * 96, w: 320, h: 92 },
@@ -142,10 +159,17 @@ export function titleView(app: App, hooks: TitleHooks): View {
       press
     )
   );
-  const slotOf: Record<string, ModeId> = { new: 'campaign', endless: 'endless', challenges: 'challenge' };
-  entries.forEach(([id], i) => {
-    const undo = slotOf[id] && restoreButton(app, slotOf[id], 208 + i * 96);
-    if (undo) widgets.push(undo);
+  entries.forEach(({ slot }, i) => {
+    const undo = slot && restoreAsk(app, slot);
+    if (!undo) return;
+    widgets.push(
+      button(
+        `restore-${slot}`,
+        { x: 570, y: 208 + i * 96, w: 96, h: 92 },
+        { label: 'Undo', size: 20 },
+        undo
+      )
+    );
   });
   widgets.push(
     button(
@@ -157,7 +181,7 @@ export function titleView(app: App, hooks: TitleHooks): View {
   );
   return {
     widgets,
-    focus: entries[0][0],
+    focus: entries[0].id,
     paint: ctx => logo(ctx, 400, 126, hooks.time),
   };
 }
@@ -190,21 +214,28 @@ export function confirmView(app: App): View {
   };
 }
 
-function challengeCard(app: App, id: ChallengeId, rect: Rect): Widget {
-  const def = CHALLENGES[id];
+/** What a challenge card shows, and what choosing it does. */
+export function challengeState(app: App, id: ChallengeId) {
   const saved = app.save.farms.challenge;
   const running = saved?.challenge === id && !saved.over;
   const other = saved && !saved.over && saved.challenge !== id ? saved : null;
   const cleared = app.save.life.cleared.includes(id);
+  const press = (): void => {
+    const begin = () => app.start('challenge', id);
+    if (running) app.resumeFarm('challenge');
+    else if (other) askReplace(app, other, 'Give up that farm?', 'Give up', begin);
+    else begin();
+  };
+  return { running, cleared, press };
+}
+
+function challengeCard(app: App, id: ChallengeId, rect: Rect): Widget {
+  const def = CHALLENGES[id];
+  const { running, cleared, press } = challengeState(app, id);
   return {
     ...rect,
     id: `challenge-${id}`,
-    press: () => {
-      const begin = () => app.start('challenge', id);
-      if (running) app.resumeFarm('challenge');
-      else if (other) askReplace(app, other, 'Give up that farm?', 'Give up', begin);
-      else begin();
-    },
+    press,
     draw: (ctx, state) => {
       paintButton(
         ctx,
@@ -250,14 +281,14 @@ export function challengesView(app: App): View {
   };
 }
 
-interface HelpRow {
+export interface HelpRow {
   icon: () => ReturnType<typeof toolIcon>;
   title: string;
   body: string;
   night?: boolean;
 }
 
-const HELP: readonly HelpRow[] = [
+export const HELP: readonly HelpRow[] = [
   { icon: () => toolIcon('hand'), title: 'Drag to work', body: 'The hand does whatever a bed needs.' },
   { icon: () => goodIcon('radish'), title: 'Rotate', body: 'Change family each time. Beans feed soil.' },
   { icon: () => weatherIcon('rain'), title: 'Watch the sky', body: 'Rain waters for free. Frost can kill.' },
@@ -315,7 +346,7 @@ function statLine(
 }
 
 /** The nine projects in a row: a picture for each one finished. */
-function projectRow(ctx: Ctx, farm: Farm, y: number): void {
+export function projectRow(ctx: Ctx, farm: Farm, y: number): void {
   GOAL_IDS.forEach((id, i) => {
     const x = 400 - GOAL_IDS.length * 23 + i * 46;
     const done = farm.goals[id]?.done === true;
@@ -331,7 +362,7 @@ function projectRow(ctx: Ctx, farm: Farm, y: number): void {
 }
 
 /** What the next ending up asks for. */
-const nextMark = (goals: number): string =>
+export const nextMark = (goals: number): string =>
   goals < 3
     ? '3 makes you a neighbour'
     : goals < 6
@@ -429,7 +460,7 @@ export function endingTitle(goals: number): string {
   return 'A Quiet Farm';
 }
 
-const endingText = (goals: number): string => {
+export const endingText = (goals: number): string => {
   if (goals >= GOAL_IDS.length) {
     return 'Every lantern is lit. They will tell of your farm for a hundred harvests.';
   }
@@ -478,13 +509,16 @@ function overBody(ctx: Ctx, farm: Farm): void {
   });
 }
 
+/** Carry a finished story farm on, asking first if that writes over one. */
+export function askKeepFarming(app: App, keepFarming: () => void): void {
+  const endless = app.save.farms.endless;
+  if (!endless) return keepFarming();
+  askReplace(app, endless, 'Replace Endless farm?', 'Replace', keepFarming);
+}
+
 export function overView(app: App, keepFarming: () => void): View {
   const farm = app.farm;
-  const carryOn = (): void => {
-    const endless = app.save.farms.endless;
-    if (!endless) return keepFarming();
-    askReplace(app, endless, 'Replace Endless farm?', 'Replace', keepFarming);
-  };
+  const carryOn = (): void => askKeepFarming(app, keepFarming);
   const widgets: Widget[] = [
     button(
       'done',

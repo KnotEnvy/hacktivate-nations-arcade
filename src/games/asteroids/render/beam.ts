@@ -7,9 +7,90 @@ import { glyph, textWidth } from './vectorFont';
 export type Ctx = CanvasRenderingContext2D;
 export type Point = [number, number];
 export type Align = 'left' | 'center' | 'right';
+export interface Lines {
+  path: Path2D;
+  color: string;
+  width: number;
+  alpha: number;
+}
 
 export class Beam {
-  constructor(readonly ctx: Ctx) {}
+  constructor(
+    readonly ctx: Ctx,
+    /** What something with a right way up must be turned by; see `standing`. */
+    readonly face = 0
+  ) {}
+
+  /** Runs `paint` with whatever is at (x, y) the right way up on screen. */
+  standing(x: number, y: number, paint: (beam: Beam) => void): void {
+    if (!this.face) return paint(this);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(this.face);
+    ctx.translate(-x, -y);
+    paint(new Beam(ctx));
+    ctx.restore();
+  }
+
+  /** A faint body under an outline, so a shape reads as solid. */
+  fill(
+    points: readonly Point[],
+    x: number,
+    y: number,
+    angle: number,
+    color: string,
+    alpha: number
+  ): void {
+    const ctx = this.ctx;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    ctx.beginPath();
+    points.forEach(([px, py], i) => {
+      const tx = x + px * cos - py * sin;
+      const ty = y + px * sin + py * cos;
+      if (i) ctx.lineTo(tx, ty);
+      else ctx.moveTo(tx, ty);
+    });
+    ctx.closePath();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  /** A ready-cut outline and its inner lines, turned and placed, over a faint
+   * body. */
+  solid(
+    path: Path2D,
+    x: number,
+    y: number,
+    angle: number,
+    color: string,
+    width: number,
+    body: string | null,
+    inner: readonly Lines[] = []
+  ): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    if (body) {
+      ctx.globalAlpha = 0.04;
+      ctx.fillStyle = body;
+      ctx.fill(path);
+    }
+    for (const line of [{ path, color, width, alpha: 1 }, ...inner]) {
+      ctx.strokeStyle = line.color;
+      ctx.globalAlpha = 0.26 * line.alpha;
+      ctx.lineWidth = line.width * 4;
+      ctx.stroke(line.path);
+      ctx.globalAlpha = line.alpha;
+      ctx.lineWidth = line.width;
+      ctx.stroke(line.path);
+    }
+    ctx.restore();
+  }
 
   /** Strokes whatever path is current. */
   ink(color: string, width = 1.7, alpha = 1): void {

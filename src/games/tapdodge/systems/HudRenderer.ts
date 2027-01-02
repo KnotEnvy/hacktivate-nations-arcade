@@ -24,7 +24,14 @@ import {
   renderCompactPopups,
   renderCompactReady,
 } from './CompactHud';
-import { chevron, chevronPair, icon, plate, wedgePath } from './icons';
+import {
+  beamPicture,
+  chevron,
+  chevronPair,
+  icon,
+  plate,
+  wedgePath,
+} from './icons';
 import { DECK_Y, GANTRY_H, VIEW_H, VIEW_W } from './layout';
 import { RUSH_HOT, SHIP } from './palette';
 import type { RushPhase } from './Progression';
@@ -77,7 +84,7 @@ export interface Popup {
   max: number;
 }
 
-const BAND = 'rgba(5, 7, 15, 0.96)';
+const BAND = '#05070f';
 const PLATE_Y = 7;
 const PLATE_H = 44;
 const SCORE_DIGITS = 7;
@@ -434,6 +441,9 @@ export class HudRenderer {
       ctx.font = sansFont(11, 600);
       ctx.fillStyle = UI.inkFaint;
       ctx.fillText(c.sub, cx + 38, y + 108);
+      if (c.title !== 'HOP') {
+        beamPicture(ctx, cx + 70, y + 116, 80, c.title === 'JUMP' ? 'low' : 'high');
+      }
 
       c.keys.forEach((k, j) => this.keyCap(ctx, cx + j * 30, y + 124, k));
       ctx.font = monoFont(11, 700);

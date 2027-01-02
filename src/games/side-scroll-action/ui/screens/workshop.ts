@@ -135,7 +135,7 @@ function weaponRows(m: UiModel): { items: Item[]; paint: (ctx: Ctx) => void } {
 }
 
 /** What the focused row does, spelled out. */
-function describe(id: string | undefined): string {
+export function describe(id: string | undefined): string {
   if (!id) return '';
   const [kind, a, b] = id.split(':');
   if (kind === 'mod') return WEAPONS[a as keyof typeof WEAPONS].mods.find(m => m.id === b)?.blurb ?? '';

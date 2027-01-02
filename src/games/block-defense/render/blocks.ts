@@ -7,8 +7,8 @@ import { CRESTS } from '../content/crests';
 import { cellAt, colOf, inside, rowOf } from '../sim/board';
 import type { Bastion, Block, Crest, Paint } from '../sim/types';
 import type { World } from '../sim/world';
+import { FLAT, type Grid } from './grid';
 import {
-  BOARD,
   C,
   CELL,
   PAINT_FACE,
@@ -246,10 +246,11 @@ export function blockSquare(
 }
 
 /** Seams vanish inside one piece, and along the whole of a fused run. */
-function joinsOf(world: World, cell: number): Joins {
+function joinsOf(world: World, cell: number, grid: Grid): Joins {
   const block = world.blocks[cell] as Block;
   const height = liftAt(world, cell);
-  const same = (dc: number, dr: number) => {
+  const same = (sx: number, sy: number) => {
+    const [dc, dr] = grid.fieldDir(sx, sy);
     const c = colOf(cell) + dc;
     const r = rowOf(cell) + dr;
     if (!inside(c, r)) return false;
@@ -421,23 +422,30 @@ function turreted(world: World, cell: number): boolean {
   return !(block.h && block.v);
 }
 
+/** A run as it looks: lying across or standing, first square first. */
+function seenRun(world: World, bastion: Bastion, grid: Grid) {
+  const cells = runOf(world, bastion);
+  const across = grid.turned ? !bastion.across : bastion.across;
+  // Turned, a standing run of the field reads right to left.
+  if (grid.turned && !bastion.across) cells.reverse();
+  return { cells, across };
+}
+
 /** Where a bastion's pole stands, from the sheet's top-left corner. */
 export function poleAt(
   world: World,
-  bastion: Bastion
+  bastion: Bastion,
+  grid: Grid = FLAT
 ): [number, number] | null {
-  const cells = runOf(world, bastion);
+  const { cells, across } = seenRun(world, bastion, grid);
   const first = cells[0];
   const last = cells[cells.length - 1];
   // The flag flies from a turret; a run with none goes without.
   const atFirst = first !== undefined && turreted(world, first);
   const cell = atFirst ? first : last;
   if (cell === undefined || !turreted(world, cell)) return null;
-  const far = !atFirst && bastion.across ? CELL - 12 : 0;
-  return [
-    BOARD.x + colOf(cell) * CELL + 6 + far,
-    BOARD.y + rowOf(cell) * CELL - FORT_LIFT - 8,
-  ];
+  const far = !atFirst && across ? CELL - 12 : 0;
+  return [grid.left(cell) + 6 + far, grid.top(cell) - FORT_LIFT - 8];
 }
 
 const PAD = 24;
@@ -451,72 +459,93 @@ export class BlockLayer {
     this.key = '';
   }
 
-  draw(ctx: Ctx, world: World): void {
-    const key = `${world.version}:${world.bastions.map(b => b.crest).join()}`;
+  /** `hidden` leaves out blocks still on their way down. */
+  draw(
+    ctx: Ctx,
+    world: World,
+    grid: Grid = FLAT,
+    detail = 2,
+    hidden: ReadonlySet<number> | null = null
+  ): void {
+    const key = `${world.version}:${world.bastions.map(b => b.crest).join()}:${hidden ? [...hidden].join('.') : ''}`;
+    const { x, y, w, h } = grid.board;
     if (!this.layer || this.key !== key) {
-      this.layer ??= makeLayer(BOARD.w + PAD * 2, BOARD.h + PAD * 2);
-      this.paint(this.layer.ctx, world);
+      this.layer ??= makeLayer(w + PAD * 2, h + PAD * 2, detail);
+      this.paint(this.layer, world, grid, detail, hidden);
       this.key = key;
     }
     ctx.drawImage(
       this.layer.canvas,
-      BOARD.x - PAD,
-      BOARD.y - PAD,
+      x - PAD,
+      y - PAD,
       this.layer.w,
       this.layer.h
     );
   }
 
-  private paint(ctx: Ctx, world: World): void {
-    ctx.clearRect(0, 0, BOARD.w + PAD * 2, BOARD.h + PAD * 2);
-    const at = (cell: number): [number, number] => [
-      PAD + colOf(cell) * CELL,
-      PAD + rowOf(cell) * CELL,
+  /** A square's corner on the layer. */
+  private corner(grid: Grid, cell: number): [number, number] {
+    return [
+      PAD + grid.left(cell) - grid.board.x,
+      PAD + grid.top(cell) - grid.board.y,
     ];
+  }
+
+  private paint(
+    layer: Layer,
+    world: World,
+    grid: Grid,
+    detail: number,
+    hidden: ReadonlySet<number> | null
+  ): void {
+    const { ctx } = layer;
+    ctx.clearRect(0, 0, layer.w, layer.h);
+    const shown = (cell: number) => !!world.blocks[cell] && !hidden?.has(cell);
     // Soft shadows first, so no block darkens its neighbour's face. The blur
     // is costly, which is why this layer is painted only when the sheet changes.
     ctx.save();
     ctx.shadowColor = 'rgba(3,8,24,0.6)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetX = 11;
-    ctx.shadowOffsetY = 14;
+    // Shadows are measured in the layer's own pixels, not in the sheet's.
+    const k = detail / 2;
+    ctx.shadowBlur = 14 * k;
+    ctx.shadowOffsetX = 11 * k;
+    ctx.shadowOffsetY = 14 * k;
     ctx.fillStyle = '#10203c';
     ctx.beginPath();
-    world.blocks.forEach((block, cell) => {
-      if (!block) return;
-      const [x, y] = at(cell);
+    world.blocks.forEach((_, cell) => {
+      if (!shown(cell)) return;
+      const [x, y] = this.corner(grid, cell);
       ctx.rect(x + 3, y + 2, CELL - 6, CELL - 6);
     });
     ctx.fill();
     ctx.restore();
 
     world.blocks.forEach((block, cell) => {
-      if (!block) return;
-      const [x, y] = at(cell);
+      if (!block || !shown(cell)) return;
+      const [x, y] = this.corner(grid, cell);
       blockSquare(
         ctx,
         x,
         y,
         block.paint,
-        joinsOf(world, cell),
+        joinsOf(world, cell, grid),
         block.piece * 31 + cell,
         true,
         CELL,
         liftAt(world, cell)
       );
     });
-    for (const bastion of world.bastions) this.fort(ctx, world, bastion);
+    for (const bastion of world.bastions) this.fort(ctx, world, bastion, grid);
   }
 
   /** Merlons, a brass course, four turrets and the crest on the front. */
-  private fort(ctx: Ctx, world: World, bastion: Bastion): void {
-    const cells = runOf(world, bastion);
+  private fort(ctx: Ctx, world: World, bastion: Bastion, grid: Grid): void {
+    const { cells, across } = seenRun(world, bastion, grid);
     if (!cells.length) return;
-    const across = bastion.across;
     const first = cells[0];
     const last = cells[cells.length - 1];
-    const left = PAD + colOf(first) * CELL;
-    const top = PAD + rowOf(first) * CELL - FORT_LIFT;
+    const [left, floor] = this.corner(grid, first);
+    const top = floor - FORT_LIFT;
     const long = cells.length * CELL;
     const w = across ? long : CELL;
     const h = across ? CELL : long;
@@ -533,7 +562,8 @@ export class BlockLayer {
 
     // Crenels only along an open edge: where another fort stands alongside,
     // they would turn a thick wall into a chequerboard.
-    const open = (cell: number, dc: number, dr: number) => {
+    const open = (cell: number, sx: number, sy: number) => {
+      const [dc, dr] = grid.fieldDir(sx, sy);
       const c = colOf(cell) + dc;
       const r = rowOf(cell) + dr;
       return !inside(c, r) || liftAt(world, cellAt(c, r)) < FORT_LIFT;
@@ -577,12 +607,7 @@ export class BlockLayer {
         turret(ctx, left + w - 6, y);
       }
     }
-    crestMark(
-      ctx,
-      bastion.crest,
-      PAD + colOf(last) * CELL + CELL / 2,
-      PAD + rowOf(last) * CELL + CELL - FORT_LIFT / 2,
-      8
-    );
+    const [lx, ly] = this.corner(grid, last);
+    crestMark(ctx, bastion.crest, lx + CELL / 2, ly + CELL - FORT_LIFT / 2, 8);
   }
 }

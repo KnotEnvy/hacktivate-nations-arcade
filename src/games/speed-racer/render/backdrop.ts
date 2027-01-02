@@ -4,8 +4,8 @@
 import { getPlayerSettings } from '@/lib/playerSettings';
 import { createRng } from '@/games/shared/fx/juice';
 import { STAGES, type Look } from '../content/stages';
-import { HORIZON } from './camera';
 import { box, disc, makeLayer, mix, poly, WIDTH, type Ctx } from './canvas';
+import { HORIZON, type View } from './view';
 
 type Rng = () => number;
 
@@ -220,8 +220,8 @@ export class Backdrop {
   }
 
   /** Follows the top of the road, so the skyline stays on a crest and not above it. */
-  settle(crest: number): void {
-    const target = Math.max(-18, Math.min(110, crest - HORIZON - 4));
+  settle(crest: number, view: View): void {
+    const target = Math.max(-18, Math.min(110, (crest - view.horizon) / view.sky - 4));
     this.lift += (target - this.lift) * 0.12;
   }
 
@@ -253,11 +253,11 @@ export class Backdrop {
     return set;
   }
 
-  private paint(g: Ctx, set: Layers, stage: number): void {
+  private paint(g: Ctx, set: Layers, stage: number, top: number): void {
     const lift = Math.round(this.lift);
-    if (lift > 0) {
+    if (lift > top) {
       g.fillStyle = STAGES[stage].look.skyTop;
-      g.fillRect(0, 0, WIDTH, lift + 1);
+      g.fillRect(0, top, WIDTH, lift + 1 - top);
     }
     if (set.sky) g.drawImage(set.sky, 0, lift, WIDTH, SKY_H);
     for (const [layer, rate, top, height] of [
@@ -271,13 +271,22 @@ export class Backdrop {
     }
   }
 
-  draw(g: Ctx): void {
+  /** The sky is painted once at 4:3 and grown about the road's vanishing point. */
+  draw(g: Ctx, view: View): void {
+    const grow = view.sky;
+    const down = view.horizon - HORIZON * grow;
+    // Where the top of the canvas falls in the sky's own coordinates.
+    const top = Math.floor(Math.min(0, -down / grow));
+    g.save();
+    if (view.tall) {
+      g.translate((WIDTH / 2) * (1 - grow), down);
+      g.scale(grow, grow);
+    }
     if (this.fade < 1) {
-      this.paint(g, this.set(this.previous), this.previous);
-      g.save();
+      this.paint(g, this.set(this.previous), this.previous, top);
       g.globalAlpha = this.fade;
-      this.paint(g, this.set(this.current), this.current);
-      g.restore();
-    } else this.paint(g, this.set(this.current), this.current);
+    }
+    this.paint(g, this.set(this.current), this.current, top);
+    g.restore();
   }
 }

@@ -1,6 +1,7 @@
 // The cabinet's own print style: ink slabs with offset shadows, cream type,
 // teal for focus. Icons are drawn as paths.
 
+import { blink, idleTime } from '@/games/shared/fx/comfort';
 import { roundRectPath, sansFont } from '@/games/shared/hud/canvasUi';
 import type { School } from '../content/boons';
 import { TAU } from '../sim/math';
@@ -11,6 +12,8 @@ export const ROSE = '#e2649f';
 export const RED = '#f4535f';
 export const SHADE = '#4a2f52';
 export const MUTED = '#d9c4d6';
+/** A signature meter that is full. */
+export const READY_TEAL = '#6ff0dc';
 
 export function slab(
   ctx: CanvasRenderingContext2D,
@@ -109,6 +112,52 @@ export function paragraph(
   if (line) lines.push(line);
   lines.forEach((l, i) => ctx.fillText(l, x, y + i * (size + 5)));
   return lines.length;
+}
+
+/**
+ * Lettering shrunk only as far as it must be to fit, never under the 28 units
+ * a small upright phone can still show. A wide cabinet can pass a lower floor.
+ */
+export const fit = (
+  value: string,
+  room: number,
+  size: number,
+  floor = 28
+): number =>
+  Math.max(floor, Math.min(size, Math.floor(room / (value.length * 0.57))));
+
+/**
+ * The halo round a meter that is ready. It breathes, and holds steady with
+ * flashes or motion turned down. Draw it before the meter.
+ */
+export function readyGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  time: number
+): void {
+  const breath = 0.55 + 0.25 * Math.sin(idleTime(time) * 6);
+  ctx.save();
+  ctx.strokeStyle = TEAL;
+  ctx.lineWidth = 4;
+  for (const [reach, alpha] of [
+    [6, 0.4],
+    [3, 1],
+  ] as const) {
+    ctx.globalAlpha = alpha * blink(breath, 0.75);
+    roundRectPath(
+      ctx,
+      x - reach,
+      y - reach,
+      w + reach * 2,
+      h + reach * 2,
+      h / 2 + reach
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 export function meter(

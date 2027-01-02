@@ -60,7 +60,11 @@ export class PowerUp {
     const r = POWERUP_RADIUS;
     const y = this.y + Math.sin(idleTime(this.bob)) * 1.5;
     ctx.save();
-    ctx.fillStyle = 'rgba(6, 9, 18, 0.9)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(this.x + 3, this.y + 8, r, r * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#080b16';
     ctx.beginPath();
     ctx.arc(this.x, y, r, 0, Math.PI * 2);
     ctx.fill();

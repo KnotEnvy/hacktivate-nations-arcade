@@ -1,9 +1,26 @@
-// A long lens behind the bowler: lane inches to canvas pixels.
+// A long lens behind the bowler: lane inches to canvas pixels. An upright phone
+// moves the lens (larger, higher, horizon lower), never the lane.
 
 const CZ = -667;
 const F = 5625;
-const CY = 62.8;
-const H0 = 15.3;
+
+export interface Lens {
+  /** Pixels per inch, over the wide lens. */
+  zoom: number;
+  /** Height of the camera over the boards: higher draws a longer lane. */
+  rise: number;
+  /** Screen y of the horizon. */
+  horizon: number;
+}
+
+export const WIDE_LENS: Lens = { zoom: 1, rise: 62.8, horizon: 15.3 };
+
+let lens: Lens = WIDE_LENS;
+
+/** Set before every frame of update or drawing: projection reads it. */
+export const setLens = (next: Lens): void => {
+  lens = next;
+};
 
 export interface Point {
   x: number;
@@ -12,16 +29,20 @@ export interface Point {
   s: number;
 }
 
-export function project(x: number, y: number, z: number): Point {
-  const s = F / (z - CZ);
-  return { x: 400 + x * s, y: H0 + (CY - y) * s, s };
+export function project(x: number, y: number, z: number, through: Lens = lens): Point {
+  const s = (F * through.zoom) / (z - CZ);
+  return { x: 400 + x * s, y: through.horizon + (through.rise - y) * s, s };
 }
 
 /** The spot on the lane surface under a screen point. */
 export function unproject(sx: number, sy: number): { x: number; z: number } {
-  const depth = (F * CY) / Math.max(1, sy - H0);
-  return { x: ((sx - 400) * depth) / F, z: depth + CZ };
+  const s = Math.max(1 / lens.rise, (sy - lens.horizon) / lens.rise);
+  return { x: (sx - 400) / s, z: (F * lens.zoom) / s + CZ };
 }
+
+/** The horizon that puts the boards at depth `z` on screen row `y`. */
+export const horizonFor = (zoom: number, rise: number, z: number, y: number): number =>
+  y - (rise * F * zoom) / (z - CZ);
 
 export type Ctx = CanvasRenderingContext2D;
 

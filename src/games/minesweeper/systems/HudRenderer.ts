@@ -53,15 +53,45 @@ function wrapTwo(
   return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];
 }
 
+/** Wrap to `width`; a newline in the text always starts a new line. */
+function wrapLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  width: number
+): string[] {
+  const out: string[] = [];
+  for (const part of text.split('\n')) {
+    let line = '';
+    for (const word of part.split(' ')) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > width) {
+        out.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+
 /** A readout's type: label and digit sizes, and their drop from its middle. */
 interface ReadoutType {
   label: number;
   digits: number;
   labelDrop: number;
   digitDrop: number;
+  /** The label along the top, the digits standing on the bottom edge. */
+  stacked?: boolean;
 }
-const READOUT: Record<'desk' | 'compact' | 'tall' | 'over', ReadoutType> = {
-  desk: { label: 9, digits: 20, labelDrop: 3.5, digitDrop: 7 },
+const READOUT: Record<
+  'desk' | 'side' | 'compact' | 'tall' | 'over',
+  ReadoutType
+> = {
+  desk: { label: 10, digits: 22, labelDrop: 3.5, digitDrop: 8 },
+  // The desk's console: readouts read from across the room.
+  side: { label: 11.5, digits: 34, labelDrop: 4, digitDrop: 12 },
   compact: { label: 20, digits: 30, labelDrop: 7, digitDrop: 10.5 },
   tall: { label: 28, digits: 56, labelDrop: 10, digitDrop: 20 },
   // The shrunk picture behind the results.
@@ -104,6 +134,19 @@ export interface HudView {
   banner: BannerView | null;
 }
 
+/** The best time's dashes before there is one: plain, not a ghost. */
+const NO_BEST = 'rgba(237, 239, 245, 0.55)';
+/** The upright readout's height before its header grows. */
+const TALL_READOUT = 92;
+/** Grown this much taller, a readout stands its label over its digits. */
+const STACK_AT = 48;
+/** A size key that cannot be pressed mid-run: set back, still readable. */
+const LOCKED = 0.62;
+
+/** On the desk's full-height field the card and the tag are drawn larger. */
+const SIDE_CARD = 1.3;
+const SIDE_TAG = 1.45;
+
 const KEY_LABEL: Record<Difficulty, string> = {
   easy: 'EASY',
   medium: 'MEDIUM',
@@ -129,8 +172,24 @@ export class HudRenderer {
   /** The readout strip. Drawn inside the instrument's shake. */
   renderHeader(ctx: CanvasRenderingContext2D, v: HudView): void {
     const L = v.layout;
-    const size = L.tall ? 'tall' : L.compact ? 'compact' : 'desk';
-    const type = READOUT[L.done ? 'over' : size];
+    const size = L.tall
+      ? 'tall'
+      : L.compact
+        ? 'compact'
+        : L.side
+          ? 'side'
+          : 'desk';
+    let type = READOUT[L.done ? 'over' : size];
+    // Upright, a header that has grown has taller readouts: the digits grow
+    // with them, and past a point the label stands over the digits.
+    const spare = L.tall && !L.done ? L.minesReadout.h - TALL_READOUT : 0;
+    if (spare > 0) {
+      const digits = Math.min(108, Math.round(56 + spare * 0.62));
+      type =
+        spare >= STACK_AT
+          ? { label: 28, digits, labelDrop: 0, digitDrop: 0, stacked: true }
+          : { ...type, digits, digitDrop: Math.round(digits * 0.36) };
+    }
     ctx.save();
     ctx.textBaseline = 'alphabetic';
     this.readout(
@@ -166,9 +225,13 @@ export class HudRenderer {
   ): void {
     const mid = r.y + r.h / 2;
     ctx.font = sansFont(type.label, 700);
-    ctx.fillStyle = type === READOUT.desk ? UI.inkFaint : UI.inkMuted;
+    ctx.fillStyle = UI.inkMuted;
+    if (type === READOUT.side || type.stacked) ctx.fillStyle = FIELD.lit;
     ctx.textAlign = 'left';
-    tracked(ctx, label, r.x + 10, mid + type.labelDrop, 1.6);
+    // Stacked: the label along the top, the digits standing on the bottom.
+    const labelY = type.stacked ? r.y + 40 : mid + type.labelDrop;
+    const digitY = type.stacked ? r.y + r.h - 18 : mid + type.digitDrop;
+    tracked(ctx, label, r.x + (type.stacked ? 16 : 10), labelY, 1.6);
 
     // Three places, like the dial it replaces; unused leading zeros are
     // printed faint so the value reads at a glance. Over-flagging shows a
@@ -189,7 +252,7 @@ export class HudRenderer {
         ctx.fillStyle = FIELD.lit;
         ctx.globalAlpha = 0.55 + 0.45 * pulse;
       }
-      ctx.fillText(shown[i], x, mid + type.digitDrop);
+      ctx.fillText(shown[i], x, digitY);
       ctx.globalAlpha = 1;
       x += cw;
     }
@@ -219,20 +282,26 @@ export class HudRenderer {
           pressed: id === v.keyPressed && !v.keysLocked,
           locked: v.keysLocked && id !== v.difficulty,
           compact: L.compact,
+          big: L.side,
           touch: v.touch,
         }
       );
     }
     this.flagSwitch(ctx, L, v);
     this.hintKey(ctx, L, v);
-    this.best(ctx, L.best, v.best, L.compact);
+    this.best(ctx, L.best, v.best, L.compact, L.side);
     // A hint line cannot be read at phone size; the card and switch say it.
     if (L.compact) {
       ctx.restore();
       return;
     }
+    if (L.note) {
+      this.noteWindow(ctx, L.note, v);
+      ctx.restore();
+      return;
+    }
 
-    ctx.font = sansFont(11, 500);
+    ctx.font = sansFont(12, 500);
     ctx.fillStyle = UI.inkMuted;
     ctx.textAlign = 'center';
     ctx.fillText(v.hint, L.footer.x + L.footer.w / 2, L.hintY);
@@ -263,6 +332,7 @@ export class HudRenderer {
     ctx.fillText('HINT', h.x + h.w / 2, top + (h.h - 6) / 2 + 14);
 
     this.tallBest(ctx, L.best, v.best);
+    this.tallGauge(ctx, v);
 
     if (v.mapShown && L.map) {
       this.miniMap(ctx, v);
@@ -274,7 +344,7 @@ export class HudRenderer {
         const latched = id === v.difficulty;
         const locked = v.keysLocked && !latched;
         ctx.save();
-        ctx.globalAlpha = locked ? 0.38 : 1;
+        ctx.globalAlpha = locked ? LOCKED : 1;
         const y = this.slab(
           ctx,
           { ...r, x: r.x + wobble },
@@ -382,10 +452,10 @@ export class HudRenderer {
     const mid = r.y + (r.h - 6) / 2;
     ctx.textAlign = 'center';
     ctx.font = sansFont(28, 700);
-    ctx.fillStyle = UI.inkMuted;
+    ctx.fillStyle = FIELD.lit;
     ctx.fillText('BEST', r.x + r.w / 2, mid - 10);
     ctx.font = monoFont(34, 700);
-    ctx.fillStyle = best === null ? 'rgba(237, 239, 245, 0.2)' : UI.ink;
+    ctx.fillStyle = best === null ? NO_BEST : UI.ink;
     ctx.fillText(
       best === null ? '--.-' : `${best.toFixed(1)}s`,
       r.x + r.w / 2,
@@ -438,6 +508,86 @@ export class HudRenderer {
     ctx.restore();
   }
 
+  /**
+   * Upright, where there is room between the note under the field and the
+   * thumb row: how much of the field is surveyed, as a count and a gauge.
+   */
+  private tallGauge(ctx: CanvasRenderingContext2D, v: HudView): void {
+    const L = v.layout;
+    if (L.noteY === null || L.done) return;
+    const top = L.well.y + L.well.h + 88;
+    const room = L.footer.y - 8 - top;
+    if (room < 72) return;
+    const y = Math.round(top + (room - 64) / 2);
+    const x = L.housing.x + 16;
+    const w = L.housing.w - 32;
+    const done = v.board.safeOpened;
+    const total = Math.max(1, v.board.safeTotal);
+    ctx.textAlign = 'left';
+    ctx.font = sansFont(28, 700);
+    ctx.fillStyle = FIELD.lit;
+    tracked(ctx, 'SURVEYED', x, y + 28, 3);
+    ctx.textAlign = 'right';
+    ctx.font = monoFont(30, 700);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText(`${done}/${total}`, x + w, y + 29);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    roundRectPath(ctx, x, y + 46, w, 16, 8);
+    ctx.fill();
+    const fill = Math.round((w * done) / total);
+    if (fill > 0) {
+      ctx.fillStyle = FIELD.lit;
+      roundRectPath(ctx, x, y + 46, Math.max(16, fill), 16, 8);
+      ctx.fill();
+    }
+  }
+
+  /**
+   * The console's window: how much of the field is surveyed, as a count and
+   * a gauge, over the guidance written out in lines. A proof is in full ink.
+   */
+  private noteWindow(ctx: CanvasRenderingContext2D, n: Rect, v: HudView): void {
+    const x = n.x + 11;
+    const w = n.w - 22;
+    const done = v.board.safeOpened;
+    const total = Math.max(1, v.board.safeTotal);
+    ctx.textAlign = 'left';
+    ctx.font = sansFont(10.5, 700);
+    ctx.fillStyle = FIELD.lit;
+    tracked(ctx, 'SURVEYED', x, n.y + 20, 1.6);
+    ctx.textAlign = 'right';
+    ctx.font = monoFont(13, 700);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText(`${done}/${total}`, x + w, n.y + 21);
+    // The gauge: a dark slot that fills with the key colour, lit.
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+    roundRectPath(ctx, x, n.y + 28, w, 6, 3);
+    ctx.fill();
+    const fill = Math.round((w * done) / total);
+    if (fill > 0) {
+      ctx.fillStyle = FIELD.lit;
+      roundRectPath(ctx, x, n.y + 28, Math.max(6, fill), 6, 3);
+      ctx.fill();
+    }
+
+    ctx.textAlign = 'left';
+    const top = n.y + 53;
+    const room = n.y + n.h - 8 - top;
+    const text = v.hint.replace(/ · /g, '\n');
+    // A long proof drops a size before it loses a line.
+    for (const size of [13, 12, 11]) {
+      ctx.font = sansFont(size, v.proof ? 600 : 500);
+      const lines = wrapLines(ctx, text, w);
+      const step = size + 4;
+      if ((lines.length - 1) * step > room && size > 11) continue;
+      ctx.fillStyle = v.proof ? UI.ink : UI.inkMuted;
+      lines.forEach((line, i) => {
+        if (i * step <= room) ctx.fillText(line, x, top + i * step);
+      });
+      break;
+    }
+  }
+
   private keycap(
     ctx: CanvasRenderingContext2D,
     r: Rect,
@@ -449,13 +599,15 @@ export class HudRenderer {
       pressed: boolean;
       locked: boolean;
       compact: boolean;
+      /** The desk console's larger key. */
+      big?: boolean;
       touch: boolean;
     }
   ): void {
     const down = o.latched || o.pressed ? 2 : 0;
     const faceH = r.h - 3;
     ctx.save();
-    ctx.globalAlpha = o.locked ? 0.38 : 1;
+    ctx.globalAlpha = o.locked ? LOCKED : 1;
     ctx.fillStyle = '#0a0e10';
     roundRectPath(ctx, r.x, r.y + 3, r.w, faceH, 6);
     ctx.fill();
@@ -487,15 +639,30 @@ export class HudRenderer {
       ctx.restore();
       return;
     }
+    if (o.big) {
+      if (!o.touch) {
+        this.miniCap(ctx, r.x + 8, mid - 9, o.legend, o.latched, 18);
+      }
+      ctx.textAlign = 'left';
+      ctx.font = sansFont(13.5, 700);
+      ctx.fillStyle = o.latched ? UI.ink : UI.inkMuted;
+      tracked(ctx, o.label, r.x + (o.touch ? 12 : 34), mid + 5, 1.1);
+      ctx.textAlign = 'right';
+      ctx.font = monoFont(12.5, 600);
+      ctx.fillStyle = o.latched ? FIELD.lit : UI.inkMuted;
+      ctx.fillText(o.sub, r.x + r.w - 10, mid + 5);
+      ctx.restore();
+      return;
+    }
     if (!o.touch) this.miniCap(ctx, r.x + 7, mid - 7, o.legend, o.latched);
     ctx.textAlign = 'left';
-    ctx.font = sansFont(10.5, 700);
+    ctx.font = sansFont(12, 700);
     ctx.fillStyle = o.latched ? UI.ink : UI.inkMuted;
-    tracked(ctx, o.label, r.x + 27, mid + 4, 1.1);
+    tracked(ctx, o.label, r.x + 27, mid + 4.5, 1.1);
     ctx.textAlign = 'right';
-    ctx.font = monoFont(10, 600);
-    ctx.fillStyle = o.latched ? FIELD.lit : UI.inkFaint;
-    ctx.fillText(o.sub, r.x + r.w - 8, mid + 4);
+    ctx.font = monoFont(11, 600);
+    ctx.fillStyle = o.latched ? FIELD.lit : UI.inkMuted;
+    ctx.fillText(o.sub, r.x + r.w - 8, mid + 4.5);
     ctx.restore();
   }
 
@@ -505,19 +672,20 @@ export class HudRenderer {
     x: number,
     y: number,
     legend: string,
-    lit: boolean
+    lit: boolean,
+    size = 14
   ): void {
     ctx.fillStyle = lit ? FIELD.litDeep : '#11171b';
-    roundRectPath(ctx, x, y, 14, 14, 3);
+    roundRectPath(ctx, x, y, size, size, 3);
     ctx.fill();
     ctx.strokeStyle = lit ? FIELD.lit : 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1;
-    roundRectPath(ctx, x + 0.5, y + 0.5, 13, 13, 3);
+    roundRectPath(ctx, x + 0.5, y + 0.5, size - 1, size - 1, 3);
     ctx.stroke();
-    ctx.font = monoFont(9, 700);
+    ctx.font = monoFont(size >= 18 ? 11.5 : 9, 700);
     ctx.textAlign = 'center';
     ctx.fillStyle = lit ? UI.ink : UI.inkMuted;
-    ctx.fillText(legend, x + 7, y + 10.5);
+    ctx.fillText(legend, x + size / 2, y + size * 0.75);
   }
 
   private flagSwitch(
@@ -542,6 +710,36 @@ export class HudRenderer {
     ctx.stroke();
 
     const mid = top + faceH / 2;
+    if (L.side) {
+      // The console's switch: the whole key warms to tape pink when thrown.
+      if (on) {
+        ctx.fillStyle = 'rgba(255, 79, 154, 0.16)';
+        roundRectPath(ctx, r.x, top, r.w, faceH, 6);
+        ctx.fill();
+      }
+      const sw = 38;
+      const sh = 20;
+      const sx = r.x + 10;
+      ctx.fillStyle = on ? FIELD.tape : '#0b1013';
+      roundRectPath(ctx, sx, mid - sh / 2, sw, sh, sh / 2);
+      ctx.fill();
+      ctx.strokeStyle = on ? FIELD.tapeDeep : 'rgba(255, 255, 255, 0.14)';
+      roundRectPath(ctx, sx + 0.5, mid - sh / 2 + 0.5, sw - 1, sh - 1, sh / 2);
+      ctx.stroke();
+      const knob = on ? sx + sw - sh / 2 : sx + sh / 2;
+      ctx.fillStyle = FIELD.bone;
+      ctx.beginPath();
+      ctx.arc(knob, mid, sh / 2 - 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      pennantIcon(ctx, knob + 1, mid, 11);
+      ctx.textAlign = 'left';
+      ctx.font = sansFont(13.5, 700);
+      ctx.fillStyle = on ? UI.ink : UI.inkMuted;
+      tracked(ctx, 'FLAG MODE', sx + sw + 10, mid + 5, 1.1);
+      if (!v.touch) this.miniCap(ctx, r.x + r.w - 26, mid - 9, 'F', false, 18);
+      ctx.restore();
+      return;
+    }
     if (!L.compact && !v.touch) {
       this.miniCap(ctx, r.x + 7, mid - 7, 'F', false);
     }
@@ -570,8 +768,8 @@ export class HudRenderer {
       ctx.fillStyle = on ? FIELD.tape : UI.inkMuted;
       ctx.fillText(on ? 'ON' : 'OFF', tx + tw + 12, mid + 21);
     } else {
-      ctx.font = sansFont(10.5, 700);
-      tracked(ctx, 'FLAG MODE', tx + tw + 9, mid + 4, 1.1);
+      ctx.font = sansFont(12, 700);
+      tracked(ctx, 'FLAG MODE', tx + tw + 8, mid + 4.5, 1.1);
     }
     ctx.restore();
   }
@@ -598,14 +796,23 @@ export class HudRenderer {
 
     const mid = top + faceH / 2;
     const legend = !L.compact && !v.touch;
+    if (L.side) {
+      if (legend) this.miniCap(ctx, r.x + 8, mid - 9, 'H', false, 18);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = v.hintOn ? UI.ink : UI.inkMuted;
+      ctx.font = sansFont(13.5, 700);
+      ctx.fillText('HINT', r.x + r.w / 2 + (legend ? 13 : 0), mid + 5);
+      ctx.restore();
+      return;
+    }
     if (legend) this.miniCap(ctx, r.x + 7, mid - 7, 'H', false);
     ctx.textAlign = 'center';
     ctx.fillStyle = v.hintOn ? UI.ink : UI.inkMuted;
-    ctx.font = sansFont(L.compact ? 21 : 10.5, 700);
+    ctx.font = sansFont(L.compact ? 21 : 12, 700);
     ctx.fillText(
       'HINT',
       r.x + r.w / 2 + (legend ? 9 : 0),
-      mid + (L.compact ? 7 : 4)
+      mid + (L.compact ? 7 : 4.5)
     );
     ctx.restore();
   }
@@ -647,10 +854,32 @@ export class HudRenderer {
     ctx: CanvasRenderingContext2D,
     r: Rect,
     best: number | null,
-    compact: boolean
+    compact: boolean,
+    big = false
   ): void {
     const h = r.h - 3;
     const mid = r.y + 1 + h / 2;
+    if (big) {
+      // The console's window: the label over the time.
+      ctx.save();
+      ctx.fillStyle = FIELD.readout;
+      roundRectPath(ctx, r.x, r.y + 1, r.w, h, 6);
+      ctx.fill();
+      ctx.font = sansFont(10, 700);
+      ctx.fillStyle = FIELD.lit;
+      ctx.textAlign = 'left';
+      tracked(ctx, 'BEST', r.x + 9, r.y + 13, 1.6);
+      ctx.textAlign = 'right';
+      ctx.font = monoFont(15, 700);
+      ctx.fillStyle = best === null ? NO_BEST : UI.ink;
+      ctx.fillText(
+        best === null ? '--.-' : `${best.toFixed(1)}s`,
+        r.x + r.w - 9,
+        r.y + h - 5
+      );
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.fillStyle = FIELD.readout;
     roundRectPath(ctx, r.x, r.y + 1, r.w, h, 6);
@@ -661,13 +890,13 @@ export class HudRenderer {
     ctx.moveTo(r.x + 6, r.y + 1 + h + 0.5);
     ctx.lineTo(r.x + r.w - 6, r.y + 1 + h + 0.5);
     ctx.stroke();
-    ctx.font = sansFont(compact ? 20 : 9, 700);
-    ctx.fillStyle = compact ? UI.inkMuted : UI.inkFaint;
+    ctx.font = sansFont(compact ? 20 : 10, 700);
+    ctx.fillStyle = FIELD.lit;
     ctx.textAlign = 'left';
     tracked(ctx, 'BEST', r.x + 9, mid + (compact ? 7 : 3.5), 1.6);
     ctx.textAlign = 'right';
-    ctx.font = monoFont(compact ? 24 : 14, 700);
-    ctx.fillStyle = best === null ? 'rgba(237, 239, 245, 0.2)' : UI.ink;
+    ctx.font = monoFont(compact ? 24 : 15, 700);
+    ctx.fillStyle = best === null ? NO_BEST : UI.ink;
     ctx.fillText(
       best === null ? '--.-' : `${best.toFixed(1)}s`,
       r.x + r.w - 9,
@@ -714,11 +943,18 @@ export class HudRenderer {
     const cx = L.board.x + L.board.w / 2;
     const cy = L.board.y + L.board.h / 2;
     const x = Math.round(cx - w / 2);
-    const y = Math.round(Math.max(8, Math.min(L.footer.y - 8 - h, cy - h / 2)));
+    const floor = L.side ? L.board.y + L.board.h : L.footer.y;
+    const y = Math.round(Math.max(8, Math.min(floor - 8 - h, cy - h / 2)));
 
     ctx.save();
     ctx.globalAlpha = Math.min(1, v.readyCard);
     ctx.textBaseline = 'alphabetic';
+    if (L.side) {
+      // The larger field takes a larger card, drawn up about its middle.
+      ctx.translate(cx, cy);
+      ctx.scale(SIDE_CARD, SIDE_CARD);
+      ctx.translate(-cx, -cy);
+    }
     ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
     roundRectPath(ctx, x, y + 5, w, h, 10);
     ctx.fill();
@@ -950,6 +1186,11 @@ export class HudRenderer {
     const cy = L.window.y + L.window.h / 2 + drop;
     const x = cx - w / 2;
     const y = cy - h / 2;
+    if (L.side) {
+      ctx.translate(cx, cy);
+      ctx.scale(SIDE_TAG, SIDE_TAG);
+      ctx.translate(-cx, -cy);
+    }
 
     const path = (): void => {
       const ch = 20;

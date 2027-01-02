@@ -21,6 +21,7 @@ export interface ButtonLook {
   label?: string;
   /** Second, smaller line. */
   sub?: string;
+  subSize?: number;
   icon?: Layer;
   style?: CardStyle;
   size?: number;
@@ -77,8 +78,10 @@ export function paintButton(
     x += iconSize + gap;
   }
   ctx.globalAlpha = 1;
+  // A bigger second line pushes the first one up a little further.
+  const below = look.subSize ?? 20;
   if (label) {
-    text(ctx, label, x + width / 2, look.sub ? cy - 11 : cy + 1, {
+    text(ctx, label, x + width / 2, look.sub ? cy - below / 2 - 1 : cy + 1, {
       size,
       color,
       align: 'center',
@@ -87,8 +90,8 @@ export function paintButton(
     });
   }
   if (look.sub) {
-    text(ctx, look.sub, x + width / 2, cy + 14, {
-      size: 20,
+    text(ctx, look.sub, x + width / 2, cy + below / 2 + 4, {
+      size: below,
       color,
       align: 'center',
       weight: 600,

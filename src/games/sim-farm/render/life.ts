@@ -17,8 +17,9 @@ import {
   type Layer,
 } from './brush';
 import { cow, dog, hen, hive, sheep, walker } from './creatures';
-import { fieldRect } from './layout';
+import { breezeAt } from './field';
 import { SAILS, SMOKE } from './scenery';
+import { stageFor, type Offset, type Stage } from './stage';
 
 const stamp = (
   ctx: Ctx,
@@ -69,7 +70,7 @@ function hens(ctx: Ctx, farm: Farm, time: number): void {
   }
 }
 
-function herd(ctx: Ctx, farm: Farm, time: number): void {
+function herd(ctx: Ctx, farm: Farm, time: number, stage: Stage): void {
   const spots: Array<[number, number]> = [
     [678, 332],
     [732, 362],
@@ -80,6 +81,15 @@ function herd(ctx: Ctx, farm: Farm, time: number): void {
     [722, 448],
     [690, 364],
   ];
+  if (stage.tall) {
+    // A long low paddock: two loose lines, the back one first.
+    const { x, y, w, h } = stage.paddock;
+    const step = (w - 66) / 3;
+    spots.forEach((spot, i) => {
+      spot[0] = x + 8 + (i % 4) * step + (i > 3 ? 22 : 0);
+      spot[1] = y + (i > 3 ? h - 52 : Math.max(2, h - 92));
+    });
+  }
   let n = 0;
   const shorn = farm.woolDays < 1;
   for (let i = 0; i < farm.animals.cow && n < spots.length; i++, n++) {
@@ -108,14 +118,26 @@ function hives(ctx: Ctx, farm: Farm, time: number, season: number): void {
   }
 }
 
-function helpers(ctx: Ctx, farm: Farm, time: number, still: boolean): void {
-  const field = fieldRect(farm.land);
+function helpers(
+  ctx: Ctx,
+  farm: Farm,
+  time: number,
+  still: boolean,
+  stage: Stage
+): void {
+  const { field } = stage;
   const right = field.x + field.w;
   const reach = field.h - 52;
   const step = !still && Math.floor(time * 5) % 2 === 0;
   farm.helpers.forEach((id, i) => {
     // Each keeps to their own stretch of the field's edge.
     const t = still ? 0.5 : (Math.sin(time * 0.23 + i * 1.9) + 1) / 2;
+    if (stage.tall) {
+      // The beds reach both edges: everyone keeps to the path along the top.
+      const x = 40 + i * 190 + t * 130;
+      stamp(ctx, walker(id, step), x, field.y - 46, Math.cos(time * 0.23 + i * 1.9) < 0);
+      return;
+    }
     if (id === 'pip') {
       stamp(ctx, walker(id, step), field.x - 34, field.y + t * reach, false);
     } else if (id === 'bram') {
@@ -149,9 +171,10 @@ function sprinklers(
   ctx: Ctx,
   farm: Farm,
   time: number,
-  still: boolean
+  still: boolean,
+  stage: Stage
 ): void {
-  const field = fieldRect(farm.land);
+  const { field } = stage;
   const y = field.y + field.h - 1;
   const count = farm.upgrades.sprinkler;
   for (let i = 0; i < count; i++) {
@@ -202,6 +225,80 @@ function smoke(ctx: Ctx, x: number, y: number, time: number, seed: number): void
     );
   }
   ctx.globalAlpha = 1;
+}
+
+let paddler: Layer | null = null;
+
+/** A white duck facing right, painted once. */
+function duck(): Layer {
+  if (paddler) return paddler;
+  paddler = makeLayer(26, 20, 2);
+  const { ctx } = paddler;
+  dab(ctx, 11, 13, 18, 11, 0, '#fffaf0');
+  dab(ctx, 3, 10, 9, 5, 0.6, '#fffaf0');
+  dab(ctx, 10, 13, 10, 6, -0.2, '#e4dccb');
+  dab(ctx, 18, 7, 9, 9, 0, '#fffaf0');
+  dab(ctx, 23, 8, 7, 3.4, 0.1, '#f2901c');
+  dab(ctx, 19.5, 5.6, 2.2, 2.2, 0, '#2c1c14');
+  return paddler;
+}
+
+/** Two ducks going round the pond, until it freezes. */
+function ducks(ctx: Ctx, time: number): void {
+  for (let i = 0; i < 2; i++) {
+    const a = time * 0.34 + i * 2.5;
+    const x = 66 + Math.cos(a) * 30;
+    const y = 452 + Math.sin(a) * 11 + wave(time, i, 2.4);
+    ctx.strokeStyle = 'rgba(240,250,255,0.6)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 6, 15 + wave(time, i, 3) * 2, 4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // It looks where it is going.
+    stamp(ctx, duck(), x - 13, y - 13, Math.sin(a) > 0);
+  }
+}
+
+/** Petals, pollen, leaves or snow: what each season's breeze carries. */
+const ON_THE_AIR = ['#ffd6e0', '#ffe67a', '#e09030', '#ffffff'] as const;
+
+/** Bits lifted by the breeze travel across the field with it. */
+function gust(
+  ctx: Ctx,
+  season: number,
+  time: number,
+  field: Stage['field'],
+  size: number
+): void {
+  const at = breezeAt(time);
+  if (at > 14) return;
+  for (let k = 0; k < 9; k++) {
+    const x = field.x + ((at - k * 0.55) / 8) * field.w;
+    if (x < field.x - 30 || x > field.x + field.w + 30) continue;
+    const y =
+      field.y + ((k * 0.37 + 0.08) % 1) * field.h + Math.sin(time * 5 + k) * 9;
+    dab(ctx, x, y, 9 * size, 4.5 * size, time * 6 + k, ON_THE_AIR[season], 0.9);
+  }
+}
+
+/** Butterflies wandering the beds in the warm half of the year. */
+function flutter(
+  ctx: Ctx,
+  time: number,
+  field: Stage['field'],
+  size: number
+): void {
+  for (let i = 0; i < 2; i++) {
+    const x = field.x + field.w * (0.5 + 0.42 * Math.sin(time * 0.21 + i * 2.4));
+    const y =
+      field.y +
+      field.h * (0.5 + 0.34 * Math.sin(time * 0.33 + i * 1.7)) +
+      Math.sin(time * 3 + i) * 6;
+    const open = (2 + Math.abs(Math.sin(time * 11 + i)) * 5) * size;
+    const colour = i ? '#ffb347' : '#fffdf0';
+    dab(ctx, x - open / 2, y, open, 7 * size, -0.4, colour);
+    dab(ctx, x + open / 2, y, open, 7 * size, 0.4, colour);
+  }
 }
 
 export interface LifeState {
@@ -255,22 +352,38 @@ function buildingSites(ctx: Ctx, farm: Farm, time: number): void {
   }
 }
 
+/** Draw something where its part of the valley has moved to. */
+function moved(ctx: Ctx, by: Offset, draw: () => void): void {
+  ctx.save();
+  ctx.translate(by.x, by.y);
+  draw();
+  ctx.restore();
+}
+
 export function drawLife(
   ctx: Ctx,
   farm: Farm,
   state: LifeState,
-  built: { house: number; bakery: boolean; kitchen: boolean; windmill: boolean }
+  built: { house: number; bakery: boolean; kitchen: boolean; windmill: boolean },
+  stage: Stage = stageFor(600, farm.land)
 ): void {
+  const { shift } = stage;
   const { time } = state;
   const still = getPlayerSettings().reducedMotion;
   const t = still ? 0 : time;
   const season = seasonOf(farm.day);
   const [sx, sy] = SMOKE.house[Math.min(2, built.house)];
   if (!still) {
-    smoke(ctx, sx, sy, time, 1);
-    if (built.bakery) smoke(ctx, SMOKE.bakery[0], SMOKE.bakery[1], time, 2);
-    if (built.kitchen) smoke(ctx, SMOKE.kitchen[0], SMOKE.kitchen[1], time, 3);
+    moved(ctx, shift.house, () => smoke(ctx, sx, sy, time, 1));
+    moved(ctx, shift.far, () => {
+      if (built.bakery) smoke(ctx, SMOKE.bakery[0], SMOKE.bakery[1], time, 2);
+      if (built.kitchen) {
+        smoke(ctx, SMOKE.kitchen[0], SMOKE.kitchen[1], time, 3);
+      }
+    });
   }
+  ctx.save();
+  ctx.translate(shift.far.x, shift.far.y);
   if (built.windmill) {
     const spin = t * 0.7;
     for (let i = 0; i < 4; i++) {
@@ -291,20 +404,33 @@ export function drawLife(
     dab(ctx, SAILS.x, SAILS.y, 7, 7, 0, '#4a3426');
   }
   buildingSites(ctx, farm, t);
-  if (farm.upgrades.scarecrow) scarecrow(ctx, t);
-  if (farm.upgrades.sprinkler) sprinklers(ctx, farm, time, still);
-  hives(ctx, farm, t, season);
-  hens(ctx, farm, t);
-  herd(ctx, farm, t);
+  ctx.restore();
+  if (farm.upgrades.scarecrow) {
+    moved(ctx, shift.barn, () => scarecrow(ctx, t));
+  }
+  if (farm.upgrades.sprinkler) sprinklers(ctx, farm, time, still, stage);
+  moved(ctx, shift.hives, () => hives(ctx, farm, t, season));
+  moved(ctx, shift.coop, () => hens(ctx, farm, t));
+  herd(ctx, farm, t, stage);
   const awake = state.wag > 0;
   const wag = awake && !still && Math.floor(time * 8) % 2 === 0;
-  stamp(ctx, dog(!awake, wag), 84, 196);
-  helpers(ctx, farm, time, still);
+  moved(ctx, shift.house, () => stamp(ctx, dog(!awake, wag), 84, 196));
+  helpers(ctx, farm, time, still, stage);
+  if (season !== 3) moved(ctx, shift.pond, () => ducks(ctx, t));
+  if (!still) {
+    const size = stage.tall ? 1.6 : 1;
+    const weather = farm.sky[0].w;
+    // The breeze is a fair-weather one: rain and storms blow in their own way.
+    if (weather !== 'rain' && weather !== 'storm') {
+      gust(ctx, season, time, stage.field, size);
+    }
+    if (season < 2 && weather === 'sun') flutter(ctx, time, stage.field, size);
+  }
   if (!still && season !== 3) {
     // A couple of swallows, or butterflies in the warm months.
     for (let i = 0; i < 2; i++) {
       const x = ((time * (26 + i * 9) + i * 380) % 900) - 50;
-      const y = 84 + i * 16 + Math.sin(time * 1.3 + i) * 8;
+      const y = shift.far.y + 84 + i * 16 + Math.sin(time * 1.3 + i) * 8;
       const flap = Math.sin(time * 9 + i) * 4;
       brushLine(ctx, x - 7, y - flap, x, y, 1.8, '#4a3a3a', -2);
       brushLine(ctx, x, y, x + 7, y - flap, 1.8, '#4a3a3a', 2);
@@ -312,7 +438,7 @@ export function drawLife(
     if (season < 2) {
       for (let i = 0; i < 3; i++) {
         const x = 150 + i * 190 + Math.sin(time * 0.6 + i * 3) * 60;
-        const y = 188 + Math.sin(time * 1.4 + i) * 14;
+        const y = shift.far.y + 188 + Math.sin(time * 1.4 + i) * 14;
         const open = 2 + Math.abs(Math.sin(time * 11 + i)) * 4;
         const c = ['#fff4c0', '#f7b0c8', '#b8d8ff'][i];
         dab(ctx, x - open / 2, y, open, 6, -0.4, c);

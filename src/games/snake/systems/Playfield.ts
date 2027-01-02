@@ -21,14 +21,16 @@ import {
   BOARD_X,
   BOARD_Y,
   CELL,
+  COLS,
   MAGNET_RANGE,
   DEATH_POP_TIME,
   HIT_STOP,
   PAL,
   RESPAWN_WAIT,
+  ROWS,
 } from '../constants';
-import { drawCoin, type Coin } from '../entities/Coin';
-import { drawApple, type Food } from '../entities/Food';
+import { COIN_R, drawCoin, type Coin } from '../entities/Coin';
+import { APPLE_R, drawApple, type Food } from '../entities/Food';
 import { drawPowerUpIcon } from '../entities/icons';
 import { POWERUP_CONFIGS, type PowerUp } from '../entities/PowerUp';
 import { boardVignette, tintBoard } from './BoardRenderer';
@@ -87,9 +89,13 @@ export function drawPlayfield(
   ctx: CanvasRenderingContext2D,
   v: PlayfieldView
 ): void {
+  // High contrast: the moss, clover and pebbles sink back under everything
+  // that matters.
+  if (getPlayerSettings().highContrast) tintBoard(ctx, '#020d0e', 0.34);
   tintBoard(ctx, PAL.tide, screenFlash(v.boardFlash) * 0.16);
   if (!v.ended) drawModeTells(ctx, v);
   if (!v.ended && !v.powers.includes('wrap')) drawDeadlyWalls(ctx);
+  if (!v.ended) drawWallHint(ctx, v);
 
   const time = v.time;
   const turned = v.turned === true;
@@ -139,6 +145,8 @@ export function drawPlayfield(
     lookAt: v.hunger > 0 && v.food.isPlaced() ? foodPx : null,
     tongue:
       v.state === 'hit' || v.state === 'dying' ? 0 : tongue(idleTime(time)),
+    mouth: moving ? gape(v, head, foodPx) : 0,
+    turned,
   });
   if (v.shielded) drawShield(ctx, head);
   mark(ctx, 'player', head.x, head.y, CELL * 0.68);
@@ -171,6 +179,79 @@ function drawDeadlyWalls(ctx: CanvasRenderingContext2D): void {
   ctx.lineWidth = 4;
   roundRectPath(ctx, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, BOARD_RADIUS);
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * A hint, never a rule: the stretch of wall the head is about to meet warms
+ * when it is one or two steps from crashing into it. A turn already pressed
+ * counts, so steering away puts it out at once. With flashes off it is a
+ * plain steady line instead of a light that comes and goes.
+ */
+function drawWallHint(ctx: CanvasRenderingContext2D, v: PlayfieldView): void {
+  if (v.state !== 'playing' || v.powers.includes('wrap')) return;
+  const head = v.snake[0];
+  if (!head) return;
+  const dir = v.queued[0] ?? v.heading;
+  const vec = DIR_VEC[dir];
+  // Steps left, counting the one that would crash.
+  const steps =
+    vec.x > 0
+      ? COLS - head.x
+      : vec.x < 0
+        ? head.x + 1
+        : vec.y > 0
+          ? ROWS - head.y
+          : head.y + 1;
+  if (steps > 2) return;
+  // Where on the wall, and which way the wall runs.
+  const along = vec.x !== 0;
+  const wx =
+    vec.x > 0
+      ? BOARD_X + BOARD_W
+      : vec.x < 0
+        ? BOARD_X
+        : BOARD_X + (head.x + 0.5) * CELL;
+  const wy =
+    vec.y > 0
+      ? BOARD_Y + BOARD_H
+      : vec.y < 0
+        ? BOARD_Y
+        : BOARD_Y + (head.y + 0.5) * CELL;
+  const reach = CELL * 3;
+  // Only the part that lies on the bed is painted, so nothing needs a clip.
+  const x0 = Math.max(BOARD_X, wx - reach);
+  const x1 = Math.min(BOARD_X + BOARD_W, wx + reach);
+  const y0 = Math.max(BOARD_Y, wy - reach);
+  const y1 = Math.min(BOARD_Y + BOARD_H, wy + reach);
+  if (!getPlayerSettings().flashes) {
+    const half = CELL * 1.5;
+    ctx.fillStyle = withAlpha(UI.bad, 0.7);
+    if (along) {
+      const top = Math.max(y0, wy - half);
+      const foot = Math.min(y1, wy + half);
+      ctx.fillRect(vec.x > 0 ? wx - 4 : wx, top, 4, foot - top);
+    } else {
+      const left = Math.max(x0, wx - half);
+      const right = Math.min(x1, wx + half);
+      ctx.fillRect(left, vec.y > 0 ? wy - 4 : wy, right - left, 4);
+    }
+    return;
+  }
+  // It warms as the head closes: a third lit two steps out, full at one.
+  const near = Math.max(0, Math.min(1, (3 - steps + v.t) / 3));
+  // A round light, squashed flat against the wall.
+  const sx = along ? 0.5 : 1;
+  const sy = along ? 1 : 0.5;
+  ctx.save();
+  ctx.translate(wx, wy);
+  ctx.scale(sx, sy);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
+  glow.addColorStop(0, withAlpha(UI.bad, 0.78 * near));
+  glow.addColorStop(0.5, withAlpha(UI.bad, 0.3 * near));
+  glow.addColorStop(1, withAlpha(UI.bad, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect((x0 - wx) / sx, (y0 - wy) / sy, (x1 - x0) / sx, (y1 - y0) / sy);
   ctx.restore();
 }
 
@@ -237,6 +318,26 @@ function drawModeTells(ctx: CanvasRenderingContext2D, v: PlayfieldView): void {
   }
 }
 
+/**
+ * How wide the jaws are: they open as the apple comes within two squares
+ * dead ahead, and stay open on a bite until the mouth has closed over it.
+ */
+function gape(
+  v: PlayfieldView,
+  head: { x: number; y: number },
+  food: { x: number; y: number }
+): number {
+  if (v.morsels.some(m => m.kind === 'apple')) return 1;
+  if (!v.food.isPlaced()) return 0;
+  const dir = DIR_VEC[v.heading];
+  const dx = food.x - head.x;
+  const dy = food.y - head.y;
+  const ahead = dx * dir.x + dy * dir.y;
+  const aside = Math.abs(dx * dir.y - dy * dir.x);
+  if (ahead <= 0 || aside > CELL * 0.5) return 0;
+  return Math.max(0, Math.min(1, (CELL * 2.4 - ahead) / (CELL * 1.2)));
+}
+
 /** Two quick flicks every few seconds. */
 function tongue(time: number): number {
   const period = 2.7;
@@ -269,9 +370,9 @@ function drawMorsel(
   ctx.save();
   if (turned) standUp(ctx, cx, cy);
   if (m.kind === 'apple') {
-    drawApple(ctx, cx, cy, (CELL / 2 - 3) * shrink);
+    drawApple(ctx, cx, cy, APPLE_R * shrink);
   } else if (m.kind === 'coin') {
-    drawCoin(ctx, cx, cy, (CELL / 2 - 4) * shrink, idleTime(time) * 4);
+    drawCoin(ctx, cx, cy, COIN_R * shrink, idleTime(time) * 4);
   } else if (m.type) {
     const color = POWERUP_CONFIGS[m.type].color;
     drawPowerUpIcon(ctx, m.type, cx, cy, (CELL / 2 - 3) * shrink, color);

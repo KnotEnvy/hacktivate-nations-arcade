@@ -9,12 +9,13 @@ import { copyOwed } from '@/games/shared/save/purse';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore } from '@/lib/types';
 import { FarmAudio } from './audio/sfx';
-import { blit, type Layer } from './render/brush';
-import { drawField } from './render/field';
+import { blit, makeLayer, type Layer } from './render/brush';
+import { drawField, stillKey, type FieldLook } from './render/field';
 import { card, clearCardCache, focusRing, text, textWidth } from './render/kit';
 import { drawLife } from './render/life';
 import { paintScene, sceneKey, type SceneSpec } from './render/scenery';
 import { drawNight, drawWeather } from './render/sky';
+import { stageFor } from './render/stage';
 import { canSow, seasonOf, yearOf } from './sim/rules';
 import { parseSave, type SaveData } from './sim/save';
 import type { Farm, FarmEvent } from './sim/types';
@@ -36,8 +37,9 @@ import {
 import { seedsView, soilView } from './ui/pickers';
 import { Session, runScoreFor } from './ui/session';
 import { commandsFor, strokeFor, type Stroke } from './ui/stroke';
+import { tallEnded, tallView } from './ui/tall';
 import { townView } from './ui/townView';
-import { SKIP_RECT, drawLesson, lessonFor, type Lesson } from './ui/tutorial';
+import { drawLesson, lessonFor, type Lesson } from './ui/tutorial';
 import { button } from './ui/widgets';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
@@ -75,6 +77,8 @@ const KEYS = [
 
 const TOOLS = ['hand', 'seed', 'water', 'soil'] as const;
 const FARM_SCREENS = new Set(['farm', 'seeds', 'soil', 'market', 'town', 'estate', 'report']);
+/** The middle of the coin beside the money on each shape of market page. */
+const MARKET_PURSE = { tall: { x: 528, y: 66 }, desk: { x: 216, y: 55 } };
 const NIGHT_SECONDS = 0.85;
 const FAST_NIGHT_SECONDS = 0.45;
 const FAST_GAP = 0.3;
@@ -148,7 +152,11 @@ export class SimFarmGame extends BaseGame {
   private lastPointer = { x: -1, y: -1 };
   /** Where the last press happened, for coins and complaints. */
   private at: [number, number] = [400, 300];
+  /** The canvas's pixels per unit, for painting the tall valley 1:1. */
+  private backing = 1;
   private scene: { key: string; layer: Layer } | null = null;
+  /** The valley and the resting field as one picture, kept until they change. */
+  private valley: { key: string; layer: Layer } | null = null;
   private leaving = false;
 
   protected onInit(): void {
@@ -195,6 +203,7 @@ export class SimFarmGame extends BaseGame {
     this.fx.reset();
     this.shownFarm = null;
     this.countMoney(0);
+    this.fit();
     this.rebuild();
     this.refreshScore();
   }
@@ -261,8 +270,36 @@ export class SimFarmGame extends BaseGame {
 
   // ---- Screens ----------------------------------------------------------
 
+  /**
+   * Set everything out for the canvas as it is now: 4:3, or tall on an upright
+   * phone. A phone can turn at any moment, and the farm stays as it was.
+   */
+  private fit(): void {
+    const app = this.session;
+    const stage = stageFor(this.canvas.height, app.farm.land);
+    if (app.stage === stage) return;
+    const turned = app.stage.h !== stage.h;
+    app.stage = stage;
+    this.fx.stage = stage;
+    if (!turned) return;
+    // Whatever was under a finger is somewhere else now.
+    this.endDrag();
+    this.sweeping = false;
+    this.held = null;
+    this.hover = null;
+    this.primed = false;
+    this.fx.leaveScreen();
+    this.scene = null;
+    this.valley = null;
+    this.rebuild();
+  }
+
   private buildView(): View {
     const app = this.session;
+    const keepFarming = () => app.keepFarming();
+    if (app.stage.tall && app.screen !== 'farm') {
+      return tallView(app, { time: this.clock, keepFarming });
+    }
     switch (app.screen) {
       case 'title':
         return titleView(app, { time: this.clock });
@@ -285,7 +322,7 @@ export class SimFarmGame extends BaseGame {
       case 'report':
         return reportView(app);
       case 'over':
-        return overView(app, () => app.keepFarming());
+        return overView(app, keepFarming);
       case 'farm': {
         const view = farmView(app, {
           chore: chore => this.doChore(chore),
@@ -296,8 +333,9 @@ export class SimFarmGame extends BaseGame {
           shownMoney: Math.round(this.shownMoney),
         });
         if (this.lesson()) {
+          const size = app.stage.tall ? 34 : 22;
           view.widgets.push(
-            button('skip', SKIP_RECT, { label: 'Skip', size: 22 }, () =>
+            button('skip', app.stage.skip, { label: 'Skip', size }, () =>
               app.finishLessons()
             )
           );
@@ -409,6 +447,7 @@ export class SimFarmGame extends BaseGame {
   private endDrag(): void {
     if (!this.drag) return;
     this.drag = null;
+    this.fx.strokeDone();
     this.session.flush();
     this.rebuild();
   }
@@ -628,6 +667,7 @@ export class SimFarmGame extends BaseGame {
   protected onUpdate(dt: number): void {
     const app = this.session;
     this.clock += dt;
+    this.fit();
     this.input(dt);
     if (!this.isRunning) return;
     this.stepNight(dt);
@@ -635,6 +675,9 @@ export class SimFarmGame extends BaseGame {
       this.fastClock -= dt;
       if (this.fastClock <= 0) this.beginNight();
     }
+    // Buying land moves the beds.
+    this.fit();
+    if (app.screen === 'farm' && !this.night) this.fx.onFarm();
     this.fx.update(dt);
     this.countMoney(dt);
 
@@ -650,8 +693,9 @@ export class SimFarmGame extends BaseGame {
         this.fx.shake.add(0.2);
       }
     }
-    if (app.screen !== this.shownScreen) {
-      this.shownScreen = app.screen;
+    const shown = `${app.screen}:${app.tab}`;
+    if (shown !== this.shownScreen) {
+      this.shownScreen = shown;
       this.fx.leaveScreen();
     }
     if (app.teaching && app.screen === 'town') app.townSeen = true;
@@ -664,34 +708,74 @@ export class SimFarmGame extends BaseGame {
 
   private sceneLayer(): Layer {
     const spec = specOf(this.session.farm);
-    const key = sceneKey(spec);
-    if (this.scene?.key !== key) this.scene = { key, layer: paintScene(spec) };
+    const { stage } = this.session;
+    const key = stage.tall
+      ? `${sceneKey(spec)}:${stage.h}:${this.backing}`
+      : sceneKey(spec);
+    if (this.scene?.key !== key) {
+      this.scene = { key, layer: paintScene(spec, stage, this.backing) };
+    }
     return this.scene.layer;
+  }
+
+  /**
+   * The valley with the field at rest on it. Painting forty beds every frame
+   * is the costly part of a farm, and they seldom change.
+   */
+  private stillValley(look: FieldLook): Layer {
+    const { farm, stage } = this.session;
+    const { highContrast } = getPlayerSettings();
+    const scene = this.sceneLayer();
+    const key = `${this.scene!.key}:${stage.h}:${this.backing}:${highContrast}:${stillKey(farm, look)}`;
+    if (this.valley?.key === key) return this.valley.layer;
+    const wide = Math.ceil(800 * this.backing);
+    const high = Math.ceil(stage.h * this.backing);
+    let layer = this.valley?.layer;
+    if (!layer || layer.canvas.width !== wide || layer.canvas.height !== high) {
+      layer = makeLayer(800, stage.h, this.backing, true);
+    }
+    blit(layer.ctx, scene, 0, 0);
+    // High contrast: the valley steps back behind beds, stock and cards.
+    dimScenery(layer.ctx, 0, 0, 800, stage.h, 0.35);
+    drawField(layer.ctx, farm, look, stage, 'still');
+    this.valley = { key, layer };
+    return layer;
   }
 
   private paintValley(ctx: CanvasRenderingContext2D): void {
     const app = this.session;
     const farm = app.farm;
-    ctx.save();
-    this.fx.shake.apply(ctx);
-    blit(ctx, this.sceneLayer(), 0, 0);
-    // High contrast: the valley steps back behind beds, stock and cards.
-    dimScenery(ctx, 0, 0, 800, 600, 0.35);
-    drawField(ctx, farm, {
+    const { stage } = app;
+    const look: FieldLook = {
       lens: app.lens,
       seed: app.screen === 'farm' && app.tool === 'seed' ? app.seed : null,
       time: this.clock,
       pop: this.fx.pop,
-    });
-    drawLife(ctx, farm, { time: this.clock, wag: this.fx.wag }, {
-      house: farm.upgrades.house,
-      bakery: farm.goals.bakery?.done === true,
-      kitchen: farm.upgrades.kitchen > 0,
-      windmill: farm.goals.windmill?.done === true,
-    });
-    drawWeather(ctx, farm.sky[0].w, seasonOf(farm.day), this.clock, {
-      flash: this.fx.flash,
-    });
+    };
+    ctx.save();
+    this.fx.shake.apply(ctx);
+    blit(ctx, this.stillValley(look), 0, 0);
+    drawField(ctx, farm, look, stage, 'live');
+    drawLife(
+      ctx,
+      farm,
+      { time: this.clock, wag: this.fx.wag },
+      {
+        house: farm.upgrades.house,
+        bakery: farm.goals.bakery?.done === true,
+        kitchen: farm.upgrades.kitchen > 0,
+        windmill: farm.goals.windmill?.done === true,
+      },
+      stage
+    );
+    drawWeather(
+      ctx,
+      farm.sky[0].w,
+      seasonOf(farm.day),
+      this.clock,
+      { flash: this.fx.flash },
+      stage.barY
+    );
     ctx.restore();
   }
 
@@ -727,17 +811,26 @@ export class SimFarmGame extends BaseGame {
     const widget = this.view.widgets.find(w => w.id === id);
     const value = widget?.info?.();
     if (!value) return;
-    const w = Math.min(560, textWidth(ctx, value, 21, 700) + 40);
-    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, 38, 'slip');
-    text(ctx, value, 400, y + 19, { size: 21, align: 'center', max: w - 20 });
+    const { tall } = this.session.stage;
+    const size = tall ? 30 : 21;
+    const h = tall ? 54 : 38;
+    const w = Math.min(tall ? 776 : 560, textWidth(ctx, value, size, 700) + 40);
+    card(ctx, 400 - w / 2, y, Math.round(w / 8) * 8, h, 'slip');
+    text(ctx, value, 400, y + h / 2, { size, align: 'center', max: w - 20 });
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.backing = backingScale(ctx);
+    this.fit();
     const app = this.session;
     const view = this.view;
-    this.paintValley(ctx);
+    const { stage } = app;
     const onFarm = app.screen === 'farm';
-    if (!onFarm && app.playing && FARM_SCREENS.has(app.screen)) {
+    // A tall screen's pages cover everything but the title's farm.
+    const covered =
+      stage.tall && !onFarm && app.screen !== 'title' && app.screen !== 'confirm';
+    if (!covered) this.paintValley(ctx);
+    if (!covered && !onFarm && app.playing && FARM_SCREENS.has(app.screen)) {
       farmView(app, {
         chore: () => {},
         pet: () => {},
@@ -745,7 +838,7 @@ export class SimFarmGame extends BaseGame {
       }).paint?.(ctx, this.clock);
     }
     const night = this.night;
-    if (night) drawNight(ctx, night.t / night.length);
+    if (night) drawNight(ctx, night.t / night.length, stage.barY);
     view.paint?.(ctx, this.clock);
     this.paintWidgets(ctx, view);
 
@@ -753,7 +846,12 @@ export class SimFarmGame extends BaseGame {
     if (onFarm) {
       this.paintCursor(ctx);
       if (lesson && !night) {
-        drawLesson(ctx, lesson, getPlayerSettings().reducedMotion ? 0 : this.clock);
+        drawLesson(
+          ctx,
+          lesson,
+          getPlayerSettings().reducedMotion ? 0 : this.clock,
+          stage
+        );
         const skip = view.widgets.find(w => w.id === 'skip');
         skip?.draw?.(ctx, { focus: false, held: this.held === 'skip', time: this.clock });
         if (this.keyboard && this.focus === 'skip') this.paintCursor(ctx);
@@ -761,19 +859,34 @@ export class SimFarmGame extends BaseGame {
       if (!night) {
         // News sits under the lesson or the farm card, whichever is up.
         const card = view.widgets.some(w => w.id === 'next');
-        const under = lesson ? 164 : card ? 140 : 68;
+        const under = stage.tall
+          ? lesson
+            ? stage.lesson.y + stage.lesson.h + 14
+            : stage.newsY
+          : lesson
+            ? 174
+            : card
+              ? stage.newsY + 7
+              : 68;
         if (this.fx.toast) this.fx.drawToast(ctx, under);
         else if (!lesson) this.paintInfo(ctx, under);
       }
     } else {
       this.paintCursor(ctx);
-      this.fx.drawToast(ctx, 4);
+      // A tall page's heading is at the top: news goes just above its foot.
+      this.fx.drawToast(ctx, stage.tall ? stage.h - 236 : 4);
     }
+    // The market shows its own purse, so a sale's coins fly there.
+    this.fx.purse =
+      app.screen !== 'market' ? null : stage.tall ? MARKET_PURSE.tall : MARKET_PURSE.desk;
     this.fx.draw(ctx);
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    this.backing = backingScale(ctx);
+    this.fit();
     this.paintValley(ctx);
+    if (this.session.stage.tall) return tallEnded(ctx, this.session.stage);
     ctx.fillStyle = 'rgba(40,24,48,0.42)';
     ctx.fillRect(0, 0, 800, 600);
     card(ctx, 180, 240, 440, 108, 'paper');
@@ -827,5 +940,15 @@ export class SimFarmGame extends BaseGame {
   protected onDestroy(): void {
     this.scene = null;
     clearCardCache();
+  }
+}
+
+/** How many real pixels the canvas gives each unit (2 at most). */
+function backingScale(ctx: CanvasRenderingContext2D): number {
+  try {
+    const a = CanvasRenderingContext2D.prototype.getTransform.call(ctx).a;
+    return a > 1 ? Math.min(2, a) : 1;
+  } catch {
+    return 1;
   }
 }

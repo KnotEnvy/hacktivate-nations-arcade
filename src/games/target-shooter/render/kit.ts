@@ -55,6 +55,46 @@ export function makeLayer(
   return { canvas, w, h };
 }
 
+/**
+ * How many backing pixels one unit of the current drawing covers. The arcade's
+ * sharp canvas reports logical transforms, so this asks the context's own.
+ */
+export function pixelsPerUnit(ctx: Ctx): number {
+  if (typeof CanvasRenderingContext2D === 'undefined') return 1;
+  const get = CanvasRenderingContext2D.prototype.getTransform;
+  if (!get) return 1;
+  const m = get.call(ctx);
+  return Math.round(Math.hypot(m.a, m.b) * 100) / 100 || 1;
+}
+
+/**
+ * A cached layer painted at exactly the size it will show, so it copies pixel
+ * for pixel. Resampling a whole backdrop every frame is the costly way.
+ */
+export function exactLayer(
+  cache: Map<string, Layer>,
+  key: string,
+  w: number,
+  h: number,
+  scale: number,
+  draw: (ctx: Ctx) => void
+): Layer {
+  const id = `${key}@${scale}`;
+  let layer = cache.get(id);
+  if (!layer) {
+    const made = makeLayer(w, h, draw, scale);
+    layer = {
+      canvas: made.canvas,
+      w: made.canvas.width / scale,
+      h: made.canvas.height / scale,
+    };
+    // One shape of phone at a time: old sizes are dropped.
+    if (cache.size >= 12) cache.clear();
+    cache.set(id, layer);
+  }
+  return layer;
+}
+
 export function blit(ctx: Ctx, layer: Layer, x = 0, y = 0): void {
   ctx.drawImage(layer.canvas, x, y, layer.w, layer.h);
 }
@@ -100,6 +140,33 @@ export function text(
   }
   ctx.fillStyle = color;
   ctx.fillText(value, x, y, maxWidth);
+}
+
+/** Lines of words centred on `x`, as many as they need. Returns the last y. */
+export function wrapped(
+  ctx: Ctx,
+  value: string,
+  x: number,
+  y: number,
+  width: number,
+  leading: number,
+  options: TextOptions = {}
+): number {
+  const { size = 20, display = false, weight = 700 } = options;
+  ctx.font = display ? displayFont(size, weight) : sansFont(size, weight);
+  let line = '';
+  let at = y;
+  for (const word of value.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > width) {
+      text(ctx, line, x, at, { ...options, maxWidth: width });
+      at += leading;
+      ctx.font = display ? displayFont(size, weight) : sansFont(size, weight);
+      line = word;
+    } else line = next;
+  }
+  text(ctx, line, x, at, { ...options, maxWidth: width });
+  return at;
 }
 
 /** A vertical brass, wood or steel bar shaded like a cylinder. */

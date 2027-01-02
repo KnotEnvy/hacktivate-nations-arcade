@@ -23,7 +23,7 @@ import { dropCheckpoint, keepCheckpoint, Session } from './flow/session';
 import { Controls } from './input/controls';
 import { drawHud, drawReady } from './render/hud';
 import { Scene } from './render/scene';
-import { CREAM } from './render/view';
+import { CREAM, setView, upright } from './render/view';
 import { fromCheckpoint } from './save/checkpoint';
 import { progressSave, type Progress } from './save/progress';
 import {
@@ -147,7 +147,13 @@ export class BattleArenaGame extends BaseGame {
     return this.menu.focus;
   }
 
+  /** An upright phone is a touch screen even before its first tap on it. */
+  private get touch(): boolean {
+    return this.controls.touch || upright();
+  }
+
   protected onInit(): void {
+    setView(this.canvas.height);
     this.renderBaseHud = false;
     this.endGameSound = null;
     this.progress = progressSave.load();
@@ -265,7 +271,7 @@ export class BattleArenaGame extends BaseGame {
     const p = this.progress;
     const plan = planBout(run);
     if (run.trial) {
-      plan.call = trialById(run.trial)!.tip[this.controls.touch ? 1 : 0];
+      plan.call = trialById(run.trial)!.tip[this.touch ? 1 : 0];
     }
     this.fight = new Fight(run, plan, {
       seed: this.seed(),
@@ -329,6 +335,8 @@ export class BattleArenaGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    // The phone can turn mid-run: only the picture changes with it.
+    setView(this.canvas.height);
     this.controls.update(this.services.input, dt);
     this.clock += dt;
     this.age += dt;
@@ -558,6 +566,7 @@ export class BattleArenaGame extends BaseGame {
   // ------------------------------------------------------------- render ----
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    setView(this.canvas.height);
     this.scene.draw(ctx, this.world);
     const focus = this.menu.focus;
     switch (this.screen) {
@@ -581,8 +590,9 @@ export class BattleArenaGame extends BaseGame {
         break;
       case 'fight':
         this.hud(ctx);
-        this.coach?.draw(ctx, this.controls.touch);
-        drawReady(ctx, this.ready, this.controls.touch);
+        this.coach?.draw(ctx, this.touch);
+        drawReady(ctx, this.ready, this.touch);
+        this.scene.moments.drawOver(ctx, this.clock);
         break;
       case 'verdict':
         this.hud(ctx);
@@ -613,6 +623,7 @@ export class BattleArenaGame extends BaseGame {
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
+    setView(this.canvas.height);
     this.scene.draw(ctx, this.world);
     if (this.summary) drawResults(ctx, this.summary, '', 9, false);
   }
@@ -624,13 +635,14 @@ export class BattleArenaGame extends BaseGame {
       title: plan.title,
       score: this.session.runScore,
       boons: run.boons,
-      touch: this.controls.touch,
+      touch: this.touch,
+      colour: this.scene.colours,
       time: this.clock,
       waiting:
         plan.reserve.length +
         plan.waves.reduce((n, wave) => n + wave.rivals.length, 0),
       director,
-      coaching: !!this.coach && !this.coach.complete,
+      coaching: !!this.coach?.visible,
     });
   }
 }

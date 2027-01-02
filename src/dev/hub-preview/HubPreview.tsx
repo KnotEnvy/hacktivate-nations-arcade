@@ -19,6 +19,8 @@ import { HubHeader, type ArcadeTab } from '@/components/arcade/HubHeader';
 import { HubNotifications } from '@/components/arcade/HubNotifications';
 import { SignInGate } from '@/components/arcade/HubGate';
 import { FirstGameChooser } from '@/components/arcade/FirstGameChooser';
+import { ResultsPanel } from '@/components/arcade/RunOverlays';
+import { UnlockDialog, type UnlockRequest } from '@/components/arcade/UnlockDialog';
 import { StatTile } from '@/components/ui/StatTile';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Chip } from '@/components/ui/Chip';
@@ -28,9 +30,13 @@ import { CurrencyService } from '@/services/CurrencyService';
 import { AchievementService } from '@/services/AchievementService';
 import { AudioManager } from '@/services/AudioManager';
 import { PLAYABLE_GAME_CATALOG } from '@/lib/gameCatalog';
+import { totalCost } from '@/lib/gameLibrary';
+import { getTierUnlockCost } from '@/lib/unlocks';
 import { formatCoins } from '@/lib/utils';
 
-type Scenario = 'fresh' | 'mid' | 'rich' | 'gate' | 'choose' | 'run';
+type Hub = 'fresh' | 'mid' | 'shelf' | 'rich';
+type Scenario = Hub | 'gate' | 'choose' | 'run' | 'results';
+const isHub = (scenario: Scenario): scenario is Hub => scenario in SCENARIOS;
 
 /**
  * A stand-in GameModule so the run shell (title bar, HUD, ready/paused/ended
@@ -71,7 +77,7 @@ interface ScenarioState {
   unlockedGames: string[];
 }
 
-const SCENARIOS: Record<'fresh' | 'mid' | 'rich', ScenarioState> = {
+const SCENARIOS: Record<Hub, ScenarioState> = {
   fresh: {
     label: 'New player',
     coins: 320,
@@ -83,6 +89,14 @@ const SCENARIOS: Record<'fresh' | 'mid' | 'rich', ScenarioState> = {
     coins: 6400,
     unlockedTiers: [0, 1, 2],
     unlockedGames: ['runner', 'snake', 'breakout', 'puzzle', 'bubble', 'space'],
+  },
+  // Enough for a game on the next shelf and the shelf with it: the unlock
+  // dialog opens from a Main Floor card, and from the shelf's own button.
+  shelf: {
+    label: 'Shelf shut',
+    coins: 12_000,
+    unlockedTiers: [0, 1],
+    unlockedGames: ['runner', 'snake', 'breakout', 'puzzle', 'bubble'],
   },
   rich: {
     label: 'Deep progression',
@@ -107,10 +121,37 @@ export default function HubPreview() {
   // Never initialised, so it stays silent but answers every call.
   const stubAudio = useMemo(() => new AudioManager(), []);
 
-  const state =
-    scenario === 'gate' || scenario === 'choose' || scenario === 'run'
-      ? SCENARIOS.mid
-      : SCENARIOS[scenario];
+  const base = isHub(scenario) ? SCENARIOS[scenario] : SCENARIOS.mid;
+  // Unlocks made here are real for as long as the state is on show, so a
+  // card's own unlock moment and the dialog can be seen as a player sees them.
+  const [bought, setBought] = useState({ spent: 0, tiers: [] as number[], games: [] as string[] });
+  const [unlockRequest, setUnlockRequest] = useState<UnlockRequest | null>(null);
+  const show = (next: Scenario) => {
+    setBought({ spent: 0, tiers: [], games: [] });
+    setUnlockRequest(null);
+    setScenario(next);
+  };
+  const state: ScenarioState = {
+    ...base,
+    coins: base.coins - bought.spent,
+    unlockedTiers: [...base.unlockedTiers, ...bought.tiers],
+    unlockedGames: [...base.unlockedGames, ...bought.games],
+  };
+  const buy = (cost: number, tier?: number, gameId?: string) => {
+    if (cost > state.coins) return;
+    setBought(was => ({
+      spent: was.spent + cost,
+      tiers: tier === undefined ? was.tiers : [...was.tiers, tier],
+      games: gameId === undefined ? was.games : [...was.games, gameId],
+    }));
+  };
+  const confirmUnlock = () => {
+    const request = unlockRequest;
+    setUnlockRequest(null);
+    if (!request) return;
+    if (request.kind === 'both') buy(totalCost(request.entry), request.entry.game.tier, request.entry.game.id);
+    else buy(getTierUnlockCost(request.tier), request.tier);
+  };
   const unlockedCount = state.unlockedGames.length;
   const releasedTiers = Array.from(
     new Set(PLAYABLE_GAME_CATALOG.map(game => game.tier))
@@ -127,8 +168,8 @@ export default function HubPreview() {
       <HubHeader
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        showTabs={scenario !== 'gate' && scenario !== 'choose' && scenario !== 'run'}
-        inGame={scenario === 'run'}
+        showTabs={isHub(scenario)}
+        inGame={scenario === 'run' || scenario === 'results'}
         onBackToHub={() => {}}
         signedIn={scenario !== 'gate'}
         authDisabled={false}
@@ -170,19 +211,22 @@ export default function HubPreview() {
             <Chip
               key={key}
               selected={scenario === key}
-              onClick={() => setScenario(key)}
+              onClick={() => show(key)}
             >
               {SCENARIOS[key].label}
             </Chip>
           ))}
-          <Chip selected={scenario === 'gate'} onClick={() => setScenario('gate')}>
+          <Chip selected={scenario === 'gate'} onClick={() => show('gate')}>
             Sign-in gate
           </Chip>
-          <Chip selected={scenario === 'choose'} onClick={() => setScenario('choose')}>
+          <Chip selected={scenario === 'choose'} onClick={() => show('choose')}>
             First game
           </Chip>
-          <Chip selected={scenario === 'run'} onClick={() => setScenario('run')}>
+          <Chip selected={scenario === 'run'} onClick={() => show('run')}>
             Run shell
+          </Chip>
+          <Chip selected={scenario === 'results'} onClick={() => show('results')}>
+            Results
           </Chip>
           <Chip selected={showToasts} onClick={() => setShowToasts(v => !v)}>
             Toasts
@@ -195,78 +239,106 @@ export default function HubPreview() {
             currencyService={stubCurrency}
             audioManager={stubAudio}
             achievementService={stubAchievements}
-            onExit={() => setScenario('mid')}
+            onExit={() => show('mid')}
           />
+        ) : scenario === 'results' ? (
+          // A run that beat the best and unlocked something: the fullest panel.
+          <div className="mx-auto max-w-md">
+            <ResultsPanel
+              result={{
+                score: 18_420,
+                coins: 184,
+                timeMs: 96_000,
+                previousBest: 12_900,
+                ending: 'lost',
+                played: true,
+              }}
+              unlocks={['Coin Collector', 'Marathon']}
+              onStart={() => {}}
+              onExit={() => show('mid')}
+            />
+          </div>
         ) : scenario === 'gate' ? (
           <SignInGate onPlayGuest={() => {}} onOpenAuth={() => {}} />
         ) : scenario === 'choose' ? (
           <FirstGameChooser onChoose={async () => false} />
         ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <StatTile
-                label="Balance"
-                value={formatCoins(state.coins)}
-                suffix="coins"
-                tone="coin"
-                footer={
-                  <div className="text-xs text-ink-faint">
-                    Next tier unlock: 10,000 coins (Tier 3)
+          // Play comes before statistics, as in the real hub: the figures sit
+          // under the featured game.
+          <GameLibrary
+            games={AVAILABLE_GAMES}
+            unlockedTiers={state.unlockedTiers}
+            unlockedGames={state.unlockedGames}
+            starterGame="runner"
+            currentCoins={state.coins}
+            activity={ACTIVITY}
+            onGameSelect={() => {}}
+            onTierUnlock={tier => setUnlockRequest({ kind: 'tier', tier })}
+            onGameUnlock={(gameId, cost) => buy(cost, undefined, gameId)}
+            onUnlockBoth={entry => setUnlockRequest({ kind: 'both', entry })}
+            belowFeatured={
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <StatTile
+                      label="Balance"
+                      value={formatCoins(state.coins)}
+                      suffix="coins"
+                      tone="coin"
+                      footer={
+                        <div className="text-xs text-ink-faint">
+                          Next tier unlock: 10,000 coins (Tier 3)
+                        </div>
+                      }
+                    />
+                    <StatTile
+                      label="Games unlocked"
+                      value={unlockedCount}
+                      suffix={`/ ${PLAYABLE_GAME_CATALOG.length}`}
+                      footer={
+                        <ProgressBar
+                          value={unlockedCount}
+                          max={PLAYABLE_GAME_CATALOG.length}
+                          size="sm"
+                          label="Games unlocked"
+                        />
+                      }
+                    />
+                    <StatTile
+                      label="Tiers open"
+                      value={openTiers.length}
+                      suffix={`/ ${releasedTiers.length}`}
+                      footer={
+                        <ProgressBar
+                          value={openTiers.length}
+                          max={releasedTiers.length}
+                          size="sm"
+                          label="Tiers unlocked"
+                        />
+                      }
+                    />
+                    <StatTile
+                      label="Daily challenges"
+                      value={2}
+                      suffix="/ 3"
+                      footer={
+                        <span className="text-xs font-semibold text-brand-bright">
+                          View challenges
+                        </span>
+                      }
+                    />
                   </div>
-                }
-              />
-              <StatTile
-                label="Games unlocked"
-                value={unlockedCount}
-                suffix={`/ ${PLAYABLE_GAME_CATALOG.length}`}
-                footer={
-                  <ProgressBar
-                    value={unlockedCount}
-                    max={PLAYABLE_GAME_CATALOG.length}
-                    size="sm"
-                    label="Games unlocked"
-                  />
-                }
-              />
-              <StatTile
-                label="Tiers open"
-                value={openTiers.length}
-                suffix={`/ ${releasedTiers.length}`}
-                footer={
-                  <ProgressBar
-                    value={openTiers.length}
-                    max={releasedTiers.length}
-                    size="sm"
-                    label="Tiers unlocked"
-                  />
-                }
-              />
-              <StatTile
-                label="Daily challenges"
-                value={2}
-                suffix="/ 3"
-                footer={
-                  <span className="text-xs font-semibold text-brand-bright">
-                    View challenges
-                  </span>
-                }
-              />
-            </div>
-
-            <GameLibrary
-              games={AVAILABLE_GAMES}
-              unlockedTiers={state.unlockedTiers}
-              unlockedGames={state.unlockedGames}
-              starterGame="runner"
-              currentCoins={state.coins}
-              activity={ACTIVITY}
-              onGameSelect={() => {}}
-              onTierUnlock={() => {}}
-              onGameUnlock={() => {}}
-            />
-          </>
+            }
+          />
         )}
       </main>
+
+      {unlockRequest && (
+        <UnlockDialog
+          request={unlockRequest}
+          coins={state.coins}
+          onConfirm={confirmUnlock}
+          onClose={() => setUnlockRequest(null)}
+        />
+      )}
     </div>
   );
 }

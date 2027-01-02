@@ -16,6 +16,9 @@ import { goalsDone } from '../sim/town';
 import { SEASON_NAMES } from '../sim/types';
 import type { App, Widget } from './app';
 import { buildPageOf, upgradeArt } from './estate';
+import { BUILD_H } from './tall/estate';
+import { perPage } from './tall/kit';
+import { chores } from './chores';
 import { art } from './widgets';
 
 export const NEXT_RECT: Rect = { x: 146, y: 63, w: 394, h: 74 };
@@ -136,7 +139,11 @@ export function takeStep(app: App, advice: Advice): void {
       return;
     case 'build':
       app.go('estate', 0);
-      app.page = buildPageOf(farm, step.id);
+      app.page = buildPageOf(
+        farm,
+        step.id,
+        app.stage.tall ? perPage(app.stage.h, BUILD_H) : undefined
+      );
       return;
     case 'buy':
       app.go('estate', 1);
@@ -170,6 +177,29 @@ function paint(
 ): void {
   const y = r.y + (held ? 3 : 0);
   card(ctx, r.x, y, r.w, r.h - 4, 'button');
+  // A tall screen's card is deeper, with room for bigger words.
+  if (r.h > 90) {
+    art(ctx, icon, r.x + 8, y + 16, 68);
+    const room = r.w - 96 - (progress ? 150 : 0);
+    text(ctx, title, r.x + 86, y + 30, { size: 28, color: INK_SOFT, max: room });
+    text(ctx, line, r.x + 86, y + 70, { size: 34, weight: 800, max: room });
+    if (!progress) return;
+    const at = r.x + r.w - 76;
+    text(ctx, progress.label, at, y + 30, {
+      size: 30,
+      weight: 800,
+      align: 'center',
+      max: 136,
+    });
+    text(ctx, progress.counts, at, y + 60, {
+      size: 28,
+      color: INK_SOFT,
+      align: 'center',
+      max: 136,
+    });
+    meter(ctx, at - 62, y + 78, 124, 12, progress.share, '#6fa044');
+    return;
+  }
   art(ctx, icon, r.x + 8, y + 11, 48);
   const wide = progress ? 218 : r.w - 76;
   text(ctx, title, r.x + 64, y + 23, { size: 20, color: INK_SOFT, max: wide });
@@ -193,10 +223,19 @@ function paint(
 }
 
 /** Null on a challenge farm with nothing to say. */
+/** On a tall screen the card shares its row with the one-tap chores. */
+function nextRect(app: App): Rect {
+  const stage = app.stage;
+  if (!stage?.tall) return NEXT_RECT;
+  const chips = Math.min(2, chores(app.farm).length);
+  return { ...stage.next, w: stage.next.w - chips * 152 };
+}
+
 export function nextCard(app: App): Widget | null {
   const farm = app.farm;
   const advice = advise(farm);
-  const base = { ...NEXT_RECT, id: 'next' };
+  const rect = nextRect(app);
+  const base = { ...rect, id: 'next' };
   if (!advice) {
     if (farm.challenge || farm.over) return null;
     const all = goalsDone(farm) >= Object.keys(GOALS).length;
@@ -206,7 +245,7 @@ export function nextCard(app: App): Widget | null {
       ...base,
       press: () => app.go('town', 2),
       draw: (ctx, state) =>
-        paint(ctx, NEXT_RECT, title, line, toolIcon('check'), null, state.held),
+        paint(ctx, rect, title, line, toolIcon('check'), null, state.held),
     };
   }
   const step = advice.step;
@@ -240,6 +279,6 @@ export function nextCard(app: App): Widget | null {
     ...base,
     press: () => (saving ? app.go('market', 0) : takeStep(app, advice)),
     draw: (ctx, state) =>
-      paint(ctx, NEXT_RECT, heading(app, advice), line, icon, progress, state.held),
+      paint(ctx, rect, heading(app, advice), line, icon, progress, state.held),
   };
 }

@@ -257,11 +257,16 @@ export function icon(c: Ctx, name: Icon, x: number, y: number, s: number, color 
       poly([-9, 7, -9, -6, -4, 0, 0, -9, 4, 0, 9, -6, 9, 7]);
       break;
     case 'candle':
-      poly([-4, -1, 4, -1, 4, 9, -4, 9]);
+      // A wax stick with a drip, and a gold flame standing clear of it on its
+      // wick: all one colour it read as a bottle.
+      poly([-3.5, -1, 3.5, -1, 3.5, 10, -3.5, 10]);
+      dot(3.4, 2.5, 1.6);
+      seg([0, -1, 0, -3.5]);
+      c.fillStyle = '#f2a516';
       c.beginPath();
-      c.moveTo(0, -10);
-      c.bezierCurveTo(5, -5, 3, -2, 0, -2);
-      c.bezierCurveTo(-3, -2, -5, -5, 0, -10);
+      c.moveTo(0, -11.5);
+      c.bezierCurveTo(4.5, -7, 3.5, -3, 0, -3);
+      c.bezierCurveTo(-3.5, -3, -4.5, -7, 0, -11.5);
       c.fill();
       break;
     case 'purse':
@@ -388,7 +393,8 @@ export function plaque(
   h: number,
   focused: boolean,
   enabled = true,
-  base = VELLUM
+  base = VELLUM,
+  rest = '#b7a983'
 ): void {
   c.save();
   c.fillStyle = 'rgba(10,5,2,0.45)';
@@ -397,7 +403,7 @@ export function plaque(
   // High contrast: a card that cannot be used stays pale, so its red and brown
   // words read, and says so with a broken edge instead.
   const broken = !enabled && getPlayerSettings().highContrast;
-  c.fillStyle = enabled ? (focused ? '#fbf3da' : base) : broken ? '#d8cca6' : '#b7a983';
+  c.fillStyle = enabled ? (focused ? '#fbf3da' : base) : broken ? '#d8cca6' : rest;
   roundRectPath(c, x, y, w, h, 7);
   c.fill();
   c.lineWidth = focused ? 3.5 : 2;

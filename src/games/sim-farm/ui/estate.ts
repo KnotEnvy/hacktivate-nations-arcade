@@ -63,7 +63,7 @@ export const upgradeArt: Record<UpgradeId, () => Layer> = {
   loom: () => goodIcon('cloth'),
 };
 
-interface Offer {
+export interface Offer {
   id: string;
   name: string;
   blurb: string;
@@ -72,7 +72,7 @@ interface Offer {
   command: Command;
 }
 
-function buildOffers(farm: Farm): Offer[] {
+export function buildOffers(farm: Farm): Offer[] {
   const out: Offer[] = [];
   const land = landCost(farm);
   const next = PARCELS[farm.land + 1];
@@ -105,11 +105,15 @@ function buildOffers(farm: Farm): Offer[] {
 
 const BUILD_PAGE = 6;
 
-/** The catalogue page an upgrade is on. */
-export const buildPageOf = (farm: Farm, id: UpgradeId): number =>
+/** The catalogue page an upgrade is on, `perPage` to a page. */
+export const buildPageOf = (
+  farm: Farm,
+  id: UpgradeId,
+  perPage = BUILD_PAGE
+): number =>
   Math.max(
     0,
-    Math.floor(buildOffers(farm).findIndex(o => o.id === id) / BUILD_PAGE)
+    Math.floor(buildOffers(farm).findIndex(o => o.id === id) / perPage)
   );
 
 function build(app: App): Body {
@@ -387,7 +391,7 @@ function make(app: App): Body {
   };
 }
 
-const TABS = ['Build', 'Animals', 'Helpers', 'Make'] as const;
+export const TABS = ['Build', 'Animals', 'Helpers', 'Make'] as const;
 
 export function estateView(app: App): View {
   const farm = app.farm;

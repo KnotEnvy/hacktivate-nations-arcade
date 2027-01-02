@@ -8,6 +8,7 @@ import {
 import { TEAMS } from '../../content/teams';
 import type { Ctx } from '../../render/kit';
 import { Scene } from '../../render/scene';
+import { restingView } from '../../render/view';
 import { createMatch, stepMatch } from '../../sim/match';
 import type { Match } from '../../sim/types';
 
@@ -60,9 +61,12 @@ export class Backdrop {
   }
 
   /** `dim` is how far the rink falls back behind the menu. */
-  draw(ctx: Ctx, dim: number): void {
-    this.scene.draw(ctx, this.match, { marker: false });
+  draw(ctx: Ctx, dim: number, height = 600): void {
+    this.scene.draw(ctx, this.match, {
+      marker: false,
+      view: height > 600 ? restingView(height) : undefined,
+    });
     ctx.fillStyle = `rgba(5, 10, 22, ${dim})`;
-    ctx.fillRect(0, 0, 800, 600);
+    ctx.fillRect(0, 0, 800, height);
   }
 }

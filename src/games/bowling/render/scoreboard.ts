@@ -25,6 +25,8 @@ const CELL_W = 61;
 const LAST_W = 83;
 const INK = '#fdf1d4';
 const DIM = '#c9ac82';
+const NUMBER = '#fff6de';
+const NOW = '#ffc23d';
 
 const cellX = (f: number): number => NAME_W + f * CELL_W;
 
@@ -88,9 +90,14 @@ export function drawScoreboard(ctx: Ctx, view: BoardView): void {
   panel(ctx);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = DIM;
-  ctx.font = sansFont(13, 700);
-  for (let f = 0; f < 10; f++) ctx.fillText(String(f + 1), cellX(f) + (f === 9 ? LAST_W : CELL_W) / 2, 10);
+  ctx.font = sansFont(15, 900);
+  // The frame being bowled has its number lit in gold.
+  const now = view.rows.find(r => r.frame >= 0)?.frame;
+  for (let f = 0; f < 10; f++) {
+    ctx.fillStyle = f === now ? NOW : NUMBER;
+    ctx.fillText(String(f + 1), cellX(f) + (f === 9 ? LAST_W : CELL_W) / 2, 10);
+  }
+  ctx.fillStyle = NUMBER;
   ctx.fillText('TOTAL', (cellX(9) + LAST_W + 800) / 2, 10);
   ctx.textBaseline = 'alphabetic';
   view.rows.forEach((r, i) => row(ctx, r, 19 + i * 43, view.time));

@@ -63,9 +63,20 @@ export function drawKey(
     ctx.lineTo(kx + ks - r, ky + 0.5);
     ctx.stroke();
   } else {
-    // A 2px lip along the bottom gives the key its height.
+    // A lip along the bottom gives the key its height: 2px on a small key,
+    // more on a large one.
+    const lip = Math.max(2, Math.round(s * 0.055));
+    if (s >= 48) {
+      // Room for a sheen across the crown of a large key.
+      const sheen = ctx.createLinearGradient(kx, ky, kx, ky + ks * 0.5);
+      sheen.addColorStop(0, 'rgba(255, 255, 255, 0.1)');
+      sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sheen;
+      roundRectPath(ctx, kx + 1, ky + 1, ks - 2, ks * 0.5, r);
+      ctx.fill();
+    }
     ctx.fillStyle = FIELD.tileLip;
-    ctx.fillRect(kx + r * 0.6, ky + ks - 2, ks - r * 1.2, 2);
+    ctx.fillRect(kx + r * 0.6, ky + ks - lip, ks - r * 1.2, lip);
     ctx.strokeStyle = FIELD.tileHi;
     ctx.globalAlpha = state === 'hover' ? 0.95 : 0.7;
     ctx.beginPath();
@@ -117,6 +128,12 @@ export function drawPlate(
   ctx.fillStyle = FIELD.plateShade;
   ctx.fillRect(x, y, s, 1);
   ctx.fillRect(x, y + 1, 1, s - 1);
+  if (s >= 48) {
+    // A large plate sits visibly deeper: a second, softer line of shadow.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
+    ctx.fillRect(x + 1, y + 1, s - 2, 2);
+    ctx.fillRect(x + 1, y + 3, 2, s - 4);
+  }
   ctx.fillStyle = FIELD.plateLight;
   ctx.fillRect(x + 1, y + s - 2, s - 2, 1);
   ctx.fillStyle = FIELD.plateLine;

@@ -1,6 +1,8 @@
 // ===== src/games/runner/entities/HoverEnemy.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
 import { EnvironmentTheme } from '../systems/EnvironmentSystem';
+import { GROUND_Y } from '../systems/view';
+import { weight } from '../systems/weight';
 
 interface Skin {
   shell: string;
@@ -86,8 +88,19 @@ export class HoverEnemy {
     const cx = this.position.x + this.size.x / 2;
     const cy = renderY + this.size.y / 2;
 
+    // On a phone: a shadow on the road and a dark line round the hull.
+    if (weight.tall && !this.popped) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(cx, GROUND_Y - 1, 17, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.strokeStyle = '#1B1426';
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = 'round';
 
     if (this.popped) {
       const t = this.popTimer / 0.45;
@@ -110,6 +123,7 @@ export class HoverEnemy {
     ctx.fillStyle = skin.shellDark;
     ctx.beginPath();
     ctx.ellipse(0, 3, 16, 10, 0, 0, Math.PI * 2);
+    if (weight.tall) ctx.stroke();
     ctx.fill();
 
     ctx.fillStyle = skin.shell;
@@ -119,6 +133,7 @@ export class HoverEnemy {
     ctx.lineTo(11, -8);
     ctx.lineTo(16, 1);
     ctx.closePath();
+    if (weight.tall) ctx.stroke();
     ctx.fill();
 
     // The landable plate on top, lit so it invites the stomp.

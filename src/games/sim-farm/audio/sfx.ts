@@ -138,6 +138,7 @@ export const SFX = {
     ],
   },
   baa: {
+    gain: 2.8,
     layers: [0, 0.06, 0.12, 0.18, 0.24].map(
       (delay): SfxLayer => ({
         wave: 'sawtooth',
@@ -151,6 +152,7 @@ export const SFX = {
     ),
   },
   buzz: {
+    gain: 2.6,
     layers: [
       {
         wave: 'sawtooth',
@@ -177,6 +179,7 @@ export const SFX = {
     ],
   },
   crow: {
+    gain: 2.6,
     layers: [0, 0.2].map(
       (delay): SfxLayer => ({
         wave: 'sawtooth',
@@ -196,6 +199,7 @@ export const SFX = {
     ],
   },
   tin: {
+    gain: 3.5,
     layers: [
       {
         wave: 'noise',
@@ -218,6 +222,7 @@ export const SFX = {
     ],
   },
   wind: {
+    gain: 1.8,
     layers: [
       {
         wave: 'noise',

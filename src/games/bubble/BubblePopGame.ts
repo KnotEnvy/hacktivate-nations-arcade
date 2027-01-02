@@ -6,12 +6,13 @@ import { dimScenery, screenFlash } from '@/games/shared/fx/comfort';
 import { HitStop, Shake } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import { GameSave } from '@/games/shared/save/GameSave';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import { SFX } from './audio/sfx';
 import { LEVELS } from './content/levels';
 import { angleTo, clampAngle, trace } from './core/aim';
 import type { Special } from './core/board';
-import { cellY, LAUNCH_X, LAUNCH_Y } from './core/geometry';
+import { cellY, LAUNCH_X, LAUNCH_Y, WALL_L, WALL_R } from './core/geometry';
 import {
   BubbleRun,
   FEVER_MULTIPLIERS,
@@ -20,6 +21,12 @@ import {
 } from './core/run';
 import { BubbleArt, TINTS } from './render/bubbles';
 import { Effects } from './render/effects';
+import {
+  drawFeverFrame,
+  drawLastBubble,
+  FEVER_COLORS,
+  FoamBath,
+} from './render/party';
 import {
   drawBoard,
   drawFlight,
@@ -47,7 +54,7 @@ import {
   drawLauncher,
   SPECIAL_INFO,
 } from './render/launcher';
-import type { Ctx } from './render/kit';
+import { text, type Ctx } from './render/kit';
 import { DISH, Scene } from './render/scene';
 import { parseSave, withClear, type BubbleSave } from './state/progress';
 
@@ -65,6 +72,9 @@ const KEYS = [
 ];
 
 type Screen = 'map' | 'play';
+
+/** Seconds the how-to words stay up without a press. */
+const HINT_TIME = 4;
 
 export class BubblePopGame extends BaseGame {
   manifest: GameManifest = {
@@ -100,6 +110,10 @@ export class BubblePopGame extends BaseGame {
   private art!: BubbleArt;
   private scene!: Scene;
   private readonly fx = new Effects();
+  private readonly foam = new FoamBath();
+  private hintAge = 0;
+  private hintShots = 0;
+  private hintUsed = false;
   private readonly shake = new Shake(10, 0.012, 2.2);
   private readonly hitStop = new HitStop();
   private jolt: Jolt | null = null;
@@ -178,6 +192,10 @@ export class BubblePopGame extends BaseGame {
   private newRun(tank: number): void {
     this.run = new BubbleRun(Math.floor(Math.random() * 0x7fffffff), tank);
     this.fx.clear();
+    this.foam.clear();
+    this.hintAge = 0;
+    this.hintShots = 0;
+    this.hintUsed = false;
     this.shake.reset();
     this.hitStop.reset();
     this.press.reset();
@@ -246,6 +264,11 @@ export class BubblePopGame extends BaseGame {
     this.kick = Math.max(0, this.kick - dt * 7);
     this.swapAge += dt;
     this.slipAge += dt;
+    if (run.stats.shots !== this.hintShots) {
+      this.hintShots = run.stats.shots;
+      this.hintAge = 0;
+      this.hintUsed = false;
+    } else this.hintAge += dt;
     this.clearAge = run.phase === 'cleared' ? this.clearAge + dt : 0;
     if (this.jolt) this.jolt.age += dt;
     if (this.bolt) {
@@ -329,6 +352,14 @@ export class BubblePopGame extends BaseGame {
       const speed = held(FINE_KEYS) ? 0.22 : 0.45 + this.turning ** 2 * 1.75;
       this.angle = clampAngle(this.angle + turn * speed * dt);
     } else this.turning = 0;
+    if (
+      turn ||
+      this.press.pointerJustPressed() ||
+      this.press.anyJustPressed(FIRE_KEYS) ||
+      this.press.anyJustPressed(SWAP_KEYS)
+    ) {
+      this.hintUsed = true;
+    }
 
     const mouse = toTank(this.tall, this.services.input.getMousePosition());
     const touch = this.press.isTouch();
@@ -399,6 +430,7 @@ export class BubblePopGame extends BaseGame {
       case 'level': {
         this.shownDrop = 0;
         this.lastClear = null;
+        this.foam.clear();
         const { creep, name } = run.level;
         const task = creep
           ? `the press drops every ${creep} shots`
@@ -436,6 +468,7 @@ export class BubblePopGame extends BaseGame {
           this.sound('pop', 0.8, 1 + Math.min(event.order, 8) * 0.05);
         }
         this.fx.burst(event.x, event.y, TINTS[event.kind].body);
+        this.foam.add(event.kind);
         break;
       case 'score':
         this.scored(event);
@@ -443,6 +476,7 @@ export class BubblePopGame extends BaseGame {
       case 'splash':
         if (event.order < 2) this.sound('splash', 0.55, 1 + event.order * 0.2);
         this.fx.splash(event.x, TINTS[event.kind].body);
+        this.foam.add(event.kind);
         break;
       case 'special':
         this.special(event.special, event.x, event.y);
@@ -459,21 +493,25 @@ export class BubblePopGame extends BaseGame {
         break;
       case 'fever':
         this.sound('fever', 0.9, 1 + event.level * 0.06);
-        this.fx.popup(
+        this.fx.say(
           `${FEVER_NAMES[event.level]} ×${FEVER_MULTIPLIERS[event.level]}`,
-          400,
-          250,
-          34,
-          '#ffb561'
+          FEVER_COLORS[event.level],
+          38
         );
+        // Two big bubbles burst against the glass.
+        if (!getPlayerSettings().reducedMotion) {
+          for (const x of [WALL_L + 20, WALL_R - 20]) {
+            this.fx.burst(x, 300, FEVER_COLORS[event.level]);
+          }
+        }
         break;
       case 'idle':
         this.sound('warn', 0.7);
-        this.fx.popup('Too slow: the press creeps', 400, 350, 21, '#ff9aa6');
+        this.fx.say('Too slow: the press creeps', '#ff9aa6', 24);
         break;
       case 'warn':
         this.sound('warn');
-        this.fx.popup('A miss drops the press', 400, 310, 21, '#ff9aa6');
+        this.fx.say('A miss drops the press', '#ff9aa6', 24);
         break;
       case 'ceiling':
         this.sound('ceiling');
@@ -511,7 +549,7 @@ export class BubblePopGame extends BaseGame {
     if (event.dropped >= 10) {
       this.fx.announce('CASCADE!', `${event.dropped} fell`, '#ffe2a0', 1.2);
     } else if (event.dropped >= 4) {
-      this.fx.popup(`${event.dropped} DROPPED`, 400, 400, 28, '#7fe0e8');
+      this.fx.say(`${event.dropped} DROPPED!`, '#7fe0e8', 32);
     }
   }
 
@@ -544,8 +582,9 @@ export class BubblePopGame extends BaseGame {
       this.sound('star1', 0.9, 1 + i * 0.19, 0.5 + i * 0.3);
     }
     for (let i = 0; i < 6; i++) {
-      this.fx.burst(180 + i * 88, 120 + (i % 2) * 120, '#7fe0e8');
+      this.fx.burst(180 + i * 88, 120 + (i % 2) * 120, '#ffd86a');
     }
+    this.fx.sparks(400, 248, '#ffd23d', 28);
     if (tank === LEVELS.length - 1) {
       this.fx.announce('EVERY TANK CLEAR!', 'open water next', '#ffe2a0', 2.4);
     }
@@ -614,6 +653,7 @@ export class BubblePopGame extends BaseGame {
       }
       drawFlight(ctx, this.art, run);
       this.scene.drawFront(ctx);
+      if (live) drawFeverFrame(ctx, run.feverLevel, time);
       const launcher = () =>
         drawLauncher(ctx, this.art, this.scene, {
           run,
@@ -625,13 +665,23 @@ export class BubblePopGame extends BaseGame {
           live,
           dish: this.dish,
           upright: !!tall,
+          hint: !this.hintUsed && this.hintAge < HINT_TIME,
         });
       // Sideways the wand stands in the trough; upright the swap dish sits
       // lower, so it floats in front of the water.
       if (!tall) launcher();
       drawLoose(ctx, this.art, run, time);
       this.scene.drawWater(ctx, time, floor);
-      if (tall) launcher();
+      if (tall) {
+        // The foam bath is laid out on the canvas, under the wand's handle.
+        ctx.save();
+        ctx.scale(1 / tall.scale, 1 / tall.scale);
+        ctx.translate(-tall.dx, -tall.dy);
+        const top = tall.dy + (LAUNCH_Y + 72) * tall.scale;
+        this.foam.draw(ctx, this.art, top, height, time);
+        ctx.restore();
+        launcher();
+      }
       if (live) {
         if (this.bolt) drawBolt(ctx, this.bolt.y, this.bolt.life);
         this.fx.draw(ctx);
@@ -694,13 +744,54 @@ export class BubblePopGame extends BaseGame {
       );
     } else drawHud(ctx, run, this.shownScore, this.clock, this.slipAge);
     this.inTank(ctx, () => {
-      // Banners sit in the open water under the lowest bubble.
+      // Banners sit in the open water under the lowest bubble, or under the
+      // card once the tank is empty.
       const floor = cellY(run.board.lowestRow, run.drop);
-      this.fx.drawBanner(ctx, Math.max(300, Math.min(430, floor + 80)));
+      const open =
+        run.phase === 'cleared'
+          ? 414
+          : Math.max(300, Math.min(430, floor + 80));
+      this.fx.drawBanner(ctx, open);
+      // Upright the news has the water between the dish and the special card.
+      this.fx.drawMessages(ctx, this.newsLine(open), this.tall ? 250 : 420);
       if (this.lastClear && run.phase === 'cleared') {
+        drawLastBubble(ctx, this.art, this.clearAge);
+        this.drawCheer(ctx, this.clearAge);
         drawClearCard(ctx, this.lastClear, this.clearAge);
       }
     });
+  }
+
+  /**
+   * Where news is written. Upright it goes in the water under the dish, which
+   * nothing in play crosses; sideways low in the tank, where only a falling
+   * bubble passes, and fast.
+   */
+  private newsLine(open: number): number {
+    const { tall } = this;
+    if (!tall) return Math.max(436, this.fx.announcing ? open + 70 : 0);
+    return Math.min(
+      tall.dish.y + 112 / tall.scale,
+      (tall.height - 72 - tall.dy) / tall.scale
+    );
+  }
+
+  /** A word over the card as the last bubble goes. */
+  private drawCheer(ctx: Ctx, age: number): void {
+    const calm = getPlayerSettings().reducedMotion;
+    const pop = calm || age >= 0.22 ? 1 : 1.6 - (age / 0.22) * 0.6;
+    ctx.save();
+    ctx.translate(400, 134);
+    ctx.scale(pop, pop);
+    text(ctx, 'SPARKLING!', 0, 0, {
+      size: 46,
+      color: '#ffe27a',
+      align: 'center',
+      display: true,
+      weight: 900,
+      outline: true,
+    });
+    ctx.restore();
   }
 
   protected onRenderEnded(ctx: Ctx): void {

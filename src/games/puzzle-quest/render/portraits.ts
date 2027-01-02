@@ -130,14 +130,18 @@ export function miniature(
   w: number,
   h: number,
   mood: Mood = 'calm',
-  pose: Pose = {}
+  pose: Pose = {},
+  /** Above 1 the figure fills more of its frame, still standing on its turf. */
+  zoom = 1
 ): void {
   frame(c, id, x, y, w, h);
   c.save();
   c.beginPath();
   c.rect(x + 7, y + 7, w - 14, h - 14);
   c.clip();
-  figure(c, id, mood, x + 6, y + 8, w - 12, h - 12, pose);
+  const wide = (w - 12) * zoom;
+  const high = (h - 12) * zoom;
+  figure(c, id, mood, x + w / 2 - wide / 2, y + h - 4 - high, wide, high, pose);
   c.restore();
 }
 

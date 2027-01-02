@@ -455,7 +455,15 @@ function pits(ctx: Ctx, stage: StageDef, p: StagePalette, seen: (x: number, w: n
   }
 }
 
-export function drawTerrain(ctx: Ctx, stage: StageDef, world: World, p: StagePalette, calm: boolean): void {
+export function drawTerrain(
+  ctx: Ctx,
+  stage: StageDef,
+  world: World,
+  p: StagePalette,
+  calm: boolean,
+  /** Extra height shown above the view, on a tall screen. */
+  above = 0
+): void {
   const camX = world.cam.x;
   const camY = world.cam.y;
   const seen = (x: number, w: number, pad = 80) => x + w > camX - pad && x < camX + VIEW_W + pad;
@@ -478,7 +486,7 @@ export function drawTerrain(ctx: Ctx, stage: StageDef, world: World, p: StagePal
     const crumble = l.crumbles ? world.crumbles.find(c => c.id === l.id) : undefined;
     if (crumble && crumble.t >= CRUMBLE_HOLD) continue;
     const shake = crumble && !calm ? Math.sin(world.time * 70) * 2.5 : 0;
-    ledge(ctx, l.x + shake, l.y, l.w, l.style, p, camY - 40);
+    ledge(ctx, l.x + shake, l.y, l.w, l.style, p, camY - above - 40);
     if (l.crumbles) {
       // Cracks tell a weak girder from a sound one before you stand on it.
       segment(ctx, l.x + l.w * 0.3 + shake, l.y + 2, l.x + l.w * 0.42 + shake, l.y + 15, 2, p.edge);
@@ -487,7 +495,7 @@ export function drawTerrain(ctx: Ctx, stage: StageDef, world: World, p: StagePal
   }
   for (const m of stage.movers as Mover[]) {
     const at = moverPos(m, world.time);
-    if (seen(at.x, m.w)) ledge(ctx, at.x, at.y, m.w, m.style, p, camY - 40);
+    if (seen(at.x, m.w)) ledge(ctx, at.x, at.y, m.w, m.style, p, camY - above - 40);
   }
   hazards(ctx, stage, world, p);
 

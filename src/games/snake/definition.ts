@@ -15,6 +15,7 @@ export const definition: GameDefinition = {
   id: 'snake',
   ownTitle: true,
   upright: true,
+  showsScore: true,
   controls: [{ action: 'Turn', keys: 'Arrows or WASD', touch: 'Swipe' }],
   touch: 'native',
   // Scores are small; the score carries most of the pay.

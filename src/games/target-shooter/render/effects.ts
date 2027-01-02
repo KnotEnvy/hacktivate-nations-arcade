@@ -40,6 +40,18 @@ interface Floater {
   max: number;
 }
 
+/** A hoop of light off a clean strike. */
+interface Ring {
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+  /** Spikes as well as the hoop: the dead centre. */
+  star: boolean;
+  life: number;
+  max: number;
+}
+
 interface Mark {
   x: number;
   y: number;
@@ -59,6 +71,8 @@ const MARK_LIFE = 0.45;
 const FLOATERS = 16;
 const MARKS = 24;
 const STREAKS = 8;
+const RINGS = 10;
+const RING_LIFE = 0.38;
 
 export class Effects {
   private readonly bits = new ParticlePool(420);
@@ -66,6 +80,9 @@ export class Effects {
   private readonly floaters: Floater[] = [];
   private readonly marks: Mark[] = [];
   private readonly streaks: Streak[] = [];
+  private readonly rings: Ring[] = [];
+  /** How much larger words are written on an upright phone. */
+  boost = 1;
   private readonly rng = createRng(9);
   /** Casings that have landed since last asked, for the tinkle. */
   private landed = 0;
@@ -76,6 +93,7 @@ export class Effects {
     this.floaters.length = 0;
     this.marks.length = 0;
     this.streaks.length = 0;
+    this.rings.length = 0;
     this.landed = 0;
   }
 
@@ -206,14 +224,39 @@ export class Effects {
     });
   }
 
+  ring(x: number, y: number, r: number, color: string, star = false): void {
+    if (this.rings.length >= RINGS) this.rings.shift();
+    this.rings.push({ x, y, r, color, star, life: RING_LIFE, max: RING_LIFE });
+  }
+
   float(x: number, y: number, value: string, color: string, size = 20): void {
     if (this.floaters.length >= FLOATERS) this.floaters.shift();
-    this.floaters.push({
-      x: Math.max(120, Math.min(680, x)),
+    const big = Math.round(size * this.boost);
+    // Words never lie over words: a newer one steps up, clear of the rest.
+    // The headline face is a wide one.
+    const wide = (v: string, s: number) => v.length * s * 0.78;
+    // Nor do they run off the side; the upright view is cropped a little.
+    const side = (this.boost > 1 ? 48 : 8) + wide(value, big) / 2;
+    const edge = Math.max(120, side);
+    const at = {
+      x: Math.max(edge, Math.min(800 - edge, x)),
       y: Math.max(96, y),
+    };
+    for (let tries = 0; tries < 4; tries++) {
+      const hit = this.floaters.find(
+        f =>
+          Math.abs(f.x - at.x) < (wide(f.value, f.size) + wide(value, big)) / 2 &&
+          Math.abs(f.y - at.y) < (f.size + big) / 2
+      );
+      if (!hit) break;
+      at.y = hit.y - (hit.size + big) / 2 - 3;
+      if (at.y < 96) at.y = hit.y + (hit.size + big) / 2 + 3;
+    }
+    this.floaters.push({
+      ...at,
       value,
       color,
-      size,
+      size: big,
       life: 0.9,
       max: 0.9,
     });
@@ -275,6 +318,38 @@ export class Effects {
     prune(this.marks);
     for (const s of this.streaks) s.life -= dt;
     prune(this.streaks);
+    for (const r of this.rings) r.life -= dt;
+    prune(this.rings);
+  }
+
+  private drawRings(ctx: Ctx): void {
+    const { reducedMotion, flashes } = getPlayerSettings();
+    for (const r of this.rings) {
+      const k = r.life / r.max;
+      const grow = reducedMotion ? 0.35 : 1 - k * k;
+      const radius = r.r * (0.9 + grow * (r.star ? 1.3 : 0.9));
+      ctx.globalAlpha = Math.min(1, k * 1.6);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3 + 7 * k;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 1 + 5 * k;
+      ctx.stroke();
+      if (!r.star || !flashes) continue;
+      ctx.lineWidth = 2 + 3 * k;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const from = radius + 4;
+        const to = radius + 8 + 18 * k;
+        ctx.moveTo(r.x + Math.cos(a) * from, r.y + Math.sin(a) * from);
+        ctx.lineTo(r.x + Math.cos(a) * to, r.y + Math.sin(a) * to);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** A spreading ring where a shot went by, behind the targets. */
@@ -327,6 +402,8 @@ export class Effects {
       ctx.lineTo(s.to.x, s.to.y);
       ctx.stroke();
     }
+
+    this.drawRings(ctx);
 
     // Reduce motion keeps the sparks of a hit; no smoke, shards or casings.
     const calm = getPlayerSettings().reducedMotion;

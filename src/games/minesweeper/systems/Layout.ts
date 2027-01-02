@@ -9,6 +9,11 @@
 // renderers and the input path both read the same rects, so what is drawn
 // is exactly what is clickable.
 //
+// A desk has a second arrangement (see sideLayout): a field that is about as
+// tall as it is wide takes the whole height of the canvas, and the readouts
+// and controls stand in a console down its left side. Only the widest field
+// keeps the bands.
+//
 // An upright phone gives a taller canvas (see tallLayout): the field fills
 // the width and the controls stack under it. A field too wide for squares of
 // TALL_CELL shows through a window that the player drags.
@@ -20,7 +25,7 @@ export const CANVAS_H = 600;
 /** The readout strip at the top of the housing. */
 export const HEADER_H = 46;
 /** The desk strip along the bottom of the canvas. */
-export const FOOTER_H = 54;
+export const FOOTER_H = 58;
 /** Clear space between the tiles and any other band. */
 export const BOARD_MARGIN = 12;
 /**
@@ -42,6 +47,19 @@ const COMPACT = {
   gap: 5,
   maxCell: 50,
 };
+/**
+ * The desk's side arrangement: the console's width, the gaps round it, and
+ * the tiles' margin (wide enough to letter the survey grid in).
+ */
+export const SIDE = {
+  gap: 8,
+  pad: 6,
+  margin: 16,
+  console: 180,
+  maxCell: 60,
+  /** Fields wider than this against their height keep the bands. */
+  widest: 1.2,
+};
 /** The housing never gets narrower than its readouts need. */
 const MIN_HOUSING_W = 452;
 /** Keeps the housing's edge off the canvas edge on the widest field. */
@@ -61,6 +79,12 @@ export interface ViewAt {
 }
 
 export interface FieldLayout {
+  /** The desk's side arrangement: the console stands left of the field. */
+  side: boolean;
+  /** Side only: where the guidance is written, wrapped, in the console. */
+  note: Rect | null;
+  /** Upright, with felt to spare above: the nameplate along the header. */
+  plate: Rect | null;
   /** The phone arrangement: large type and keys, no hint line. */
   compact: boolean;
   /** The upright-phone stack. */
@@ -106,19 +130,19 @@ export type HudTarget =
   | { kind: 'hint' }
   | { kind: 'map' };
 
-const KEY_W: Record<Difficulty, number> = { easy: 96, medium: 128, hard: 114 };
+const KEY_W: Record<Difficulty, number> = { easy: 100, medium: 134, hard: 120 };
 const COMPACT_KEY_W: Record<Difficulty, number> = {
   easy: 96,
   medium: 124,
   hard: 96,
 };
 const KEY_GAP = 6;
-const SWITCH_W = 146;
-const HINT_W = 70;
-const BEST_W = 124;
+const SWITCH_W = 154;
+const HINT_W = 76;
+const BEST_W = 128;
 const GROUP_GAP = 22;
 const HINT_GAP = 8;
-const ROW_H = 26;
+const ROW_H = 31;
 
 /**
  * Upright: a scrolling field's squares, in canvas units. 32 css px on the
@@ -136,6 +160,10 @@ const TALL = {
   mapKeys: 150,
   maxCell: 88,
   note: 80,
+  /** The most the header grows up into the felt above the instrument. */
+  lift: 170,
+  /** Of that, the strip along the top that carries the nameplate. */
+  plate: 58,
 };
 
 export const isTall = (height: number): boolean => height > CANVAS_H;
@@ -199,19 +227,38 @@ function tallLayout(
     w: winW + margin * 2,
     h: winH + margin * 2,
   };
-  const housing: Rect = { x: SIDE_GUTTER, y: top, w: inner, h: housingH };
-  const header: Rect = { x: SIDE_GUTTER, y: top, w: inner, h: headerH };
+  // The field stays toward the thumb; where that leaves felt above the
+  // instrument, its header grows up into it: a nameplate along the top, and
+  // taller readouts with a larger face between them.
+  const lift = done ? 0 : Math.min(TALL.lift, Math.max(0, top - gap));
+  const plateH = lift >= TALL.plate ? TALL.plate : 0;
+  const housing: Rect = {
+    x: SIDE_GUTTER,
+    y: top - lift,
+    w: inner,
+    h: housingH + lift,
+  };
+  const header: Rect = {
+    x: SIDE_GUTTER,
+    y: top - lift,
+    w: inner,
+    h: headerH + lift,
+  };
+  const plate: Rect | null = plateH
+    ? { x: header.x, y: header.y, w: header.w, h: plateH }
+    : null;
   const readoutW = 268;
-  const readoutH = 92;
+  const readoutY = header.y + plateH + (plateH ? 6 : 18);
+  const readoutH = header.y + header.h - 14 - readoutY;
   const minesReadout: Rect = {
     x: header.x + 16,
-    y: header.y + 18,
+    y: readoutY,
     w: readoutW,
     h: readoutH,
   };
   const timeReadout: Rect = {
     x: header.x + header.w - 16 - readoutW,
-    y: header.y + 18,
+    y: readoutY,
     w: readoutW,
     h: readoutH,
   };
@@ -248,6 +295,9 @@ function tallLayout(
   }
 
   return {
+    side: false,
+    note: null,
+    plate,
     compact: true,
     tall: true,
     done,
@@ -263,7 +313,11 @@ function tallLayout(
     header,
     housing,
     footer,
-    face: { x: width / 2, y: header.y + headerH / 2 + 2, r: 52 },
+    face: {
+      x: width / 2,
+      y: readoutY + readoutH / 2 + 2,
+      r: 52 + Math.min(30, Math.round((readoutH - 92) * 0.4)),
+    },
     minesReadout,
     timeReadout,
     keys,
@@ -324,6 +378,9 @@ export function computeLayout(
 ): FieldLayout {
   if (isTall(height)) {
     return tallLayout(cols, rows, width, height, view, done);
+  }
+  if (!compact && cols / rows <= SIDE.widest) {
+    return sideLayout(cols, rows, width, height);
   }
   const footerH = compact ? COMPACT.footer : FOOTER_H;
   const headerH = compact ? COMPACT.header : HEADER_H;
@@ -390,7 +447,7 @@ export function computeLayout(
   const rowH = compact ? 58 : ROW_H;
   const keysW = keyW.easy + keyW.medium + keyW.hard + KEY_GAP * 2;
   const rowW = keysW + groupGap + switchW + HINT_GAP + hintW + groupGap + bestW;
-  const rowY = footer.y + (compact ? 5 : 7);
+  const rowY = footer.y + 5;
   let x = Math.round((width - rowW) / 2);
   const keys = {} as Record<Difficulty, Rect>;
   for (const id of ['easy', 'medium', 'hard'] as const) {
@@ -405,6 +462,9 @@ export function computeLayout(
   const best: Rect = { x, y: rowY, w: bestW, h: rowH };
 
   return {
+    side: false,
+    note: null,
+    plate: null,
     compact,
     tall: false,
     done: false,
@@ -427,7 +487,102 @@ export function computeLayout(
     flagSwitch,
     hintKey,
     best,
-    hintY: footer.y + 47,
+    hintY: footer.y + (compact ? 47 : 52),
+  };
+}
+
+/**
+ * The desk, for a field about as tall as it is wide: the tiles take the
+ * height of the canvas and everything else stands in a console on the left,
+ * face and readouts at the top, then the size keys, the flag switch, HINT and
+ * the best time, and the guidance written out underneath.
+ */
+function sideLayout(
+  cols: number,
+  rows: number,
+  width: number,
+  height: number
+): FieldLayout {
+  const { gap, pad, margin } = SIDE;
+  const between = 10;
+  const roomH = height - gap * 2 - pad * 2 - margin * 2;
+  const roomW =
+    width - gap * 2 - pad * 2 - 2 - SIDE.console - between - margin * 2;
+  const cell = Math.max(
+    MIN_CELL,
+    Math.min(SIDE.maxCell, Math.floor(roomH / rows), Math.floor(roomW / cols))
+  );
+  const boardW = cols * cell;
+  const boardH = rows * cell;
+  const wellW = boardW + margin * 2;
+  const wellH = boardH + margin * 2;
+  const housingW = pad + 2 + SIDE.console + between + wellW + pad;
+  const housingH = wellH + pad * 2;
+  const housing: Rect = {
+    x: Math.round((width - housingW) / 2),
+    y: Math.round((height - housingH) / 2),
+    w: housingW,
+    h: housingH,
+  };
+  const cx = housing.x + pad + 2;
+  const cy = housing.y + pad + 4;
+  const cw = SIDE.console;
+  const consoleH = housing.h - pad * 2 - 8;
+  const well: Rect = {
+    x: cx + cw + between,
+    y: housing.y + pad,
+    w: wellW,
+    h: wellH,
+  };
+  const board: Rect = {
+    x: well.x + margin,
+    y: well.y + margin,
+    w: boardW,
+    h: boardH,
+  };
+
+  const header: Rect = { x: cx, y: cy, w: cw, h: 198 };
+  const face = { x: cx + cw / 2, y: cy + 52, r: 26 };
+  const minesReadout: Rect = { x: cx, y: cy + 92, w: cw, h: 50 };
+  const timeReadout: Rect = { x: cx, y: cy + 148, w: cw, h: 50 };
+
+  const keys = {} as Record<Difficulty, Rect>;
+  (['easy', 'medium', 'hard'] as const).forEach((id, i) => {
+    keys[id] = { x: cx, y: cy + 212 + i * 40, w: cw, h: 34 };
+  });
+  const flagSwitch: Rect = { x: cx, y: cy + 340, w: cw, h: 40 };
+  const hintKey: Rect = { x: cx, y: cy + 388, w: 84, h: 36 };
+  const best: Rect = { x: cx + 90, y: cy + 388, w: cw - 90, h: 36 };
+  const footer: Rect = { x: cx, y: cy + 212, w: cw, h: 212 };
+  const note: Rect = { x: cx, y: cy + 436, w: cw, h: consoleH - 436 };
+
+  return {
+    side: true,
+    note,
+    plate: null,
+    compact: false,
+    tall: false,
+    done: false,
+    scroll: false,
+    window: board,
+    map: null,
+    noteY: null,
+    cols,
+    rows,
+    cell,
+    board,
+    well,
+    header,
+    housing,
+    footer,
+    face,
+    minesReadout,
+    timeReadout,
+    keys,
+    flagSwitch,
+    hintKey,
+    best,
+    hintY: note.y,
   };
 }
 

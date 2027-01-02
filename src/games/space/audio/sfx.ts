@@ -1,9 +1,12 @@
 // The war film's soundtrack of thumps, cannon and klaxons.
 import { createRng } from '@/games/shared/fx/juice';
+import type { LoopOptions, LoopRecipe } from '@/services/sfxLoop';
 import type { SfxOptions, SfxRecipe } from '@/services/sfxSynth';
 import type { GameEvent, WeaponPath } from '../sim/types';
+import type { World } from '../sim/world';
 
 const cannon: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'square', freq: 720, to: 190, decay: 0.07, gain: 0.16 },
     {
@@ -16,6 +19,7 @@ const cannon: SfxRecipe = {
 };
 
 const lance: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'sawtooth', freq: 1100, to: 240, decay: 0.14, gain: 0.14 },
     { wave: 'sine', freq: 220, to: 90, decay: 0.12, gain: 0.3 },
@@ -23,6 +27,7 @@ const lance: SfxRecipe = {
 };
 
 const swarm: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'triangle', freq: 520, to: 940, decay: 0.08, gain: 0.22 },
     {
@@ -34,11 +39,29 @@ const swarm: SfxRecipe = {
   ],
 };
 
+// A round going into a foe: a small dull knock, for it comes in streams.
 const tick: SfxRecipe = {
-  layers: [{ wave: 'square', freq: 1900, to: 1200, decay: 0.025, gain: 0.12 }],
+  repeats: true,
+  layers: [
+    { wave: 'sine', freq: 270, to: 140, decay: 0.07, gain: 0.32 },
+    { wave: 'triangle', freq: 540, to: 250, decay: 0.045, gain: 0.22 },
+    { wave: 'noise', decay: 0.03, gain: 0.3, filter: { type: 'lowpass', freq: 1500 } },
+  ],
+};
+
+/** The ship's own engine, low under the guns. */
+export const ENGINE: LoopRecipe = {
+  layers: [
+    { wave: 'sawtooth', freq: 86, gain: 0.2, filter: { type: 'lowpass', freq: 430 }, throb: { hz: 21, depth: 0.2 } },
+    { wave: 'sawtooth', freq: 87.1, gain: 0.16, filter: { type: 'lowpass', freq: 380 } },
+    { wave: 'noise', gain: 0.5, filter: { type: 'lowpass', freq: 720, q: 0.5 } },
+    // What a small speaker hears of it.
+    { wave: 'triangle', freq: 258, gain: 0.12, throb: { hz: 5.7, depth: 0.2 } },
+  ],
 };
 
 const clank: SfxRecipe = {
+  repeats: true,
   layers: [
     { wave: 'triangle', freq: 2400, to: 2100, decay: 0.09, gain: 0.18 },
     { wave: 'square', freq: 320, decay: 0.03, gain: 0.1 },
@@ -207,9 +230,13 @@ const uiNo: SfxRecipe = {
 
 export interface AudioOut {
   playSfx(recipe: SfxRecipe, options?: SfxOptions): void;
+  playLoop?(recipe: LoopRecipe, options?: LoopOptions): void;
 }
 
 const GUN: Record<WeaponPath, SfxRecipe> = { spread: cannon, lance, swarm };
+
+/** Screens on which the ship is not flying. */
+const GROUNDED = new Set<World['phase']>(['hangar', 'debrief', 'dying', 'over']);
 
 export class Sound {
   private readonly rng = createRng(17);
@@ -218,8 +245,13 @@ export class Sound {
 
   constructor(private readonly audio: AudioOut | undefined) {}
 
-  update(dt: number): void {
+  /** In flight the engine idles, and works harder as the ship is thrown about. */
+  update(dt: number, world?: World): void {
     this.time += dt;
+    if (!world || GROUNDED.has(world.phase)) return;
+    const p = world.player;
+    const push = Math.min(1, Math.max(Math.hypot(p.vx, p.vy) / 320, Math.abs(p.bank)));
+    this.audio?.playLoop?.(ENGINE, { volume: 0.18 + push * 0.13, rate: 0.9 + push * 0.4, pan: this.pan(p.x) * 0.5 });
   }
 
   private play(recipe: SfxRecipe, options: SfxOptions = {}): void {

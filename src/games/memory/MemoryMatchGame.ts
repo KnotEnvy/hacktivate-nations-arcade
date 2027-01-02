@@ -24,6 +24,7 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, GameScore, RunPhase } from '@/lib/types';
 import {
   bottomBand,
+  Box,
   Card,
   cardAt,
   computeLayout,
@@ -32,6 +33,7 @@ import {
   isTall,
   makeCard,
   placeCard,
+  sideWells,
   topBand,
 } from './entities/Card';
 import {
@@ -74,7 +76,14 @@ import {
   tablesUnder30,
   timeBonus,
 } from './systems/rules';
-import { TableRenderer } from './systems/TableRenderer';
+import {
+  Dressing,
+  NO_DRESSING,
+  Rung,
+  TableRenderer,
+  SHALLOW_TRAY,
+} from './systems/TableRenderer';
+import { Tray, traySlots } from './systems/Tray';
 import { SFX } from './systems/sfx';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 
@@ -174,6 +183,9 @@ export class MemoryMatchGame extends BaseGame {
   private table = new TableRenderer();
   private hud = new HudRenderer(800, 600);
   private cardRenderer = new CardRenderer(this.art);
+  private tray = new Tray();
+  /** What lies on the felt besides the cards; rebuilt when a table changes. */
+  private dress: Dressing = NO_DRESSING;
 
   // ============================================================ lifecycle ==
 
@@ -198,6 +210,83 @@ export class MemoryMatchGame extends BaseGame {
     const def = TABLES[this.tableIndex];
     this.layout = this.layoutFor(def, width, height);
     for (const c of this.cards) placeCard(c, this.layout);
+    this.dressTable();
+  }
+
+  /**
+   * Lay out the felt for the table in play: the tray's places and, on a desk,
+   * the ladder of the night's tables. On the mode card, fanned cards instead.
+   */
+  private dressTable(): void {
+    const { width, height } = this.canvas;
+    if (this.phase === 'mode' || !this.layout) {
+      const box = this.hud.modeCardBox();
+      // The landscape phone's card leaves no felt to spread cards on.
+      const fan = this.hud.compact && !isTall(height) ? null : box;
+      this.dress = {
+        key: `mode:${fan ? `${box.x},${box.y},${box.w},${box.h}` : ''}`,
+        slots: [],
+        wells: null,
+        fan,
+      };
+      return;
+    }
+    const def = TABLES[this.tableIndex];
+    const wells = sideWells(width, height, this.hud.compact);
+    // Upright the tray is a well of its own, its places under its name; a
+    // shallow one, on a short phone, sets them beside the name instead, so
+    // the little cards keep the well's whole depth.
+    const trayWell = wells ? null : (this.layout.tray ?? null);
+    const area: Box | undefined =
+      wells?.tray ??
+      (trayWell
+        ? trayWell.h < SHALLOW_TRAY
+          ? {
+              x: trayWell.x + 190,
+              y: trayWell.y + 8,
+              w: trayWell.w - 206,
+              h: trayWell.h - 16,
+            }
+          : {
+              x: trayWell.x + 16,
+              y: trayWell.y + 50,
+              w: trayWell.w - 32,
+              h: trayWell.h - 60,
+            }
+        : undefined);
+    const slots = area ? traySlots(area, def.pairs, !wells) : [];
+    const b = this.bests;
+    const best =
+      this.mode === 'classic'
+        ? b.leastMoves !== null
+          ? `best ${b.leastMoves}`
+          : ''
+        : b.bestTime !== null
+          ? `best ${b.bestTime.toFixed(1)}s`
+          : '';
+    const rungs: Rung[] = TABLES.map((t, i) => {
+      const r = this.results[i];
+      return r
+        ? {
+            def: t,
+            state: 'done',
+            note: `${r.moves} moves`,
+            atPar: r.atPar,
+          }
+        : {
+            def: t,
+            state: i === this.tableIndex ? 'now' : 'ahead',
+            note: i === this.tableIndex ? best : '',
+            atPar: false,
+          };
+    });
+    this.dress = {
+      key: `${this.tableIndex}|${def.pairs}|${rungs.map(r => r.state[0] + r.note).join(',')}|${area ? `${area.x},${area.y},${area.h}` : ''}`,
+      slots,
+      wells: wells ? { ...wells, rungs } : null,
+      trayWell,
+      fan: null,
+    };
   }
 
   private band(): number {
@@ -267,7 +356,9 @@ export class MemoryMatchGame extends BaseGame {
     this.extendedGameData = null;
     this.endGameOutcome = 'died';
     this.fx.clear();
+    this.tray.clear();
     this.tracker.reset();
+    this.dressTable();
   }
 
   protected onGameEnd(finalScore: GameScore): void {
@@ -348,6 +439,12 @@ export class MemoryMatchGame extends BaseGame {
     this.updateHover();
     this.animateCards(dt);
     this.fx.update(dt);
+    // A won pair's card arriving in the tray: one soft tuck each, but never
+    // over the chord of a cleared table or the close of the night.
+    const tucked = this.tray.update(dt) > 0;
+    if (tucked && this.phase === 'play' && this.dress.slots.length > 0) {
+      this.sound('tuck');
+    }
   }
 
   private updateMode(): void {
@@ -417,8 +514,10 @@ export class MemoryMatchGame extends BaseGame {
     this.dealt = 0;
     this.dealSoundGap = 0;
     this.fx.clear();
+    this.tray.clear();
     this.hintLine = 'Dealing the cards.';
     this.setPhase('deal');
+    this.dressTable();
   }
 
   private setPhase(phase: Phase): void {
@@ -537,8 +636,11 @@ export class MemoryMatchGame extends BaseGame {
     }
   }
 
-  private sound(name: keyof typeof SFX): void {
-    this.services?.audio?.playSfx?.(SFX[name]);
+  private sound(name: keyof typeof SFX, rate = 1): void {
+    this.services?.audio?.playSfx?.(
+      SFX[name],
+      rate === 1 ? undefined : { rate }
+    );
   }
 
   // ================================================================ input ==
@@ -605,7 +707,8 @@ export class MemoryMatchGame extends BaseGame {
     card.faceUp = true;
     if (card.seen) card.ghost = GHOST_TIME;
     card.seen = true;
-    this.sound('flip');
+    // The second card of a turn is pitched up: the question being asked.
+    this.sound('flip', this.picks.length === 1 ? 1.16 : 1);
     this.picks.push(card);
     if (this.picks.length === 2) {
       this.tableMoves++;
@@ -655,8 +758,13 @@ export class MemoryMatchGame extends BaseGame {
     const r0 = Math.max(a.w, a.h) * 0.5;
     this.fx.ring(ax, ay, r0);
     this.fx.ring(bx, by, r0);
-    this.fx.sparksAt(ax, ay, 8);
-    this.fx.sparksAt(bx, by, 8);
+    this.fx.sparksAt(ax, ay, 6);
+    this.fx.sparksAt(bx, by, 6);
+    this.fx.link(ax, ay, bx, by);
+    // The prize: lamplight runs across both cards.
+    this.fx.shimmer(a.x, a.y, a.w, a.h);
+    this.fx.shimmer(b.x, b.y, b.w, b.h);
+    this.tray.add(a.value, (ax + bx) / 2, (ay + by) / 2);
     const midX = (ax + bx) / 2;
     // Low enough that a slip never rises behind the top rail.
     const floor = Math.max(44, 28 + 14 * this.fx.slipScale);
@@ -672,7 +780,9 @@ export class MemoryMatchGame extends BaseGame {
     );
     if (this.streak >= 3 && !getPlayerSettings().reducedMotion)
       this.fx.confetti(midX, midY, 18 + Math.min(4, this.streak - 3) * 4);
-    this.sound('match');
+    if (this.streak >= 2) this.fx.flare(Math.min(1, this.streak / 5));
+    // The bell climbs a whole tone for each pair in the streak.
+    this.sound('match', Math.pow(2, Math.min(6, this.streak - 1) / 6));
     this.hintLine =
       this.streak >= 2 ? `A pair. ${this.streak} in a row.` : 'A pair.';
 
@@ -776,6 +886,8 @@ export class MemoryMatchGame extends BaseGame {
       newBest: saved.improved,
     });
     this.sound('clear');
+    this.fx.flare(1);
+    this.dressTable();
     if (this.tableIndex === TABLES.length - 1) {
       this.startFinale('cleared');
     } else {
@@ -878,17 +990,39 @@ export class MemoryMatchGame extends BaseGame {
       this.canvas.width,
       this.canvas.height,
       this.phase === 'mode' ? null : this.layout,
-      this.band()
+      this.band(),
+      this.dress
     );
     dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
     this.cardRenderer.render(ctx, this.tableView());
+    // Over the cards: a won pair's small card flies across them to the tray.
+    this.renderTray(ctx);
     const top = topBand(this.canvas.height);
-    this.fx.render(ctx, {
+    const felt = {
       x: 0,
       y: top,
       w: this.canvas.width,
       h: this.canvas.height - top - this.band(),
-    });
+    };
+    this.fx.motes(ctx, felt, this.gameTime);
+    this.fx.render(ctx, felt);
+  }
+
+  /** The won pairs in their tray, and the count in the well's corner. */
+  private renderTray(ctx: CanvasRenderingContext2D): void {
+    if (this.phase === 'mode') return;
+    this.tray.render(
+      ctx,
+      this.art,
+      this.dress.slots,
+      getPlayerSettings().reducedMotion,
+      this.dress.wells !== null
+    );
+    const well = this.dress.wells?.tray;
+    if (!well) return;
+    const def = TABLES[this.tableIndex];
+    const found = this.cards.filter(c => c.matched).length / 2;
+    this.hud.renderTrayCount(ctx, well, found, def.pairs);
   }
 
   protected onRenderUI(ctx: CanvasRenderingContext2D): void {
@@ -915,9 +1049,11 @@ export class MemoryMatchGame extends BaseGame {
       this.canvas.width,
       this.canvas.height,
       this.layout,
-      this.band()
+      this.band(),
+      this.dress
     );
     dimScenery(ctx, 0, 0, this.canvas.width, this.canvas.height, 0.45);
+    this.renderTray(ctx);
     this.cardRenderer.render(ctx, { ...this.tableView(), cursor: null });
     // Upright, the shell shrinks this picture: the small readouts and the
     // dead plates go, and one large card says how the night went.

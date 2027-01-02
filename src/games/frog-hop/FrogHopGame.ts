@@ -3,10 +3,12 @@ import { createRng } from '@/games/shared/fx/juice';
 import { PressTracker } from '@/games/shared/input/PressTracker';
 import type { GameManifest } from '@/lib/types';
 import { SFX, type SfxName } from './audio/sfx';
-import { ROW_Y, WIDTH } from './content/layout';
+import { PAD_X, ROW_Y, WIDTH } from './content/layout';
+import type { PlatformKind } from './content/places';
 import { Effects } from './render/effects';
-import { drawBanner, drawCleared, drawFarewell, drawHint, drawHud } from './render/hud';
+import { drawBanner, drawCleared, drawDeck, drawFarewell, drawHint, drawHud } from './render/hud';
 import { Scene } from './render/scene';
+import { viewFor, type View } from './render/view';
 import { Crossing } from './sim/crossing';
 import type { DeathKind, Direction, PowerKind, SimEvent } from './sim/types';
 
@@ -31,6 +33,15 @@ const POWER_WORDS: Record<PowerKind, string> = {
   time: '+10 seconds',
   shield: 'Bubble shield',
   speed: 'Quick legs',
+};
+
+/** What each thing in the river sounds like underfoot, its pitch and its level. */
+const LANDINGS: Record<PlatformKind, [SfxName, number, number]> = {
+  log: ['log', 1, 0.62],
+  turtle: ['shell', 1, 0.8],
+  lily: ['water', 1, 0.8],
+  croc: ['wood', 0.7, 0.8],
+  floe: ['wood', 1.8, 0.8],
 };
 
 export class FrogHopGame extends BaseGame {
@@ -118,9 +129,14 @@ export class FrogHopGame extends BaseGame {
     const at = press.pointerPosition();
     const frog = this.sim.position();
     const dx = at.x - frog.x;
-    const dy = at.y - frog.y;
+    const dy = this.view.fieldY(at.y) - frog.y;
     if (Math.abs(dy) < 30 && Math.abs(dx) > 20) return dx > 0 ? 'right' : 'left';
     return dy > 30 ? 'down' : 'up';
+  }
+
+  /** Where things are drawn on the canvas as it is shaped just now. */
+  private get view(): View {
+    return viewFor(this.canvas.height);
   }
 
   protected onUpdate(dt: number): void {
@@ -165,9 +181,11 @@ export class FrogHopGame extends BaseGame {
           this.sound('ground', 1, 0.7, event.x);
           fx.dust(event.x, event.y, this.sim.place.id === 'frost' ? '#ffffff' : '#e8d8b0');
         } else {
-          const rate = event.on === 'turtle' ? 1.35 : event.on === 'croc' ? 0.7 : event.on === 'floe' ? 1.8 : 1;
-          this.sound(event.on === 'lily' ? 'water' : 'wood', rate, 0.8, event.x);
-          fx.ripple(event.x, event.y + 8);
+          const [thump, rate, volume] = LANDINGS[event.on];
+          this.sound(thump, rate, volume, event.x);
+          const raft = this.sim.support(event.x, this.sim.frog.row);
+          if (raft) fx.dip(raft.id);
+          fx.ripple(event.x, event.y + 8, 2);
         }
         break;
       case 'bonk':
@@ -197,6 +215,9 @@ export class FrogHopGame extends BaseGame {
         this.sound('croak', 1.2, 0.7);
         break;
       case 'pad': {
+        const cove = PAD_X.findIndex(x => x === event.x);
+        if (cove >= 0) fx.cheer(cove);
+        fx.bloom(event.x, event.y + 5);
         this.sound('home', 1 + Math.min(4, event.streak - 1) * 0.08, 1, event.x);
         if (event.fly) this.sound('tongue', 1, 1, event.x);
         fx.burst(event.x, event.y, ['#ffd35c', '#fff6c8', '#8fe043'], 20);
@@ -213,6 +234,9 @@ export class FrogHopGame extends BaseGame {
         break;
       case 'close':
         this.sound('close', 1 + Math.min(4, event.chain) * 0.09, 0.9, event.x);
+        // Each one in a row rings a step higher.
+        this.sound('ping', 1 + Math.min(4, event.chain - 1) * 0.19, 0.8, event.x);
+        fx.whoosh(event.x, event.y, this.passing(event.x, event.y));
         fx.shake.add(0.14);
         fx.say(event.x, event.y - 30, event.chain > 1 ? `Close x${event.chain}! +${event.points}` : `Close! +${event.points}`, '#ffffff', 20);
         break;
@@ -264,26 +288,44 @@ export class FrogHopGame extends BaseGame {
     }
   }
 
-  protected onRender(ctx: CanvasRenderingContext2D): void {
-    const sim = this.sim;
-    this.scene.draw(ctx, sim, this.fx, this.clock);
-    drawHud(ctx, sim);
-    if (sim.phase === 'cleared') {
-      drawCleared(ctx, sim, this.touchDevice);
-      this.fx.drawParticles(ctx);
-    } else {
-      drawBanner(ctx, sim, this.bannerAge);
-      if (!sim.begun && this.bannerAge > 2.4) {
-        drawHint(ctx, this.touchDevice, this.bannerAge);
+  /** Which way the nearest vehicle of that row is travelling. */
+  private passing(x: number, y: number): number {
+    let best = Infinity;
+    let dir = 1;
+    for (const v of this.sim.vehicles) {
+      if (ROW_Y[v.row] !== y) continue;
+      const gap = Math.abs(v.x + v.w / 2 - x);
+      if (gap < best) {
+        best = gap;
+        dir = Math.sign(v.speed) || 1;
       }
     }
-    this.fx.drawFlash(ctx);
+    return dir;
+  }
+
+  protected onRender(ctx: CanvasRenderingContext2D): void {
+    const sim = this.sim;
+    const view = this.view;
+    this.scene.draw(ctx, sim, this.fx, this.clock, view);
+    drawHud(ctx, sim, view);
+    drawDeck(ctx, sim, view);
+    if (sim.phase === 'cleared') {
+      drawCleared(ctx, sim, this.touchDevice, view);
+      this.fx.drawParticles(ctx, view);
+    } else {
+      drawBanner(ctx, sim, this.bannerAge, view);
+      if (!sim.begun && this.bannerAge > 2.4) {
+        drawHint(ctx, this.touchDevice, this.bannerAge, view);
+      }
+    }
+    this.fx.drawFlash(ctx, view);
   }
 
   protected onRenderEnded(ctx: CanvasRenderingContext2D): void {
-    this.scene.draw(ctx, this.sim, this.fx, this.clock);
-    drawHud(ctx, this.sim);
+    const view = this.view;
+    this.scene.draw(ctx, this.sim, this.fx, this.clock, view);
+    drawHud(ctx, this.sim, view);
     const title = this.sim.lives <= 0 ? 'Out of frogs' : 'See you at the pond';
-    drawFarewell(ctx, this.sim, title);
+    drawFarewell(ctx, this.sim, title, view);
   }
 }

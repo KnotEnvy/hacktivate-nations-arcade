@@ -7,10 +7,11 @@ import { dimScenery, mark, screenFlash } from '@/games/shared/fx/comfort';
 import { monoFont, sansFont } from '@/games/shared/hud/canvasUi';
 import { getPlayerSettings } from '@/lib/playerSettings';
 import type { GameManifest, RunPhase } from '@/lib/types';
-import { play, type SfxName } from './audio/sfx';
+import { play, ROLL, type SfxName } from './audio/sfx';
 import { BALL_SKINS, type BallSkin } from './content/balls';
 import { HOLES, TOTAL_PAR } from './content/holes';
 import {
+  CUP_R,
   STEP,
   compileCourse,
   forecastJump,
@@ -41,18 +42,38 @@ import {
   drawBumpers,
   drawCup,
   drawForecast,
+  drawForecastLabel,
   drawMechanisms,
+  drawPowerTag,
   drawSlopeFlow,
   drawTunnels,
   drawWater,
+  type AimState,
 } from './render/scene';
 import { THEMES } from './render/themes';
 import {
-  CARD_NEXT,
-  FINISH,
-  HUD_CARD_BUTTON,
-  SKIN_BOXES,
-  TEE_OFF,
+  ageTrail,
+  backswing,
+  drawCallout,
+  drawGlint,
+  drawPutter,
+  drawTrail,
+  glintAt,
+  type Crumb,
+  type Glint,
+} from './render/juice';
+import {
+  boxesFor,
+  drawDeck,
+  drawTallCard,
+  drawTallHud,
+  drawTallRoundEnd,
+  drawTallTitle,
+  signHeight,
+  tallBanner,
+  tipFor,
+} from './render/tallUi';
+import {
   banner,
   button,
   drawHud,
@@ -63,7 +84,9 @@ import {
   paper,
   scoreTable,
   text,
+  type Box,
 } from './render/ui';
+import { viewFor, type GolfView } from './render/view';
 
 export type GolfState = 'title' | 'aim' | 'roll' | 'water' | 'holed' | 'card' | 'end';
 
@@ -85,6 +108,13 @@ const CODES = [
 const CONFIRM = ['Space', 'Enter'] as const;
 const DRAG_DEAD = 14;
 const DRAG_FULL = 170;
+/** Upright, the canvas is shown small: a longer pull is the same thumb's travel. */
+const TALL_DRAG_DEAD = 22;
+const TALL_DRAG_FULL = 230;
+/** A ball resting this near the cup was very nearly in. */
+const SO_CLOSE = CUP_R + 24;
+/** The putter's follow-through, seconds. */
+const SWING = 0.22;
 const BUFFER = 0.12;
 
 export class MiniGolfGame extends BaseGame {
@@ -143,11 +173,21 @@ export class MiniGolfGame extends BaseGame {
   private sink = 0;
   private flash = 0;
   private message = { title: '', sub: '', time: 0 };
-  private rollSound = 0;
   private bestLabel = false;
   private newBestRound = false;
   private unlocked: string | null = null;
   private pointsAtStart = 0;
+
+  // Picture only: none of these touch how the ball runs.
+  private shape = 600;
+  private trail: Crumb[] = [];
+  private glint: Glint | null = null;
+  private jiggle = 0;
+  private swing = { time: SWING, x: 0, y: 0, angle: 0, power: 0 };
+  /** Rails and bumpers met during the stroke in play. */
+  private bounces = 0;
+  private callout = { words: '', at: { x: 0, y: 0 }, time: 0 };
+  private wetSpot: Vec = { x: 0, y: 0 };
 
   protected onInit(): void {
     this.endGameSound = null;
@@ -171,6 +211,7 @@ export class MiniGolfGame extends BaseGame {
     this.newBestRound = false;
     this.unlocked = null;
     this.peeking = false;
+    this.shape = this.canvas.height;
     this.focusBall = Math.max(0, BALL_SKINS.findIndex(s => s.id === this.save.ball));
     this.loadHole(0);
     this.setState('title');
@@ -209,11 +250,28 @@ export class MiniGolfGame extends BaseGame {
     this.dragAnchor = null;
     this.dragPointer = null;
     this.bufferedPutt = -1;
-    this.message = { title: `Hole ${index + 1}: ${hole.name}`, sub: `Par ${hole.par}, ${hole.gold === 1 ? 'ace for gold' : `gold in ${hole.gold}`}. ${hole.tip}`, time: 3.2 };
+    this.clearJuice();
+    this.message = { title: `Hole ${index + 1}: ${hole.name}`, sub: `Par ${hole.par}, ${hole.gold === 1 ? 'ace for gold' : `gold in ${hole.gold}`}. ${tipFor(hole, this.view.tall)}`, time: 3.2 };
   }
 
-  private sound(name: SfxName, volume = 1, x = 400): void {
-    play(this.services, name, volume, (x - 400) / 600);
+  private clearJuice(): void {
+    this.trail = [];
+    this.glint = null;
+    this.jiggle = 0;
+    this.swing.time = SWING;
+    this.bounces = 0;
+    this.callout.time = 0;
+  }
+
+  /** How the hole in play is laid on this canvas. */
+  private get view(): GolfView {
+    return viewFor(this.geometry, this.canvas.height);
+  }
+
+  /** `x` is a course position; the stereo follows where it shows. */
+  private sound(name: SfxName, volume = 1, x?: number, y?: number, pitch = 1): void {
+    const across = x === undefined ? 400 : this.view.at(x, y ?? 300).x;
+    play(this.services, name, volume, (across - 400) / 600, pitch);
   }
 
   // ------------------------------------------------------------ update --
@@ -224,6 +282,13 @@ export class MiniGolfGame extends BaseGame {
   }
 
   protected onUpdate(dt: number): void {
+    // The phone turned: the run carries on, but a pull in progress was measured
+    // against the old picture, and loose bits were thrown across it.
+    if (this.canvas.height !== this.shape) {
+      this.shape = this.canvas.height;
+      if (this.dragAnchor) this.cancelDrag();
+      this.particles.clear();
+    }
     this.clock += dt;
     this.stateTime += dt;
     this.press.update(this.services.input, CODES, dt);
@@ -233,6 +298,11 @@ export class MiniGolfGame extends BaseGame {
     }
     if (this.message.time > 0) this.message.time -= dt;
     this.flash = Math.max(0, this.flash - dt * 2.5);
+    this.jiggle = Math.max(0, this.jiggle - dt * 1.5);
+    this.swing.time += dt;
+    if (this.glint) this.glint.age += dt;
+    if (this.callout.time > 0) this.callout.time -= dt;
+    ageTrail(this.trail, dt);
     this.shake.update(dt);
     this.particles.update(dt);
     for (let i = 0; i < this.bumperFlash.length; i++) this.bumperFlash[i] = Math.max(0, this.bumperFlash[i] - dt * 5);
@@ -262,7 +332,7 @@ export class MiniGolfGame extends BaseGame {
         this.updateCard();
         break;
       case 'end':
-        if (this.stateTime > 1 && this.confirmed(FINISH)) {
+        if (this.stateTime > 1 && this.confirmed(boxesFor(this.view).finish)) {
           this.sound('tap');
           this.endGameOutcome = 'completed';
           this.finishRun();
@@ -275,7 +345,7 @@ export class MiniGolfGame extends BaseGame {
   }
 
   /** Space, Enter, or a press on `box` (anywhere when no box is given). */
-  private confirmed(box?: typeof FINISH): boolean {
+  private confirmed(box?: Box): boolean {
     if (!this.armed) return false;
     if (this.press.anyJustPressed(CONFIRM)) return true;
     return this.press.pointerJustPressed() && (!box || inBox(this.press.pointerPosition(), box));
@@ -293,13 +363,14 @@ export class MiniGolfGame extends BaseGame {
     }
     if (this.press.pointerJustPressed()) {
       const at = this.press.pointerPosition();
-      const picked = SKIN_BOXES.findIndex(b => inBox(at, b));
+      const { skins, teeOff } = boxesFor(this.view);
+      const picked = skins.findIndex(b => inBox(at, b));
       if (picked >= 0) {
         this.focusBall = picked;
         this.chooseBall(picked, points);
         return;
       }
-      if (inBox(at, TEE_OFF)) this.teeOff();
+      if (inBox(at, teeOff)) this.teeOff();
       return;
     }
     if (this.press.anyJustPressed(CONFIRM)) this.teeOff();
@@ -340,15 +411,17 @@ export class MiniGolfGame extends BaseGame {
       return;
     }
 
+    const view = this.view;
     if (p.pointerJustPressed()) {
       const at = p.pointerPosition();
-      if (inBox(at, HUD_CARD_BUTTON)) {
+      if (inBox(at, boxesFor(view).hudCard)) {
         this.togglePeek();
         return;
       }
       // Press near the ball to pull from it, or anywhere to drag from there.
-      const nearBall = Math.hypot(at.x - this.ball.x, at.y - this.ball.y) < 34;
-      this.dragAnchor = nearBall ? { x: this.ball.x, y: this.ball.y } : at;
+      const ball = view.at(this.ball.x, this.ball.y);
+      const nearBall = Math.hypot(at.x - ball.x, at.y - ball.y) < (view.tall ? Math.max(56, 34 * view.s) : 34);
+      this.dragAnchor = nearBall ? ball : at;
       this.dragPointer = at;
       this.dragRestore = { angle: this.angle, power: this.power };
       this.message.time = Math.min(this.message.time, 0.3);
@@ -359,21 +432,26 @@ export class MiniGolfGame extends BaseGame {
       const dx = this.dragAnchor.x - at.x;
       const dy = this.dragAnchor.y - at.y;
       const len = Math.hypot(dx, dy);
+      const dead = view.tall ? TALL_DRAG_DEAD : DRAG_DEAD;
       if (p.rightJustPressed()) {
         this.cancelDrag();
         return;
       }
-      if (len > DRAG_DEAD) {
-        this.angle = Math.atan2(dy, dx);
-        this.setPower(Math.min(1, 0.04 + ((len - DRAG_DEAD) / DRAG_FULL) * 0.96));
+      if (len > dead) {
+        // Once the pull starts, the hole's sign is out of the way at once.
+        this.message.time = Math.min(this.message.time, 0.12);
+        // The ball goes opposite the pull as it is seen, however the hole lies.
+        this.angle = view.tall ? Math.atan2(dx, -dy) : Math.atan2(dy, dx);
+        this.setPower(Math.min(1, 0.04 + ((len - dead) / (view.tall ? TALL_DRAG_FULL : DRAG_FULL)) * 0.96));
       }
       if (!p.pointerDown()) {
-        if (len > DRAG_DEAD) this.putt();
+        if (len > dead) this.putt();
         else this.cancelDrag();
       }
       return;
     }
 
+    // Left and right turn the aim clockwise as seen, which is the same either way up.
     const turn = (p.isDown('ArrowRight') || p.isDown('KeyD') ? 1 : 0) - (p.isDown('ArrowLeft') || p.isDown('KeyA') ? 1 : 0);
     const push = (p.isDown('ArrowUp') || p.isDown('KeyW') ? 1 : 0) - (p.isDown('ArrowDown') || p.isDown('KeyS') ? 1 : 0);
     const fine = p.isDown('ShiftLeft') || p.isDown('ShiftRight') ? 0.25 : 1;
@@ -417,10 +495,14 @@ export class MiniGolfGame extends BaseGame {
     this.lastSpot = { x: this.ball.x, y: this.ball.y };
     this.lastPower = this.power;
     this.heading = this.angle;
+    this.swing = { time: 0, x: this.ball.x, y: this.ball.y, angle: this.angle, power: this.power };
+    this.bounces = 0;
+    this.callout.time = 0;
     strike(this.ball, this.angle, this.power);
     this.strokes++;
     this.message.time = 0;
-    this.sound('putt', 0.5 + this.power * 0.5, this.ball.x);
+    this.sound('putt', 0.5 + this.power * 0.5, this.ball.x, this.ball.y);
+    if (this.power > 0.55) this.sound('thump', this.power - 0.4, this.ball.x, this.ball.y);
     this.burst(this.ball.x, this.ball.y, 8, 4, ['#ffffff', '#e9ffd8'], 90);
     if (this.power > 0.8) this.shake.add(0.18);
     this.setState('roll');
@@ -444,10 +526,16 @@ export class MiniGolfGame extends BaseGame {
     if (this.state === 'roll') {
       const speed = Math.hypot(this.ball.vx, this.ball.vy);
       if (speed > 30) this.heading = Math.atan2(this.ball.vy, this.ball.vx);
-      this.rollSound -= dt;
-      if (speed > 50 && this.ball.air <= 0 && this.ball.pipe < 0 && this.rollSound <= 0) {
-        this.services.audio?.playSfx?.(ROLL_SOUND, { volume: Math.min(1, speed / 500), rate: 0.8 + speed / 900 });
-        this.rollSound = 0.11;
+      if (speed > 130 && this.ball.air <= 0 && this.ball.pipe < 0 && !this.ball.sunk) {
+        this.trail.push({ x: this.ball.x, y: this.ball.y, age: 0 });
+      }
+      if (speed > 12 && this.ball.air <= 0 && this.ball.pipe < 0 && !this.ball.rest) {
+        this.services.audio?.playLoop?.(ROLL, {
+          // Dies away softly at the very end of the roll.
+          volume: Math.min(1, speed / 45) * Math.min(0.6, 0.27 + speed / 1400),
+          rate: 0.7 + speed / 620,
+          pan: (this.view.at(this.ball.x, this.ball.y).x - 400) / 600,
+        });
       }
       if (this.ball.rest && !this.ball.sunk) this.onRest();
     }
@@ -457,52 +545,68 @@ export class MiniGolfGame extends BaseGame {
     const hard = Math.min(1, e.power / 500);
     switch (e.kind) {
       case 'wall':
-        this.sound('wall', 0.25 + hard * 0.75, e.x);
+        // A hard knock rings higher.
+        this.sound('wall', 0.25 + hard * 0.75, e.x, e.y, 0.88 + hard * 0.3);
         this.burst(e.x, e.y, Math.round(2 + hard * 6), 3, ['#fff6d8'], 70);
+        if (e.power > 45) this.bounces++;
+        if (e.power > 110) {
+          this.glint = glintAt(this.course.walls, e.x, e.y);
+          const theme = THEMES[this.geometry.theme];
+          this.burst(e.x, e.y, Math.round(hard * 7), 2, [theme.rail, theme.railLight], 120);
+        }
         break;
       case 'bumper':
         if (e.index !== undefined) this.bumperFlash[e.index] = 1;
-        this.sound('bumper', 0.4 + hard * 0.6, e.x);
+        this.bounces++;
+        this.ring(e.x, e.y, 38, 0.3, '#fff3b0');
+        this.sound('bumper', 0.4 + hard * 0.6, e.x, e.y);
         this.burst(e.x, e.y, 10, 3, ['#ffe066', '#ffffff', THEMES[this.geometry.theme].accent], 150);
         this.shake.add(0.2);
         if (e.power > 260) this.hitStop.trigger(0.03);
         break;
       case 'mechanism':
-        this.sound('mechanism', 0.4 + hard * 0.6, e.x);
+        this.sound('mechanism', 0.4 + hard * 0.6, e.x, e.y);
         this.burst(e.x, e.y, 6, 3, ['#fff0c0'], 110);
         this.shake.add(0.15);
         break;
       case 'sand':
-        this.sound('sand', 0.9, e.x);
+        this.sound('sand', 0.9, e.x, e.y);
         this.burst(e.x, e.y, 16, 2, ['#f2d28c', '#d9b263', '#fff0c4'], 110);
         break;
       case 'jump':
-        this.sound('jump', 1, e.x);
+        this.sound('jump', 1, e.x, e.y);
         break;
       case 'land':
-        this.sound('land', 0.8, e.x);
+        this.sound('land', 0.8, e.x, e.y);
+        this.ring(e.x, e.y, 30, 0.35, '#ffffff');
         this.burst(e.x, e.y, 10, 2, ['#cde9b0', '#ffffff'], 80);
         this.shake.add(0.2);
         break;
       case 'lip':
-        this.sound('lip', 1, e.x);
-        this.message = { title: 'Lipped out!', sub: '', time: 0.9 };
+        this.sound('lip', 1, e.x, e.y);
+        this.message.time = 0;
+        this.say('Lipped out!', this.geometry.cup, 1.2);
+        this.ring(this.geometry.cup.x, this.geometry.cup.y, 40, 0.45, '#ffd23f');
+        this.jiggle = 0.8;
         this.shake.add(0.15);
         break;
       case 'hop':
-        this.sound('lip', 0.6, e.x);
+        // Too fast to drop: it raps the flagstick on its way over.
+        this.sound('stick', 0.75, e.x, e.y);
         break;
       case 'tunnelIn':
-        this.sound('tunnelIn', 1, e.x);
+        this.trail = [];
+        this.sound('tunnelIn', 1, e.x, e.y);
         break;
       case 'tunnelOut':
-        this.sound('tunnelOut', 1, e.x);
+        this.sound('tunnelOut', 1, e.x, e.y);
         this.burst(e.x, e.y, 8, 3, ['#ffffff'], 100);
         break;
       case 'water':
         this.splash(e.x, e.y);
         break;
       case 'sink':
+        if (e.power > 70) this.sound('stick', 0.25 + e.power / 600, e.x, e.y);
         this.holeOut();
         break;
       case 'rest':
@@ -511,9 +615,14 @@ export class MiniGolfGame extends BaseGame {
   }
 
   private splash(x: number, y: number): void {
-    this.sound('splash', 1, x);
-    this.burst(x, y, 30, 1, ['#bfeaff', '#ffffff', '#5fc0ec'], 170);
-    this.particles.spawn({ x, y, life: 0.8, size: 34, kind: 5, color: '#e6f8ff' });
+    this.wetSpot = { x, y };
+    this.sound('splash', 1, x, y);
+    this.burst(x, y, 36, 1, ['#bfeaff', '#ffffff', '#5fc0ec'], 185);
+    // Three rings spreading, one after another.
+    this.ring(x, y, 22, 0.45, '#ffffff');
+    this.ring(x, y, 36, 0.8, '#e6f8ff');
+    this.ring(x, y, 52, 1.2, '#bfeaff');
+    this.trail = [];
     this.shake.add(0.35);
     this.strokes++;
     this.waterBalls++;
@@ -533,13 +642,19 @@ export class MiniGolfGame extends BaseGame {
   }
 
   private onRest(): void {
-    this.sound('tick', 0.3, this.ball.x);
+    this.sound('tick', 0.3, this.ball.x, this.ball.y);
     if (this.strokes >= STROKE_LIMIT) {
       this.holeOut(true);
       return;
     }
     // Aim at where the cup lies; how to get there is the player's puzzle.
     const cup = this.geometry.cup;
+    if (Math.hypot(cup.x - this.ball.x, cup.y - this.ball.y) < SO_CLOSE && this.callout.time <= 0) {
+      // Written under whichever of the two sits lower on the screen.
+      const lower = this.view.at(this.ball.x, this.ball.y).y > this.view.at(cup.x, cup.y).y;
+      this.say('So close!', lower ? this.ball : cup, 1.2);
+      this.sound('near', 0.9, cup.x, cup.y);
+    }
     this.angle = Math.atan2(cup.y - this.ball.y, cup.x - this.ball.x);
     this.setState('aim');
   }
@@ -558,29 +673,37 @@ export class MiniGolfGame extends BaseGame {
     this.report(false);
     this.setState('holed');
     const title = pickedUp ? 'Picked up' : holeName(strokes, par);
+    const banked = this.bounces > 0 ? ', banked in' : '';
     this.message = {
       title,
-      sub: pickedUp ? `Stroke limit: ${STROKE_LIMIT}` : `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'}${better ? ', your best here' : ''}`,
+      sub: pickedUp
+        ? `Stroke limit: ${STROKE_LIMIT}`
+        : `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'}${banked}${better ? ', your best here' : ''}`,
       time: 1.7,
     };
+    this.callout.time = 0;
+    this.trail = [];
     if (pickedUp) {
       this.sound('oh');
       return;
     }
     const cup = this.geometry.cup;
-    this.sound('cup', 1, cup.x);
+    this.sound('cup', 1, cup.x, cup.y);
+    this.jiggle = 1;
+    this.ring(cup.x, cup.y, 34, 0.35, '#ffffff');
+    this.ring(cup.x, cup.y, 58, 0.6, '#fff3b0');
     const diff = strokes - par;
     if (strokes === 1 || diff <= -2) {
-      this.sound('ace', 1, cup.x);
+      this.sound('ace', 1, cup.x, cup.y);
       this.burst(cup.x, cup.y, 110, 0, CONFETTI, 330);
       this.flash = 1;
       this.shake.add(0.5);
     } else if (diff === -1) {
-      this.sound('great', 1, cup.x);
+      this.sound('great', 1, cup.x, cup.y);
       this.burst(cup.x, cup.y, 60, 0, CONFETTI, 260);
       this.shake.add(0.25);
     } else if (diff === 0) {
-      this.sound('nice', 1, cup.x);
+      this.sound('nice', 1, cup.x, cup.y);
       this.burst(cup.x, cup.y, 24, 0, CONFETTI, 180);
     } else {
       this.sound('oh', 0.7);
@@ -619,7 +742,7 @@ export class MiniGolfGame extends BaseGame {
     this.stopRunClock();
     this.setState('end');
     this.sound(t.strokes <= t.par ? 'ace' : 'great');
-    if (t.strokes <= t.par) this.burst(400, 100, 120, 0, CONFETTI, 360);
+    if (t.strokes <= t.par) this.throwBits(400, this.canvas.height / 6, 1, 120, 0, CONFETTI, 360);
   }
 
   /** Metrics for achievements; kept current so an early exit still counts. */
@@ -640,22 +763,48 @@ export class MiniGolfGame extends BaseGame {
     };
   }
 
+  private say(words: string, at: Vec, time: number): void {
+    this.callout = { words, at: { x: at.x, y: at.y }, time };
+  }
+
+  /** A ring spreading from a course point. */
+  private ring(x: number, y: number, size: number, life: number, color: string): void {
+    const view = this.view;
+    const at = view.at(x, y);
+    this.particles.spawn({ x: at.x, y: at.y, life, size: size * view.s, kind: 5, color });
+  }
+
+  /** Bits thrown from a course point. They live on the canvas, so they fall down it. */
   private burst(x: number, y: number, n: number, kind: number, colors: readonly string[], speed: number): void {
+    const view = this.view;
+    const at = view.at(x, y);
+    this.throwBits(at.x, at.y, view.s, n, kind, colors, speed);
+  }
+
+  private throwBits(
+    x: number,
+    y: number,
+    grow: number,
+    n: number,
+    kind: number,
+    colors: readonly string[],
+    speed: number
+  ): void {
     const calm = getPlayerSettings().reducedMotion;
     const count = calm ? Math.ceil(n / 3) : n;
     for (let i = 0; i < count; i++) {
       const a = this.rng() * Math.PI * 2;
-      const v = speed * (0.25 + this.rng() * 0.75);
+      const v = speed * grow * (0.25 + this.rng() * 0.75);
       this.particles.spawn({
         x,
         y,
         vx: Math.cos(a) * v,
-        vy: Math.sin(a) * v - (kind === 0 ? 120 : 0),
+        vy: Math.sin(a) * v - (kind === 0 ? 120 * grow : 0),
         life: kind === 0 ? 0.9 + this.rng() * 0.8 : 0.3 + this.rng() * 0.4,
-        size: kind === 0 ? 4 + this.rng() * 4 : 1.5 + this.rng() * 2.5,
+        size: (kind === 0 ? 4 + this.rng() * 4 : 1.5 + this.rng() * 2.5) * grow,
         rotation: this.rng() * 6,
         spin: (this.rng() - 0.5) * 14,
-        gravity: kind === 0 ? 300 : kind === 1 ? 260 : 0,
+        gravity: (kind === 0 ? 300 : kind === 1 ? 260 : 0) * grow,
         drag: kind === 0 ? 1.6 : 3,
         color: colors[Math.floor(this.rng() * colors.length)],
         kind,
@@ -665,12 +814,13 @@ export class MiniGolfGame extends BaseGame {
 
   // ------------------------------------------------------------ render --
 
-  private ensureLayer(): void {
-    const scale = Math.max(1, Math.min(2, this.ctx.getTransform?.().a ?? 1));
-    const key = `${this.hole}`;
+  private ensureLayer(view: GolfView): void {
+    // Painted at the pixels it is shown at, so each frame copies it 1:1.
+    const scale = backingScale(this.ctx);
+    const key = `${this.hole}:${view.height}:${scale}`;
     if (this.layerKey === key) return;
     this.layerKey = key;
-    this.layer = paintCourse(this.geometry, this.hole, Math.max(2, scale));
+    this.layer = paintCourse(this.geometry, this.hole, scale, view);
   }
 
   /** The same picture, with nothing left in it that asks for a press. */
@@ -680,85 +830,119 @@ export class MiniGolfGame extends BaseGame {
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
     const over = !this.isRunning;
-    this.ensureLayer();
+    const view = this.view;
+    const { tall, height } = view;
+    this.ensureLayer(view);
     const hole = this.geometry;
     const theme = THEMES[hole.theme];
     const calm = getPlayerSettings().reducedMotion;
     const t = calm ? 0 : this.clock;
+    const aiming = this.state === 'aim' && !this.peeking && !over;
+    const aim: AimState = {
+      angle: this.angle,
+      power: this.power,
+      last: this.lastPower,
+      dragging: this.dragAnchor !== null,
+      pointer: this.dragPointer && view.from(this.dragPointer.x, this.dragPointer.y),
+    };
+    const forecast = aiming
+      ? forecastJump(this.course, this.ball, this.angle, this.power, this.holeTime)
+      : null;
 
     ctx.save();
     this.shake.apply(ctx);
-    if (this.layer) ctx.drawImage(this.layer, 0, 0, 800, 600);
+    if (this.layer) ctx.drawImage(this.layer, 0, 0, 800, height);
     else {
       ctx.fillStyle = theme.ground;
-      ctx.fillRect(0, 0, 800, 600);
+      ctx.fillRect(0, 0, 800, height);
     }
     // The course drops back so the ball, the cup and the toys stand off it.
-    dimScenery(ctx, 0, 0, 800, 600, 0.35);
-    drawWater(ctx, hole, t);
+    dimScenery(ctx, 0, 0, 800, height, 0.35);
+
+    // Everything on the course is drawn in the course's own units.
+    ctx.save();
+    view.enter(ctx);
+    drawWater(ctx, hole, t, tall);
     drawSlopeFlow(ctx, hole, t);
-    drawTunnels(ctx, hole, theme, t);
-    drawBumpers(ctx, hole, theme, this.bumperFlash);
-    drawCup(ctx, hole.cup, theme, t, this.flagLift);
+    drawTunnels(ctx, hole, theme, t, tall);
+    drawBumpers(ctx, hole, theme, this.bumperFlash, tall);
+    if (this.glint) drawGlint(ctx, this.glint, theme);
+    drawCup(ctx, hole.cup, theme, t, this.flagLift, tall, calm ? 0 : this.jiggle);
+    drawTrail(ctx, this.trail);
     // A ball in flight passes over the toys.
     const flying = this.ball.air > 0;
-    if (!flying) this.drawTheBall(ctx);
-    drawMechanisms(ctx, hole, theme, this.holeTime);
-    if (flying) this.drawTheBall(ctx);
+    if (!flying) this.drawTheBall(ctx, tall);
+    drawMechanisms(ctx, hole, theme, this.holeTime, tall);
+    if (flying) this.drawTheBall(ctx, tall);
     drawHazardEdges(ctx, hole);
     if (this.state !== 'title') {
       mark(ctx, 'pickup', hole.cup.x, hole.cup.y, 23);
       if (this.state !== 'holed' && this.state !== 'water') mark(ctx, 'player', this.ball.x, this.ball.y, 17);
     }
-    if (this.state === 'aim' && !this.peeking && !over) {
-      drawAim(
-        ctx,
-        this.ball,
-        {
-          angle: this.angle,
-          power: this.power,
-          last: this.lastPower,
-          dragging: this.dragAnchor !== null,
-          pointer: this.dragPointer,
-        },
-        monoFont(20, 800),
-        t
-      );
-      const forecast = forecastJump(
-        this.course,
-        this.ball,
-        this.angle,
-        this.power,
-        this.holeTime
-      );
-      if (forecast) drawForecast(ctx, forecast, sansFont(19, 800));
-      if (this.hole === 0 && this.strokes === 0 && !this.dragAnchor)
-        this.drawCoach(ctx);
+    if (aiming) {
+      drawPutter(ctx, this.ball, this.angle, backswing(this.power), 0.96, tall);
+      drawAim(ctx, this.ball, aim, t, tall);
+      if (forecast) drawForecast(ctx, forecast, tall);
+    } else if (!calm && this.swing.time < SWING) {
+      // Through the ball and gone.
+      const k = this.swing.time / SWING;
+      const through = backswing(this.swing.power) * (1 - Math.min(1, k * 3)) - 10 * Math.min(1, k * 3);
+      drawPutter(ctx, this.swing, this.swing.angle, through, 1 - k * k, tall);
+    }
+    ctx.restore();
+
+    if (aiming) {
+      drawPowerTag(ctx, this.ball, aim, view, monoFont(tall ? 40 : 20, 800));
+      if (forecast) drawForecastLabel(ctx, forecast, view, this.ball, sansFont(tall ? 34 : 19, 800));
     }
     this.drawParticles(ctx);
+    if (this.state === 'aim' || this.state === 'roll') {
+      drawCallout(ctx, view, this.callout.at, this.callout.words, this.callout.time);
+    }
     ctx.restore();
 
     if (this.state === 'title') {
-      drawTitle(ctx, t, savedMedalPoints(this.save), this.save.bestRound, this.save.ball, this.focusBall, this.touchUi);
+      if (tall) drawTallTitle(ctx, view, t, savedMedalPoints(this.save), this.save.bestRound, this.save.ball, this.focusBall);
+      else drawTitle(ctx, t, savedMedalPoints(this.save), this.save.bestRound, this.save.ball, this.focusBall, this.touchUi);
       return;
     }
     if (this.state === 'end') {
-      drawRoundEnd(ctx, this.card, this.save.best, savedMedalPoints(this.save), this.coinsSoFar(), this.newBestRound, this.unlocked, over ? 0 : this.stateTime);
+      const pop = over ? 0 : this.stateTime;
+      const points = savedMedalPoints(this.save);
+      if (tall) drawTallRoundEnd(ctx, view, this.card, this.save.best, points, this.coinsSoFar(), this.newBestRound, this.unlocked, pop);
+      else drawRoundEnd(ctx, this.card, this.save.best, points, this.coinsSoFar(), this.newBestRound, this.unlocked, pop);
       this.drawParticles(ctx);
       return;
     }
 
     const played = totals(this.card, HOLES);
-    drawHud(ctx, this.hole, this.strokes, played.strokes - played.par, this.coinsSoFar());
+    const hud = tall ? drawTallHud : drawHud;
+    hud(ctx, this.hole, this.strokes, played.strokes - played.par, this.coinsSoFar());
+    if (tall) {
+      const first = this.hole === 0 && this.strokes === 0;
+      drawDeck(ctx, view, this.power, this.lastPower, first ? 'Drag anywhere back, let go to putt' : tipFor(hole, true));
+    }
+
+    // Over the deck, since upright the pull runs down into it.
+    if (aiming && this.hole === 0 && this.strokes === 0 && !this.dragAnchor) this.drawCoach(ctx, view);
 
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255, 244, 190, ${screenFlash(this.flash * 0.45)})`;
-      ctx.fillRect(0, 0, 800, 600);
+      ctx.fillRect(0, 0, 800, height);
     }
-    if (this.state === 'card' || this.peeking) this.drawCard(ctx);
+    if (this.state === 'card' || this.peeking) this.drawCard(ctx, view);
     else if (this.message.time > 0 && !over) {
-      const y = this.state === 'holed' || this.state === 'water' ? 300 : hole.tee.y > 330 && !hole.bannerLow ? 128 : 512;
-      banner(ctx, this.message.title, this.message.sub, y, this.message.time * 3);
+      const alpha = this.message.time * 3;
+      const centred = this.state === 'holed' || this.state === 'water';
+      if (tall) {
+        // The sign keeps off the cup, and off the splash or the tee it is about.
+        const about = this.state === 'water' ? this.wetSpot : hole.tee;
+        const y = signHeight(view, [view.at(hole.cup.x, hole.cup.y).y, view.at(about.x, about.y).y]);
+        tallBanner(ctx, this.message.title, this.message.sub, y, alpha);
+      } else {
+        const y = centred ? 300 : hole.tee.y > 330 && !hole.bannerLow ? 128 : 512;
+        banner(ctx, this.message.title, this.message.sub, y, alpha);
+      }
     }
   }
 
@@ -767,62 +951,90 @@ export class MiniGolfGame extends BaseGame {
     return this.coarse || this.press.isTouch();
   }
 
-  private drawTheBall(ctx: CanvasRenderingContext2D): void {
+  private drawTheBall(ctx: CanvasRenderingContext2D, turned: boolean): void {
     if (this.state === 'holed' && this.sink >= 1) return;
-    drawBall(ctx, this.ball, this.skin, this.sink, this.geometry.cup, this.heading);
+    drawBall(ctx, this.ball, this.skin, this.sink, this.geometry.cup, this.heading, turned);
   }
 
   /** A ghost finger showing the pull, until the first putt. */
-  private drawCoach(ctx: CanvasRenderingContext2D): void {
+  private drawCoach(ctx: CanvasRenderingContext2D, view: GolfView): void {
     // With Reduce motion on the finger holds mid-pull.
     const k = getPlayerSettings().reducedMotion ? 0.55 : (this.clock % 2) / 2;
     const pull = Math.min(1, k * 1.6);
-    const x = this.ball.x - 20 - pull * 70;
-    const y = this.ball.y + 34 + pull * 6;
+    const ball = view.at(this.ball.x, this.ball.y);
+    const tall = view.tall;
+    // Back from the cup: down and left on a wide table, straight down upright.
+    const x = tall ? ball.x + 84 : ball.x - 20 - pull * 70;
+    const y = tall ? ball.y - 10 + pull * 120 : ball.y + 34 + pull * 6;
+    const grow = tall ? 1.7 : 1;
+    ctx.save();
     ctx.globalAlpha = k > 0.85 ? (1 - k) / 0.15 : 0.95;
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#3a2716';
     ctx.lineWidth = 2.5;
+    ctx.translate(x, y);
+    ctx.scale(grow, grow);
     ctx.beginPath();
-    ctx.roundRect(x - 8, y - 4, 16, 34, 8);
+    ctx.roundRect(-8, -4, 16, 34, 8);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.roundRect(x - 16, y + 18, 34, 28, 12);
+    ctx.roundRect(-16, 18, 34, 28, 12);
     ctx.fill();
     ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.restore();
+    // Upright, the deck below says the same in bigger letters.
+    if (tall) return;
+    ctx.save();
+    ctx.globalAlpha = k > 0.85 ? (1 - k) / 0.15 : 0.95;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#3a2716';
     ctx.font = sansFont(21, 900);
     ctx.textAlign = 'left';
     ctx.lineWidth = 4;
     ctx.strokeText('Pull back, let go', this.ball.x - 60, this.ball.y + 104);
     ctx.fillText('Pull back, let go', this.ball.x - 60, this.ball.y + 104);
+    ctx.restore();
   }
 
-  private drawCard(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = 'rgba(28, 16, 4, 0.5)';
-    ctx.fillRect(0, 0, 800, 600);
+  private drawCard(ctx: CanvasRenderingContext2D, view: GolfView): void {
     const done = this.state === 'card';
-    paper(ctx, { x: 24, y: 80, w: 752, h: done ? 490 : 390 });
     const last = this.card[this.hole];
     const title = done ? (last >= STROKE_LIMIT ? 'Picked up' : holeName(last, this.geometry.par)) : 'Scorecard';
+    const sub = done
+      ? `${this.geometry.name}${this.bestLabel ? ' (new best)' : ''}`
+      : `Round ${relative(totals(this.card, HOLES).strokes - totals(this.card, HOLES).par)}`;
+    const pop = done ? Math.min(1, this.stateTime * 3) : 1;
+    const next = this.card.length >= HOLES.length ? 'Final card' : 'Next hole';
+    const close = this.touchUi ? 'Tap to close' : 'Tap or Space to close';
+    if (view.tall) {
+      drawTallCard(ctx, view, {
+        done,
+        title,
+        sub,
+        card: this.card,
+        best: this.save.best,
+        fresh: done ? this.hole : -1,
+        pop,
+        points: savedMedalPoints(this.save),
+        next: this.isRunning ? next : null,
+        close: this.isRunning ? close : null,
+      });
+      return;
+    }
+    ctx.fillStyle = 'rgba(28, 16, 4, 0.5)';
+    ctx.fillRect(0, 0, 800, 600);
+    paper(ctx, { x: 24, y: 80, w: 752, h: done ? 490 : 390 });
     text(ctx, title, 400, 118, 36, '#3a2716', 'center', 900);
-    text(
-      ctx,
-      done ? `${this.geometry.name}${this.bestLabel ? ' (new best)' : ''}` : `Round ${relative(totals(this.card, HOLES).strokes - totals(this.card, HOLES).par)}`,
-      400,
-      154,
-      22,
-      '#7d5a35'
-    );
-    scoreTable(ctx, 180, this.card, this.save.best, done ? this.hole : -1, done ? Math.min(1, this.stateTime * 3) : 1);
+    text(ctx, sub, 400, 154, 22, '#7d5a35');
+    scoreTable(ctx, 180, this.card, this.save.best, done ? this.hole : -1, pop);
     if (done) {
       medal(ctx, 250, 451, 16, medalFor(last, HOLES[this.hole]));
       const points = savedMedalPoints(this.save);
       text(ctx, `${points} of 27 medal points`, 284, 452, 22, '#3a2716', 'left');
-      if (this.isRunning) button(ctx, CARD_NEXT, this.card.length >= HOLES.length ? 'Final card' : 'Next hole', true, 28);
+      if (this.isRunning) button(ctx, boxesFor(view).cardNext, next, true, 28);
     } else if (this.isRunning) {
-      text(ctx, this.touchUi ? 'Tap to close' : 'Tap or Space to close', 400, 434, 21, '#7d5a35');
+      text(ctx, close, 400, 434, 21, '#7d5a35');
     }
   }
 
@@ -868,9 +1080,14 @@ export class MiniGolfGame extends BaseGame {
   }
 }
 
+/** Real pixels per canvas unit, whatever the surface reports as logical. */
+function backingScale(ctx: CanvasRenderingContext2D): number {
+  try {
+    const a = CanvasRenderingContext2D.prototype.getTransform.call(ctx).a;
+    return a > 1 ? Math.min(2, Math.round(a * 4) / 4) : 1;
+  } catch {
+    return 1;
+  }
+}
+
 const CONFETTI = ['#e2493b', '#f2b631', '#2f7de1', '#46a85a', '#ffffff', '#ff7ab0'];
-
-const ROLL_SOUND = {
-  layers: [{ wave: 'noise' as const, attack: 0.02, decay: 0.12, gain: 0.16, filter: { type: 'lowpass' as const, freq: 420 } }],
-};
-

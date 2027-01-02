@@ -138,15 +138,18 @@ function drawMeter(ctx: Ctx, view: SetupView): void {
   }
 }
 
-/** Where the ball will start out, as far as the arrows. The bend is yours to learn. */
-export function drawAim(ctx: Ctx, stance: number, target: number, hook: number, time: number): void {
+/**
+ * Where the ball will start out, as far as the arrows. The bend is yours to
+ * learn. `k` enlarges the marks with an upright phone's closer lens.
+ */
+export function drawAim(ctx: Ctx, stance: number, target: number, hook: number, time: number, k = 1): void {
   const along = (z: number) => {
     const x = stance + ((target - stance) * z) / ARROW_Z;
     return project(Math.max(-LANE_HALF, Math.min(LANE_HALF, x)), 0, z);
   };
   ctx.strokeStyle = 'rgba(255,250,235,0.9)';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([10, 9]);
+  ctx.lineWidth = 3 * k;
+  ctx.setLineDash([10 * k, 9 * k]);
   ctx.lineDashOffset = -time * 40;
   ctx.beginPath();
   const from = along(40);
@@ -157,25 +160,25 @@ export function drawAim(ctx: Ctx, stance: number, target: number, hook: number, 
   ctx.setLineDash([]);
   ctx.lineDashOffset = 0;
   ctx.strokeStyle = '#7a1f12';
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 6 * k;
   ctx.beginPath();
-  ctx.ellipse(to.x, to.y, 12, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(to.x, to.y, 12 * k, 6 * k, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.strokeStyle = '#fff6dc';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3 * k;
   ctx.stroke();
   if (hook !== 0) {
     // Which way it will turn, and roughly how much spin is on it.
-    const bend = -hook * 9;
-    const rise = 58;
+    const bend = -hook * 9 * k;
+    const rise = 58 * k;
     ctx.strokeStyle = 'rgba(255,190,90,0.95)';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4 * k;
     ctx.beginPath();
-    ctx.moveTo(to.x, to.y - 12);
+    ctx.moveTo(to.x, to.y - 12 * k);
     ctx.quadraticCurveTo(to.x, to.y - rise * 0.7, to.x + bend, to.y - rise);
     ctx.stroke();
     const dir = hook > 0 ? -1 : 1;
-    arrow(ctx, to.x + bend + dir * 5, to.y - rise - 3, dir, 8, '#ffbe5a');
+    arrow(ctx, to.x + bend + dir * 5 * k, to.y - rise - 3 * k, dir, 8 * k, '#ffbe5a');
   }
 }
 
@@ -214,14 +217,15 @@ export interface CallView {
   big: boolean;
 }
 
-export function drawCall(ctx: Ctx, call: CallView): void {
+/** The call-out, centred on row `at` and drawn `grow` times over. */
+export function drawCall(ctx: Ctx, call: CallView, at = 500, grow = 1): void {
   // With Reduce motion the card fades in where it is, and its rays stay put.
   const calm = getPlayerSettings().reducedMotion;
   const pop = Math.min(1, call.age / 0.16);
   const swell = call.big ? 0.6 + pop * 0.4 + Math.sin(Math.min(1, call.age / 0.3) * Math.PI) * 0.14 : 0.8 + pop * 0.2;
-  const scale = calm ? 1 : swell;
+  const scale = (calm ? 1 : swell) * grow;
   ctx.save();
-  ctx.translate(400, 500);
+  ctx.translate(400, at);
   ctx.scale(scale, scale);
   ctx.globalAlpha = pop;
   if (call.big) {
@@ -259,12 +263,19 @@ export function drawBanner(ctx: Ctx, value: string, y = 130): void {
   text(ctx, value, 400, y + 1, 20, INK, 'center', 308);
 }
 
-/** Three strikes running earns a visit from the house turkey. */
-export function drawTurkey(ctx: Ctx, seconds: number): void {
+/** The same advice on an upright phone, on the wall above the pins. */
+export function drawTallBanner(ctx: Ctx, value: string, y: number, right = 788): void {
+  const w = right - 12;
+  plate(ctx, 12, y - 30, w, 60, 'rgba(36,17,9,0.92)', '#e8a93c', 30);
+  text(ctx, value, 12 + w / 2, y + 1, 30, INK, 'center', w - 28);
+}
+
+/** Three strikes running earns a visit from the house turkey, on row `row`. */
+export function drawTurkey(ctx: Ctx, seconds: number, row = 372): void {
   // With Reduce motion the turkey stands mid-lane instead of strutting across.
   const age = getPlayerSettings().reducedMotion ? 1 : seconds;
   const x = -70 + age * 470;
-  const y = 372 + Math.abs(Math.sin(age * 13)) * -16;
+  const y = row + Math.abs(Math.sin(age * 13)) * -16;
   const disc = (dx: number, dy: number, r: number, color: string) => {
     ctx.fillStyle = color;
     ctx.beginPath();

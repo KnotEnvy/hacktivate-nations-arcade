@@ -1,5 +1,6 @@
 // ===== src/games/runner/entities/Player.ts =====
 import { Vector2, Rectangle } from '@/games/shared/utils/Vector2';
+import { weight } from '../systems/weight';
 
 interface Afterimage {
   x: number;
@@ -16,12 +17,20 @@ interface ScarfNode {
 
 /**
  * The sprite is drawn larger than the 32px body that collides, standing on
- * the same ground line. A slide is widened but not heightened, so its head
- * stays under a hanging barrier.
+ * the same ground line: the big helmet is above the body and never hits. A
+ * slide is widened but not heightened, so its head stays under a hanging
+ * barrier.
  */
-const DRAW_SCALE = 1.5;
+const DRAW_SCALE = 1.6;
 const SLIDE_STRETCH = 1.3;
 const OUTLINE = '#F4F7FF';
+
+/** Seconds the last tumble takes, and how far back it throws the runner. */
+export const KNOCKED_DOWN_AFTER = 0.62;
+const TUMBLE = KNOCKED_DOWN_AFTER;
+const THROWN = 46;
+/** Seconds the landing takes to settle after it. */
+const SETTLE = 0.24;
 
 /**
  * The runner.
@@ -89,6 +98,9 @@ export class Player {
   private afterimages: Afterimage[] = [];
   private afterimageTimer = 0;
   private afterimageInterval = 0.03;
+
+  /** Where the runner was, and how high, when the last hit landed. */
+  private downFrom: { x: number; lift: number } | null = null;
 
   constructor(x: number, y: number, groundY: number, worldWidth: number) {
     this.position = new Vector2(x, y);
@@ -357,6 +369,23 @@ export class Player {
     this.squashStretch = 1.35;
   }
 
+  /**
+   * The last hit. From here the runner is drawn by `renderKnockedOut`; nothing
+   * of the run reads this.
+   */
+  knockOut(): void {
+    this.downFrom = {
+      x: this.position.x + this.size.x / 2,
+      lift: Math.max(0, this.groundY - (this.position.y + this.size.y)),
+    };
+  }
+
+  /** World x of the middle of the runner once he is down. */
+  knockedDownAt(): number {
+    const from = this.downFrom?.x ?? this.position.x + this.size.x / 2;
+    return Math.max(40, from - THROWN);
+  }
+
   startSlide(): void {
     this.isSliding = true;
     this.slideDuration = 0;
@@ -373,7 +402,7 @@ export class Player {
     this.renderShadow(ctx);
     this.renderScarf(ctx);
 
-    const bob = this.isGrounded && !this.isSliding ? Math.sin(this.runTime * 2) * 1.2 : 0;
+    const bob = this.isGrounded && !this.isSliding ? Math.abs(Math.sin(this.runTime)) * -2.2 : 0;
 
     ctx.save();
     const turn = this.flipping
@@ -383,8 +412,9 @@ export class Player {
 
     // Outline first, paint over it: only the silhouette's edge is left showing.
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = weight.tall ? 4.4 : 2.8;
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     this.outlining = true;
     this.drawPose(ctx);
     this.outlining = false;
@@ -393,7 +423,131 @@ export class Player {
     ctx.restore();
   }
 
-  /** Map the 32x32 pose box onto the world, standing on its boots. */
+  /**
+   * The run is over: one backward tumble, then flat on his back, seeing
+   * stars. `t` is the seconds since the hit. With `still` there is no tumble
+   * and nothing turns: the runner is simply down.
+   */
+  renderKnockedOut(ctx: CanvasRenderingContext2D, t: number, still: boolean): void {
+    const from = this.downFrom ?? { x: this.position.x + this.size.x / 2, lift: 0 };
+    const u = still ? 1 : Math.max(0, Math.min(1, t / TUMBLE));
+    const ease = 1 - (1 - u) * (1 - u);
+    const v = still ? 1 : Math.max(0, Math.min(1, (t - TUMBLE) / SETTLE));
+    const hop = u >= 1 ? Math.sin(v * Math.PI) * 7 * (1 - v) : 0;
+
+    // Lying down, the back of the helmet rests on the road.
+    const rest = 8.6 * DRAW_SCALE;
+    const stand = 18 * DRAW_SCALE + from.lift;
+    const height = stand + (rest - stand) * u + Math.sin(u * Math.PI) * 40 + hop;
+    const x = Math.max(40, from.x - THROWN * ease - v * 5);
+    // Once right over backwards, and on to his back: head away from the road
+    // ahead, face to the sky.
+    const angle = -(Math.PI * 2.5) * ease;
+
+    // Shadow: long, because he is.
+    const fade = Math.max(0.35, 1 - (height - rest) / 170);
+    ctx.save();
+    ctx.globalAlpha = (weight.tall ? 0.42 : 0.3) * fade;
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.ellipse(x, this.groundY - 1, 19 + 13 * u, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x, this.groundY - height);
+    ctx.rotate(angle);
+    ctx.scale(DRAW_SCALE, DRAW_SCALE);
+    ctx.translate(-17, -18);
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = weight.tall ? 4.4 : 2.8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    this.outlining = true;
+    this.drawDownPose(ctx, u, angle);
+    this.outlining = false;
+    this.drawDownPose(ctx, u, angle);
+    ctx.restore();
+
+    if (u < 1) return;
+
+    // Three stars going round over the helmet.
+    const hx = x - 9.6 * DRAW_SCALE;
+    const hy = this.groundY - rest - 28;
+    const spin = still ? 0.6 : t * 3.2;
+    const show = still ? 1 : v;
+    ctx.save();
+    ctx.globalAlpha = show;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const a = spin + (i * Math.PI * 2) / 3;
+      const sx = hx + Math.cos(a) * 21;
+      const sy = hy + Math.sin(a) * 6;
+      const r = 6.4 + Math.sin(a) * 1.4;
+      ctx.moveTo(sx, sy - r);
+      ctx.quadraticCurveTo(sx, sy, sx + r, sy);
+      ctx.quadraticCurveTo(sx, sy, sx, sy + r);
+      ctx.quadraticCurveTo(sx, sy, sx - r, sy);
+      ctx.quadraticCurveTo(sx, sy, sx, sy - r);
+    }
+    ctx.strokeStyle = '#1B1426';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#FFF6D2';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** The knocked-out pose, in the same box: limbs flung, then fallen slack. */
+  private drawDownPose(ctx: CanvasRenderingContext2D, u: number, turn: number): void {
+    const to = (flung: number, slack: number) => flung + (slack - flung) * u;
+
+    // The scarf keeps to the world while the body turns under it: streaming
+    // behind, flicked up by the throw, then lying on the road past the helmet.
+    ctx.save();
+    ctx.translate(10.4, 14.5);
+    ctx.rotate(0.15 * (1 - u) + Math.sin(u * Math.PI) * 0.5 - turn);
+    ctx.beginPath();
+    ctx.moveTo(0, -1.7);
+    ctx.lineTo(-12, -1.9);
+    ctx.lineTo(-19, -1.1);
+    ctx.lineTo(-25, -1.9);
+    ctx.lineTo(-21.5, 0);
+    ctx.lineTo(-25, 1.6);
+    ctx.lineTo(-19, 1.7);
+    ctx.lineTo(-12, 1.3);
+    ctx.lineTo(0, 1.7);
+    ctx.closePath();
+    this.ink(ctx, '#E8443C');
+    ctx.restore();
+
+    this.limb(ctx, 15, 25, to(0.9, 0.16), to(1.5, 0.05), 5.6, 5.4, this.suitDark, this.bootEnd(true));
+    this.limb(ctx, 14, 16.5, to(2.4, 0.7), to(2.9, 0.25), 4.6, 4.4, this.suitDark, this.fistEnd(true));
+
+    this.drawTorso(ctx);
+    this.drawHead(ctx, 0);
+    if (!this.outlining) {
+      // Out cold: a cross where the visor's glint was.
+      ctx.fillStyle = this.visor;
+      ctx.fillRect(21.6, 9.9, 4.2, 2.4);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(20.4, 9.8);
+      ctx.lineTo(23.4, 12.8);
+      ctx.moveTo(23.4, 9.8);
+      ctx.lineTo(20.4, 12.8);
+      ctx.stroke();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = weight.tall ? 4.4 : 2.8;
+    }
+
+    this.limb(ctx, 17.5, 25, to(-1.5, -0.42), to(-0.3, 0.12), 5.6, 5.8, this.suit, this.bootEnd(false));
+    this.limb(ctx, 17.5, 16.5, to(-2.3, -1.0), to(-2.8, -0.35), 4.6, 4.8, this.suitLight, this.fistEnd(false));
+  }
+
+  /** Map the 32x36 pose box onto the world, standing on its boots. */
   private place(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -404,13 +558,13 @@ export class Player {
   ): void {
     ctx.translate(x + this.size.x / 2, y + this.size.y);
     // Lean and flip about the middle of the body, not the feet.
-    const middle = sliding ? 10 : 24;
+    const middle = sliding ? 10 : 26;
     ctx.translate(0, -middle);
     ctx.rotate(turn);
     ctx.translate(0, middle);
     if (sliding) ctx.scale(SLIDE_STRETCH, 1);
     else ctx.scale(DRAW_SCALE * squash, DRAW_SCALE * (2 - squash));
-    ctx.translate(-this.size.x / 2, sliding ? -30 : -35);
+    ctx.translate(-this.size.x / 2, sliding ? -30 : -36);
   }
 
   private drawPose(ctx: CanvasRenderingContext2D): void {
@@ -422,14 +576,16 @@ export class Player {
   /** Where the scarf is tied, in world space. */
   private shoulder(): { x: number; y: number } {
     return this.isSliding
-      ? { x: this.position.x + 8, y: this.position.y + 20 }
-      : { x: this.position.x + 9, y: this.position.y + 3 };
+      ? { x: this.position.x + 12, y: this.position.y + 19 }
+      : { x: this.position.x + 11, y: this.position.y - 2 };
   }
 
   // --------------------------------------------------------------- poses ---
   //
-  // All poses are drawn in a 32x32 box. Shared palette, so the silhouette
-  // stays the same colour block however it is posed.
+  // All poses are drawn in a 32x36 box, feet on y = 36. The runner is built
+  // like the one on the cabinet: a big round helmet with two teal bands and a
+  // dark visor, a white chest plate, short quick legs. Shared palette, so the
+  // silhouette stays the same colour block however it is posed.
 
   // A DARK body with BRIGHT trim, deliberately.
   //
@@ -438,166 +594,220 @@ export class Player {
   // four bright stages, and the cyan trim plus the white chest panel hold up
   // against the dark one. The red scarf is the single warm note, and it is
   // never a colour any stage uses for its ground.
-  private readonly suit = '#2A3852';
-  private readonly suitDark = '#1A2436';
-  private readonly suitLight = '#44597E';
+  private readonly suit = '#2B3A5C';
+  private readonly suitDark = '#19233A';
+  private readonly suitLight = '#3F5485';
   private readonly trim = '#3BE0D0';
-  private readonly panel = '#E9EEF5';
-  private readonly skin = '#F6C89A';
-  private readonly visor = '#0B1B2A';
-  private readonly boot = '#141E2E';
+  private readonly panel = '#F1F4FA';
+  private readonly skin = '#F8C99B';
+  private readonly skinShade = '#DFA273';
+  private readonly visor = '#0B1626';
+  private readonly boot = '#141C2E';
+
+  /** Fills the current path, or strokes it while the outline is being laid. */
+  private ink(ctx: CanvasRenderingContext2D, color: string): void {
+    if (this.outlining) {
+      ctx.stroke();
+      return;
+    }
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  /** A limb of two joints from (x, y): each part a capsule, ending in `end`. */
+  private limb(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    upper: number,
+    lower: number,
+    length: number,
+    width: number,
+    color: string,
+    end: (ctx: CanvasRenderingContext2D) => void
+  ): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(upper);
+    this.capsule(ctx, -width / 2, -width / 2, width, length + width / 2, color);
+    ctx.translate(0, length - 0.5);
+    ctx.rotate(lower - upper);
+    this.capsule(ctx, -width / 2, -width / 2, width, length + width / 2, color);
+    ctx.translate(0, length);
+    end(ctx);
+    ctx.restore();
+  }
+
+  private capsule(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: string
+  ): void {
+    this.roundRect(ctx, x, y, w, h, Math.min(w, h) / 2, color);
+  }
+
+  /** A boot, toe forward, with the teal sole on the near leg. */
+  private bootEnd(back: boolean): (ctx: CanvasRenderingContext2D) => void {
+    return ctx => {
+      this.roundRect(ctx, -3.2, -2.6, 9.4, 5.6, 2.4, this.boot);
+      if (!back && !this.outlining) {
+        ctx.fillStyle = this.trim;
+        ctx.fillRect(-2.6, 1.6, 8.2, 1.4);
+      }
+    };
+  }
+
+  private fistEnd(back: boolean): (ctx: CanvasRenderingContext2D) => void {
+    return ctx => {
+      ctx.beginPath();
+      ctx.arc(0, 1, 2.9, 0, Math.PI * 2);
+      this.ink(ctx, back ? this.skinShade : this.skin);
+    };
+  }
 
   private drawRunPose(ctx: CanvasRenderingContext2D): void {
     const phase = this.runTime;
-    const swing = Math.sin(phase);
-    const swing2 = Math.sin(phase + Math.PI);
+    // The far side runs half a stride out of step with the near side.
+    const leg = (at: number): [number, number] => {
+      const thigh = -1.0 * Math.sin(at);
+      return [thigh, thigh + 0.3 + 1.25 * Math.max(0, Math.cos(at))];
+    };
+    const arm = (at: number): [number, number] => {
+      const upper = 0.95 * Math.sin(at);
+      return [upper, upper - 1.35];
+    };
 
-    // Back limbs first, so the body overlaps them. The back pair is darker,
-    // which is what sells the depth at this size.
-    this.drawLeg(ctx, 13, swing2, this.suitDark, 1, true);
-    this.drawArm(ctx, 11, swing2, this.suitDark, true);
+    const [farThigh, farShin] = leg(phase + Math.PI);
+    const [farUpper, farFore] = arm(phase);
+    this.limb(ctx, 15, 25, farThigh, farShin, 5.6, 5.4, this.suitDark, this.bootEnd(true));
+    this.limb(ctx, 14, 16.5, farUpper, farFore, 4.6, 4.4, this.suitDark, this.fistEnd(true));
 
     this.drawTorso(ctx);
     this.drawHead(ctx, 0);
 
-    this.drawLeg(ctx, 18, swing, this.suit);
-    this.drawArm(ctx, 20, swing, this.suitLight);
+    const [thigh, shin] = leg(phase);
+    const [upper, fore] = arm(phase + Math.PI);
+    this.limb(ctx, 17.5, 25, thigh, shin, 5.6, 5.8, this.suit, this.bootEnd(false));
+    this.limb(ctx, 17.5, 16.5, upper, fore, 4.6, 4.8, this.suitLight, this.fistEnd(false));
   }
 
   private drawAirPose(ctx: CanvasRenderingContext2D): void {
     const rising = this.velocity.y < 0;
-    // Tucked going up, reaching going down — reads at a glance which way.
-    const tuck = rising ? 1 : 0.25;
-
-    this.drawLeg(ctx, 12, -0.9 * tuck, this.suitDark, 0.7, true);
-    this.drawArm(ctx, 10, rising ? -1.3 : 0.9, this.suitDark, true);
-
+    // Knees up and a fist in the air going up; legs reaching for the ground
+    // coming down. Which way the jump is going reads at a glance.
+    if (rising) {
+      this.limb(ctx, 15, 25, 0.5, 1.5, 5.6, 5.4, this.suitDark, this.bootEnd(true));
+      this.limb(ctx, 14, 16.5, 1.0, -0.2, 4.6, 4.4, this.suitDark, this.fistEnd(true));
+      this.drawTorso(ctx);
+      this.drawHead(ctx, -1);
+      this.limb(ctx, 17.5, 25, -1.3, 0.5, 5.6, 5.8, this.suit, this.bootEnd(false));
+      this.limb(ctx, 17.5, 16.5, -2.3, -2.9, 4.6, 4.8, this.suitLight, this.fistEnd(false));
+      return;
+    }
+    this.limb(ctx, 15, 25, 0.75, 1.05, 5.6, 5.4, this.suitDark, this.bootEnd(true));
+    this.limb(ctx, 14, 16.5, 2.1, 2.5, 4.6, 4.4, this.suitDark, this.fistEnd(true));
     this.drawTorso(ctx);
-    this.drawHead(ctx, rising ? -1 : 1);
-
-    this.drawLeg(ctx, 18, -0.4 * tuck, this.suit, 0.8);
-    this.drawArm(ctx, 20, rising ? -1.5 : 1.1, this.suitLight);
+    this.drawHead(ctx, 1);
+    this.limb(ctx, 17.5, 25, -0.55, -0.2, 5.6, 5.8, this.suit, this.bootEnd(false));
+    this.limb(ctx, 17.5, 16.5, -2.0, -2.5, 4.6, 4.8, this.suitLight, this.fistEnd(false));
   }
 
   private drawSlidePose(ctx: CanvasRenderingContext2D): void {
-    // Low and long: legs forward, one hand planted behind.
-    ctx.fillStyle = this.suitDark;
-    this.roundRect(ctx, 2, 20, 14, 9, 4);
+    // Low and long, feet first: back on the ground, one hand planted behind.
+    // Nothing here stands above y = 14, so the head stays under a barrier.
+    this.roundRect(ctx, 0, 24, 8, 5, 2.5, this.suitDark);
+    ctx.beginPath();
+    ctx.arc(1, 28.5, 2.8, 0, Math.PI * 2);
+    this.ink(ctx, this.skinShade);
 
-    ctx.fillStyle = this.suit;
-    this.roundRect(ctx, 8, 15, 19, 13, 6);
+    // Far leg, bent up; near leg, straight out.
+    this.limb(ctx, 22, 25, -1.0, -0.3, 5.2, 5.2, this.suitDark, this.bootEnd(true));
+    this.roundRect(ctx, 6, 18, 19, 11, 5.5, this.suit);
+    if (!this.outlining) {
+      ctx.fillStyle = this.panel;
+      this.roundRect(ctx, 13, 19.5, 8.5, 4.6, 2, this.panel);
+      ctx.fillStyle = this.trim;
+      ctx.fillRect(8.5, 25.4, 15.5, 1.8);
+      this.rimLight(ctx, 6, 18, 19, 11);
+    }
+    this.limb(ctx, 23, 26.5, -1.5, -1.45, 5.4, 5.8, this.suit, this.bootEnd(false));
 
-    ctx.fillStyle = this.panel;
-    this.roundRect(ctx, 12, 17, 11, 4, 2);
-    ctx.fillStyle = this.trim;
-    ctx.fillRect(10, 24, 16, 2);
-
-    // Planted hand.
-    ctx.fillStyle = this.skin;
-    this.roundRect(ctx, 1, 26, 6, 5, 2);
-
-    // Head, turned forward and low.
-    ctx.fillStyle = this.skin;
-    this.roundRect(ctx, 20, 12, 12, 11, 5);
-    ctx.fillStyle = this.suit;
-    this.roundRect(ctx, 19, 10, 13, 6, 3);
-    ctx.fillStyle = this.trim;
-    ctx.fillRect(19, 14, 13, 1.5);
-    ctx.fillStyle = this.visor;
-    this.roundRect(ctx, 24, 16, 8, 4, 2);
-
-    // Boots out front, cyan sole forward.
-    ctx.fillStyle = this.boot;
-    this.roundRect(ctx, 24, 24, 10, 6, 3);
-    ctx.fillStyle = this.trim;
-    ctx.fillRect(31, 25, 3, 4);
-
-    this.rimLight(ctx, 8, 14, 20, 15);
+    // Head, tipped back along the slide.
+    ctx.save();
+    ctx.translate(9.5, 19.5);
+    ctx.rotate(-0.5);
+    ctx.translate(-17, -9);
+    this.drawHead(ctx, 0);
+    ctx.restore();
   }
 
   private drawTorso(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = this.suit;
-    this.roundRect(ctx, 9, 12, 15, 15, 5);
+    this.roundRect(ctx, 10, 14.5, 13, 12.5, 5, this.suit);
+    if (this.outlining) return;
 
-    // A white chest panel and one cyan stripe: the two marks that keep the
+    // A white chest plate and one teal belt: the two marks that keep the
     // runner legible against a dark night skyline.
-    ctx.fillStyle = this.panel;
-    this.roundRect(ctx, 12, 14, 9, 6, 2);
+    this.roundRect(ctx, 14.2, 16.4, 8, 5.6, 2.2, this.panel);
     ctx.fillStyle = this.trim;
-    ctx.fillRect(9, 21, 15, 2);
+    ctx.fillRect(10, 22.6, 13, 1.9);
     ctx.fillStyle = this.suitDark;
-    ctx.fillRect(9, 24, 15, 3);
-
-    this.rimLight(ctx, 9, 12, 15, 15);
+    this.roundRect(ctx, 10, 24.5, 13, 2.5, 1.2, this.suitDark);
+    this.rimLight(ctx, 10, 14.5, 13, 12.5);
   }
 
+  /** The head: most of what says who this is, so it is most of the figure. */
   private drawHead(ctx: CanvasRenderingContext2D, tilt: number): void {
-    const y = 2 + tilt * 0.6;
+    const cx = 17;
+    const cy = 8.4 + tilt * 0.5;
+
+    // Helmet: a round shell.
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8.6, 0, Math.PI * 2);
+    this.ink(ctx, this.suit);
+    if (this.outlining) return;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8.6, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Face, below the brim.
     ctx.fillStyle = this.skin;
-    this.roundRect(ctx, 11, y + 1, 13, 12, 5);
-
-    // Jaw shadow, so the head is not one flat oval.
-    ctx.fillStyle = 'rgba(160, 110, 70, 0.35)';
-    ctx.fillRect(12, y + 10, 11, 2);
-
-    // Helmet over the crown, with a cyan stripe front to back.
-    ctx.fillStyle = this.suit;
-    this.roundRect(ctx, 10, y, 15, 7, 4);
+    ctx.fillRect(cx - 4, cy + 0.6, 14, 9);
+    ctx.fillStyle = this.skinShade;
+    ctx.fillRect(cx - 4, cy + 6.6, 14, 3);
+    // Two teal bands over the crown.
     ctx.fillStyle = this.trim;
-    ctx.fillRect(10, y + 3, 15, 1.5);
+    ctx.fillRect(cx - 9, cy - 5.6, 18, 1.9);
+    ctx.fillRect(cx - 9, cy - 1.6, 18, 1.9);
+    // The shell's shadowed back.
     ctx.fillStyle = this.suitDark;
-    ctx.fillRect(10, y + 5.5, 15, 2);
+    ctx.fillRect(cx - 9, cy + 0.3, 5.4, 9);
+    // A light across the top.
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 1.5, cy - 7.2, 5, 1.6, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    // The stage's light along the front of the shell, as on the body.
+    ctx.globalAlpha = weight.tall ? 0.9 : 0.5;
+    ctx.strokeStyle = this.accent;
+    ctx.lineWidth = weight.tall ? 2.4 : 1.7;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7.9, -1.25, -0.08);
+    ctx.stroke();
+    ctx.restore();
 
     // Visor: the one dark shape, so the face always reads.
     ctx.fillStyle = this.visor;
-    this.roundRect(ctx, 16, y + 6.5, 9, 4, 2);
+    this.roundRect(ctx, cx - 0.6, cy + 0.6, 10.2, 4.6, 2.2, this.visor);
     ctx.fillStyle = this.trim;
-    ctx.fillRect(21, y + 7.5, 3, 1);
-  }
-
-  private drawArm(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    swing: number,
-    color: string,
-    back = false
-  ): void {
-    ctx.save();
-    ctx.translate(x, 15);
-    // A wide swing: at 32px a subtle one is invisible.
-    ctx.rotate(swing * 1.15);
-    ctx.fillStyle = color;
-    this.roundRect(ctx, -2.5, 0, 5, 9, 2.5);
-    // Fist, dimmed on the far arm so the near one stays the readable one.
-    ctx.fillStyle = back ? 'rgba(180, 146, 112, 1)' : this.skin;
-    ctx.beginPath();
-    ctx.arc(0, 11, 3, 0, Math.PI * 2);
-    if (this.outlining) ctx.stroke();
-    else ctx.fill();
-    ctx.restore();
-  }
-
-  private drawLeg(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    swing: number,
-    color: string,
-    lengthScale = 1,
-    back = false
-  ): void {
-    ctx.save();
-    ctx.translate(x, 23);
-    ctx.rotate(swing * 0.82);
-    ctx.fillStyle = color;
-    this.roundRect(ctx, -3, 0, 6, 10 * lengthScale, 3);
-    // Boot, with a cyan sole on the near leg.
-    ctx.fillStyle = this.boot;
-    this.roundRect(ctx, -3.5, 8 * lengthScale, 8, 5, 2);
-    if (!back) {
-      ctx.fillStyle = this.trim;
-      ctx.fillRect(-3.5, 8 * lengthScale + 4, 8, 1.5);
-    }
-    ctx.restore();
+    ctx.fillRect(cx + 5.2, cy + 1.7, 3, 1.1);
+    // A set mouth.
+    ctx.fillStyle = '#8E5A3C';
+    ctx.fillRect(cx + 3.6, cy + 6.4, 3, 0.9);
   }
 
   /** A thin lit edge in the stage's accent, so the runner sits in the scene. */
@@ -610,12 +820,12 @@ export class Player {
   ): void {
     if (this.outlining) return;
     ctx.save();
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = weight.tall ? 0.9 : 0.5;
     ctx.strokeStyle = this.accent;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = weight.tall ? 2.1 : 1.5;
     ctx.beginPath();
-    ctx.moveTo(x + w, y + 3);
-    ctx.lineTo(x + w, y + h - 3);
+    ctx.moveTo(x + w - 0.4, y + 4);
+    ctx.lineTo(x + w - 0.4, y + h - 4);
     ctx.stroke();
     ctx.restore();
   }
@@ -626,7 +836,8 @@ export class Player {
     y: number,
     w: number,
     h: number,
-    r: number
+    r: number,
+    color: string
   ): void {
     const radius = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -640,8 +851,7 @@ export class Player {
     ctx.lineTo(x, y + radius);
     ctx.arcTo(x, y, x + radius, y, radius);
     ctx.closePath();
-    if (this.outlining) ctx.stroke();
-    else ctx.fill();
+    this.ink(ctx, color);
   }
 
   // ------------------------------------------------------------ trimmings --
@@ -653,14 +863,15 @@ export class Player {
     if (fade <= 0.02) return;
 
     ctx.save();
-    ctx.globalAlpha = 0.3 * fade;
+    const heavy = weight.tall ? 1.18 : 1;
+    ctx.globalAlpha = (weight.tall ? 0.44 : 0.3) * fade;
     ctx.fillStyle = '#000000';
     ctx.beginPath();
     ctx.ellipse(
       this.position.x + this.size.x / 2,
       this.groundY - 2,
-      18 * (0.55 + fade * 0.45),
-      5 * (0.55 + fade * 0.45),
+      18 * heavy * (0.55 + fade * 0.45),
+      5 * heavy * (0.55 + fade * 0.45),
       0,
       0,
       Math.PI * 2
@@ -669,30 +880,52 @@ export class Player {
     ctx.restore();
   }
 
+  /** The scarf: a ribbon that tapers to a forked tail, edged like the body. */
   private renderScarf(ctx: CanvasRenderingContext2D): void {
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // A pale edge first, then the red, so the scarf is outlined like the body.
-    for (const [colour, extra] of [
-      [OUTLINE, 2.5],
-      ['#E8443C', 0],
-    ] as const) {
-      ctx.strokeStyle = colour;
-      // Start at the shoulder so the scarf is attached to the runner rather
-      // than trailing as a separate red streak behind them.
-      let prev = this.shoulder();
-      for (let i = 0; i < this.scarf.length; i++) {
-        const node = this.scarf[i];
-        ctx.lineWidth = Math.max(2, 9 - i * 1.4) + extra;
-        ctx.beginPath();
-        ctx.moveTo(prev.x, prev.y);
-        ctx.lineTo(node.x, node.y);
-        ctx.stroke();
-        prev = node;
-      }
+    const start = this.shoulder();
+    const spine = [start, ...this.scarf];
+    const widths = [7.5, 7.5, 6.8, 5.8, 4.6, 3.2];
+    const upper: { x: number; y: number }[] = [];
+    const lower: { x: number; y: number }[] = [];
+    for (let i = 0; i < spine.length; i++) {
+      const before = spine[Math.max(0, i - 1)];
+      const after = spine[Math.min(spine.length - 1, i + 1)];
+      const dx = after.x - before.x;
+      const dy = after.y - before.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const half = widths[i] / 2;
+      upper.push({ x: spine[i].x - (dy / len) * half, y: spine[i].y + (dx / len) * half });
+      lower.push({ x: spine[i].x + (dy / len) * half, y: spine[i].y - (dx / len) * half });
     }
+    const tip = spine[spine.length - 1];
+    const prev = spine[spine.length - 2];
+    const notch = { x: tip.x + (prev.x - tip.x) * 0.55, y: tip.y + (prev.y - tip.y) * 0.55 };
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(upper[0].x, upper[0].y);
+    for (const point of upper.slice(1)) ctx.lineTo(point.x, point.y);
+    ctx.lineTo(notch.x, notch.y);
+    for (const point of lower.reverse()) ctx.lineTo(point.x, point.y);
+    ctx.closePath();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = weight.tall ? 4.2 : 2.6;
+    ctx.stroke();
+    ctx.fillStyle = '#E8443C';
+    ctx.fill();
+    // A darker fold down the middle of the ribbon.
+    ctx.strokeStyle = '#B92F2A';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(spine[1].x, spine[1].y);
+    for (const point of spine.slice(2, 5)) ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+    // The knot at the neck.
+    ctx.fillStyle = '#E8443C';
+    ctx.beginPath();
+    ctx.arc(start.x + 1.5, start.y, 4.4, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -706,9 +939,15 @@ export class Player {
       this.place(ctx, img.x, img.y, img.pose === 'slide', img.lean * 0.55, 1);
       // A flat silhouette rather than a full redraw: six ghosts of the whole
       // character every frame is not worth the cost.
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
-      if (img.pose === 'slide') this.roundRect(ctx, 6, 14, 22, 15, 6);
-      else this.roundRect(ctx, 9, 4, 15, 25, 6);
+      const ghost = 'rgba(249, 115, 22, 0.85)';
+      if (img.pose === 'slide') this.roundRect(ctx, 6, 16, 22, 13, 6, ghost);
+      else {
+        this.roundRect(ctx, 10, 14, 13, 18, 6, ghost);
+        ctx.beginPath();
+        ctx.arc(17, 8.4, 8.6, 0, Math.PI * 2);
+        ctx.fillStyle = ghost;
+        ctx.fill();
+      }
       ctx.restore();
     }
   }

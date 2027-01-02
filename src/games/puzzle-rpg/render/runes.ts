@@ -28,14 +28,16 @@ function paintGlyph(
   x: number,
   y: number,
   r: number,
-  color: string
+  color: string,
+  /** The outline only, for the shade laid under a glyph. */
+  flat = false
 ): void {
   const p = (dx: number, dy: number): Point => [x + dx * r, y + dy * r];
   const w = r * 0.3;
   switch (e) {
     case 'ember':
       poly(ctx, [p(0.06, -1.05), p(0.5, -0.38), p(0.74, 0.22), p(0.52, 0.72), p(0, 0.95), p(-0.55, 0.72), p(-0.72, 0.2), p(-0.42, -0.34), p(-0.26, 0.04)], color);
-      poly(ctx, [p(0.02, -0.06), p(0.3, 0.38), p(0.2, 0.68), p(0, 0.78), p(-0.24, 0.6), p(-0.22, 0.3)], '#ffe6b8');
+      if (!flat) poly(ctx, [p(0.02, -0.06), p(0.3, 0.38), p(0.2, 0.68), p(0, 0.78), p(-0.24, 0.6), p(-0.22, 0.3)], '#ffe6b8');
       break;
     case 'tide':
       for (let k = -1; k <= 1; k++) {
@@ -44,7 +46,7 @@ function paintGlyph(
       break;
     case 'bough':
       poly(ctx, [p(0.82, -0.85), p(0.78, 0.02), p(0.34, 0.6), p(-0.45, 0.66), p(-0.58, -0.12), p(-0.1, -0.64)], color);
-      brush(ctx, [p(-0.9, 0.98), p(-0.34, 0.44), p(0.55, -0.55)], w * 0.6, ELEMENT_INFO.bough.deep, 9, 0);
+      if (!flat) brush(ctx, [p(-0.9, 0.98), p(-0.34, 0.44), p(0.55, -0.55)], w * 0.6, ELEMENT_INFO.bough.deep, 9, 0);
       break;
     case 'stone':
       poly(ctx, [p(-0.98, 0.62), p(-0.38, -0.48), p(-0.08, -0.04), p(0.3, -0.82), p(0.98, 0.62)], color);
@@ -73,20 +75,68 @@ function paintGlyph(
 
 const SIZE = 64;
 
-function stone(ctx: Ctx, rim: string, seed: number): void {
-  blot(ctx, 32, 35, 28, 27, 'rgba(0,0,0,0.5)', seed, 0.05);
-  blot(ctx, 32, 32, 28.5, 28, rim, seed + 1, 0.055);
-  blot(ctx, 32, 31.5, 25.6, 25, '#17131f', seed + 2, 0.05);
-  blot(ctx, 27, 25, 14, 11, 'rgba(255,240,220,0.06)', seed + 3, 0.25);
+/**
+ * Each element's stone has an outline of its own, so a rune is known by its
+ * shape before its colour: a round coal, a squared tide-stone, a pointed leaf,
+ * a six-sided rock, a wide gust and a tall moon. Half-widths as a fraction of
+ * the stone, by angle.
+ */
+const OUTLINE: Record<Element, (a: number) => number> = {
+  ember: () => 1,
+  tide: a => 0.92 * (Math.abs(Math.cos(a)) ** 4 + Math.abs(Math.sin(a)) ** 4) ** -0.25,
+  bough: a => 1.16 * (Math.abs(Math.cos(a)) ** 1.5 + Math.abs(Math.sin(a)) ** 1.5) ** (-1 / 1.5),
+  stone: a => {
+    const third = Math.PI / 3;
+    const k = ((((a + Math.PI / 6) % third) + third) % third) - Math.PI / 6;
+    return 0.93 / Math.cos(k);
+  },
+  wind: a => 0.86 / Math.hypot(Math.cos(a) / 1.24, Math.sin(a)),
+  moon: a => 0.86 / Math.hypot(Math.cos(a), Math.sin(a) / 1.24),
+};
+
+function slab(ctx: Ctx, x: number, y: number, r: number, color: string, seed: number, outline: (a: number) => number): void {
+  // The same ragged hand as a blot, around another outline.
+  const n = 44;
+  let roll = seed * 9301 + 49297;
+  const rand = () => ((roll = (roll * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const k = r * outline(a) * (1 + (rand() - 0.5) * 0.07);
+    if (i) ctx.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
+    else ctx.moveTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+const ROUND = (): number => 1;
+
+/** A wet ink stone: a shadow, a coloured rim, a dark body and a sheen. */
+function stone(ctx: Ctx, rim: string, seed: number, body = '#17131f', outline: (a: number) => number = ROUND): void {
+  slab(ctx, 32, 35, 27, 'rgba(0,0,0,0.5)', seed, outline);
+  slab(ctx, 32, 32, 27.6, rim, seed + 1, outline);
+  slab(ctx, 32, 31.6, 23.6, body, seed + 2, outline);
+  blot(ctx, 27, 24, 13, 9, 'rgba(255,240,220,0.09)', seed + 3, 0.25);
+}
+
+/** The element's colour sunk into night, for the body of its stone. */
+function sunk(deep: string, k: number): string {
+  const p = parseInt(deep.slice(1), 16);
+  const mix = (v: number, night: number) => Math.round(night + (v - night) * k);
+  return `rgb(${mix((p >> 16) & 255, 23)},${mix((p >> 8) & 255, 19)},${mix(p & 255, 31)})`;
 }
 
 export function runeSheet(
   tile: Pick<Tile, 'e' | 'k'>,
   contrast: boolean,
-  size = SIZE
+  size = SIZE,
+  /** Under the brush: the stone burns in its own colour. */
+  hot = false
 ): HTMLCanvasElement {
   const res = (sheetDensity() * size) / SIZE;
-  const key = `rune:${tile.k === 'blot' || tile.k === 'dark' || tile.k === 'lamp' ? '' : tile.e}:${tile.k}:${contrast}:${res.toFixed(3)}`;
+  const key = `rune:${tile.k === 'blot' || tile.k === 'dark' || tile.k === 'lamp' ? '' : tile.e}:${tile.k}:${contrast}:${res.toFixed(3)}${hot ? ':hot' : ''}`;
   return sheet(key, SIZE, SIZE, g => {
     const info = ELEMENT_INFO[tile.e];
     if (tile.k === 'blot') {
@@ -116,9 +166,14 @@ export function runeSheet(
       brush(g, [[19, 32], [32, 36], [45, 32]], 1.6, 'rgba(122,52,20,0.7)', 30, 0);
       return;
     }
-    stone(g, contrast ? info.color : alpha(info.color, 0.78), tile.e.length * 11);
-    blot(g, 32, 32, 18, 17, alpha(info.color, 0.13), 40, 0.2);
-    paintGlyph(g, tile.e, 32, contrast ? 28 : 32, contrast ? 12.5 : 15.5, info.color);
+    const outline = OUTLINE[tile.e];
+    stone(g, hot ? '#fff1d2' : info.color, tile.e.length * 11, sunk(hot ? info.color : info.deep, hot ? 0.5 : 0.62), outline);
+    slab(g, 32, 33, 15, alpha(info.color, hot ? 0.3 : 0.16), 40, outline);
+    const gy = contrast ? 28 : 32;
+    const gr = contrast ? 12.5 : 15.5;
+    // A dark edge under the glyph keeps it crisp on its coloured stone.
+    paintGlyph(g, tile.e, 32, gy + 1.4, gr * 1.1, 'rgba(8,6,14,0.55)', true);
+    paintGlyph(g, tile.e, 32, gy, gr, hot ? '#fff6e2' : info.color);
     if (contrast) {
       text(g, info.letter, 32, 54, { size: 13, weight: 800, align: 'center' });
     }

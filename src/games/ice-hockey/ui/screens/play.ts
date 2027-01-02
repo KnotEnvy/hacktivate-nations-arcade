@@ -8,7 +8,6 @@ import {
   PERIOD_SECONDS,
   tacticsForStyle,
 } from '../../content/rules';
-import { drawCrest } from '../../render/crests';
 import {
   displayFont,
   INK,
@@ -24,13 +23,22 @@ import {
   drawOffscreen,
   drawPlayerCard,
   drawScoreboard,
+  drawTallFoot,
+  drawTallScoreboard,
   periodName,
 } from '../../render/hud';
+import {
+  drawGoalBanner,
+  drawHornBanner,
+  Impacts,
+  starburst,
+} from '../../render/moments';
 import { Scene } from '../../render/scene';
+import { applyView, BOTTOM_BAND, TOP_BAND, unturn } from '../../render/view';
 import { goalPoints } from '../../season/payout';
 import { PULLED_AFTER } from '../../sim/goalie';
 import { createMatch, isDecided, stepMatch } from '../../sim/match';
-import { other } from '../../sim/rink';
+import { CY, other, targetGoalX } from '../../sim/rink';
 import { restoreSnapshot, takeSnapshot } from '../../sim/snapshot';
 import {
   idleCommand,
@@ -39,7 +47,7 @@ import {
   type MatchEvent,
 } from '../../sim/types';
 import type { App, Screen } from '../app';
-import type { Intent } from '../input';
+import { turnCommand, type Intent } from '../input';
 import { hintFor, learn } from './hints';
 import { Replay, REPLAY_RATE } from './replay';
 import { ResultScreen } from './result';
@@ -52,6 +60,8 @@ interface Call {
   big: boolean;
   age: number;
   life: number;
+  /** The two calls with banners of their own. */
+  kind?: 'goal' | 'horn';
 }
 
 interface Popup {
@@ -59,7 +69,11 @@ interface Popup {
   x: number;
   y: number;
   age: number;
+  /** The colour of the burst behind a big one. */
+  burst?: string;
 }
+
+const POPUP_LIFE = 0.9;
 
 const REPLAY_AFTER = 1.4;
 const REPLAY_SPEED = 0.55;
@@ -70,6 +84,7 @@ export class PlayScreen implements Screen {
   private readonly hitStop = new HitStop();
   private readonly replay = new Replay();
   private readonly popups: Popup[] = [];
+  private readonly impacts = new Impacts();
   private call: Call | null = null;
   /** Calls held back until the goal and its replay are over. */
   private readonly queue: Call[] = [];
@@ -153,13 +168,29 @@ export class PlayScreen implements Screen {
     sub: string,
     accent: string,
     big: boolean,
-    life: number
+    life: number,
+    kind?: Call['kind']
   ): void {
-    this.call = { title, sub, accent, big, age: 0, life };
+    this.call = { title, sub, accent, big, age: 0, life, kind };
   }
 
-  private popup(value: string, x: number, y: number): void {
-    this.popups.push({ text: value, x, y, age: 0 });
+  /** A puck taken off a stick. Ours is a steal worth shouting about. */
+  private stolen(x: number, y: number): void {
+    let near = 60;
+    let ours = false;
+    for (const s of this.match.skaters) {
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (s.poking > 0 && d < near) {
+        near = d;
+        ours = s.side === 0;
+      }
+    }
+    this.impacts.add(x, y, 28, ours ? INK.you : '#ffffff');
+    this.popup(ours ? 'STEAL!' : 'POKED', x, y, ours ? '#2f7a1e' : undefined);
+  }
+
+  private popup(value: string, x: number, y: number, burst?: string): void {
+    this.popups.push({ text: value, x, y, age: 0, burst });
     if (this.popups.length > 5) this.popups.shift();
   }
 
@@ -177,22 +208,29 @@ export class PlayScreen implements Screen {
           learn(profile, 'shoot');
           if (e.oneTimer) {
             learn(profile, 'onetimer');
-            this.popup('ONE-TIMER!', e.x, e.y - 30);
+            this.popup('ONE-TIMER!', e.x, e.y, INK.navy);
           }
         }
         break;
       case 'poke':
-        if (e.won) this.popup('POKED', e.x, e.y - 24);
+        if (e.won) this.stolen(e.x, e.y);
         break;
       case 'check':
+        this.impacts.add(e.x, e.y, 20 + e.power * 34, '#ffffff');
         if (e.power > 0.65) {
-          this.popup(e.power > 1 ? 'CRUNCH!' : 'HIT!', e.x, e.y - 26);
+          this.popup(
+            e.power > 1 ? 'CRUNCH!' : 'HIT!',
+            e.x,
+            e.y,
+            e.power > 1 ? '#c8243c' : INK.navy
+          );
           this.hitStop.trigger(0.07);
         }
         if (m.skaters[e.hitter].side === 0) learn(profile, 'defend');
         break;
       case 'save':
-        this.popup(e.held ? 'HELD' : 'SAVE!', e.x, e.y - 30);
+        this.impacts.add(e.x, e.y, 52, '#8fd8ff');
+        this.popup(e.held ? 'HELD!' : 'SAVE!', e.x, e.y, '#1d5fa8');
         break;
       case 'post':
         this.popup('OFF THE POST', e.x, e.y - 28);
@@ -238,16 +276,20 @@ export class PlayScreen implements Screen {
         });
         break;
       case 'periodEnd':
+        this.scene.effects.horn();
         this.show(
           e.period >= 3 && m.score[0] === m.score[1]
             ? 'ALL SQUARE'
-            : `END OF THE ${periodName(e.period)}`,
+            : isDecided(m)
+              ? 'FINAL HORN'
+              : `END OF THE ${periodName(e.period)}`,
           e.period >= 3 && m.score[0] === m.score[1]
             ? 'Overtime: next goal wins'
             : `${this.setup.home.short} ${m.score[0]} - ${m.score[1]} ${this.setup.away.short}`,
           INK.cream,
           false,
-          2.2
+          2.2,
+          'horn'
         );
         break;
       case 'end':
@@ -281,7 +323,14 @@ export class PlayScreen implements Screen {
       `#${goal.number} ${goal.scorerName}${tags.length ? `  -  ${tags.join(', ')}` : ''}`,
       team.primary,
       true,
-      2.6
+      2.6,
+      'goal'
+    );
+    this.impacts.add(
+      goal.side === 0 ? targetGoalX(0) : targetGoalX(1),
+      CY,
+      120,
+      team.primary
     );
     if (m.score[goal.side] === PULLED_AFTER) {
       this.queue.push({
@@ -297,7 +346,11 @@ export class PlayScreen implements Screen {
       this.paidGoals++;
       const points = goalPoints(this.setup.multiplier, this.paidGoals);
       this.app.award(points);
-      if (points) this.popup(`+${points.toLocaleString()}`, 370, 60);
+      // Below the banner, where the scorer is celebrating.
+      if (points) {
+        const hero = m.skaters[goal.scorer];
+        this.popup(`+${points.toLocaleString()}`, hero.x, hero.y);
+      }
     }
   }
 
@@ -307,7 +360,11 @@ export class PlayScreen implements Screen {
   }
 
   update(dt: number, intent: Intent): void {
-    this.command = intent.command;
+    // The stick is the screen's; the match only hears rink directions.
+    const command = this.app.tall
+      ? turnCommand(intent.command)
+      : intent.command;
+    this.command = command;
     this.tickCalls(dt);
     const m = this.match;
 
@@ -319,7 +376,7 @@ export class PlayScreen implements Screen {
         (intent.confirm || intent.command.passPressed || !!intent.tap);
       if (skip || this.replayAt >= this.replay.length + 6) this.replayAt = -1;
       this.scene.update(dt * REPLAY_SPEED, this.replay.at(m, this.replayAt), {
-        zoom: this.app.zoom,
+        ...this.app.framing,
         replay: true,
       });
       return;
@@ -327,7 +384,7 @@ export class PlayScreen implements Screen {
 
     if (this.summary && m.phase === 'over') {
       this.overFor += dt;
-      this.scene.update(dt, m, { zoom: this.app.zoom });
+      this.scene.update(dt, m, this.app.framing);
       if (this.overFor > 2.2) {
         this.app.go(new ResultScreen(this.app, this.summary, this.scene, m));
       }
@@ -336,17 +393,17 @@ export class PlayScreen implements Screen {
 
     const step = this.hitStop.filter(dt);
     const { frozen } = this;
-    frozen.shootPressed ||= intent.command.shootPressed;
-    frozen.passPressed ||= intent.command.passPressed;
-    frozen.pokePressed ||= intent.command.pokePressed;
+    frozen.shootPressed ||= command.shootPressed;
+    frozen.passPressed ||= command.passPressed;
+    frozen.pokePressed ||= command.pokePressed;
     if (step > 0) {
-      stepMatch(m, step, { ...intent.command, ...frozen });
+      stepMatch(m, step, { ...command, ...frozen });
       frozen.shootPressed = frozen.passPressed = frozen.pokePressed = false;
       if (m.phase === 'play' || (m.phase === 'goal' && m.phaseTime < 0.4)) {
         this.replay.record(m, step);
       }
     }
-    if (m.phase === 'play') this.trackControls(intent.command);
+    if (m.phase === 'play') this.trackControls(command);
     for (const e of m.events) this.handle(e);
     m.events.length = 0;
 
@@ -370,7 +427,7 @@ export class PlayScreen implements Screen {
       this.app.sound.play('tick', 0.8);
     }
 
-    this.scene.update(dt, m, { zoom: this.app.zoom });
+    this.scene.update(dt, m, this.app.framing);
     this.app.sound.update(dt, m, this.scene.buzz);
   }
 
@@ -388,9 +445,10 @@ export class PlayScreen implements Screen {
     if (!this.call && this.replayAt < 0 && this.match.phase !== 'goal') {
       this.call = this.queue.shift() ?? null;
     }
+    this.impacts.update(dt);
     for (let i = this.popups.length - 1; i >= 0; i--) {
       this.popups[i].age += dt;
-      if (this.popups[i].age > 0.9) this.popups.splice(i, 1);
+      if (this.popups[i].age > POPUP_LIFE) this.popups.splice(i, 1);
     }
   }
 
@@ -408,6 +466,7 @@ export class PlayScreen implements Screen {
 
   render(ctx: Ctx): void {
     const m = this.match;
+    const { tall, height } = this.app;
     const replaying = this.replayAt >= 0;
     const shown = replaying ? this.replay.at(m, this.replayAt) : m;
     const { scene } = this;
@@ -416,48 +475,92 @@ export class PlayScreen implements Screen {
 
     ctx.save();
     scene.effects.shake.apply(ctx);
-    ctx.translate(view.tx, view.ty);
-    ctx.scale(view.zoom, view.zoom);
+    applyView(ctx, view);
     if (!replaying) {
-      drawIceMarks(ctx, m, this.command, scene.clock);
+      drawIceMarks(ctx, m, this.command, scene.clock, unturn(view));
       if (m.phase === 'faceoff') this.drawDraw(ctx);
+      this.impacts.draw(ctx);
     }
-    for (const p of this.popups) {
-      ctx.globalAlpha = Math.min(1, (0.9 - p.age) * 4);
-      text(ctx, p.text, p.x, p.y - (getPlayerSettings().reducedMotion ? 0 : p.age * 26), {
-        // The same size on screen whatever the camera is doing.
-        font: displayFont((this.app.small ? 22 : 18) / view.zoom, 800),
-        halo: 5 / view.zoom,
-      });
-    }
-    ctx.globalAlpha = 1;
+    this.drawPopups(ctx, view.zoom, unturn(view));
     ctx.restore();
 
-    scene.effects.drawFlash(ctx);
+    scene.effects.drawFlash(ctx, height);
     if (!replaying) drawOffscreen(ctx, shown, view);
     const compact = this.app.small;
-    drawScoreboard(ctx, m, compact);
-    if (!compact && !replaying) drawPlayerCard(ctx, m);
+    // The number that has just gone up jumps, then settles.
+    const pulse = getPlayerSettings().reducedMotion
+      ? 1
+      : 1 + Math.max(0, 1 - m.phaseTime / 0.7) * 0.5;
+    if (tall) drawTallScoreboard(ctx, m, pulse);
+    else {
+      drawScoreboard(ctx, m, compact, pulse);
+      if (!compact && !replaying) drawPlayerCard(ctx, m);
+    }
 
     if (replaying) {
       this.drawReplayFrame(ctx);
     } else {
-      const hint = this.call?.big
-        ? null
-        : hintFor(m, this.app.profile, this.app.touch);
-      if (hint && !this.app.over) {
-        drawHint(ctx, hint, compact, m.penalties.length > 0);
+      const hint =
+        this.call?.big || this.app.over
+          ? null
+          : hintFor(m, this.app.profile, this.app.touch);
+      if (tall) drawTallFoot(ctx, m, height, hint);
+      else if (hint) {
+        const carded = !compact && !replaying;
+        drawHint(ctx, hint, compact, m.penalties.length > 0, carded);
       }
     }
-    if (this.call) {
-      const c = this.call;
-      const corner = drawCall(ctx, c.title, c.sub, c.age, c.accent, c.big);
-      if (c.big && m.phase === 'goal') {
-        const goal = m.goals[m.goals.length - 1];
-        const team = goal && m.teams[goal.side].team;
-        if (team) drawCrest(ctx, team, corner.x + 6, corner.y + 10, 32);
-      }
+    if (this.call) this.drawBanner(ctx, this.call);
+  }
+
+  private drawBanner(ctx: Ctx, c: Call): void {
+    const { tall, height } = this.app;
+    const m = this.match;
+    const goal = m.goals[m.goals.length - 1];
+    if (c.kind === 'goal' && goal) {
+      // Upright the middle of the sheet: the net and the scorer stay in view.
+      const at = { y: tall ? height * 0.44 : 168, tall };
+      drawGoalBanner(ctx, at, c.age, m.teams[goal.side].team, c.sub);
+    } else if (c.kind === 'horn') {
+      const at = { y: tall ? height * 0.3 : 206, tall };
+      drawHornBanner(ctx, at, c.age, c.title, c.sub);
+    } else {
+      drawCall(
+        ctx,
+        c.title,
+        c.sub,
+        c.age,
+        c.accent,
+        c.big,
+        tall ? { y: height * 0.22, scale: 1.4 } : undefined
+      );
     }
+  }
+
+  /** The same size on screen whatever the camera is doing, and upright. */
+  private drawPopups(ctx: Ctx, zoom: number, turn: number): void {
+    const { tall, small } = this.app;
+    const calm = getPlayerSettings().reducedMotion;
+    for (const p of this.popups) {
+      const big = !!p.burst;
+      const size = (tall ? 32 : small ? 22 : 18) + (big ? (tall ? 12 : 10) : 0);
+      const pop = calm ? 1 : 1 + Math.max(0, 1 - p.age / 0.14) * 0.6;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (POPUP_LIFE - p.age) * 4);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(turn);
+      ctx.scale(pop / zoom, pop / zoom);
+      // Over the head of whoever it happened to.
+      ctx.translate(0, -(big ? 62 : 46) - (calm ? 0 : p.age * 30));
+      ctx.font = displayFont(size, 800);
+      if (p.burst) {
+        const wide = ctx.measureText(p.text).width;
+        starburst(ctx, wide * 0.5 + size * 1.1, size * 1.15, p.burst);
+      }
+      text(ctx, p.text, 0, 1, { font: displayFont(size, 800), halo: 5 });
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** The closing ring that times the draw. */
@@ -483,18 +586,27 @@ export class PlayScreen implements Screen {
   }
 
   private drawReplayFrame(ctx: Ctx): void {
+    const { tall, height } = this.app;
+    const foot = tall ? BOTTOM_BAND : 44;
     ctx.fillStyle = '#04080f';
     ctx.fillRect(0, 0, 800, 6);
-    ctx.fillRect(0, 556, 800, 44);
-    sign(ctx, 14, 84, 134, 38, { r: 8 });
+    ctx.fillRect(0, height - foot, 800, foot);
+    const top = tall ? TOP_BAND + 12 : 84;
+    const k = tall ? 1.7 : 1;
+    sign(ctx, 14, top, 134 * k, 38 * k, { r: 8 });
     ctx.fillStyle = INK.bad;
     ctx.beginPath();
-    ctx.arc(32, 103, 6, 0, Math.PI * 2);
+    ctx.arc(14 + 18 * k, top + 19 * k, 6 * k, 0, Math.PI * 2);
     ctx.fill();
-    text(ctx, 'REPLAY', 90, 104, { font: displayFont(20, 800) });
-    text(ctx, this.app.touch ? 'Tap to skip' : 'Space to skip', 400, 578, {
-      font: sansFont(20, 800),
-      color: INK.creamDim,
+    text(ctx, 'REPLAY', 14 + 76 * k, top + 20 * k, {
+      font: displayFont(20 * k, 800),
     });
+    text(
+      ctx,
+      this.app.touch ? 'Tap to skip' : 'Space to skip',
+      400,
+      height - foot / 2,
+      { font: sansFont(tall ? 32 : 20, 800), color: INK.creamDim }
+    );
   }
 }

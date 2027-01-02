@@ -11,6 +11,8 @@ import { getPlayerSettings } from '@/lib/playerSettings';
 import { CELL, PAL } from '../constants';
 import { standUp } from '../systems/Layout';
 
+export const COIN_R = CELL / 2 - 1.5;
+
 export class Coin {
   /** Lifetime on the board; frozen while the run is frozen. */
   private age = 0;
@@ -84,7 +86,11 @@ export class Coin {
     if (turned) standUp(ctx, cx, cy);
     // Held face on with Reduce motion: edge on, a still coin is a sliver.
     const spin = calm ? 0 : time * 4 + this.phase;
-    drawCoin(ctx, cx, cy, (CELL / 2 - 4) * (calm ? 1 : pop), spin);
+    ctx.fillStyle = 'rgba(0, 12, 10, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 2, cy + COIN_R * 0.95, COIN_R * 0.8, COIN_R * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawCoin(ctx, cx, cy, COIN_R * (calm ? 1 : pop), spin);
     ctx.restore();
     mark(ctx, 'pickup', cx, cy, CELL * 0.5);
     if (leaving && !flashes) drawRunningOut(ctx, cx, cy, left / this.blinkTime);

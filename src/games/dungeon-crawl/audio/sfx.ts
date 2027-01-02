@@ -7,8 +7,23 @@ import type { SfxRecipe } from '@/services/sfxSynth';
 const RECIPES = {
   /** Blade through air. */
   sword_swing: {
+    repeats: true,
+    gain: 1.9,
     layers: [
-      { wave: 'noise', decay: 0.1, attack: 0.015, gain: 0.5, filter: { type: 'bandpass', freq: 900, to: 2600, q: 1.4 } },
+      { wave: 'noise', decay: 0.14, attack: 0.02, gain: 1, filter: { type: 'bandpass', freq: 750, to: 2400, q: 0.9 } },
+      { wave: 'noise', decay: 0.12, attack: 0.02, gain: 0.6, filter: { type: 'bandpass', freq: 320, to: 620, q: 0.9 } },
+      // The edge singing as it passes.
+      { wave: 'triangle', freq: 1560, to: 2240, attack: 0.03, decay: 0.15, gain: 0.13 },
+      { wave: 'sine', freq: 2130, to: 2980, attack: 0.03, decay: 0.12, gain: 0.08 },
+    ],
+  },
+  /** A boot on flagstones, with the grit under it. */
+  footstep_stone: {
+    repeats: true,
+    layers: [
+      { wave: 'sine', freq: 140, to: 74, decay: 0.06, gain: 0.5 },
+      { wave: 'noise', decay: 0.045, gain: 0.5, filter: { type: 'bandpass', freq: 1000, to: 620, q: 0.9 } },
+      { wave: 'noise', delay: 0.035, decay: 0.05, gain: 0.16, filter: { type: 'bandpass', freq: 2100, q: 1 } },
     ],
   },
   /** Steel drawn: a mimic's lid. */
@@ -28,9 +43,11 @@ const RECIPES = {
   },
   /** A blow that lands. */
   hit: {
+    repeats: true,
     layers: [
-      { wave: 'triangle', freq: 210, to: 80, decay: 0.09, gain: 0.6 },
-      { wave: 'noise', decay: 0.05, gain: 0.35, filter: { type: 'lowpass', freq: 1800 } },
+      { wave: 'triangle', freq: 220, to: 74, decay: 0.12, gain: 1 },
+      { wave: 'sine', freq: 130, to: 52, decay: 0.14, gain: 0.6 },
+      { wave: 'noise', decay: 0.06, gain: 0.7, filter: { type: 'lowpass', freq: 1800 } },
     ],
   },
   death_cry: {
@@ -60,8 +77,10 @@ const RECIPES = {
   },
   /** Cloth and air: dash, thrown iron, a spell leaving the hand. */
   whoosh: {
+    gain: 1.9,
     layers: [
-      { wave: 'noise', attack: 0.04, decay: 0.18, gain: 0.4, filter: { type: 'bandpass', freq: 420, to: 1500, q: 2 } },
+      { wave: 'noise', attack: 0.03, decay: 0.21, gain: 1, filter: { type: 'bandpass', freq: 420, to: 1600, q: 0.9 } },
+      { wave: 'noise', attack: 0.02, decay: 0.16, gain: 0.7, filter: { type: 'lowpass', freq: 320, to: 620 } },
     ],
   },
   coin: {
@@ -122,7 +141,19 @@ const RECIPES = {
 } satisfies Partial<Record<SoundName, SfxRecipe>>;
 
 /** Cues that repeat in a fight get a little pitch scatter so they stay alive. */
-const VARIED = new Set<SoundName>(['sword_swing', 'hit', 'death_cry', 'collision', 'whoosh', 'coin', 'explosion']);
+const VARIED = new Set<SoundName>(['sword_swing', 'footstep_stone', 'hit', 'death_cry', 'collision', 'whoosh', 'coin', 'explosion']);
+
+/** His boots: one fall for every stride, and none while he stands or dashes. */
+export class Footsteps {
+  private left = 0;
+
+  update(walking: boolean, dt: number, cue: (name: SoundName, volume: number) => void): void {
+    this.left = walking ? this.left - dt : 0.08;
+    if (this.left > 0) return;
+    this.left = 0.3;
+    cue('footstep_stone', 0.4);
+  }
+}
 
 export function playCue(audio: AudioManager | undefined, name: SoundName, volume: number): void {
   const recipe = (RECIPES as Partial<Record<SoundName, SfxRecipe>>)[name];

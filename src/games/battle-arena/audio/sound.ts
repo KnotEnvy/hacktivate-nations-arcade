@@ -54,25 +54,41 @@ export const RECIPES = {
   },
   drumTip: { layers: [hiss('highpass', 3800, 3000, 0.03, 0.22)] },
   swishBlade: {
-    layers: [hiss('bandpass', 1100, 3200, 0.1, 0.34, { attack: 0.02 })],
+    repeats: true,
+    layers: [
+      hiss('bandpass', 950, 3000, 0.12, 0.62, { attack: 0.02 }),
+      hiss('lowpass', 420, 700, 0.1, 0.3, { attack: 0.03 }),
+    ],
   },
   swishHeavy: {
-    layers: [hiss('bandpass', 280, 1100, 0.2, 0.55, { attack: 0.06 })],
+    layers: [
+      hiss('bandpass', 260, 1000, 0.24, 0.95, { attack: 0.06 }),
+      tone('sine', 92, 128, 0.18, 0.2),
+    ],
   },
   swishThrust: {
-    layers: [hiss('bandpass', 2200, 4200, 0.08, 0.3, { attack: 0.01 })],
+    repeats: true,
+    layers: [
+      hiss('bandpass', 1700, 3400, 0.09, 0.52, { attack: 0.01 }),
+      hiss('bandpass', 600, 900, 0.07, 0.26, { attack: 0.01 }),
+    ],
   },
   swishChain: {
     layers: [
-      hiss('bandpass', 500, 1500, 0.15, 0.3, { attack: 0.04 }),
-      tone('square', 1650, 1250, 0.04, 0.08),
-      tone('square', 1380, 1100, 0.04, 0.07, 0.05),
+      hiss('bandpass', 480, 1500, 0.17, 0.56, { attack: 0.04 }),
+      tone('triangle', 1650, 1250, 0.04, 0.14),
+      tone('triangle', 1380, 1100, 0.04, 0.12, 0.05),
     ],
   },
   swishPunch: {
-    layers: [hiss('lowpass', 1600, 600, 0.07, 0.3, { attack: 0.01 })],
+    repeats: true,
+    layers: [
+      hiss('lowpass', 1500, 500, 0.09, 0.62, { attack: 0.01 }),
+      tone('sine', 150, 210, 0.07, 0.16),
+    ],
   },
   hit: {
+    repeats: true,
     layers: [
       tone('triangle', 330, 150, 0.08, 0.5),
       hiss('bandpass', 1300, 500, 0.06, 0.55),
@@ -87,28 +103,55 @@ export const RECIPES = {
   },
   hurt: {
     layers: [
-      tone('sawtooth', 190, 90, 0.11, 0.26),
+      { ...tone('sawtooth', 165, 92, 0.11, 0.3), filter: { type: 'lowpass', freq: 620 } },
+      tone('sine', 150, 70, 0.12, 0.34),
       hiss('lowpass', 900, 300, 0.09, 0.5),
     ],
   },
+  // Two edges meeting: a struck bell, never a buzz.
   parry: {
     layers: [
-      tone('square', 1244, 1230, 0.3, 0.13),
-      tone('square', 1865, 1850, 0.26, 0.09),
-      tone('triangle', 2793, 2770, 0.4, 0.16),
-      hiss('highpass', 5000, 3500, 0.09, 0.5),
+      tone('sine', 1244, 1236, 0.34, 0.3),
+      tone('sine', 1865, 1855, 0.26, 0.17),
+      tone('triangle', 2793, 2770, 0.22, 0.09),
+      hiss('bandpass', 3200, 2400, 0.05, 0.4),
+      tone('sine', 190, 90, 0.1, 0.34),
     ],
   },
+  /** A blow taken on the guard: leather and wood, with a little iron in it. */
+  guard: {
+    repeats: true,
+    layers: [
+      tone('triangle', 255, 150, 0.1, 0.5),
+      tone('sine', 128, 60, 0.14, 0.5),
+      hiss('bandpass', 980, 520, 0.07, 0.5),
+      tone('sine', 742, 731, 0.12, 0.09),
+    ],
+  },
+  // Cloth and air, then the feet catching on the sand.
   dodge: {
-    layers: [hiss('bandpass', 520, 1500, 0.14, 0.3, { attack: 0.03 })],
+    layers: [
+      hiss('bandpass', 480, 1650, 0.17, 0.6, { attack: 0.03 }),
+      hiss('lowpass', 900, 350, 0.1, 0.34, { delay: 0.13 }),
+    ],
+  },
+  /** One footfall on packed sand. */
+  step: {
+    repeats: true,
+    layers: [
+      hiss('bandpass', 820, 430, 0.05, 0.34),
+      tone('sine', 125, 72, 0.05, 0.3),
+    ],
   },
   perfect: {
     layers: [note(784, 0, 0.18), note(1175, 0.05, 0.24)],
   },
+  // Knocked off balance: two hollow wooden thuds, not a falling siren.
   stagger: {
     layers: [
-      tone('triangle', 520, 190, 0.3, 0.35),
-      tone('triangle', 400, 160, 0.3, 0.25, 0.09),
+      tone('triangle', 236, 168, 0.13, 0.7),
+      tone('triangle', 178, 120, 0.17, 0.62, 0.11),
+      hiss('lowpass', 800, 260, 0.16, 0.5, { delay: 0.02 }),
     ],
   },
   wall: {
@@ -118,6 +161,7 @@ export const RECIPES = {
     ],
   },
   ko: {
+    gain: 0.55,
     layers: [
       tone('sine', 160, 34, 0.55, 0.9),
       hiss('lowpass', 2200, 150, 0.42, 0.7),
@@ -134,6 +178,7 @@ export const RECIPES = {
     layers: [hiss('bandpass', 900, 1400, 0.4, 0.3, { attack: 0.12 })],
   },
   quake: {
+    gain: 0.6,
     layers: [tone('sine', 82, 30, 0.6, 1), hiss('lowpass', 900, 90, 0.5, 0.8)],
   },
   special: {
@@ -163,6 +208,7 @@ export const RECIPES = {
     layers: [note(392, 0, 0.3), note(330, 0.24, 0.3), note(247, 0.48, 0.8)],
   },
   gong: {
+    gain: 0.6,
     layers: [
       tone('sine', 98, 96, 1.4, 0.55),
       tone('sine', 147.5, 146, 1.1, 0.35),
@@ -198,6 +244,9 @@ const SWINGS: Record<SwingSound, SoundId> = {
   punch: 'swishPunch',
 };
 
+/** Arena units between footfalls. */
+const STRIDE = 58;
+
 const BEAT = 60 / 102 / 4;
 /** Which drum sounds on which sixteenth, and from what excitement. */
 const PATTERN: Array<[number, SoundId, number, number]> = [
@@ -215,6 +264,8 @@ const PATTERN: Array<[number, SoundId, number, number]> = [
 export class Sound {
   private nextBeat = 0;
   private step = 0;
+  private walked = 0;
+  private leftFoot = false;
   private audio: AudioManager | null = null;
 
   attach(audio: AudioManager): void {
@@ -249,10 +300,21 @@ export class Sound {
     }
   }
 
+  /** The player's own feet on the sand, one fall for every stride walked. */
+  feet(w: World, dt: number): void {
+    const me = w.fighters.find(f => f.isPlayer);
+    if (!me || me.state !== 'free') return;
+    this.walked += Math.hypot(me.vx, me.vy) * dt;
+    if (this.walked < STRIDE) return;
+    this.walked = 0;
+    this.leftFoot = !this.leftFoot;
+    this.play('step', 0.6, me.x, this.leftFoot ? 0.94 : 1.05);
+  }
+
   react(e: SimEvent, w: World): void {
     switch (e.t) {
       case 'swing':
-        this.play(SWINGS[e.sound], e.player ? 0.6 : 0.22, e.x);
+        this.play(SWINGS[e.sound], e.player ? 0.72 : 0.2, e.x);
         break;
       case 'hit':
         this.play(e.heavy ? 'heavyHit' : 'hit', e.player ? 0.85 : 0.35, e.x);
@@ -262,8 +324,7 @@ export class Sound {
         }
         break;
       case 'block':
-        this.play('parry', e.player ? 0.45 : 0.2, e.x, 0.62);
-        this.play('drumSlap', e.player ? 0.6 : 0.2, e.x, 0.8);
+        this.play('guard', e.player ? 0.75 : 0.3, e.x);
         break;
       case 'break':
         this.play('wall', 0.6, e.x, 1.5);
@@ -281,7 +342,7 @@ export class Sound {
         if (e.player) this.play('gasp', 0.6);
         break;
       case 'dodge':
-        this.play('dodge', e.player ? 0.6 : 0.18, e.x);
+        this.play('dodge', e.player ? 1 : 0.16, e.x);
         break;
       case 'perfect':
         if (e.player) this.play('perfect', 0.55, e.x);

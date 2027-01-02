@@ -149,10 +149,16 @@ export function drawButton(
   widget: Widget,
   label: string,
   focused: boolean,
-  options: { size?: number; note?: string; primary?: boolean } = {}
+  options: {
+    size?: number;
+    note?: string;
+    noteSize?: number;
+    primary?: boolean;
+  } = {}
 ): void {
   const { x, y, w, h, locked } = widget;
-  const { size = 24, note, primary } = options;
+  const { size = 24, note, primary, noteSize = 20 } = options;
+  const drop = (noteSize - 20) / 2;
   ctx.fillStyle = 'rgba(8, 3, 10, 0.5)';
   rrect(ctx, x + 2, y + 5, w, h, 12);
   ctx.fill();
@@ -172,15 +178,15 @@ export function drawButton(
   rrect(ctx, x, y, w, h, 12);
   ctx.stroke();
   const color = locked ? '#8d7c8a' : primary ? INK : CREAM;
-  text(ctx, label, x + w / 2, y + h / 2 - (note ? 9 : -1), {
+  text(ctx, label, x + w / 2, y + h / 2 - (note ? 9 + drop * 2 : -1), {
     size,
     display: true,
     color,
     maxWidth: w - 16,
   });
   if (note) {
-    text(ctx, note, x + w / 2, y + h / 2 + 17, {
-      size: 20,
+    text(ctx, note, x + w / 2, y + h / 2 + 17 + drop * 2, {
+      size: noteSize,
       color: locked ? '#8d7c8a' : primary ? INK : CREAM_DIM,
       maxWidth: w - 14,
     });

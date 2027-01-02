@@ -2,7 +2,7 @@
 import { BaseGame } from '@/games/shared/BaseGame';
 import { GameManifest, GameScore, type RunPhase } from '@/lib/types';
 import { Rectangle } from '@/games/shared/utils/Vector2';
-import { Player } from './entities/Player';
+import { KNOCKED_DOWN_AFTER, Player } from './entities/Player';
 import { Obstacle, ObstacleType } from './entities/Obstacle';
 import { Coin } from './entities/Coin';
 import { PowerUp, PowerUpType } from './entities/PowerUp';
@@ -15,7 +15,7 @@ import { ParticleSystem } from './systems/ParticleSystem';
 import { ScreenShake } from './systems/ScreenShake';
 import { ComboSystem } from './systems/ComboSystem';
 import { ComboFlash } from './systems/ComboFlash';
-import { EnvironmentSystem } from './systems/EnvironmentSystem';
+import { EnvironmentSystem, THEME_ORDER } from './systems/EnvironmentSystem';
 import { ParallaxSystem } from './systems/ParallaxSystem';
 import { PlayerAura } from './entities/PlayerAura';
 import { HudRenderer, HudState, sansFamily } from './systems/HudRenderer';
@@ -27,7 +27,7 @@ import {
   FEATURE_FOR_THEME,
   FEATURE_HINTS,
 } from './entities/StageFeature';
-import { SFX } from './systems/sfx';
+import { SCRAPE, SFX } from './systems/sfx';
 import { gradeRun } from './systems/recap';
 import { isSmallScreen, isTouchScreen } from './systems/device';
 import { getPlayerSettings } from '@/lib/playerSettings';
@@ -43,6 +43,15 @@ const CLEAN_BONUS = 150;
 import { Director, DirectorState, SpawnApi } from './systems/Director';
 import { GameCamera } from './systems/GameCamera';
 import { WorldRenderer } from './systems/WorldRenderer';
+import { weight } from './systems/weight';
+import {
+  GROUND_Y,
+  View,
+  viewFor,
+  WIDE,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from './systems/view';
 
 /** Coins awarded for felling a boss. Referenced by the victory screen too, so
  *  the number the player is promised is the number they are paid. */
@@ -95,11 +104,13 @@ export const WORLD_OVERSCAN = 110;
 const HURT_FLASH_DURATION = 0.55;
 
 /**
- * One procedural track per stage, plus a boss theme.
+ * One track per stage, plus a boss theme and one for the title.
  *
- * The runner shipped silent apart from its effects. These are all existing
- * ProceduralMusicEngine tracks (see GAME_TRACK_MAPPING), chosen so the mood
- * climbs across the five stages and drops into tension for a boss.
+ * These are the music engine's general names, but in this game each of them
+ * plays a score written for the runner: Open Country, Ember Coast, Neon
+ * Skyline, Dune Sea and Deep Canopy for the five stages, End of the Stretch
+ * for a boss and Roadside Rest on the title (see `scenes` in
+ * services/music/themes.ts). No other game plays them.
  */
 const STAGE_MUSIC = [
   'arcade_bounce',
@@ -116,6 +127,9 @@ interface ActivePowerUp {
   duration: number;
   maxDuration: number;
 }
+
+/** Seconds between footfalls, as the run cycle is drawn. */
+const STRIDE = Math.PI / 11;
 
 type GameState = 'menu' | 'tutorial' | 'playing' | 'boss-victory' | 'death-animation' | 'stats-recap';
 
@@ -164,6 +178,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private playerAura!: PlayerAura;
   
   private gameSpeed: number = 1;
+  private stride = 0;
+  private varied = 0;
   // Distance based spawning
   private nextObstacleDistance: number = 0;
   private nextAerialDistance: number = 0;
@@ -239,7 +255,6 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   // Death animation
   private deathAnimationTimer: number = 0;
   private deathAnimationDuration: number = 1; // seconds
-  private deathAnimationScale: number = 1;
 
 
   
@@ -266,6 +281,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private director = new Director();
   private camera!: GameCamera;
   private world!: WorldRenderer;
+  /** Where the world is drawn on the canvas; follows the canvas's height. */
+  private view: View = WIDE;
   /**
    * Score earned by doing things, as opposed to by covering ground. `score`
    * is recomputed from distance every frame, so awards have to live here or
@@ -288,7 +305,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
 
 
   protected onInit(): void {
-    this.groundY = this.canvas.height - 50;
+    // The world is the same on every canvas; only the view of it changes.
+    this.groundY = GROUND_Y;
     this.player = new Player(100, this.groundY - 32, this.groundY, this.canvas.width);
     this.particles = new ParticleSystem();
     this.screenShake = new ScreenShake();
@@ -300,24 +318,15 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Connect combo flash to combo system
     this.comboSystem.setOnResetCallback(() => this.comboFlash.resetMilestones());
     // Initialize the new parallax system
-    this.parallaxSystem = new ParallaxSystem(
-      this.canvas.width,
-      this.canvas.height,
-      this.groundY
-    );
+    this.parallaxSystem = new ParallaxSystem(this.canvas.width, this.groundY);
     this.parallaxSystem.setOverscan(WORLD_OVERSCAN);
     this.parallaxSystem.reset();
     this.hud = new HudRenderer(this.canvas.width, this.canvas.height);
     this.popups = new ScorePopups();
-    this.popups.setViewport(this.canvas.width, this.canvas.height);
+    this.popups.setViewport(WORLD_WIDTH, WORLD_HEIGHT);
+    this.camera = new GameCamera(this.canvas.width);
+    this.world = new WorldRenderer(this.canvas.width);
     this.applyScreen();
-    this.camera = new GameCamera(this.canvas.width, this.canvas.height);
-    this.world = new WorldRenderer(
-      this.canvas.width,
-      this.canvas.height,
-      this.groundY,
-      WORLD_OVERSCAN
-    );
     this.grazes = new GrazeSystem();
     // The runner draws its own chrome; the base Score/Coins overlay would sit
     // straight on top of it.
@@ -405,6 +414,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     const downPressed = this.services.input.isDownPressed();
     const upPressed = this.services.input.isUpPressed();
 
+    this.applyScreen();
     this.hud.update(dt);
     this.updateMusic();
 
@@ -443,6 +453,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     if (this.gameState === 'stats-recap') {
       // A fresh press moves on; a jump still held from the run does not.
       this.recapTimer += dt;
+      this.settleEffects(dt);
       if (!jumpPressed) this.recapArmed = true;
       else if (this.recapArmed && this.recapTimer > 0.4) this.endGame();
       return;
@@ -475,12 +486,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     const slideStarted = !wasSliding && isSliding;
 
     if (jumpStarted) {
-      this.sfx('jump');
+      this.sfx('jump', { rate: this.vary() });
       this.jumpInProgress = true;
     }
 
     if (landing && this.jumpInProgress) {
-      this.sfx('land', { volume: 0.6 });
+      this.sfx('land', { volume: 0.65, rate: this.vary() });
+      this.stride = 0;
       this.jumps++;
       this.jumpInProgress = false;
 
@@ -491,12 +503,19 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     }
 
     if (slideStarted) {
-      this.sfx('slide');
+      this.sfx('slide', { rate: this.vary() });
 
       // Tutorial tracking
       if (this.gameState === 'tutorial' && this.tutorialProgress.currentStep === 1) {
         this.tutorialProgress.slidesCompleted++;
       }
+    }
+
+    if (isSliding) {
+      this.services.audio.playLoop?.(SCRAPE, { volume: 0.5, rate: 0.85 + this.gameSpeed * 0.12 });
+    } else if (isGrounded && (this.stride += dt) >= STRIDE) {
+      this.stride -= STRIDE;
+      this.sfx('step', { volume: 0.5, rate: this.vary() });
     }
 
     // Handle particle effects
@@ -1028,6 +1047,12 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     return input.isMousePressed?.(0) ? input.getMousePosition() : null;
   }
 
+  /** A slightly different pitch each time, without touching the run's dice. */
+  private vary(): number {
+    this.varied = (this.varied + 0.618) % 1;
+    return 0.94 + this.varied * 0.12;
+  }
+
   private sfx(name: keyof typeof SFX, options?: SfxOptions): void {
     this.services.audio.playSfx?.(SFX[name], options);
   }
@@ -1038,13 +1063,31 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     return { x: offset.x * scale, y: offset.y * scale };
   }
 
-  /** Type size and prompt wording follow the screen, which can rotate. */
+  /**
+   * Type size, prompt wording and where the world is drawn follow the screen,
+   * which can turn mid-run. Nothing of the run is touched.
+   */
   private applyScreen(): void {
+    const view = viewFor(this.canvas.height);
+    if (view !== this.view) {
+      this.view = view;
+      this.parallaxSystem.setView(view);
+      this.camera.view = view;
+      this.world.view = view;
+      this.hud.setView(view);
+    }
+    weight.tall = view.tall;
     const compact = isSmallScreen();
     this.hud.compact = compact;
     this.hud.touch = isTouchScreen();
     this.popups.textScale = compact ? 1.5 : 1;
-    if (this.boss) this.boss.compact = compact;
+    // Popups and boss labels are drawn in the world, which the camera draws at
+    // 0.91 at top speed: 32 units there is still 11 CSS px on a 320 px phone.
+    this.popups.minSize = view.tall ? 32 : 0;
+    if (this.boss) {
+      this.boss.compact = compact;
+      this.boss.tall = view.tall;
+    }
   }
 
   private handleBossVictoryUpdate(dt: number): void {
@@ -1053,6 +1096,8 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     // Continue scrolling background slowly
     const slowSpeed = 0.3;
     this.parallaxSystem.update(slowSpeed * dt * 100, dt);
+    // The card is up for three seconds: paint the next stage behind it.
+    this.parallaxSystem.warm(THEME_ORDER[(this.themeLevel + 1) % THEME_ORDER.length]);
 
     // Transition back to playing after victory duration
     if (this.bossVictoryTimer >= this.bossVictoryDuration) {
@@ -1154,7 +1199,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     if (this.lives <= 0) {
       this.gameState = 'death-animation';
       this.deathAnimationTimer = 0;
-      this.deathAnimationScale = 1;
+      this.player.knockOut();
       this.sfx('death');
       this.screenShake.shake(22, 0.6);
       return;
@@ -1183,14 +1228,28 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     );
   }
 
+  /**
+   * What the last hit threw up settles instead of hanging in the air behind
+   * the recap, and the shake it started runs down to nothing.
+   */
+  private settleEffects(dt: number): void {
+    this.particles.update(dt);
+    this.popups.update(dt);
+    this.screenShake.update(dt);
+    this.cameraOffset = this.shakeOffset();
+  }
+
   private handleDeathAnimation(dt: number): void {
+    const before = this.deathAnimationTimer;
     this.deathAnimationTimer += dt;
-    const progress = this.deathAnimationTimer / this.deathAnimationDuration;
+    this.settleEffects(dt);
+    if (before < KNOCKED_DOWN_AFTER && this.deathAnimationTimer >= KNOCKED_DOWN_AFTER) {
+      // Dust where the runner lands on his back.
+      this.particles.createLandingDust(this.player.knockedDownAt() - 16, this.groundY - 32);
+    }
 
-    // Shrink player (Pac-Man style)
-    this.deathAnimationScale = 1 - progress;
-
-    // Also rotate for effect
+    // The body keeps falling as it always did; the picture of the runner going
+    // down is Player.renderKnockedOut, which does not read it.
     this.player.velocity.y += 0.5 * dt * 60; // Continue falling
     this.player.position.y += this.player.velocity.y * dt * 60;
 
@@ -1204,6 +1263,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   }
 
   protected onRender(ctx: CanvasRenderingContext2D): void {
+    this.applyScreen();
     ctx.save();
     this.camera.apply(ctx);
 
@@ -1212,13 +1272,13 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     dimScenery(
       ctx,
       -WORLD_OVERSCAN,
-      -WORLD_OVERSCAN,
+      -this.view.lift - WORLD_OVERSCAN * 2,
       this.canvas.width + WORLD_OVERSCAN * 2,
-      this.groundY + WORLD_OVERSCAN
+      this.groundY + this.view.lift + WORLD_OVERSCAN * 2
     );
-    this.world.renderGround(
+    this.parallaxSystem.renderEarth(
       ctx,
-      this.environmentSystem.getPalette(),
+      this.environmentSystem.getCurrentTheme(),
       this.groundScroll
     );
 
@@ -1241,30 +1301,14 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.groundPounds.forEach(gp => gp.render(ctx));
     this.markHazardsAndPickups(ctx);
 
-    // Apply death animation scale
-    if (
-      this.gameState === 'death-animation' &&
-      getPlayerSettings().reducedMotion
-    ) {
-      // No spinning away: the runner just fades.
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, this.deathAnimationScale);
-      this.player.render(ctx);
-      ctx.restore();
-    } else if (this.gameState === 'death-animation') {
-      ctx.save();
-      ctx.translate(
-        this.player.position.x + this.player.size.x / 2,
-        this.player.position.y + this.player.size.y / 2
+    // Down: a tumble and a figure flat on the road, in the recap and in the
+    // picture the shell keeps as well.
+    if (this.gameState === 'death-animation' || this.gameState === 'stats-recap') {
+      this.player.renderKnockedOut(
+        ctx,
+        this.deathAnimationTimer + (this.gameState === 'stats-recap' ? this.recapTimer : 0),
+        getPlayerSettings().reducedMotion
       );
-      ctx.scale(this.deathAnimationScale, this.deathAnimationScale);
-      ctx.rotate(this.deathAnimationTimer * 10); // Spin while shrinking
-      ctx.translate(
-        -(this.player.position.x + this.player.size.x / 2),
-        -(this.player.position.y + this.player.size.y / 2)
-      );
-      this.player.render(ctx);
-      ctx.restore();
     } else {
       // Render player with effects
       const hasInvincibilityPowerUp = this.hasPowerUp('invincibility');
@@ -1583,6 +1627,7 @@ export class RunnerGame extends BaseGame implements SpawnApi {
   private spawnBoss(): void {
     this.boss = new Boss(this.canvas.width + 100, this.groundY, this.themeLevel);
     this.boss.compact = this.hud.compact;
+    this.boss.tall = this.view.tall;
     this.screenShake.shake(20, 0.8);
     this.sfx('bossArrive');
 
@@ -2168,7 +2213,6 @@ export class RunnerGame extends BaseGame implements SpawnApi {
     this.isInvulnerable = false;
     this.invulnerabilityTimer = 0;
     this.deathAnimationTimer = 0;
-    this.deathAnimationScale = 1;
     this.hitStopTimer = 0;
     this.hurtFlashTimer = 0;
     this.bossHitCooldown = 0;

@@ -16,11 +16,16 @@ export interface Layer {
 }
 
 /** An offscreen painting surface addressed in logical pixels. */
-export function makeLayer(w: number, h: number, scale = 2): Layer {
+export function makeLayer(
+  w: number,
+  h: number,
+  scale = 2,
+  opaque = false
+): Layer {
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(w * scale);
   canvas.height = Math.ceil(h * scale);
-  const ctx = canvas.getContext('2d') as Ctx;
+  const ctx = canvas.getContext('2d', { alpha: !opaque }) as Ctx;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   return { canvas, ctx, w, h };
 }

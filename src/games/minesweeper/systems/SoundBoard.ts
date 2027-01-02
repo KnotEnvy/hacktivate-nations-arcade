@@ -11,6 +11,8 @@ export interface PlayOptions {
   /** Minimum seconds since this sound last played. */
   gap?: number;
   volume?: number;
+  /** Pitch, as a multiple of the recipe's own. */
+  rate?: number;
   /** Shared budget name, with `budget` the most it may ever play. */
   budgetKey?: string;
   budget?: number;
@@ -22,7 +24,11 @@ export class SoundBoard {
   private spent = new Map<string, number>();
 
   constructor(
-    private readonly sink: (name: SfxName, volume?: number) => void
+    private readonly sink: (
+      name: SfxName,
+      volume?: number,
+      rate?: number
+    ) => void
   ) {}
 
   tick(dt: number): void {
@@ -41,7 +47,7 @@ export class SoundBoard {
       this.spent.set(opts.budgetKey, used + 1);
     }
     this.last.set(name, this.now);
-    this.sink(name, opts.volume);
+    this.sink(name, opts.volume, opts.rate);
     return true;
   }
 

@@ -12,6 +12,7 @@ import {
   BULB,
   CREAM,
   INK,
+  exactLayer,
   makeLayer,
   rrect,
   starPath,
@@ -210,7 +211,27 @@ function paintFrame(ctx: Ctx, booth: number): void {
     ctx.quadraticCurveTo(x + 30, y - 4, x + 68, y);
     ctx.stroke();
   }
+  const pool = ctx.createRadialGradient(400, COUNTER_Y, 0, 400, COUNTER_Y, 112);
+  pool.addColorStop(0, 'rgba(255, 196, 112, 0.26)');
+  pool.addColorStop(1, 'rgba(255, 196, 112, 0)');
+  ctx.fillStyle = pool;
+  ctx.fillRect(288, COUNTER_Y, 224, 112);
   bar(ctx, 0, COUNTER_Y - 2, 800, 13, BRASS_STOPS, 2);
+  // Footlights: brass shells along the foot of the range, throwing light up.
+  for (let x = 82; x < 730; x += 58) {
+    ctx.drawImage(glow().canvas, x - 30, 402, 60, 60);
+    ctx.fillStyle = '#fff6d2';
+    ctx.beginPath();
+    ctx.ellipse(x, 441, 6, 4, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = BRASS;
+    ctx.beginPath();
+    ctx.ellipse(x, 441, 11, 9, 0, 0, Math.PI);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
   for (let x = 20; x < 800; x += 76) {
     ctx.fillStyle = BRASS_LO;
     ctx.beginPath();
@@ -220,6 +241,15 @@ function paintFrame(ctx: Ctx, booth: number): void {
 }
 
 const frames = new Map<number, Layer>();
+
+const sized = new Map<string, Layer>();
+
+/** The frame at exactly the size it shows, for the upright view. */
+export function exactFrame(booth: number, scale: number): Layer {
+  return exactLayer(sized, `${booth}`, 800, 600, scale, ctx =>
+    paintFrame(ctx, booth)
+  );
+}
 
 export function frameLayer(booth: number): Layer {
   let layer = frames.get(booth);

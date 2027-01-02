@@ -2,14 +2,28 @@
 // toys will walk, blocks and towers, the toys themselves, then anything the
 // player is aiming.
 
-import { dimScenery, idleTime, markBox, screenFlash } from '@/games/shared/fx/comfort';
+import {
+  dimScenery,
+  idleTime,
+  markBox,
+  screenFlash,
+} from '@/games/shared/fx/comfort';
+import { getPlayerSettings } from '@/lib/playerSettings';
 import { ENEMIES } from '../content/enemies';
 import { MAPS } from '../content/maps';
 import { canSee } from '../sim/battle';
-import { colOf, route, rowOf, rulerPhase } from '../sim/board';
+import { cellAt, colOf, route, rowOf, rulerPhase } from '../sim/board';
+import { FLAT, type Grid } from './grid';
 import { crestsOf, effectiveStats } from '../sim/effective';
 import type { Bastion, Enemy, Tower } from '../sim/types';
-import { routes, type World } from '../sim/world';
+import {
+  routes,
+  towerAt,
+  towerCost,
+  towerUnlocked,
+  type World,
+} from '../sim/world';
+import { TOWER_KINDS } from '../content/towers';
 import {
   BlockLayer,
   FORT_LIFT,
@@ -27,17 +41,14 @@ import {
   C,
   CELL,
   blit,
-  cellX,
-  cellY,
   disc,
   frame,
   icon,
-  px,
-  py,
+  makeLayer,
   ring,
   type Layer,
 } from './kit';
-import { paintSheet } from './paper';
+import { paintSheet, woodGrain, type Paper } from './paper';
 import {
   drawBelts,
   drawFans,
@@ -69,6 +80,16 @@ export interface BoardView {
   hammering: boolean;
   /** A phone shows the sheet half size, so routes and reach are drawn heavier. */
   bold: boolean;
+  /** Which way round the sheet is drawn. */
+  grid: Grid;
+  /** Pixels per sheet unit, so the still layers are painted at their size. */
+  detail: number;
+  /**
+   * On a tall screen, the band of canvas the sheet owns (sheet pixels). Desk,
+   * sheet and blocks are then one opaque picture, repainted only when they
+   * change: three screen-sized copies a frame would be too many for a phone.
+   */
+  band: { x: number; y: number; w: number; h: number } | null;
 }
 
 interface Standing {
@@ -84,12 +105,27 @@ const SWARM_SIZE = 0.25;
 
 // A wide or tall toy at the edge of the sheet is eased inward, so it is not
 // sliced by the frame or the numbers above it.
-const across = (e: Enemy, lane: number): number =>
-  Math.max(toyRadius(e.kind) * 1.2, px(e.x) + lane);
-const down = (e: Enemy, lane: number): number =>
-  Math.max(HEADER + toyTop(e.kind) * 0.85, py(e.y) + lane);
+const across = (grid: Grid, e: Enemy, lane: number): number =>
+  Math.max(
+    toyRadius(e.kind) * 1.2,
+    Math.min(
+      grid.board.x + grid.board.w + 10 - toyRadius(e.kind) * 1.2,
+      grid.x(e.x, e.y) + lane
+    )
+  );
+const down = (grid: Grid, e: Enemy, lane: number): number =>
+  Math.max(HEADER + toyTop(e.kind) * 0.85, grid.y(e.x, e.y) + lane);
 
 const byDepth = (a: Standing, b: Standing) => a.y - b.y;
+
+/** Could the player stand some tower on this square right now? */
+const canArm = (world: World, cell: number): boolean =>
+  !!world.blocks[cell] &&
+  !towerAt(world, cell) &&
+  TOWER_KINDS.some(
+    kind =>
+      towerUnlocked(world, kind) && towerCost(world, kind, cell) <= world.cogs
+  );
 
 export class BoardArt {
   readonly toys = new ToyArt();
@@ -98,59 +134,119 @@ export class BoardArt {
   private readonly order: Standing[] = [];
   readonly towers = new TowerArt();
   private readonly blocks = new BlockLayer();
-  private sheet: { index: number; layer: Layer } | null = null;
+  private sheet: { key: string; paper: Paper } | null = null;
+  private base: { key: string; layer: Layer } | null = null;
+  private grid: Grid = FLAT;
 
   reset(): void {
     this.sheet = null;
+    this.base = null;
     this.blocks.reset();
     this.crowd.reset();
     this.order.length = 0;
     this.pool.length = 0;
   }
 
-  private paper(world: World): Layer {
-    if (this.sheet?.index !== world.mapIndex) {
+  private paper(world: World, view: BoardView): Paper {
+    const { grid, detail } = view;
+    const desk = !view.band;
+    const key = `${world.mapIndex}:${grid.turned}:${desk}:${detail}`;
+    if (this.sheet?.key !== key) {
       this.sheet = {
-        index: world.mapIndex,
-        layer: paintSheet(MAPS[world.mapIndex], world.layout),
+        key,
+        paper: paintSheet(
+          MAPS[world.mapIndex],
+          world.layout,
+          grid,
+          desk,
+          detail
+        ),
       };
       this.blocks.reset();
       // Only hold poses for the toys that march on this sheet.
       this.toys.reset();
     }
-    return this.sheet.layer;
+    return this.sheet.paper;
   }
 
   draw(ctx: Ctx, world: World, view: BoardView, effects: Effects): void {
     // Belts, fans, flags and steam only decorate, so Reduce motion stills them.
     const time = idleTime(view.time);
-    blit(ctx, this.paper(world), 0, 0);
-    dimScenery(ctx, BOARD.x, BOARD.y, BOARD.w, BOARD.h, 0.25);
-    drawBelts(ctx, world.layout, time);
-    this.drawRoutes(ctx, world, view);
-    this.blocks.draw(ctx, world);
-    drawRulers(ctx, world.layout, rulerPhase(world.wave));
-    drawFans(ctx, world.layout, time);
+    const { grid } = view;
+    this.grid = grid;
+    const { x, y, w, h } = grid.board;
+    const paper = this.paper(world, view);
+    if (view.band) {
+      // A shaken picture leaves an edge bare for a moment.
+      // The fill shakes too, so it reaches past the band on every side.
+      if (effects.shake.x || effects.shake.y) {
+        const { x: bx, y: by, w: bw, h: bh } = view.band;
+        ctx.fillStyle = C.desk;
+        ctx.fillRect(bx - 24, by - 24, bw + 48, bh + 48);
+      }
+      const base = this.composite(world, view, paper, effects);
+      blit(ctx, base, view.band.x, view.band.y);
+      drawBelts(ctx, world.layout, time, grid);
+      this.drawRoutes(ctx, world, view);
+    } else {
+      blit(ctx, paper.layer, paper.x, paper.y);
+      dimScenery(ctx, x, y, w, h, 0.25);
+      drawBelts(ctx, world.layout, time, grid);
+      this.drawRoutes(ctx, world, view);
+      this.blocks.draw(ctx, world, grid, view.detail, effects.falling());
+    }
+    drawRulers(ctx, world.layout, rulerPhase(world.wave), grid);
+    drawFans(ctx, world.layout, time, grid);
     drawKeep(
       ctx,
       world.layout,
       time,
       view.keepHurt,
-      world.keepHp / world.keepMax
+      world.keepHp / world.keepMax,
+      grid
     );
     if (view.selected !== null) this.drawSelection(ctx, world, view);
+    effects.drawFresh(ctx, cell => canArm(world, cell));
     this.drawStanding(ctx, world, view);
-    drawSteam(ctx, world.layout, time);
+    drawSteam(ctx, world.layout, time, grid);
+    effects.drawDrops(ctx);
     effects.drawShots(ctx, world.shots);
     effects.draw(ctx);
     if (view.ghost) this.drawGhost(ctx, view.ghost);
     if (view.cursor) this.drawCursor(ctx, view.cursor, view.hammering);
-    this.drawHeader(ctx, world);
+    if (!view.band) this.drawHeader(ctx, paper);
+  }
+
+  /** Desk, sheet and blocks together, as a tall screen shows them. */
+  private composite(
+    world: World,
+    view: BoardView,
+    paper: Paper,
+    effects: Effects
+  ): Layer {
+    const band = view.band as NonNullable<BoardView['band']>;
+    const { grid, detail } = view;
+    const falling = effects.falling();
+    const key = `${this.sheet?.key}:${world.version}:${world.bastions.map(b => b.crest).join()}:${falling ? [...falling].join('.') : ''}:${band.w}:${band.h}:${getPlayerSettings().highContrast}`;
+    if (this.base?.key === key) return this.base.layer;
+    const layer =
+      this.base?.layer ?? makeLayer(band.w, band.h, detail, true);
+    const { ctx } = layer;
+    ctx.save();
+    ctx.translate(-band.x, -band.y);
+    woodGrain(ctx, band.x, band.y, band.w, band.h, C.desk, 7, 0.22);
+    blit(ctx, paper.layer, paper.x, paper.y);
+    const { x, y, w, h } = grid.board;
+    dimScenery(ctx, x, y, w, h, 0.25);
+    this.blocks.draw(ctx, world, grid, detail, falling);
+    ctx.restore();
+    this.base = { key, layer };
+    return layer;
   }
 
   /** The bench above the sheet, again: tall toys walk behind the numbers. */
-  private drawHeader(ctx: Ctx, world: World): void {
-    const { canvas, w } = this.paper(world);
+  private drawHeader(ctx: Ctx, paper: Paper): void {
+    const { canvas, w } = paper.layer;
     const k = canvas.width / w;
     ctx.drawImage(canvas, 0, 0, canvas.width, HEADER * k, 0, 0, w, HEADER);
   }
@@ -158,8 +254,8 @@ export class BoardArt {
   private line(ctx: Ctx, cells: readonly number[]): void {
     ctx.beginPath();
     cells.forEach((cell, i) => {
-      const x = cellX(colOf(cell)) + CELL / 2;
-      const y = cellY(rowOf(cell)) + CELL / 2;
+      const x = this.grid.left(cell) + CELL / 2;
+      const y = this.grid.top(cell) + CELL / 2;
       if (i) ctx.lineTo(x, y);
       else ctx.moveTo(x, y);
     });
@@ -172,6 +268,7 @@ export class BoardArt {
     const preview = view.ghost?.field;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    this.grid = view.grid;
     const heavy = view.bold ? 2 : 1;
     ctx.setLineDash([3, 11]);
     ctx.lineDashOffset = -(idleTime(view.time) * 26) % 14;
@@ -204,12 +301,13 @@ export class BoardArt {
 
   private drawSelection(ctx: Ctx, world: World, view: BoardView): void {
     const cell = view.selected as number;
-    const x = cellX(colOf(cell)) + CELL / 2;
-    const y = cellY(rowOf(cell)) + CELL / 2;
+    const { grid } = view;
+    const x = grid.left(cell) + CELL / 2;
+    const y = grid.top(cell) + CELL / 2;
     if (view.range) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(BOARD.x, BOARD.y, BOARD.w, BOARD.h);
+      ctx.rect(grid.board.x, grid.board.y, grid.board.w, grid.board.h);
       ctx.clip();
       const fill = view.bold ? 0.17 : 0.09;
       disc(ctx, x, y, view.range * CELL, `rgba(255,255,255,${fill})`);
@@ -238,7 +336,8 @@ export class BoardArt {
    * front of whatever is behind it. Flyers pass over the lot.
    */
   private drawStanding(ctx: Ctx, world: World, view: BoardView): void {
-    const { time } = view;
+    const { time, grid } = view;
+    const turn = grid.turned ? Math.PI / 2 : 0;
     let n = 0;
     const add = (y: number, what: Standing['what']) => {
       const item = (this.pool[n] ??= { y: 0, what });
@@ -247,35 +346,36 @@ export class BoardArt {
       n++;
     };
     for (const tower of world.towers) {
-      add(cellY(rowOf(tower.cell)) + CELL * 0.6, tower);
+      add(grid.top(tower.cell) + CELL * 0.6, tower);
     }
     for (const bastion of world.bastions) {
-      const at = poleAt(world, bastion);
+      const at = poleAt(world, bastion, grid);
       if (at) add(at[1] + FORT_LIFT, bastion);
     }
     for (const e of world.enemies) {
       if (!e.alive) continue;
-      const seen = this.crowd.of(e, time);
-      const air = ENEMIES[e.kind].flying ? BOARD.h : 0;
-      add(down(e, seen.oy) + toyRadius(e.kind) * 0.85 + air, e);
+      const seen = this.crowd.of(e, time, grid);
+      const air = ENEMIES[e.kind].flying ? BOARD.y + grid.board.h : 0;
+      add(down(grid, e, seen.oy) + toyRadius(e.kind) * 0.85 + air, e);
     }
     this.order.length = n;
     for (let i = 0; i < n; i++) this.order[i] = this.pool[i];
     this.order.sort(byDepth);
     for (const { what } of this.order) {
       if ('across' in what) {
-        const [x, y] = poleAt(world, what) as [number, number];
+        const [x, y] = poleAt(world, what, grid) as [number, number];
         pennant(ctx, what.crest, x, y, idleTime(time));
       } else if ('level' in what) {
         this.towers.draw(
           ctx,
           what,
-          cellX(colOf(what.cell)) + CELL / 2,
-          cellY(rowOf(what.cell)) + CELL / 2 - liftAt(world, what.cell),
-          idleTime(time)
+          grid.left(what.cell) + CELL / 2,
+          grid.top(what.cell) + CELL / 2 - liftAt(world, what.cell),
+          idleTime(time),
+          turn
         );
       } else {
-        const seen = this.crowd.of(what, time);
+        const seen = this.crowd.of(what, time, grid);
         const hidden =
           what.kind === 'bunny' &&
           what.markT <= 0 &&
@@ -283,8 +383,8 @@ export class BoardArt {
         this.toys.draw(
           ctx,
           what,
-          across(what, seen.ox),
-          down(what, seen.oy),
+          across(grid, what, seen.ox),
+          down(grid, what, seen.oy),
           seen.facing,
           time,
           hidden
@@ -297,18 +397,19 @@ export class BoardArt {
     // High contrast: square corners round every toy that is marching on you.
     for (const e of world.enemies) {
       if (!e.alive || e.under > 0) continue;
-      const seen = this.crowd.of(e, time);
+      const seen = this.crowd.of(e, time, grid);
       const r = toyRadius(e.kind);
-      const y = down(e, seen.oy) - flightHeight(e.kind);
-      markBox(ctx, 'danger', across(e, seen.ox) - r, y - r, r * 2, r * 2, 3, 2);
+      const y = down(grid, e, seen.oy) - flightHeight(e.kind);
+      const x = across(grid, e, seen.ox);
+      markBox(ctx, 'danger', x - r, y - r, r * 2, r * 2, 3, 2);
     }
     if (view.hovered?.alive) {
       const e = view.hovered;
-      const seen = this.crowd.of(e, time);
+      const seen = this.crowd.of(e, time, grid);
       ring(
         ctx,
-        across(e, seen.ox),
-        down(e, seen.oy) - flightHeight(e.kind),
+        across(grid, e, seen.ox),
+        down(grid, e, seen.oy) - flightHeight(e.kind),
         toyRadius(e.kind) + 8,
         '#ffffff',
         2
@@ -334,12 +435,13 @@ export class BoardArt {
 
   /** Health and what is afflicting a toy, each with its own shape. */
   private drawStatus(ctx: Ctx, e: Enemy, view: BoardView): void {
-    const { time } = view;
+    const { time, grid } = view;
     const def = ENEMIES[e.kind];
-    const seen = this.crowd.of(e, time);
+    const seen = this.crowd.of(e, time, grid);
     const r = toyRadius(e.kind);
-    const x = across(e, seen.ox);
-    const y = down(e, seen.oy) - flightHeight(e.kind);
+    const x = across(grid, e, seen.ox);
+    const y = down(grid, e, seen.oy) - flightHeight(e.kind);
+    const [hx, hy] = grid.dir(e.dx, e.dy);
     if (e.slowT > 0 || e.glueT > 0) {
       // A glue puddle dragged along.
       ctx.fillStyle = 'rgba(206,228,80,0.85)';
@@ -384,12 +486,12 @@ export class BoardArt {
       ctx.beginPath();
       for (const s of [-0.45, 0.45]) {
         ctx.moveTo(
-          x - e.dx * (r + 4) - e.dy * s * r,
-          y - e.dy * (r + 4) + e.dx * s * r
+          x - hx * (r + 4) - hy * s * r,
+          y - hy * (r + 4) + hx * s * r
         );
         ctx.lineTo(
-          x - e.dx * (r + 14) - e.dy * s * r,
-          y - e.dy * (r + 14) + e.dx * s * r
+          x - hx * (r + 14) - hy * s * r,
+          y - hy * (r + 14) + hx * s * r
         );
       }
       ctx.stroke();
@@ -412,12 +514,15 @@ export class BoardArt {
 
   private drawGhost(ctx: Ctx, ghost: NonNullable<BoardView['ghost']>): void {
     const { cells, paint, ok } = ghost;
+    const { grid } = this;
     ctx.globalAlpha = ok ? 0.88 : 0.55;
-    for (const cell of cells) {
+    // Back to front, so a standing piece keeps its own faces in order.
+    const order = [...cells].sort((a, b) => grid.top(a) - grid.top(b));
+    for (const cell of order) {
       blockSquare(
         ctx,
-        cellX(colOf(cell)),
-        cellY(rowOf(cell)),
+        grid.left(cell),
+        grid.top(cell),
         paint,
         NO_JOINS,
         cell
@@ -425,8 +530,8 @@ export class BoardArt {
     }
     ctx.globalAlpha = 1;
     for (const cell of cells) {
-      const x = cellX(colOf(cell));
-      const y = cellY(rowOf(cell)) - LIFT;
+      const x = grid.left(cell);
+      const y = grid.top(cell) - LIFT;
       frame(
         ctx,
         x + 2,
@@ -446,8 +551,9 @@ export class BoardArt {
     [col, row]: [number, number],
     hammering: boolean
   ): void {
-    const x = cellX(col);
-    const y = cellY(row);
+    const cell = cellAt(col, row);
+    const x = this.grid.left(cell);
+    const y = this.grid.top(cell);
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -468,8 +574,9 @@ export class BoardArt {
   /** A red edge when the box takes a bite. */
   drawHurt(ctx: Ctx, hurt: number): void {
     if (hurt <= 0) return;
-    ctx.globalAlpha = screenFlash(Math.min(0.55, hurt));
-    frame(ctx, BOARD.x - 2, BOARD.y - 2, BOARD.w + 4, BOARD.h + 4, 4, C.bad, 8);
+    const { x, y, w, h } = this.grid.board;
+    ctx.globalAlpha = screenFlash(Math.min(0.6, hurt));
+    frame(ctx, x - 2, y - 2, w + 4, h + 4, 4, C.bad, 10);
     ctx.globalAlpha = 1;
   }
 }

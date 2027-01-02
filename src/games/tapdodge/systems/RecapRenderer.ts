@@ -110,7 +110,7 @@ export class RecapRenderer {
     plate(ctx, X, y, W, H, {
       strip: accent,
       cut: 14,
-      fill: 'rgba(6, 9, 18, 0.95)',
+      fill: '#060912',
     });
     ctx.textBaseline = 'alphabetic';
 

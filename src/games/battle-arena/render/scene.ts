@@ -30,7 +30,19 @@ import {
 } from './marks';
 import { playerPalette, rivalPalette, type Palette } from './palettes';
 import { SIZE } from './pose';
-import { BODY, CREAM, CX, CY, INK, SQUASH, sx, sy } from './view';
+import { Moments } from './moments';
+import {
+  BODY,
+  CREAM,
+  CX,
+  CY,
+  INK,
+  SQUASH,
+  sx,
+  sy,
+  upright,
+  view,
+} from './view';
 
 interface Actor {
   phase: number;
@@ -72,6 +84,7 @@ export class Scene {
   /** Banners and confetti that belong to the screen, not the sand. */
   readonly overlay = new Effects();
   readonly camera = new Camera();
+  readonly moments = new Moments();
   /** Close in on the fighters; off while menus are up. */
   follow = false;
   private readonly shake = new Shake(9, 0.01);
@@ -93,8 +106,8 @@ export class Scene {
   time = 0;
   /** The player's chosen colour set. */
   colours = 0;
-  /** Where announcements are lettered. */
-  private readonly bannerY = 166;
+  /** Where the last fighter to fall fell, and when. */
+  private felled = { x: CX, y: CY, at: -9 };
   private cheered = 0;
   private cheeredAt = 0;
   private bannerAt = -9;
@@ -104,6 +117,8 @@ export class Scene {
     this.actors.clear();
     this.fx.clear();
     this.overlay.clear();
+    this.moments.clear();
+    this.felled.at = -9;
     this.camera.reset();
     this.shake.reset();
     this.punch = 0;
@@ -172,6 +187,7 @@ export class Scene {
     this.shake.update(dt);
     this.fx.update(dt);
     this.overlay.update(dt);
+    this.moments.update(dt);
     this.camera.update(dt, w, this.follow);
     this.punch = Math.max(0, this.punch - dt * 5);
     for (const f of w.fighters) {
@@ -219,8 +235,10 @@ export class Scene {
     this.bannerRow =
       this.time - this.bannerAt < 1.4 ? (this.bannerRow + 1) % 3 : 0;
     this.bannerAt = this.time;
-    const y = this.bannerY + this.bannerRow * 36;
-    this.overlay.say(text, 400, y, color, size, life);
+    // Under the readouts, clear of the top of the fight.
+    const from = upright() ? view.top + 96 : 166;
+    const y = from + this.bannerRow * (upright() ? 52 : 36);
+    this.overlay.say(text, 400, y, color, upright() ? size + 12 : size, life);
   }
 
   private paletteOf(f: Fighter): Palette {
@@ -229,10 +247,19 @@ export class Scene {
       : rivalPalette(f.kind, f.variant, f.boss);
   }
 
+  /** Where a word about a fighter goes: over the head and whatever sits on it. */
+  private crown(f: Fighter | undefined, y: number): number {
+    const over = f?.boss ? 42 : 22;
+    const top = sy(y) - 92 * (f?.scale ?? 1) - over;
+    // Never up under the readouts, however near the back wall.
+    return this.follow ? Math.max(top, this.camera.viewY(view.top + 14)) : top;
+  }
+
   /** Visual answers to what just happened. */
   react(e: SimEvent, w: World): void {
     const fx = this.fx;
     const find = (id: number) => w.fighters.find(f => f.id === id);
+    const me = w.fighters.find(f => f.isPlayer);
     switch (e.t) {
       case 'hit': {
         const x = sx(e.x);
@@ -246,20 +273,27 @@ export class Scene {
         }
         const mine = find(e.by)?.isPlayer;
         const atMe = victim?.isPlayer;
+        if ((e.heavy || e.script) && (mine || atMe)) {
+          this.moments.burst('blow', x, y, atMe ? '#ff9aa2' : '#ffe9a8');
+          this.hit(x, y, 0.8);
+        }
         if (mine) {
           fx.say(
             `${Math.max(1, Math.round(e.dmg))}`,
             x + 24,
-            y - 12,
+            this.crown(victim, e.y),
             CREAM,
             e.heavy ? 22 : 17,
             0.55
           );
-          if (e.sweet) fx.say('SWEET', x, y - 36, '#7fe0d2', 17);
+          if (e.sweet) {
+            fx.say('SWEET', x, this.crown(victim, e.y) - 24, '#7fe0d2', 17);
+          }
         }
         if (atMe) {
           this.shake.add(e.heavy ? 0.55 : 0.32);
-          fx.say(`${Math.round(e.dmg)}`, x - 26, y - 4, '#ff6b6b', 19, 0.6);
+          const over = this.crown(victim, e.y);
+          fx.say(`${Math.round(e.dmg)}`, x - 26, over, '#ff6b6b', 19, 0.6);
         } else if (mine && e.heavy) this.shake.add(0.3);
         break;
       }
@@ -270,7 +304,7 @@ export class Scene {
         fx.sparks(x, y, 0, 8, '#bcd0ff');
         fx.star(x, y, 18, '#bcd0ff');
         if (e.player) {
-          fx.say('BLOCKED', x, y - 40, '#bcd0ff', 20, 0.7);
+          fx.say('BLOCKED', x, this.crown(me, e.y), '#bcd0ff', 20, 0.7);
           this.shake.add(0.18);
         }
         break;
@@ -281,7 +315,7 @@ export class Scene {
         fx.ring(x, y, 70, '#ffd9a0');
         fx.sparks(x, y, -Math.PI / 2, 16);
         if (e.player) {
-          fx.say('GUARD BROKEN', x, y - 40, '#ffd9a0', 20, 0.9);
+          fx.say('GUARD BROKEN', x, this.crown(me, e.y), '#ffd9a0', 20, 0.9);
           this.shake.add(0.4);
           this.hit(x, y, 1);
         }
@@ -312,7 +346,8 @@ export class Scene {
         fx.sparks(x, y, 0, 10);
         fx.sparks(x, y, Math.PI, 10);
         if (e.player) {
-          fx.say('PARRY', x, y - 30, '#bcd0ff', 24, 0.9);
+          fx.say('PARRY!', x, this.crown(me, e.y) - 10, '#dbe6ff', 32, 0.9);
+          this.moments.burst('clash', x, y, '#eaf1ff');
           this.shake.add(0.3);
           this.hit(x, y, 1);
         }
@@ -323,7 +358,7 @@ export class Scene {
         break;
       case 'perfect':
         if (e.player) {
-          fx.say('PERFECT', sx(e.x), sy(e.y) - 76, '#7fe0d2', 17);
+          fx.say('PERFECT', sx(e.x), this.crown(me, e.y), '#7fe0d2', 17);
           fx.ring(sx(e.x), sy(e.y), 46, '#7fe0d2');
         }
         break;
@@ -342,39 +377,52 @@ export class Scene {
         fx.paint(x, y - 30, color, 24);
         fx.star(x, y - 30, 34);
         fx.dust(x, y, 14, 2);
-        this.overlay.confetti(400, 70, 26, ARENAS[w.arena].crowd);
+        this.overlay.confetti(400, view.top - 26, 26, ARENAS[w.arena].crowd);
         fx.say(
           e.byPlayer ? 'FELLED' : 'OUT',
           x,
-          y - 66,
+          this.crown(victim, e.y),
           e.byPlayer ? CREAM : '#e9d6ff',
           e.byPlayer ? 24 : 17,
           1
         );
         if (e.byPlayer || e.player) {
+          this.moments.burst('fall', x, y, '#f4535f');
           this.shake.add(0.55);
           this.hit(x, y, 1);
         }
+        this.felled = { x, y, at: this.time };
         break;
       }
       case 'wall':
         fx.dust(sx(e.x), sy(e.y), 12, 1.6);
         fx.sparks(sx(e.x), sy(e.y) - 24, -Math.PI / 2, 9);
         if (e.player) {
-          fx.say('SLAM', sx(e.x), sy(e.y) - 62, '#ffd9a0', 18);
+          fx.say('SLAM', sx(e.x), this.crown(me, e.y), '#ffd9a0', 18);
           this.shake.add(0.35);
         }
         break;
       case 'script': {
         const f = find(e.id);
         fx.ring(sx(e.x), sy(e.y), 55);
-        if (f?.script) {
+        if (f?.script && (f.isPlayer || f.boss)) {
+          this.moments.name(
+            f.script.name,
+            f.kind,
+            this.paletteOf(f),
+            f.boss ?? null
+          );
+          fx.ring(sx(e.x), sy(e.y), 120, '#ffe9a8');
+          this.hit(sx(e.x), sy(e.y) - 40, 0.7);
+        }
+        // Your own and a champion's are named across the readouts instead.
+        if (f?.script && !f.isPlayer && !f.boss) {
           fx.say(
             f.script.name.toUpperCase(),
             sx(e.x),
             sy(e.y) - 92 * f.scale,
-            f.isPlayer ? CREAM : '#ff9aa2',
-            f.isPlayer || f.boss ? 20 : 17,
+            '#ff9aa2',
+            17,
             1
           );
         }
@@ -390,8 +438,8 @@ export class Scene {
         break;
       case 'taunt':
         if (e.player) {
-          this.overlay.confetti(400, 90, 34, ARENAS[w.arena].crowd);
-          fx.say('HA!', sx(e.x) + 26, sy(e.y) - 72, CREAM, 18);
+          this.overlay.confetti(400, view.top - 6, 34, ARENAS[w.arena].crowd);
+          fx.say('HA!', sx(e.x) + 26, this.crown(me, e.y), CREAM, 18);
         }
         break;
       case 'hazard':
@@ -419,11 +467,25 @@ export class Scene {
           20 + e.level * 2,
           1.4
         );
-        this.overlay.confetti(400, 70, 18 * e.level, ARENAS[w.arena].crowd);
+        this.overlay.confetti(
+          400,
+          view.top - 26,
+          18 * e.level,
+          ARENAS[w.arena].crowd
+        );
         break;
       case 'swing':
         break;
     }
+  }
+
+  /** The bout is decided: stamp it, if somebody has just gone down. */
+  finish(): void {
+    if (this.time - this.felled.at > 0.5) return;
+    // The stamp has the floor: no other word is left under it.
+    this.overlay.hush();
+    this.fx.hush();
+    this.moments.stamp('K.O.!');
   }
 
   private figure(f: Fighter, a: Actor): Figure {
@@ -473,8 +535,7 @@ export class Scene {
     fig.y = f.y;
     if (f.state !== 'ko') ctx.globalAlpha = 1;
     if (f.image) {
-      ctx.globalAlpha =
-        0.72 + Math.sin(idleTime(this.time) * 9 + f.id) * 0.12;
+      ctx.globalAlpha = 0.72 + Math.sin(idleTime(this.time) * 9 + f.id) * 0.12;
     }
     if (f.isPlayer && alive(f)) {
       // The halo: nothing else on the sand is outlined in cream.
@@ -489,7 +550,10 @@ export class Scene {
     fig.silhouette = null;
     fig.grow = 0;
     if (f.invuln > 0 && f.state === 'getup') {
-      ctx.globalAlpha = blink(Math.floor(this.time * 16) % 2 ? 0.45 : 0.85, 0.65);
+      ctx.globalAlpha = blink(
+        Math.floor(this.time * 16) % 2 ? 0.45 : 0.85,
+        0.65
+      );
     }
     drawFigure(ctx, fig, this.pose, this.stance);
     ctx.globalAlpha = 1;
@@ -529,6 +593,9 @@ export class Scene {
     ctx.textAlign = 'center';
     ctx.lineCap = 'round';
     const { highContrast } = getPlayerSettings();
+    // One on one, the large bar at the top says it all.
+    const duel =
+      w.fighters.filter(f => !f.isPlayer && !f.image && alive(f)).length === 1;
     for (const f of w.fighters) {
       if (!alive(f)) continue;
       const x = sx(f.x);
@@ -553,14 +620,16 @@ export class Scene {
         ctx.stroke();
         continue;
       }
-      if (!f.boss && f.hp < f.maxHp) {
+      if (!f.boss && f.hp < f.maxHp && !(duel && !f.image)) {
         const wide = 38;
+        // Clear of helmets and raised hammers, but not up into the readouts.
+        const y = Math.max(top - 18 * f.scale, this.camera.viewY(view.top + 8));
         ctx.fillStyle = INK;
-        ctx.fillRect(x - wide / 2 - 1.5, top - 1.5, wide + 3, 7);
+        ctx.fillRect(x - wide / 2 - 1.5, y - 1.5, wide + 3, 7);
         ctx.fillStyle = '#6a4a62';
-        ctx.fillRect(x - wide / 2, top, wide, 4);
+        ctx.fillRect(x - wide / 2, y, wide, 4);
         ctx.fillStyle = '#ff8a80';
-        ctx.fillRect(x - wide / 2, top, (wide * f.hp) / f.maxHp, 4);
+        ctx.fillRect(x - wide / 2, y, (wide * f.hp) / f.maxHp, 4);
       }
       // Names only while fighting; menus and cards label themselves.
       const label = f.image
@@ -575,7 +644,7 @@ export class Scene {
         ctx.lineWidth = 3.5;
         ctx.strokeStyle = INK;
         // Never up under the readouts, however near the back wall.
-        const high = Math.max(top - 8, this.camera.viewY(116));
+        const high = Math.max(top - 8, this.camera.viewY(view.top + 20));
         ctx.strokeText(label, x, high);
         ctx.fillStyle = CREAM;
         ctx.fillText(label, x, high);
@@ -746,9 +815,12 @@ export class Scene {
       if (f.isPlayer || !alive(f) || f.image) continue;
       const x = cam.screenX(sx(f.x));
       const y = cam.screenY(sy(f.y) - 36);
-      if (x > 8 && x < 792 && y > 70 && y < 590) continue;
+      const low = view.bottom + 34;
+      // The upright readouts run the full width, so nothing shows behind them.
+      const high = upright() ? view.top : view.top - 26;
+      if (x > 8 && x < 792 && y > high && y < low) continue;
       const ex = Math.max(24, Math.min(776, x));
-      const ey = Math.max(108, Math.min(548, y));
+      const ey = Math.max(view.top + 12, Math.min(view.bottom - 8, y));
       const a = Math.atan2(y - ey, x - ex);
       ctx.save();
       ctx.translate(ex, ey);
@@ -830,12 +902,13 @@ export class Scene {
     }
     this.backdrop.draw(ctx, w.arena, this.time, w.favour / 100, still);
     this.fx.drawDecals(ctx);
-    dimScenery(ctx, 0, 0, 800, 600, 0.42);
+    dimScenery(ctx, 0, 0, 800, view.height, 0.42);
     drawRing(ctx, w);
     for (const h of w.hazards) drawHazardFloor(ctx, h, idle);
     if (w.relic) drawRelic(ctx, w.relic, idle);
     drawTelegraphs(ctx, w);
     for (const f of w.fighters) if (alive(f)) drawBadges(ctx, f, idle);
+    this.moments.drawGround(ctx);
     this.markers(ctx, w);
     for (const h of w.hazards) drawHazardTop(ctx, h, idle, false);
 
@@ -858,6 +931,7 @@ export class Scene {
     }
 
     this.fx.draw(ctx);
+    this.moments.drawBursts(ctx);
     this.outline(ctx, w);
     this.overhead(ctx, w);
     this.fx.drawCallouts(ctx);

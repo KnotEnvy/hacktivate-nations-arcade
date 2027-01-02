@@ -5,6 +5,7 @@ import { HEIGHT, HUD_H, PAD_X, WIDTH } from '../content/layout';
 import type { Place } from '../content/places';
 import { createRng } from '@/games/shared/fx/juice';
 import { box, ellipse, line, makeLayer, poly, type Ctx } from './draw';
+import { WIDE_VIEW, type View } from './view';
 
 const WATER_TOP = 108;
 const WATER_BOTTOM = 328;
@@ -12,6 +13,25 @@ const ROAD_TOP = 372;
 const ROAD_BOTTOM = 548;
 
 type Rng = () => number;
+
+/**
+ * The flat ground is stretched with the rows of a tall view. Anything that
+ * stands on it (a flower, a rock, a painted arrow) is drawn through this, which
+ * keeps its shape at its stretched place.
+ */
+type Stand = (x: number, y: number, draw: () => void) => void;
+
+function standOn(g: Ctx, view: View): Stand {
+  return (x, y, draw) => {
+    if (!view.tall) return draw();
+    g.save();
+    g.translate(x, y);
+    g.scale(view.s, view.s / view.k);
+    g.translate(-x, -y);
+    draw();
+    g.restore();
+  };
+}
 
 function tuft(g: Ctx, x: number, y: number, color: string, rng: Rng): void {
   g.strokeStyle = color;
@@ -93,7 +113,63 @@ function water(g: Ctx, place: Place, rng: Rng): void {
   }
 }
 
-function road(g: Ctx, place: Place, rng: Rng): void {
+/**
+ * Light on the water: the far bank's green hanging in it, long glints and a
+ * few sparkles. Nothing here is round and solid enough to look like footing.
+ */
+function shimmer(g: Ctx, place: Place, stand: Stand, rng: Rng): void {
+  const p = place.palette;
+  for (let i = 0; i < 70; i++) {
+    const x = rng() * WIDTH;
+    const deep = rng();
+    ellipse(g, x, WATER_TOP + 3 + deep * 20, 5 + rng() * 16, 1.6 + rng() * 1.8, `${p.bankDark}70`);
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 80; i++) {
+    const x = rng() * WIDTH;
+    const y = WATER_TOP + 14 + rng() * (WATER_BOTTOM - WATER_TOP - 30);
+    const w = 8 + rng() * 22;
+    g.strokeStyle = rng() < 0.5 ? 'rgba(205,250,255,0.17)' : 'rgba(255,255,255,0.09)';
+    g.lineWidth = 1.2 + rng() * 1.4;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + w / 2, y - 2 - rng() * 3, x + w, y);
+    g.stroke();
+  }
+  for (let i = 0; i < 16; i++) {
+    const x = rng() * WIDTH;
+    const y = WATER_TOP + 14 + rng() * (WATER_BOTTOM - WATER_TOP - 30);
+    stand(x, y, () => {
+      line(g, x - 3.5, y, x + 3.5, y, 'rgba(240,255,255,0.4)', 1.2);
+      line(g, x, y - 3, x, y + 3, 'rgba(240,255,255,0.4)', 1.2);
+    });
+  }
+}
+
+/** Sun patches, pebbles, toadstools and clover along the resting banks. */
+function bankDetail(g: Ctx, place: Place, stand: Stand, top: number, h: number, rng: Rng): void {
+  const snow = place.id === 'frost';
+  for (let i = 0; i < 12; i++) {
+    const x = rng() * WIDTH;
+    const y = top + rng() * h;
+    const rx = 24 + rng() * 40;
+    stand(x, y, () => ellipse(g, x, y, rx, rx * 0.3, snow ? 'rgba(255,255,255,0.22)' : 'rgba(255,246,160,0.14)'));
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = rng() * WIDTH;
+    const y = top + 10 + rng() * Math.max(2, h - 20);
+    const red = rng() < 0.5;
+    stand(x, y, () => {
+      ellipse(g, x + 1, y + 4, 6, 2.4, 'rgba(0,0,0,0.2)');
+      box(g, x - 2, y - 2, 4, 6, 2, '#f4ead2');
+      ellipse(g, x, y - 2.5, 5.5, 3.6, snow ? '#cfe0ee' : red ? '#d8563f' : '#e2a23c');
+      ellipse(g, x - 1.8, y - 3.5, 1.2, 1, '#fff6e0');
+      ellipse(g, x + 2, y - 2, 1, 0.9, '#fff6e0');
+    });
+  }
+}
+
+function road(g: Ctx, place: Place, stand: Stand, rng: Rng): void {
   const p = place.palette;
   const snow = place.id === 'frost';
   g.fillStyle = p.road;
@@ -116,14 +192,16 @@ function road(g: Ctx, place: Place, rng: Rng): void {
     for (let x = 10; x < WIDTH; x += 56) g.fillRect(x, y - 1.5, 28, 3);
     g.globalAlpha = 1;
   }
-  laneArrows(g, place);
+  laneArrows(g, place, stand);
   for (let i = 0; i < 5; i++) {
     const x = 60 + i * 170 + rng() * 60;
     const y = ROAD_TOP + 44 * (1 + (i % 3)) - 22;
-    ellipse(g, x, y, 13, 11, 'rgba(0,0,0,0.3)');
-    ellipse(g, x, y, 11, 9, 'rgba(150,145,150,0.28)');
-    line(g, x - 7, y, x + 7, y, 'rgba(0,0,0,0.3)', 1.5);
-    line(g, x, y - 6, x, y + 6, 'rgba(0,0,0,0.3)', 1.5);
+    stand(x, y, () => {
+      ellipse(g, x, y, 13, 11, 'rgba(0,0,0,0.3)');
+      ellipse(g, x, y, 11, 9, 'rgba(150,145,150,0.28)');
+      line(g, x - 7, y, x + 7, y, 'rgba(0,0,0,0.3)', 1.5);
+      line(g, x, y - 6, x, y + 6, 'rgba(0,0,0,0.3)', 1.5);
+    });
   }
   for (let i = 0; i < 9; i++) {
     let x = rng() * WIDTH;
@@ -156,7 +234,15 @@ function road(g: Ctx, place: Place, rng: Rng): void {
 }
 
 /** The quay is cobbled, with crates, fruit and a line of paper flags. */
-function quay(g: Ctx, top: number, h: number, rng: Rng): void {
+function quay(g: Ctx, view: View, fieldTop: number, fieldH: number, rng: Rng): void {
+  // Laid in canvas units, so the cobbles stay cobbles on a tall view.
+  const top = view.y(fieldTop);
+  const h = view.y(fieldTop + fieldH) - top;
+  g.save();
+  if (view.tall) {
+    g.scale(1, 1 / view.k);
+    g.translate(0, -view.y(0));
+  }
   g.fillStyle = '#5a4a55';
   g.fillRect(0, top, WIDTH, h);
   const stones = ['#8d7a7e', '#9b8486', '#7f6d76', '#a68f88'];
@@ -168,7 +254,8 @@ function quay(g: Ctx, top: number, h: number, rng: Rng): void {
   }
   for (const x of [56, 268, 540, 742]) {
     const cx = x + (rng() - 0.5) * 30;
-    const cy = top + h / 2;
+    // The far quay's crates sit mid-strip; a deep one keeps them near its top.
+    const cy = top + Math.min(h / 2, 40 * view.k);
     ellipse(g, cx + 4, cy + 12, 22, 6, 'rgba(0,0,0,0.25)');
     box(g, cx - 18, cy - 11, 36, 24, 3, '#6b4428');
     box(g, cx - 16, cy - 9, 32, 20, 2, '#a8743f');
@@ -180,27 +267,47 @@ function quay(g: Ctx, top: number, h: number, rng: Rng): void {
   for (let x = 6, i = 0; x < WIDTH; x += 22, i++) {
     poly(g, [[x, top + 4], [x + 13, top + 4], [x + 6.5, top + 15]], ['#e8542f', '#ffc55a', '#4fb3a5'][i % 3]);
   }
+  g.restore();
 }
 
 /** The strip you can rest on, and the one you start from. */
-function verge(g: Ctx, place: Place, top: number, h: number, rng: Rng): void {
+function verge(g: Ctx, place: Place, view: View, stand: Stand, top: number, h: number, rng: Rng): void {
   const p = place.palette;
   const snow = place.id === 'frost';
-  if (place.id === 'lantern') return quay(g, top, h, rng);
+  if (place.id === 'lantern') return quay(g, view, top, h, rng);
   g.fillStyle = p.grass;
   g.fillRect(0, top, WIDTH, h);
-  for (let i = 0; i < 44; i++) {
-    ellipse(g, rng() * WIDTH, top + rng() * h, 8 + rng() * 22, 3 + rng() * 6,
-      rng() < 0.5 ? p.grassLight : p.bank);
+  // A tall view spreads the same strip over more screen, so it is sown thicker.
+  const sow = (n: number) => (view.tall ? Math.round(n * Math.min(4, Math.max(1, view.k * (h / 60)))) : n);
+  for (let i = 0; i < sow(44); i++) {
+    const x = rng() * WIDTH;
+    const y = top + rng() * h;
+    const rx = 8 + rng() * 22;
+    const ry = 3 + rng() * 6;
+    const color = rng() < 0.5 ? p.grassLight : p.bank;
+    stand(x, y, () => ellipse(g, x, y, rx, ry, color));
   }
-  for (let i = 0; i < 40; i++) tuft(g, rng() * WIDTH, top + 8 + rng() * (h - 8), rng() < 0.5 ? p.bankDark : p.grassLight, rng);
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < sow(40); i++) {
+    const x = rng() * WIDTH;
+    const y = top + 8 + rng() * (h - 8);
+    const color = rng() < 0.5 ? p.bankDark : p.grassLight;
+    stand(x, y, () => tuft(g, x, y, color, rng));
+  }
+  for (let i = 0; i < sow(16); i++) {
     const x = rng() * WIDTH;
     const y = top + 6 + rng() * (h - 12);
-    if (snow) ellipse(g, x, y, 2, 2, '#ffffff');
-    else flower(g, x, y, 2.4, rng() < 0.6 ? p.flower : p.flowerAlt);
+    if (snow) stand(x, y, () => ellipse(g, x, y, 2, 2, '#ffffff'));
+    else {
+      const color = rng() < 0.6 ? p.flower : p.flowerAlt;
+      stand(x, y, () => flower(g, x, y, 2.4, color));
+    }
   }
-  for (let i = 0; i < 5; i++) rock(g, rng() * WIDTH, top + 8 + rng() * (h - 16), 5 + rng() * 5, snow);
+  for (let i = 0; i < sow(5); i++) {
+    const x = rng() * WIDTH;
+    const y = top + 8 + rng() * (h - 16);
+    const r = 5 + rng() * 5;
+    stand(x, y, () => rock(g, x, y, r, snow));
+  }
 }
 
 /** An inlet of the river under an earth lip, open to the water below it. */
@@ -232,8 +339,8 @@ function cove(g: Ctx, place: Place, x: number): void {
 }
 
 /** Painted arrows show which way each lane runs. */
-function laneArrows(g: Ctx, place: Place): void {
-  g.strokeStyle = 'rgba(255,255,255,0.14)';
+function laneArrows(g: Ctx, place: Place, stand: Stand): void {
+  g.strokeStyle = 'rgba(255,255,255,0.22)';
   g.lineWidth = 5;
   g.lineCap = 'round';
   g.lineJoin = 'round';
@@ -241,23 +348,28 @@ function laneArrows(g: Ctx, place: Place): void {
     const dir = Math.sign(lane.speed);
     const y = ROAD_TOP + 22 + i * 44;
     for (let x = 90 + i * 37; x < WIDTH; x += 236) {
-      g.beginPath();
-      g.moveTo(x - dir * 8, y - 8);
-      g.lineTo(x + dir * 5, y);
-      g.lineTo(x - dir * 8, y + 8);
-      g.stroke();
+      stand(x, y, () => {
+        g.beginPath();
+        g.moveTo(x - dir * 8, y - 8);
+        g.lineTo(x + dir * 5, y);
+        g.lineTo(x - dir * 8, y + 8);
+        g.stroke();
+      });
     }
   });
 }
 
-function farBank(g: Ctx, place: Place, rng: Rng): void {
+function farBank(g: Ctx, place: Place, view: View, stand: Stand, rng: Rng): void {
   const p = place.palette;
   const snow = place.id === 'frost';
   g.fillStyle = p.bankDark;
   g.fillRect(0, 0, WIDTH, WATER_TOP);
   // Canopy behind the coves.
   for (let i = 0; i < 70; i++) {
-    bush(g, rng() * WIDTH, HUD_H + rng() * 18, 13 + rng() * 10, p.bankDark, p.bank, rng);
+    const x = rng() * WIDTH;
+    const y = HUD_H + rng() * 18;
+    const r = 13 + rng() * 10;
+    stand(x, y, () => bush(g, x, y, r, p.bankDark, p.bank, rng));
   }
   // A bank wall with five coves cut into it.
   g.fillStyle = p.bank;
@@ -265,12 +377,36 @@ function farBank(g: Ctx, place: Place, rng: Rng): void {
   for (let i = 0; i < 90; i++) {
     ellipse(g, rng() * WIDTH, 60 + rng() * 14, 8 + rng() * 14, 4 + rng() * 5, rng() < 0.5 ? p.grass : p.bank);
   }
-  for (const x of PAD_X) cove(g, place, x);
+  // A tall view stretches the bank, which would draw the inlets out into
+  // archways: they keep their own shape at its foot, under a second hedge.
+  if (view.tall) {
+    for (let x = 0; x <= WIDTH; x += 40) {
+      const y = 64 + (x % 80 ? 5 : 0);
+      stand(x, y, () => bush(g, x, y, 17, p.bankDark, p.bank, rng));
+    }
+  }
+  for (const x of PAD_X) {
+    g.save();
+    if (view.tall) {
+      g.translate(x, WATER_TOP + 4);
+      g.scale(1.12, 1.4 / view.k);
+      g.translate(-x, -(WATER_TOP + 4));
+    }
+    cove(g, place, x);
+    g.restore();
+  }
   for (const x of [0, 160, 320, 480, 640, 800]) {
-    for (let i = 0; i < 5; i++) cattail(g, x + (rng() - 0.5) * 44, 108, 22 + rng() * 24, snow, rng);
-    rock(g, x + (rng() - 0.5) * 30, 100, 8 + rng() * 6, snow);
-    if (place.weather === 'lanterns' || place.night) lantern(g, x === 0 ? 12 : x === 800 ? 788 : x, 76);
-    else if (!snow) flower(g, x + 14, 68, 3.4, p.flower);
+    for (let i = 0; i < 5; i++) {
+      const cx = x + (rng() - 0.5) * 44;
+      const h = 22 + rng() * 24;
+      stand(cx, 108, () => cattail(g, cx, 108, h, snow, rng));
+    }
+    const rx = x + (rng() - 0.5) * 30;
+    const r = 8 + rng() * 6;
+    stand(rx, 100, () => rock(g, rx, 100, r, snow));
+    const lx = x === 0 ? 12 : x === 800 ? 788 : x;
+    if (place.weather === 'lanterns' || place.night) stand(lx, 76, () => lantern(g, lx, 76));
+    else if (!snow) stand(x + 14, 68, () => flower(g, x + 14, 68, 3.4, p.flower));
   }
 }
 
@@ -283,23 +419,50 @@ function shore(g: Ctx, place: Place, y: number, down: boolean, rng: Rng): void {
   }
 }
 
-export function paintScenery(place: Place): HTMLCanvasElement | null {
-  return makeLayer(WIDTH, HEIGHT, g => {
+export function paintScenery(
+  place: Place,
+  view: View = WIDE_VIEW,
+  scale = 2
+): HTMLCanvasElement | null {
+  return makeLayer(WIDTH, view.height, g => {
     const rng = createRng(place.id.length * 977 + place.id.charCodeAt(0));
+    const stand = standOn(g, view);
+    // Painted in field units; a tall view stretches the ground with its rows.
+    if (view.tall) {
+      g.translate(0, view.y(0));
+      g.scale(1, view.k);
+    }
+    const foot = view.tall ? view.fieldY(view.height) : HEIGHT;
     water(g, place, rng);
-    farBank(g, place, rng);
-    verge(g, place, WATER_BOTTOM, ROAD_TOP - WATER_BOTTOM, rng);
-    shore(g, place, WATER_BOTTOM + 2, false, rng);
-    road(g, place, rng);
-    verge(g, place, ROAD_BOTTOM, HEIGHT - ROAD_BOTTOM, rng);
+    // Its own dice, so what was already planted stays where it was.
+    const more = createRng(place.id.length * 389 + place.id.charCodeAt(1));
+    shimmer(g, place, stand, more);
+    farBank(g, place, view, stand, rng);
+    verge(g, place, view, stand, WATER_BOTTOM, ROAD_TOP - WATER_BOTTOM, rng);
     if (place.id !== 'lantern') {
+      bankDetail(g, place, stand, WATER_BOTTOM + 4, ROAD_TOP - WATER_BOTTOM - 8, more);
+    }
+    shore(g, place, WATER_BOTTOM + 2, false, rng);
+    road(g, place, stand, rng);
+    verge(g, place, view, stand, ROAD_BOTTOM, foot - ROAD_BOTTOM, rng);
+    if (place.id !== 'lantern') {
+      bankDetail(g, place, stand, ROAD_BOTTOM + 4, foot - ROAD_BOTTOM - 8, more);
       for (const x of [28, 118, 210, 596, 700, 776]) {
-        bush(g, x, 590, 16, place.palette.bankDark, place.palette.bank, rng);
+        stand(x, 590, () => bush(g, x, 590, 16, place.palette.bankDark, place.palette.bank, rng));
+      }
+      // The near bank runs on under the thumb, with a hedge along its foot.
+      if (view.tall && foot > HEIGHT + 30) {
+        for (let x = 10; x < WIDTH; x += 58) {
+          const y = foot - 6 - rng() * 10;
+          stand(x, y, () => bush(g, x, y, 17, place.palette.bankDark, place.palette.bank, rng));
+        }
       }
     }
     // A worn start stone under the frog.
-    ellipse(g, 400, 582, 40, 15, 'rgba(0,0,0,0.22)');
-    ellipse(g, 400, 577, 38, 16, place.id === 'frost' ? '#aab9c9' : '#a99d85');
-    ellipse(g, 395, 573, 27, 10, place.id === 'frost' ? '#e8f1fa' : '#c6bba0');
-  });
+    stand(400, 578, () => {
+      ellipse(g, 400, 582, 40, 15, 'rgba(0,0,0,0.22)');
+      ellipse(g, 400, 577, 38, 16, place.id === 'frost' ? '#aab9c9' : '#a99d85');
+      ellipse(g, 395, 573, 27, 10, place.id === 'frost' ? '#e8f1fa' : '#c6bba0');
+    });
+  }, scale);
 }

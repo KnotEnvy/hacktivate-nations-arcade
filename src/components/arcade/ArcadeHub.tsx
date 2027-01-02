@@ -16,7 +16,7 @@ import { CurrencyService } from '@/services/CurrencyService';
 import { ChallengeService, Challenge } from '@/services/ChallengeService';
 import { AchievementService } from '@/services/AchievementService';
 import { UserService } from '@/services/UserServices';
-import type { AudioManager, SoundName } from '@/services/AudioManager';
+import type { AudioManager } from '@/services/AudioManager';
 import { ECONOMY } from '@/lib/constants';
 import { formatCoins } from '@/lib/utils';
 import { GameLibrary } from './GameLibrary';
@@ -46,6 +46,7 @@ import { FirstGameChooser } from './FirstGameChooser';
 import { GameLoadDialog } from './GameLoadDialog';
 import { NextGameOffer } from './NextGameOffer';
 import { UnlockDialog, type UnlockRequest } from './UnlockDialog';
+import { usePressSound } from './usePressSound';
 import { readBestScore } from './runRecords';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/Button';
@@ -219,9 +220,7 @@ export function ArcadeHub() {
 
     return audioLoadPromiseRef.current;
   }, []);
-  const playUiSound = useCallback((sound: SoundName) => {
-    audioManagerRef.current?.playSound(sound);
-  }, []);
+  const { play: playUiSound, onPress } = usePressSound(audioManagerRef, !showHub || showAudioSettings);
   const addNotification = useCallback(
     (
       type: 'achievement' | 'challenge' | 'levelup',
@@ -708,7 +707,7 @@ export function ArcadeHub() {
       };
     }
     void ensureAudioInitialized()
-      .then(manager => manager.playSound('click'))
+      .then(() => playUiSound('click'))
       .catch(error => console.warn('Audio is not available:', error));
     await enterGame(gameId);
   };
@@ -1083,12 +1082,13 @@ export function ArcadeHub() {
     <div
       className="relative min-h-screen overflow-x-hidden bg-canvas px-4 pb-16 text-ink"
       data-testid="arcade-root"
+      onClickCapture={onPress}
     >
       {/* A single soft brand wash at the top of the page. No texture, no grid —
           the content is the interface. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[420px] bg-[radial-gradient(80%_100%_at_50%_0%,rgba(124,107,255,0.14),transparent_70%)]"
+        className="hub-wash pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px]"
       />
 
       <HubHeader
@@ -1126,8 +1126,8 @@ export function ArcadeHub() {
         onSignOut={handleSignOut}
         onOpenHelp={() => setShowOnboarding(true)}
         onOpenAudio={() => {
-          void ensureAudioInitialized().then(manager => {
-            manager.playSound('click');
+          void ensureAudioInitialized().then(() => {
+            playUiSound('click');
             setShowAudioSettings(true);
           });
         }}

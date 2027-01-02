@@ -68,6 +68,7 @@ function Notice({
     <div
       className={cn(
         'animate-slide-in-right pointer-events-auto flex w-full items-center border bg-surface-2',
+        !bar && 'sheen',
         style.ring,
         bar ? 'gap-2 rounded-lg px-2 py-0.5' : 'gap-3 rounded-card p-3 shadow-pop'
       )}
@@ -76,10 +77,10 @@ function Notice({
         className={cn(
           'flex shrink-0 items-center justify-center rounded-lg',
           style.accent,
-          bar ? 'h-6 w-6 max-sm:hidden' : 'h-8 w-8'
+          bar ? 'h-6 w-6 max-sm:hidden' : 'h-10 w-10'
         )}
       >
-        <Icon name={style.icon} size={bar ? 13 : 16} />
+        <Icon name={style.icon} size={bar ? 13 : 20} />
       </span>
       <div className="min-w-0 flex-1">
         <div

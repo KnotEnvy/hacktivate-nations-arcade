@@ -28,7 +28,8 @@
   /* Text ramp. */
   --color-ink: #edeff5;
   --color-ink-muted: #a2a9b8;
-  --color-ink-faint: #6d7484;
+  /* The quietest text is still text: 4.5:1 on every surface above. */
+  --color-ink-faint: #858d9c;
 
   /* Accents. */
   /* Filled with white text, so dark enough for 4.5:1, at rest and hovered. */
@@ -216,6 +217,11 @@ html:has(.run-shell.is-immersive) {
     gap: 0.5rem;
   }
 
+  /* Four of them sit two by two, not three and a stray. */
+  .run-pad.is-compact .run-buttons:has(> :nth-child(4):last-child) {
+    max-width: 9rem;
+  }
+
   .run-pad.is-compact .run-buttons button {
     height: 3.5rem;
     min-width: 3.5rem;
@@ -287,6 +293,13 @@ html:has(.run-shell.is-immersive) {
   .run-shell.is-immersive .run-buttons {
     max-width: 8.5rem;
     gap: 0.5rem;
+  }
+}
+
+/* Room beside the picture for two buttons with longer names, not one tall column. */
+@media (min-width: 780px) and (min-aspect-ratio: 21/10) and (pointer: coarse) {
+  .run-shell.is-immersive .run-buttons {
+    max-width: 10rem;
   }
 }
 
@@ -475,6 +488,238 @@ html:has(.run-shell.is-immersive) {
 }
 
 /* --------------------------------------------------------------------------
+   Feel
+   Press, hover and reward. Each is one short movement, and each is switched
+   off with the rest by the reduced-motion rules at the foot of this file.
+   -------------------------------------------------------------------------- */
+
+/* The page's one wash of light, behind everything. */
+.hub-wash {
+  background:
+    radial-gradient(60% 100% at 50% 0%, rgba(124, 107, 255, 0.2), transparent 70%),
+    radial-gradient(40% 70% at 88% 6%, rgba(72, 130, 255, 0.07), transparent 70%);
+}
+
+/* A filled button is lit from above and comes forward when pointed at. */
+.btn-lit {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+@media (hover: hover) {
+  .btn-lit-brand:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 8px 24px -8px rgba(110, 90, 245, 0.85);
+  }
+
+  .btn-lit-coin:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      0 8px 24px -8px rgba(240, 180, 41, 0.7);
+  }
+}
+
+/* The start of a run is the one button that breathes. */
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 0 0 0 rgba(145, 130, 255, 0.55);
+  }
+
+  60% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 0 0 10px rgba(145, 130, 255, 0);
+  }
+}
+
+.animate-breathe {
+  animation: breathe 2.2s ease-out infinite;
+}
+
+/* One pass of light over something just earned. */
+@keyframes sheen {
+  from {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+
+  to {
+    transform: translateX(360%) skewX(-18deg);
+  }
+}
+
+.sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.sheen::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.24), transparent);
+  transform: translateX(-130%) skewX(-18deg);
+  animation: sheen 0.9s var(--ease-out-soft) 0.2s both;
+}
+
+/* A game card that has just been unlocked rings twice in emerald. */
+@keyframes unlock-ring {
+  from {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6);
+  }
+
+  to {
+    box-shadow: 0 0 0 16px rgba(52, 211, 153, 0);
+  }
+}
+
+.card-unlocked {
+  border-color: rgba(52, 211, 153, 0.6);
+  animation: unlock-ring 0.8s ease-out 2;
+}
+
+/* The front page's stage: the games not on show wait a shade darker, and a
+   line under the one on show runs until its turn ends. */
+.stage-pick .stage-pick-art {
+  filter: brightness(0.72);
+  transition: filter 0.15s ease-out;
+}
+
+.stage-pick[aria-pressed='true'] .stage-pick-art,
+.stage-pick:focus-visible .stage-pick-art {
+  filter: none;
+}
+
+@media (hover: hover) {
+  .stage-pick:hover .stage-pick-art {
+    filter: none;
+  }
+}
+
+@keyframes stage-timer {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.stage-timer {
+  transform-origin: left;
+  animation: stage-timer 12s linear both;
+}
+
+/* A figure that lands: the score, the coins, a new best. */
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+
+  70% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-pop-in {
+  animation: pop-in 0.32s var(--ease-out-soft) both;
+}
+
+/* Game cards: the picture leans in, and a playable one lights its edge. */
+.game-card {
+  transition:
+    border-color 0.2s var(--ease-out-soft),
+    transform 0.2s var(--ease-out-soft),
+    box-shadow 0.2s var(--ease-out-soft);
+}
+
+.game-card .game-art {
+  transition:
+    transform 0.35s var(--ease-out-soft),
+    filter 0.35s var(--ease-out-soft);
+}
+
+/* A locked game keeps its colour under a shade, and shows itself when asked. */
+.game-card[data-status='tier-locked'] .game-art {
+  filter: brightness(0.62) saturate(0.8);
+}
+
+.game-card:focus-within {
+  border-color: var(--color-brand-bright);
+}
+
+.game-card:focus-within .game-art {
+  transform: scale(1.05);
+  filter: none;
+}
+
+@media (hover: hover) {
+  .game-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--color-line-strong);
+    box-shadow: var(--shadow-raised);
+  }
+
+  .game-card[data-status='playable']:hover {
+    border-color: rgba(145, 130, 255, 0.65);
+    box-shadow:
+      var(--shadow-raised),
+      0 0 0 1px rgba(145, 130, 255, 0.25),
+      0 14px 40px -14px rgba(110, 90, 245, 0.7);
+  }
+
+  .game-card:hover .game-art {
+    transform: scale(1.05);
+    filter: none;
+  }
+}
+
+/* A price being saved toward: a line along the button's foot, as long as
+   the coins go. */
+.coin-meter {
+  position: relative;
+  overflow: hidden;
+}
+
+.coin-meter::before,
+.coin-meter::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+}
+
+.coin-meter::before {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.coin-meter::after {
+  width: var(--meter, 0%);
+  min-width: 3px;
+  border-radius: 0 999px 999px 0;
+  background: var(--color-coin);
+  transition: width 0.5s var(--ease-out-soft);
+}
+
+/* Nothing saved yet: only the empty line. */
+.coin-meter[data-empty]::after {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
    Scrollbars
    -------------------------------------------------------------------------- */
 .custom-scrollbar {
@@ -523,7 +768,8 @@ html:has(.run-shell.is-immersive) {
     transform: none !important;
   }
 
-  .run-results {
+  .run-results,
+  .run-results * {
     animation-delay: 0ms !important;
   }
 }
@@ -538,6 +784,7 @@ html:has(.run-shell.is-immersive) {
   transition-duration: 0.01ms !important;
 }
 
-:root[data-reduce-motion] .run-results {
+:root[data-reduce-motion] .run-results,
+:root[data-reduce-motion] .run-results * {
   animation-delay: 0ms !important;
 }

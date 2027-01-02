@@ -45,8 +45,11 @@ import {
   blit,
   box,
   CREAM,
+  cutOut,
   cutText,
   INK,
+  label,
+  poly,
   type Ctx,
   type Layer,
 } from './render/paper';
@@ -62,6 +65,18 @@ const HOLD_KEYS = [
   'ShiftRight',
 ] as const;
 const KEYS = [...DROP_KEYS, ...HOLD_KEYS];
+/** How long the opening hint stays if nothing is pressed. */
+const HINT_TIME = 4;
+/** A perfect floor sends light down the tower for this long. */
+const WAVE_TIME = 0.6;
+/** The pennant hung on the tower where each district begins. */
+const PENNANTS: Record<string, string> = {
+  ROOFTOPS: '#c4553f',
+  CLOUDS: '#2466b8',
+  STORM: '#3f4668',
+  STRATOSPHERE: '#5a4bb0',
+  STARS: '#2b2560',
+};
 
 export class TowerBuilderGame extends BaseGame {
   manifest: GameManifest = {
@@ -105,6 +120,10 @@ export class TowerBuilderGame extends BaseGame {
   private creakAt = 0;
   private lag = 0;
   private mortarTold = false;
+  private perfectAt = -9;
+  private fellAt = -9;
+  private crumbAt = 0;
+  private dustAt = 0;
 
   protected onInit(): void {
     this.renderBaseHud = false;
@@ -159,6 +178,10 @@ export class TowerBuilderGame extends BaseGame {
     this.creakAt = 0;
     this.lag = 0;
     this.mortarTold = false;
+    this.perfectAt = -9;
+    this.fellAt = -9;
+    this.crumbAt = 0;
+    this.dustAt = 0;
     this.endGameOutcome = 'died';
     this.extendedGameData = this.run.metrics();
   }
@@ -185,6 +208,7 @@ export class TowerBuilderGame extends BaseGame {
       this.creakAt = this.clock + 1.3;
       this.sound('creak', 0.7);
     }
+    this.strain();
     this.fx.update(step);
     this.shake.update(dt);
     this.flash = Math.max(0, this.flash - dt * 2.6);
@@ -220,6 +244,42 @@ export class TowerBuilderGame extends BaseGame {
       const hold = this.tall?.hold ?? HOLD_RECT;
       if (inRect(hold, p.x, p.y)) this.run.requestHold();
       else this.run.requestDrop();
+    }
+  }
+
+  /** Crumbs off a groaning tower, and dust off the pieces as it comes down. */
+  private strain(): void {
+    const { run } = this;
+    const last = run.floors.length - 1;
+    if (run.phase === 'toppling') {
+      if (this.clock - this.fellAt > 0.8 || this.clock < this.dustAt) return;
+      this.dustAt = this.clock + 0.09;
+      const piece = run.pieces[Math.floor(Math.random() * run.pieces.length)];
+      if (piece) this.fx.cloud(piece.x, piece.h, 3);
+      return;
+    }
+    if (run.instability <= 0.65 || this.clock < this.crumbAt) return;
+    this.crumbAt = this.clock + 0.2;
+    const i = Math.max(1, last - Math.floor(Math.random() * 6));
+    const floor = run.floors[i];
+    if (!floor) return;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.fx.crumbs(
+      floor.x + run.swayAt(i) + (side * floor.w) / 2,
+      i * C.FLOOR_H
+    );
+  }
+
+  /** Paper fireworks in the sky either side of the tower. */
+  private salute(count: number): void {
+    const ground = C.GROUND_Y + this.run.cam;
+    for (let i = 0; i < count; i++) {
+      const left = (this.run.placed + i) % 2 === 0;
+      const x = (left ? 170 : 520) + Math.random() * 110;
+      const y = this.tall
+        ? -60 + Math.random() * 220
+        : 170 + Math.random() * 130;
+      this.fx.firework(x, ground - y, this.run.placed + i * 2);
     }
   }
 
@@ -280,7 +340,11 @@ export class TowerBuilderGame extends BaseGame {
           );
           this.fx.popup('PERFECT!', event.x, event.h + 34, '#ffd966', 28);
           this.feel('cheer', 1);
-          if (event.streak >= 3) this.sound('cheer', 0.7);
+          this.perfectAt = this.clock;
+          if (event.streak >= 3) {
+            this.sound('cheer', 0.7);
+            this.salute(event.streak >= 8 ? 3 : event.streak >= 5 ? 2 : 1);
+          }
         } else if (event.quality === 'good') {
           this.sound('good', 0.8);
           this.shake.add(0.25);
@@ -290,7 +354,7 @@ export class TowerBuilderGame extends BaseGame {
           this.sound('rip', 0.8);
           if (!this.mortarTold && this.run.height < C.FOUNDATION_FLOORS) {
             this.mortarTold = true;
-            this.fx.stamp('WET MORTAR', 'it saves part of a slip', CREAM, 262);
+            this.fx.stamp('WET MORTAR', 'it saves part of a slip', CREAM);
           }
           if (event.precision < 0.7) {
             this.feel('wince', 0.9);
@@ -303,7 +367,7 @@ export class TowerBuilderGame extends BaseGame {
         this.shake.add(0.5);
         this.sound('miss', 0.8);
         this.feel('wince', 1.2);
-        this.fx.stamp('ONE MORE TRY', 'first floor only', CREAM, 252, 1.6);
+        this.fx.stamp('ONE MORE TRY', 'first floor only', CREAM, 1.6, true);
         break;
       case 'cut':
         this.fx.dust(event.x, event.h, event.width, '#fff4dd', 6);
@@ -319,7 +383,7 @@ export class TowerBuilderGame extends BaseGame {
         break;
       case 'net':
         this.sound('net');
-        this.fx.stamp('CAUGHT!', 'safety net used', '#d5b8ff');
+        this.fx.stamp('CAUGHT!', 'safety net used', '#d5b8ff', 1.4, true);
         this.feel('wince', 1.2);
         break;
       case 'fail':
@@ -330,9 +394,16 @@ export class TowerBuilderGame extends BaseGame {
           event.reason === 'lean' ? 'TIMBER!' : 'MISSED!',
           '',
           '#ff8a75',
-          252,
-          2.2
+          2.2,
+          true
         );
+        this.fellAt = this.clock;
+        if (event.reason === 'lean') {
+          const last = this.run.floors.length - 1;
+          for (let i = last; i > Math.max(0, last - 10); i -= 2) {
+            this.fx.cloud(this.run.floors[i].x, i * C.FLOOR_H, 9);
+          }
+        }
         break;
       case 'biome': {
         const biome = BIOMES[event.index];
@@ -344,6 +415,7 @@ export class TowerBuilderGame extends BaseGame {
               : '';
         this.sound('biome');
         this.fx.stamp(biome.name, `+${event.bonus}${extra}`);
+        this.salute(3);
         break;
       }
       case 'balloon':
@@ -360,7 +432,6 @@ export class TowerBuilderGame extends BaseGame {
           }[event.power],
           'supply balloon',
           POWERUPS[event.power].color,
-          262,
           1.1
         );
         break;
@@ -370,13 +441,13 @@ export class TowerBuilderGame extends BaseGame {
         break;
       case 'job':
         this.sound('job');
-        this.fx.stamp('JOB DONE', `+${event.bonus}`, '#b6f09a', 330, 1.5);
+        this.fx.stamp('JOB DONE', `+${event.bonus}`, '#b6f09a', 1.5);
         this.save = { ...this.save, job: this.run.jobIndex };
         this.store.store(this.save);
         break;
       case 'rescue':
         this.sound('rescue');
-        this.fx.stamp('SAVED IT!', '+300', '#b6f09a');
+        this.fx.stamp('SAVED IT!', '+300', '#b6f09a', 1.4, true);
         this.feel('cheer', 1.4);
         break;
       case 'danger':
@@ -392,8 +463,8 @@ export class TowerBuilderGame extends BaseGame {
           'LAST CHANCE',
           `build to the ${top.x < C.CENTER ? 'right' : 'left'}`,
           '#ff8a75',
-          252,
-          1.8
+          1.8,
+          true
         );
         break;
       }
@@ -411,13 +482,7 @@ export class TowerBuilderGame extends BaseGame {
     const type = this.run.current;
     if (this.run.phase !== 'swing' || this.seen.has(type)) return;
     this.seen.add(type);
-    this.fx.stamp(
-      `${BLOCKS[type].name} FLOOR`,
-      BLOCKS[type].rule,
-      CREAM,
-      266,
-      1.8
-    );
+    this.fx.stamp(`${BLOCKS[type].name} FLOOR`, BLOCKS[type].rule, CREAM, 1.8);
   }
 
   protected onGameEnd(finalScore: GameScore): void {
@@ -516,6 +581,7 @@ export class TowerBuilderGame extends BaseGame {
     const lit = run.height >= 22 ? 1 : 0;
     // Stone footing.
     box(ctx, C.CENTER - 112, ground - 8, 224, 14, '#a89a8c', 3, 3);
+    this.drawRunGlow(ctx, ground);
     const age = this.clock - this.landedAt;
     const last = run.floors.length - 1;
     const view = viewOf(this.tall);
@@ -544,6 +610,124 @@ export class TowerBuilderGame extends BaseGame {
         markBox(ctx, 'pickup', x - floor.w / 2, y, floor.w, C.FLOOR_H, 3);
       }
     }
+    this.drawWave(ctx, ground);
+    this.drawPennants(ctx, ground);
+    this.drawStrain(ctx, ground);
+  }
+
+  /** A run of perfects lights the floors that made it. */
+  private drawRunGlow(ctx: Ctx, ground: number): void {
+    const { run } = this;
+    if (run.streak < 3 || run.phase === 'toppling') return;
+    const last = run.floors.length - 1;
+    const top = run.floors[last];
+    const tall = Math.min(run.streak, 8, last) * C.FLOOR_H;
+    const x = run.topX - top.w / 2;
+    const y = ground - (last + 1) * C.FLOOR_H;
+    ctx.fillStyle = 'rgba(255, 221, 92, 0.3)';
+    ctx.fillRect(x - 12, y - 6, top.w + 24, tall + 10);
+    ctx.fillStyle = 'rgba(255, 221, 92, 0.22)';
+    ctx.fillRect(x - 24, y - 2, top.w + 48, tall + 2);
+  }
+
+  /** Light from a perfect landing, running down the tower. */
+  private drawWave(ctx: Ctx, ground: number): void {
+    const k = (this.clock - this.perfectAt) / WAVE_TIME;
+    const { flashes, reducedMotion } = getPlayerSettings();
+    if (k < 0 || k >= 1 || !flashes || reducedMotion) return;
+    const { run } = this;
+    const last = run.floors.length - 1;
+    const front = last - k * 14;
+    for (let i = Math.ceil(front) + 2; i >= Math.floor(front) - 2; i--) {
+      const near = 1 - Math.abs(i - front) / 2.5;
+      if (i < 0 || i > last || near <= 0) continue;
+      const floor = run.floors[i];
+      ctx.fillStyle = `rgba(255, 250, 200, ${0.75 * near * (1 - k * 0.5)})`;
+      ctx.fillRect(
+        floor.x + run.swayAt(i) - floor.w / 2 - 3,
+        ground - (i + 1) * C.FLOOR_H,
+        floor.w + 6,
+        C.FLOOR_H
+      );
+    }
+  }
+
+  /** A flag where each district begins, so the climb leaves its marks. */
+  private drawPennants(ctx: Ctx, ground: number): void {
+    const { run } = this;
+    const view = viewOf(this.tall);
+    const size = this.tall ? 26 : 18;
+    for (const { name, from } of BIOMES) {
+      const color = PENNANTS[name];
+      const floor = run.floors[from];
+      if (!color || !floor) continue;
+      const y = ground - (from + 1) * C.FLOOR_H + 2;
+      if (y > view.bottom || y < view.top - 40) continue;
+      // Out of the way of the shudder marks when the tower is straining.
+      const gap = run.instability > 0.65 ? 34 : 2;
+      const right = floor.x + run.swayAt(from) - floor.w / 2 - gap;
+      const length = name.length * size * 0.68 + 30;
+      const h = size + 10;
+      cutOut(
+        ctx,
+        () =>
+          poly(ctx, [
+            [right, y],
+            [right - length, y],
+            [right - length + 12, y + h / 2],
+            [right - length, y + h],
+            [right, y + h],
+          ]),
+        color
+      );
+      label(
+        ctx,
+        name,
+        right - length / 2 + 6,
+        y + h / 2 + size * 0.36,
+        size,
+        CREAM,
+        'center',
+        900
+      );
+    }
+  }
+
+  /** A tower about to go shudders: marks beside the floors that are working. */
+  private drawStrain(ctx: Ctx, ground: number): void {
+    const { run } = this;
+    if (run.instability <= 0.65 || run.phase === 'toppling') return;
+    const last = run.floors.length - 1;
+    const calm = getPlayerSettings().reducedMotion;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const i = last - k * 2;
+      if (i < 1) break;
+      const floor = run.floors[i];
+      const y = ground - i * C.FLOOR_H - C.FLOOR_H / 2;
+      const jitter = calm ? 0 : Math.sin(this.clock * 30 + k * 2) * 4;
+      for (const side of [-1, 1]) {
+        const x = floor.x + run.swayAt(i) + side * (floor.w / 2 + 12) + jitter;
+        const face = side < 0 ? Math.PI : 0;
+        for (const r of [8, 18]) {
+          const cx = x - side * 8;
+          ctx.moveTo(
+            cx + Math.cos(face - 0.8) * r,
+            y + Math.sin(face - 0.8) * r
+          );
+          ctx.arc(cx, y, r, face - 0.8, face + 0.8);
+        }
+      }
+    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = CREAM;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** From the storm up: a dashed floor showing where to take the lean off. */
@@ -655,7 +839,11 @@ export class TowerBuilderGame extends BaseGame {
     else drawHud(ctx, hud);
     ctx.save();
     ctx.translate(0, tall?.dy ?? 0);
-    if (this.run.height === 0 && this.run.phase === 'swing') {
+    if (
+      this.run.height === 0 &&
+      this.run.phase === 'swing' &&
+      this.clock < HINT_TIME
+    ) {
       const bob = Math.sin(idleTime(this.clock) * 4) * 3;
       const [w, h, size] = tall ? [390, 74, 40] : [300, 62, 30];
       box(ctx, C.CENTER - w / 2, 244 + bob, w, h, CREAM, 10, 5);
@@ -668,12 +856,49 @@ export class TowerBuilderGame extends BaseGame {
         '#e2534a'
       );
     }
-    this.fx.drawStamps(ctx);
+    // Upright the banner is in clear sky; sideways it is over the floors.
+    this.fx.drawStamps(ctx, this.bannerY(), !tall);
     ctx.restore();
+  }
+
+  /**
+   * Where news goes: the open sky over the crane on a tall sheet, and on a
+   * desktop the floors already built, never the drop or the floor it lands on.
+   */
+  private bannerY(): number {
+    if (this.tall) return -64;
+    const { run } = this;
+    const top = C.GROUND_Y + run.cam - run.floors.length * C.FLOOR_H;
+    return Math.max(486, Math.min(548, top + 134));
+  }
+
+  /**
+   * The shell shrinks a tall picture to fit its results under it. The edges
+   * melt into its backdrop, so no hard black strips stand either side.
+   */
+  private fadeEdges(ctx: Ctx, height: number): void {
+    const fade = (
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      rect: [number, number, number, number]
+    ) => {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, '#06070a');
+      g.addColorStop(1, 'rgba(6, 7, 10, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(...rect);
+    };
+    fade(0, 0, 130, 0, [0, 0, 130, height]);
+    fade(C.WIDTH, 0, C.WIDTH - 130, 0, [C.WIDTH - 130, 0, 130, height]);
+    fade(0, 0, 0, 180, [0, 0, C.WIDTH, 180]);
+    fade(0, height, 0, height - 220, [0, height - 220, C.WIDTH, 220]);
   }
 
   protected onRenderEnded(ctx: Ctx): void {
     this.drawScene(ctx);
+    if (this.tall) this.fadeEdges(ctx, this.tall.height);
     const report = {
       run: this.run,
       xpBefore: this.xpBefore,

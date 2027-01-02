@@ -11,8 +11,9 @@ import { backdropFor } from './backgrounds';
 import { drawBoss } from './bossArt';
 import { light } from './cache';
 import { drawFoes } from './foes';
-import type { Effects } from './fx';
+import type { Box, Effects } from './fx';
 import { plate } from './hud';
+import type { Layout } from './layout';
 import { ALLY, BONE, INK, PALETTES } from './palette';
 import { ACCENT, drawRunner, type RunnerView } from './runner';
 import { drawBullets, drawPickups, drawZones } from './shots';
@@ -33,34 +34,42 @@ const KEYS: Record<Prompt['action'], [string, string]> = {
   swap: ['Q', 'SWAP'],
 };
 
-function prompts(ctx: Ctx, world: World, touch: boolean): void {
-  const stage = STAGES[world.stage];
-  for (const q of stage.prompts) {
-    const d = q.x - world.player.x;
-    if (d > 300 || d < -200) continue;
-    let key = KEYS[q.action][touch ? 1 : 0];
-    let text = q.text;
-    // On touch the cap is the button's own name, so do not say it twice.
-    if (touch && text.toUpperCase().startsWith(key)) [key, text] = [text.toUpperCase(), ''];
-    ctx.font = monoFont(20, 800);
-    const kw = ctx.measureText(key).width + 22;
-    ctx.font = sansFont(20, 700);
-    const w = text ? kw + ctx.measureText(text).width + 30 : kw + 18;
-    const x = q.x - w / 2;
-    ctx.globalAlpha = Math.min(1, (300 - Math.abs(d)) / 80);
-    plate(ctx, x, q.y - 24, w, 48);
-    ctx.fillStyle = BONE;
-    ctx.fillRect(x + 9, q.y - 15, kw, 30);
-    ctx.textAlign = 'center';
-    ctx.font = monoFont(20, 800);
-    ctx.fillStyle = INK;
-    ctx.fillText(key, x + 9 + kw / 2, q.y + 7);
-    ctx.textAlign = 'left';
-    ctx.font = sansFont(20, 700);
-    ctx.fillStyle = BONE;
-    ctx.fillText(text, x + kw + 20, q.y + 7);
-    ctx.globalAlpha = 1;
-  }
+/** A lesson stays up this long once read; after that it is in the way. */
+const LESSON = 4;
+
+/** How one lesson is set out: its words, and the box they take, centred on x. */
+function setLesson(ctx: Ctx, q: Prompt, touch: boolean, x: number, y: number, size: number) {
+  let key = KEYS[q.action][touch ? 1 : 0];
+  let text = q.text;
+  // On touch the cap is the button's own name, so do not say it twice.
+  if (touch && text.toUpperCase().startsWith(key)) [key, text] = [text.toUpperCase(), ''];
+  const h = size + 24;
+  ctx.font = monoFont(size, 800);
+  const kw = ctx.measureText(key).width + 22;
+  ctx.font = sansFont(size, 700);
+  const w = text ? kw + ctx.measureText(text).width + 30 : kw + 18;
+  const box: Box = { x: Math.max(8, x - w / 2), y: y - h / 2, w, h };
+  return { key, text, kw, size, box };
+}
+
+/** The key cap and the words for one lesson. */
+function lesson(ctx: Ctx, set: ReturnType<typeof setLesson>, alpha: number): Box {
+  const { key, text, kw, size, box } = set;
+  const mid = box.y + box.h / 2;
+  ctx.globalAlpha = alpha;
+  plate(ctx, box.x, box.y, box.w, box.h);
+  ctx.fillStyle = BONE;
+  ctx.fillRect(box.x + 9, box.y + 9, kw, box.h - 18);
+  ctx.textAlign = 'center';
+  ctx.font = monoFont(size, 800);
+  ctx.fillStyle = INK;
+  ctx.fillText(key, box.x + 9 + kw / 2, mid + size * 0.36);
+  ctx.textAlign = 'left';
+  ctx.font = sansFont(size, 700);
+  ctx.fillStyle = BONE;
+  ctx.fillText(text, box.x + kw + 20, mid + size * 0.36);
+  ctx.globalAlpha = 1;
+  return box;
 }
 
 /** While aim is locked: feet planted, and a sight along the chosen line. */
@@ -104,9 +113,56 @@ function outline(ctx: Ctx, world: World): void {
 }
 
 export class SceneRenderer {
+  private lessonsFor: World | null = null;
+  /** When each lesson of this stage was first put up. */
+  private readonly lessons = new Map<number, number>();
+
+  /** The lesson to show now, if any, and how strongly. */
+  private current(world: World, waiting: boolean): { q: Prompt; alpha: number } | null {
+    if (this.lessonsFor !== world) {
+      this.lessonsFor = world;
+      this.lessons.clear();
+    }
+    // A card across the screen has the floor; the lesson's clock has not begun.
+    if (waiting) return null;
+    const list = STAGES[world.stage].prompts;
+    let found: { q: Prompt; alpha: number } | null = null;
+    let near = Infinity;
+    list.forEach((q, i) => {
+      const d = q.x - world.player.x;
+      if (d > 300 || d < -200) return;
+      const since = this.lessons.get(i);
+      if (since !== undefined && world.time - since >= LESSON) return;
+      if (Math.abs(d) >= near) return;
+      near = Math.abs(d);
+      const age = since === undefined ? 0 : world.time - since;
+      found = { q, alpha: Math.max(0, Math.min(1, (300 - Math.abs(d)) / 80, (LESSON - age) * 2)) };
+    });
+    return found;
+  }
+
+  private started(world: World, q: Prompt): void {
+    const i = STAGES[world.stage].prompts.indexOf(q);
+    if (!this.lessons.has(i)) this.lessons.set(i, world.time);
+  }
+
+  /** On a desktop the lessons are signs standing in the world. */
+  private signs(ctx: Ctx, world: World, touch: boolean): Box[] {
+    const stood: Box[] = [];
+    STAGES[world.stage].prompts.forEach((q, i) => {
+      const d = q.x - world.player.x;
+      if (d > 300 || d < -200) return;
+      if (!this.lessons.has(i)) this.lessons.set(i, world.time);
+      const left = LESSON - (world.time - this.lessons.get(i)!);
+      if (left <= 0) return;
+      const alpha = Math.max(0, Math.min(1, (300 - Math.abs(d)) / 80, left * 2));
+      stood.push(lesson(ctx, setLesson(ctx, q, touch, q.x, q.y, 20), alpha));
+    });
+    return stood;
+  }
 
   /** `live` is false once the run has ended: the key prompts no longer apply. */
-  draw(ctx: Ctx, world: World, fx: Effects, touch: boolean, live = true): void {
+  draw(ctx: Ctx, world: World, fx: Effects, touch: boolean, live: boolean, layout: Layout): void {
     const settings = getPlayerSettings();
     const stage = STAGES[world.stage];
     const palette = PALETTES[world.stage];
@@ -116,17 +172,20 @@ export class SceneRenderer {
       // Held at the foot of the stage, so the skyline does not ride up and down.
       settings.reducedMotion ? stage.height - VIEW_H : world.cam.y,
       settings.reducedMotion ? 0 : world.time,
-      stage.height - VIEW_H
+      stage.height - VIEW_H,
+      layout
     );
-    dimScenery(ctx, 0, 0, VIEW_W, VIEW_H, 0.45);
+    dimScenery(ctx, 0, 0, VIEW_W, layout.height, 0.45);
 
     ctx.save();
-    fx.shake.apply(ctx, VIEW_W / 2, VIEW_H / 2);
-    ctx.translate(-Math.round(world.cam.x * 2) / 2, -Math.round(world.cam.y * 2) / 2);
+    fx.shake.apply(ctx, VIEW_W / 2, layout.top + VIEW_H / 2);
+    const camX = Math.round(world.cam.x * 2) / 2;
+    ctx.translate(-camX, layout.top - Math.round(world.cam.y * 2) / 2);
 
-    drawTerrain(ctx, stage, world, palette, settings.reducedMotion);
+    drawTerrain(ctx, stage, world, palette, settings.reducedMotion, layout.top);
     // Signs belong to the backdrop: nothing that moves may hide behind one.
-    if (live && world.mode === 'campaign') prompts(ctx, world, touch);
+    const teaching = live && world.mode === 'campaign';
+    const signs = teaching && !layout.tall ? this.signs(ctx, world, touch) : [];
     drawBoss(ctx, world);
     drawZones(ctx, world);
     drawPickups(ctx, world);
@@ -174,9 +233,25 @@ export class SceneRenderer {
     if (p.locked && !p.dead) aimGuide(ctx, p);
 
     drawBullets(ctx, world);
-    fx.draw(ctx);
+    // Upright, the lesson is held on the screen while the words float in the
+    // world: its box is carried into the world so they climb clear of it.
+    const now = teaching && layout.tall ? this.current(world, fx.card !== null) : null;
+    const held = now
+      ? setLesson(ctx, now.q, touch, VIEW_W / 2, Math.max(layout.top + 110, 262), 32)
+      : null;
+    if (held) {
+      const camY = Math.round(world.cam.y * 2) / 2;
+      signs.push({ ...held.box, x: held.box.x + camX, y: held.box.y - layout.top + camY });
+    }
+    fx.draw(ctx, camX, layout.tall, signs);
     outline(ctx, world);
     ctx.restore();
-    fx.drawFlash(ctx, VIEW_W, VIEW_H);
+    fx.drawFlash(ctx, VIEW_W, layout.height);
+
+    // Held up in the open sky, never over the action.
+    if (now && held) {
+      this.started(world, now.q);
+      lesson(ctx, held, now.alpha);
+    }
   }
 }

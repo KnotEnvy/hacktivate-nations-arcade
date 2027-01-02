@@ -73,12 +73,19 @@ export const ZONES: readonly ZoneStyle[] = [
   },
 ];
 
-/** Hazards: dark bodies, one hot-pink signal colour. */
+/**
+ * Hazards: one hot-pink signal colour in four tones (deep, signal, soft, hot)
+ * so a hazard has a lit side and a dark one, on plum plate and cold steel.
+ */
 export const HAZARD = {
   body: '#1c1226',
   bodyLight: '#2c1c3a',
+  plate: '#3a1740',
+  plateLight: '#5a2660',
+  signalDeep: '#b3246e',
   signal: '#ff4fa0',
   signalSoft: '#ff8cc6',
+  hot: '#ffe3f1',
   steel: '#262b3d',
   steelLight: '#3a415a',
 } as const;

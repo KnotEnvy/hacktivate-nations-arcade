@@ -27,6 +27,8 @@ const achievement = (
 export const definition: GameDefinition = {
   id: GAME,
   ownTitle: true,
+  upright: true,
+  showsScore: true,
   controls: [
     { action: 'Move and aim', keys: 'A D / W S or arrows', touch: 'Stick' },
     { action: 'Jump (hold for height)', keys: 'Space or Z', touch: 'Jump' },

@@ -226,6 +226,8 @@ const parseShareCode = (code: string): ShareableConfig | null => {
 // Category icons
 const CATEGORY_ICONS: Record<string, string> = {
   'Hub/Menu': '🏠',
+  'Game Themes': '🎮',
+  'More Places': '🗺️',
   'Action': '💥',
   'Puzzle': '🧩',
   'Arcade': '🕹️',
@@ -981,7 +983,7 @@ export function AudioSettings({ audioManager, isOpen, onClose, achievementServic
 
               {/* Info text */}
               <p className="text-xs text-gray-500 text-center mt-4">
-                All tracks are procedurally generated and unique every time!
+                Every game has its own theme. Pick any track here to hear it.
               </p>
             </div>
           )}

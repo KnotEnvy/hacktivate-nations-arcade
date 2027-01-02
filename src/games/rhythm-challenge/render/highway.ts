@@ -1,12 +1,14 @@
 /** The play field: lanes, beat lines, notes, receptors and hit marks. */
+import { screenFlash } from '@/games/shared/fx/comfort';
 import { createRng, ParticlePool } from '@/games/shared/fx/juice';
 import { getPlayerSettings } from '@/lib/playerSettings';
-import { LANES, type ChartNote } from '../chart/types';
+import { LANES, laneAt, type ChartNote } from '../chart/types';
 import type { Beat } from '../content/compile';
 import type { Palette } from '../content/types';
 import type { Judgement, NoteState } from '../systems/judge';
 import {
   cross,
+  GOLD,
   H,
   halftone,
   headline,
@@ -38,6 +40,11 @@ export const TALL_TOP = 200;
 /** The upright page's thumb pads: this far off the bottom, this tall. */
 export const TALL_PAD = { from: 230, h: 218 };
 const TOUCH_LINE = 478;
+/** A hit's ink burst, and how long its word stays. */
+const BURST_LIFE = 0.3;
+const WORD_LIFE = 0.55;
+/** Holds are only looked for this far past the judge's place. */
+const NEAR = 8;
 /** Half a shape's height in its sprite, for when it first shows. */
 const SHAPE_HALF = 27;
 
@@ -100,6 +107,10 @@ export interface HighwayView {
   fade: boolean;
   /** A section name printed on the lanes, under everything that moves. */
   banner: { text: string; alpha: number } | null;
+  /** Notes hit in a row: it climbs the rails beside the lanes. */
+  combo: number;
+  /** 1 as a beat falls, gone before the next; 0 when the page holds still. */
+  pulse: number;
 }
 
 interface Popup {
@@ -120,11 +131,15 @@ const SLIDE_LEAD = 0.16;
 
 export class Highway {
   readonly sprites = new Sprites();
-  private readonly cache = new LayerCache(6);
+  private readonly cache = new LayerCache(12);
   private readonly particles = new ParticlePool(160);
   private readonly rings = [0, 0, 0, 0];
   private readonly misses = [0, 0, 0, 0];
+  /** Keys: one verdict under the caps. Touch: one on each pad. */
   private popup: Popup | null = null;
+  private readonly words: (Popup | null)[] = [null, null, null, null];
+  private readonly bursts: (Popup | null)[] = [null, null, null, null];
+  private readonly sparks = [0, 0, 0, 0];
   private readonly rng = createRng(17);
 
   reset(): void {
@@ -132,6 +147,9 @@ export class Highway {
     this.rings.fill(0);
     this.misses.fill(0);
     this.popup = null;
+    this.words.fill(null);
+    this.bursts.fill(null);
+    this.sparks.fill(0);
   }
 
   update(dt: number): void {
@@ -140,9 +158,32 @@ export class Highway {
       this.rings[i] = Math.max(0, this.rings[i] - dt);
       this.misses[i] = Math.max(0, this.misses[i] - dt);
     }
-    if (this.popup) {
-      this.popup.age += dt;
-      if (this.popup.age > 0.55) this.popup = null;
+    if (this.popup && (this.popup.age += dt) > WORD_LIFE) this.popup = null;
+    for (let i = 0; i < LANES; i++) {
+      const word = this.words[i];
+      if (word && (word.age += dt) > WORD_LIFE) this.words[i] = null;
+      const burst = this.bursts[i];
+      if (burst && (burst.age += dt) > BURST_LIFE) this.bursts[i] = null;
+    }
+  }
+
+  /** Sparks thrown off a held note, called every frame it is held. */
+  burn(layout: LaneLayout, palette: Palette, lane: number, dt: number): void {
+    if (getPlayerSettings().reducedMotion) return;
+    const reach = layout.height > H ? 1.6 : 1;
+    this.sparks[lane] += Math.min(0.1, dt);
+    while (this.sparks[lane] >= 0.05) {
+      this.sparks[lane] -= 0.05;
+      this.particles.spawn({
+        x: laneCenter(layout, lane) + (this.rng() - 0.5) * 40 * reach,
+        y: layout.receptorY - 12,
+        vx: (this.rng() - 0.5) * 220,
+        vy: -(240 + this.rng() * 200) * reach,
+        gravity: 700,
+        life: 0.25 + this.rng() * 0.2,
+        size: (2 + this.rng() * 3) * reach,
+        color: this.rng() < 0.6 ? laneInk(palette, lane) : palette.over,
+      });
     }
   }
 
@@ -153,12 +194,16 @@ export class Highway {
     judgement: Judgement,
     delta: number
   ): void {
-    this.popup = { judgement, delta, age: 0 };
+    const word = { judgement, delta, age: 0 };
+    if (layout.touch) this.words[lane] = word;
+    else this.popup = word;
     if (judgement === 'miss') {
       this.misses[lane] = 0.35;
+      this.bursts[lane] = null;
       return;
     }
     this.rings[lane] = 0.22;
+    this.bursts[lane] = { judgement, delta, age: 0 };
     const still = getPlayerSettings().reducedMotion;
     const count = judgement === 'perfect' ? 9 : 5;
     for (let i = 0; i < (still ? 3 : count); i++) {
@@ -171,7 +216,7 @@ export class Highway {
         vy: Math.sin(a) * v,
         gravity: 600,
         life: 0.28 + this.rng() * 0.2,
-        size: 2.5 + this.rng() * 3.5,
+        size: (3 + this.rng() * 4.5) * (layout.height > H ? 1.35 : 1),
         color: i % 3 === 0 ? palette.over : laneInk(palette, lane),
       });
     }
@@ -236,6 +281,8 @@ export class Highway {
       ctx.clip();
     }
     stamp(ctx, this.backdrop(layout, palette), layout.x - 12, 0);
+    this.beatGlow(ctx, view);
+    this.rails(ctx, view);
     if (view.banner) {
       const plain = getPlayerSettings().highContrast;
       ctx.globalAlpha = view.banner.alpha * (plain ? 0.5 : 1);
@@ -254,10 +301,116 @@ export class Highway {
     }
     this.beatLines(ctx, view);
     this.laneLights(ctx, view);
+    // Under the notes, so nothing coming down is ever hidden by them.
+    this.holdRings(ctx, view);
+    this.burstMarks(ctx, view);
     this.notes(ctx, view);
     this.receptors(ctx, view);
     this.effects(ctx, view);
     ctx.restore();
+  }
+
+  /** The top of the page breathes with the music. */
+  private beatGlow(ctx: CanvasRenderingContext2D, view: HighwayView): void {
+    const { layout, palette, pulse } = view;
+    if (pulse < 0.03 || getPlayerSettings().highContrast) return;
+    const width = layout.w * LANES;
+    const glow = this.cache.get(`t:${width}:${palette.inkA}`, width, 260, c =>
+      halftone(c, 0, 0, width, 260, palette.inkA, 11, (_u, v) =>
+        Math.max(0, 0.55 * (1 - v))
+      )
+    );
+    ctx.globalAlpha = pulse * 0.5;
+    stamp(ctx, glow, layout.x, layout.top);
+    ctx.globalAlpha = 1;
+  }
+
+  /** Two columns of ink beside the lanes that climb with the run of hits. */
+  private rails(ctx: CanvasRenderingContext2D, view: HighwayView): void {
+    const { layout, palette, combo } = view;
+    if (combo < 2) return;
+    const tall = layout.height > H;
+    const w = tall ? 12 : 9;
+    const floor = layout.receptorY;
+    const h = (floor - layout.top) * Math.min(1, combo / 50);
+    const color =
+      combo >= 50 ? GOLD : combo >= 25 ? palette.inkB : palette.inkA;
+    for (const x of [
+      layout.x - w - (tall ? 2 : 3),
+      layout.x + layout.w * LANES + (tall ? 2 : 3),
+    ]) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, floor - h, w, h);
+      ctx.fillStyle = palette.over;
+      ctx.fillRect(x - 1, floor - h - 6, w + 2, 7);
+    }
+  }
+
+  /** A held note keeps a ring alight round its place, beating in time. */
+  private holdRings(ctx: CanvasRenderingContext2D, view: HighwayView): void {
+    const { layout, palette, states, pulse } = view;
+    const reach = layout.height > H ? 1.7 : 1;
+    const to = Math.min(states.length, view.cursor + NEAR);
+    for (let i = view.cursor; i < to; i++) {
+      if (states[i].status !== 'holding') continue;
+      const lane = laneAt(states[i].note, view.time);
+      const x = laneCenter(layout, lane);
+      ctx.strokeStyle = laneInk(palette, lane);
+      ctx.lineWidth = 6 * reach;
+      laneShape(ctx, lane, x, layout.receptorY, (38 + 6 * pulse) * reach);
+      ctx.stroke();
+      ctx.lineWidth = 2.5 * reach;
+      ctx.globalAlpha = 0.6;
+      laneShape(ctx, lane, x, layout.receptorY, (49 + 8 * pulse) * reach);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** A hit stamps a burst of ink: longer rayed the truer it was. */
+  private burstMarks(ctx: CanvasRenderingContext2D, view: HighwayView): void {
+    const { layout, palette } = view;
+    const reach = layout.height > H ? 1.7 : 1;
+    const still = getPlayerSettings().reducedMotion;
+    for (let lane = 0; lane < LANES; lane++) {
+      const burst = this.bursts[lane];
+      if (!burst) continue;
+      const t = burst.age / BURST_LIFE;
+      const grown = still ? 0.6 : 1 - (1 - t) * (1 - t);
+      const x = laneCenter(layout, lane);
+      const y = layout.receptorY;
+      const ink = laneInk(palette, lane);
+      const flash = screenFlash(0.4 * (1 - t));
+      if (flash > 0) {
+        ctx.fillStyle = ink;
+        ctx.globalAlpha = flash;
+        laneShape(ctx, lane, x, y, (40 + 16 * grown) * reach);
+        ctx.fill();
+      }
+      const rays =
+        burst.judgement === 'perfect' ? 7 : burst.judgement === 'great' ? 5 : 3;
+      const inner = (35 + 20 * grown) * reach;
+      const outer =
+        (46 + (burst.judgement === 'perfect' ? 36 : 24) * grown) * reach;
+      ctx.lineWidth = (7 * (1 - t) + 2) * (reach > 1 ? 1.4 : 1);
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = Math.min(1, (1 - t) * 2);
+      for (let odd = 0; odd < 2; odd++) {
+        ctx.strokeStyle = odd ? palette.over : ink;
+        ctx.beginPath();
+        for (let i = odd; i < rays; i += 2) {
+          // A fan over the top: the pads or keys are underneath.
+          const a = Math.PI * (1 + i / (rays - 1));
+          const dx = Math.cos(a);
+          const dy = Math.sin(a);
+          ctx.moveTo(x + dx * inner, y + dy * inner);
+          ctx.lineTo(x + dx * outer, y + dy * outer);
+        }
+        ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+      ctx.globalAlpha = 1;
+    }
   }
 
   private y(view: HighwayView, t: number): number {
@@ -279,7 +432,13 @@ export class Highway {
     for (let i = low; i < beats.length; i++) {
       const y = this.y(view, beats[i].t);
       if (y < -4) break;
-      ctx.globalAlpha = beats[i].down ? (plain ? 0.75 : 0.42) : plain ? 0.4 : 0.17;
+      ctx.globalAlpha = beats[i].down
+        ? plain
+          ? 0.75
+          : 0.42
+        : plain
+          ? 0.4
+          : 0.17;
       ctx.fillRect(
         layout.x,
         y - (beats[i].down ? 1.5 : 0.75),
@@ -318,7 +477,7 @@ export class Highway {
       if (this.misses[lane] <= 0) continue;
       if (flashes) {
         ctx.fillStyle = RED;
-        ctx.globalAlpha = this.misses[lane] * 0.6;
+        ctx.globalAlpha = this.misses[lane] * 0.4;
         ctx.fillRect(x, layout.receptorY - 120, layout.w, 120);
         ctx.globalAlpha = 1;
       } else {
@@ -542,13 +701,14 @@ export class Highway {
     const { layout, palette } = view;
     const x = laneCenter(layout, lane);
     const down = view.down[lane];
-    const y = 548 + (down ? 3 : 0);
+    // Short, and close under the shapes, to leave the verdict its own room.
+    const y = 531 + (down ? 2 : 0);
     ctx.fillStyle = palette.over;
-    ctx.fillRect(x - 19, y - 14, 38, 34);
+    ctx.fillRect(x - 19, y, 38, 28);
     ctx.fillStyle = down ? laneInk(palette, lane) : PAPER_WHITE;
-    ctx.fillRect(x - 17, y - 12, 34, down ? 30 : 27);
-    type(ctx, keyLabel(view.keys[lane]), x, y + 7, {
-      size: 17,
+    ctx.fillRect(x - 17, y + 2, 34, down ? 24 : 21);
+    type(ctx, keyLabel(view.keys[lane]), x, y + 18, {
+      size: 16,
       weight: 800,
       color: down ? PAPER_WHITE : palette.over,
       align: 'center',
@@ -584,53 +744,116 @@ export class Highway {
   }
 
   private effects(ctx: CanvasRenderingContext2D, view: HighwayView): void {
+    // Flecks of printed card: one call each, so plenty can fly.
     this.particles.forEach((p, t) => {
       ctx.globalAlpha = Math.min(1, t * 1.6);
       ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * (0.5 + t * 0.5), 0, Math.PI * 2);
-      ctx.fill();
+      const side = p.size * (0.85 + t * 0.85);
+      ctx.fillRect(p.x - side / 2, p.y - side / 2, side, side);
     });
     ctx.globalAlpha = 1;
-    this.word(ctx, view);
+    if (view.layout.touch) this.padWords(ctx, view);
+    else this.word(ctx, view);
+  }
+
+  /** How a verdict swells as it lands; not under Reduce motion. */
+  private swell(popup: Popup): number {
+    return getPlayerSettings().reducedMotion
+      ? 1
+      : 1 + Math.max(0, 0.12 - popup.age) * 2.2;
   }
 
   /**
-   * The verdict, kept out of the reading zone: with keys it prints under the
-   * strike line; on touch the pads are there, so it goes up where notes are
-   * still far off.
+   * Touch: each verdict prints on the pad that earned it, above the thumb and
+   * below the line, where no note ever has to be read.
    */
+  private padWords(ctx: CanvasRenderingContext2D, view: HighwayView): void {
+    const { layout, palette } = view;
+    const tall = layout.height > H;
+    const y = tall ? layout.height - TALL_PAD.from + 55 : 540;
+    for (let lane = 0; lane < LANES; lane++) {
+      const popup = this.words[lane];
+      if (!popup) continue;
+      const miss = popup.judgement === 'miss';
+      const perfect = popup.judgement === 'perfect';
+      const size = tall ? (miss ? 28 : perfect ? 40 : 34) : miss ? 13 : 18;
+      // Narrower than its pad by as much as it swells.
+      const half = layout.w / 2 - (tall ? 12 : 8);
+      const off =
+        !miss && !perfect && popup.delta !== 0
+          ? popup.delta < 0
+            ? 'EARLY'
+            : 'LATE'
+          : '';
+      const k = miss ? 1 : 1 + (this.swell(popup) - 1) / 2;
+      ctx.save();
+      ctx.globalAlpha = popup.age > 0.4 ? (WORD_LIFE - popup.age) / 0.15 : 1;
+      ctx.translate(laneCenter(layout, lane), y);
+      ctx.scale(k, k);
+      // Two lines on the upright page: when it was early or late, say so.
+      const above = tall && off ? size * 0.72 + 30 : size * 0.72 + 9;
+      const plate = miss ? half * 0.7 : half;
+      if (!miss) {
+        ctx.fillStyle = palette.over;
+        ctx.fillRect(-plate + 4, -above + 4, plate * 2, above + (tall ? 9 : 3));
+      }
+      ctx.fillStyle = PAPER_WHITE;
+      ctx.fillRect(-plate, -above, plate * 2, above + (tall ? 9 : 3));
+      headline(
+        ctx,
+        !tall && off
+          ? `${LABEL[popup.judgement]} / ${off}`
+          : LABEL[popup.judgement],
+        0,
+        0,
+        {
+          size,
+          color: miss ? RED : palette.over,
+          ghost: miss
+            ? undefined
+            : popup.judgement === 'good'
+              ? palette.inkB
+              : palette.inkA,
+          align: 'center',
+          max: plate * 2 - 10,
+        }
+      );
+      if (tall && off) {
+        type(ctx, off, 0, -size * 0.72 - 6, {
+          size: 24,
+          weight: 900,
+          color: palette.over,
+          align: 'center',
+        });
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Keys: one verdict under the caps, loud for a hit and small for a miss. */
   private word(ctx: CanvasRenderingContext2D, view: HighwayView): void {
     const popup = this.popup;
     if (!popup) return;
     const { layout, palette } = view;
     const miss = popup.judgement === 'miss';
-    const pop = getPlayerSettings().reducedMotion
-      ? 0
-      : Math.max(0, 0.1 - popup.age) * 2;
-    const tall = layout.height > H;
-    const x = layout.x + layout.w * 2;
-    const y = tall
-      ? layout.top + (layout.receptorY - layout.top) * 0.22
-      : layout.touch
-        ? 156
-        : 592;
-    const size = tall ? 48 : layout.touch ? 28 : 24;
-    const half = tall ? 170 : layout.touch ? 92 : 104;
+    const perfect = popup.judgement === 'perfect';
+    const size = miss ? 18 : perfect ? 28 : 24;
+    const half = miss ? 48 : 108;
+    const k = miss ? 1 : this.swell(popup);
     ctx.save();
-    ctx.globalAlpha = popup.age > 0.4 ? (0.55 - popup.age) / 0.15 : 1;
-    ctx.translate(x, y);
-    ctx.scale(1 + pop, 1 + pop);
+    ctx.globalAlpha = popup.age > 0.4 ? (WORD_LIFE - popup.age) / 0.15 : 1;
+    ctx.translate(layout.x + layout.w * 2, 587);
+    ctx.scale(k, k);
     ctx.fillStyle = PAPER_WHITE;
     polygon(ctx, [
-      [-half, -size * 0.92],
-      [half, -size * 0.92 - 3],
-      [half - 3, 7],
-      [-half + 3, 9],
+      [-half, -size * 0.82],
+      [half, -size * 0.82 - 2],
+      [half - 3, 4],
+      [-half + 3, 5],
     ]);
     ctx.fill();
     const off =
-      !miss && popup.judgement !== 'perfect' && popup.delta !== 0
+      !miss && !perfect && popup.delta !== 0
         ? popup.delta < 0
           ? ' / EARLY'
           : ' / LATE'
@@ -638,7 +861,7 @@ export class Highway {
     const width = headline(
       ctx,
       `${LABEL[popup.judgement]}${off}`,
-      miss ? 12 : 0,
+      miss ? 9 : 0,
       0,
       {
         size,
@@ -652,7 +875,7 @@ export class Highway {
         max: half * 2 - 16,
       }
     );
-    if (miss) cross(ctx, -width / 2 - 6, -size * 0.36, 7, RED, 4);
+    if (miss) cross(ctx, -width / 2 - 3, -size * 0.34, 5, RED, 3);
     ctx.restore();
   }
 }

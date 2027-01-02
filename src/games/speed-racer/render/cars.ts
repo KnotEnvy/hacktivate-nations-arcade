@@ -255,6 +255,8 @@ export interface CarSprite {
   image: HTMLCanvasElement;
   /** A white silhouette for the flash when hit. */
   white: HTMLCanvasElement;
+  /** The player's own, in orange: drawn a little larger behind, as a rim. */
+  warm: HTMLCanvasElement | null;
 }
 
 const cache = new Map<string, CarSprite | null>();
@@ -271,15 +273,18 @@ export function carSprite(model: Model, paint = 0, boat = false, lean = 0): CarS
     shadow(g, half, boat);
     PAINTERS[model](g, paint, boat, lean);
   });
-  const white = image
-    ? makeLayer(SPRITE_W * PPM, tall * PPM, g => {
-        g.drawImage(image, 0, 0, SPRITE_W * PPM, tall * PPM);
-        g.globalCompositeOperation = 'source-in';
-        g.fillStyle = '#ffffff';
-        g.fillRect(0, 0, SPRITE_W * PPM, tall * PPM);
-      })
-    : null;
-  sprite = image && white ? { image, white } : null;
+  const silhouette = (colour: string) =>
+    image
+      ? makeLayer(SPRITE_W * PPM, tall * PPM, g => {
+          g.drawImage(image, 0, 0, SPRITE_W * PPM, tall * PPM);
+          g.globalCompositeOperation = 'source-in';
+          g.fillStyle = colour;
+          g.fillRect(0, 0, SPRITE_W * PPM, tall * PPM);
+        })
+      : null;
+  const white = silhouette('#ffffff');
+  const warm = model === 'player' ? silhouette('#ff8a2e') : null;
+  sprite = image && white ? { image, white, warm } : null;
   cache.set(key, sprite);
   return sprite;
 }

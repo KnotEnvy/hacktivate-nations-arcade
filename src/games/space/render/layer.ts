@@ -26,6 +26,62 @@ export function makeLayer(
   return { canvas, w, h };
 }
 
+const spins = new WeakMap<Layer, Map<number, Layer | null>>();
+
+/**
+ * A layer turned to `angle`, painted once for each of `steps` headings and then
+ * drawn like any other: one call in place of save, turn and restore.
+ */
+export function turned(
+  layer: Layer | null,
+  angle: number,
+  steps = 120
+): Layer | null {
+  if (!layer) return null;
+  const turn = Math.PI * 2;
+  const step = ((Math.round((angle / turn) * steps) % steps) + steps) % steps;
+  let made = spins.get(layer);
+  if (!made) spins.set(layer, (made = new Map()));
+  let frame = made.get(step);
+  if (frame === undefined) {
+    const at = (step / steps) * turn;
+    const cos = Math.abs(Math.cos(at));
+    const sin = Math.abs(Math.sin(at));
+    const w = Math.ceil(layer.w * cos + layer.h * sin);
+    const h = Math.ceil(layer.w * sin + layer.h * cos);
+    frame = makeLayer(w, h, ctx => {
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(at);
+      stamp(ctx, layer, 0, 0);
+    });
+    made.set(step, frame);
+  }
+  return frame;
+}
+
+/** Draws a layer centred on (x, y), `size` times its own. */
+export function grown(
+  ctx: CanvasRenderingContext2D,
+  layer: Layer | null,
+  x: number,
+  y: number,
+  size: number
+): void {
+  if (layer) stamp(ctx, layer, x, y, layer.w * size, layer.h * size);
+}
+
+/** Device pixels per canvas unit, so a cache lands on the screen 1:1. */
+export function deviceScale(ctx: CanvasRenderingContext2D): number {
+  const proto =
+    typeof CanvasRenderingContext2D === 'undefined'
+      ? null
+      : CanvasRenderingContext2D.prototype;
+  const m = proto?.getTransform?.call(ctx);
+  if (!m) return 1;
+  const scale = Math.hypot(m.a, m.b);
+  return Math.min(2, Math.max(1, Math.round(scale * 4) / 4)) || 1;
+}
+
 /** Draws a layer centred on (x, y). */
 export function stamp(
   ctx: CanvasRenderingContext2D,

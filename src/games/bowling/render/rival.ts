@@ -43,3 +43,25 @@ export function drawRivalTurn(ctx: Ctx, { rival, frame, note, touch }: RivalTurn
   plate(ctx, 616, 528, 176, 56, 'rgba(36,17,9,0.95)', '#e8a93c', 16);
   text(ctx, touch ? 'Tap to skip' : 'Space to skip', 704, 557, 22, INK, 'center', 160);
 }
+
+/** The same, for an upright phone: their card fills the deck under the lane. */
+export function drawTallRivalTurn(ctx: Ctx, { rival, frame, note, touch }: RivalTurnView, deck: number, height: number): void {
+  ctx.fillStyle = 'rgba(30,14,7,0.96)';
+  ctx.fillRect(0, deck, 800, height - deck);
+  ctx.fillStyle = '#e8a93c';
+  ctx.fillRect(0, deck, 800, 4);
+  plate(ctx, 16, deck + 22, 200, 290, 'rgba(36,17,9,0.92)', '#e8a93c', 20);
+  drawPortrait(ctx, rival.portrait, 116, deck + 222, 180, note?.mood ?? 'calm');
+  text(ctx, rival.short, 116, deck + 256, 30, INK, 'center', 184);
+  text(ctx, `Frame ${frame + 1}`, 116, deck + 292, 28, INK_DIM, 'center', 184);
+
+  text(ctx, `${rival.nickname} bowls`, 508, deck + 56, 32, INK_DIM, 'center', 540);
+  if (note) {
+    const pop = Math.min(1, note.age / 0.14);
+    heading(ctx, note.title, 508, deck + 134, getPlayerSettings().reducedMotion ? 64 : 48 + pop * 16, note.mood === 'happy' ? '#ffd27a' : INK, 'center', 540);
+    if (note.quote) text(ctx, `"${note.quote}"`, 508, deck + 214, 30, INK, 'center', 548);
+  }
+
+  plate(ctx, 480, deck + 262, 300, 84, 'rgba(36,17,9,0.95)', '#e8a93c', 22);
+  text(ctx, touch ? 'Tap to skip' : 'Space to skip', 630, deck + 305, 32, INK, 'center', 280);
+}

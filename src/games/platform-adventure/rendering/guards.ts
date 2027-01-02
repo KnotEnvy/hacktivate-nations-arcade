@@ -5,6 +5,7 @@ import type { Guard, GuardType } from '../entities/Guard';
 import { BASE_POSE, drawFigure, type Gear, type Palette, type Pose } from './figure';
 import { guardStance, runPose } from './hero';
 import { disc, fillPoly, glow, rgba, stroke } from './paint';
+import { view } from './view';
 
 interface Look {
     palette: Palette;
@@ -56,6 +57,11 @@ const LOOKS: Record<GuardType, Look> = {
         stoop: 0,
     },
 };
+
+/** The light along each rank's front and crown: its own eye colour, and hard. */
+const LIT = Object.fromEntries(
+    (Object.keys(LOOKS) as GuardType[]).map(type => [type, { rim: LOOKS[type].palette.eye, rimStrength: 0.9 }]),
+) as Record<GuardType, { rim: string; rimStrength: number }>;
 
 const WINDING: Pose = { hip: 20, lean: -0.22, nod: 0.05, legFront: [0.55, 0.55], legBack: [-0.55, 0.35], armFront: [3.35, 0.45], armBack: [1.1, 0.9] };
 const CUTTING: Pose = { hip: 18, lean: 0.34, nod: 0, legFront: [0.95, 0.9], legBack: [-0.65, 0.25], armFront: [0.9, 0.15], armBack: [-0.9, 0.6] };
@@ -137,7 +143,7 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
     const look = LOOKS[guard.type];
     const x = guard.centerX - camX;
     const y = guard.bottom - camY;
-    if (x < -90 || x > 890 || y < -40 || y > 700) return;
+    if (x < -90 || x > 890 || y < -40 || y > view.h + 100) return;
     const dir = guard.facingRight ? 1 : -1;
     const boss = guard.type === 'captain' || guard.type === 'shadow';
     // Crests, horns and crowns need room for the marks above them
@@ -145,6 +151,9 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
 
     ctx.save();
     if (boss) glow(ctx, guard.type === 'shadow' ? '#7b2cff' : '#58dfff', x, y - 28, 58, 0.3 + Math.sin(time * 3) * 0.06);
+    // Every echo stands in a little of its own light, so a dark guard on dark
+    // rock is a shape at once and not a surprise
+    else if (guard.isAlive && guard.state !== 'knocked_out') glow(ctx, look.palette.eye, x, y - 27 * look.scale, 46 * look.scale, 0.26);
     ctx.translate(x, y);
 
     if (guard.state === 'knocked_out') {
@@ -174,7 +183,7 @@ export function drawGuard(ctx: CanvasRenderingContext2D, guard: Guard, camX: num
     const stance = poseFor(guard, time);
     const pose = { ...stance, lean: stance.lean + look.stoop };
     const winding = guard.state === 'attacking' && guard.windupProgress < 1;
-    const joints = drawFigure(ctx, pose, look.palette, { ...look.gear, bladeAngle: winding ? 0.5 : guard.state === 'blocking' ? 1.5 : 1.15 }, time);
+    const joints = drawFigure(ctx, pose, look.palette, { ...look.gear, ...LIT[guard.type], bladeAngle: winding ? 0.5 : guard.state === 'blocking' ? 1.5 : 1.15 }, time);
     if (guard.flashTimer > 0 && getPlayerSettings().flashes) glow(ctx, '#ffffff', 0, -28, 40, Math.min(1, guard.flashTimer * 9));
     if (winding) {
         const flare = guard.windupProgress;

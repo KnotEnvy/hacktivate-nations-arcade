@@ -33,6 +33,9 @@ export const definition: GameDefinition = {
     { action: 'Gamepad', keys: 'D-pad or left stick' },
   ],
   touch: 'native',
+  // The pond fills an upright phone with taller rows; the rules are unchanged.
+  upright: true,
+  showsScore: true,
   payout: { scorePerCoin: 8, coinsPerPickup: 10, maxCoinsPerMinute: 640 },
   // A very good lap of five places is about 100,000. The limits leave room for
   // many laps and for a last-second cove worth several thousand.

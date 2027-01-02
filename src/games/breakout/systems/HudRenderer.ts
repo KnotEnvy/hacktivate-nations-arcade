@@ -70,6 +70,9 @@ export interface BannerState {
   dur: number;
 }
 
+/** The band's small caps: bright enough to read against the cells. */
+const LABEL = '#b6bdd0';
+
 const SKEW = 8;
 const CELL_Y = 6;
 const CELL_H = 40;
@@ -314,40 +317,47 @@ export class HudRenderer {
 
   private scoreCell(ctx: CanvasRenderingContext2D, s: HudState): void {
     const x = CELLS.score.x;
-    eyebrow(ctx, 'SCORE', x + 16, 19);
+    eyebrow(ctx, 'SCORE', x + 16, 19, 'left', LABEL);
     boardNumber(ctx, s.score, 6, x + 14, 42, 22);
 
     const bx = x + 140;
-    eyebrow(ctx, 'BEST', bx, 19);
-    ctx.font = monoFont(11, 700);
+    eyebrow(ctx, 'BEST', bx, 19, 'left', LABEL);
+    ctx.font = monoFont(13, 700);
     ctx.textAlign = 'left';
-    ctx.fillStyle = UI.inkMuted;
-    ctx.fillText(String(s.best), bx, 31);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText(String(s.best), bx, 32);
     // Currency is always amber and nothing else is.
     coinGlyph(ctx, COIN_TARGET.x, COIN_TARGET.y, 4.5);
+    ctx.font = monoFont(12, 700);
     ctx.fillStyle = UI.coin;
-    ctx.fillText(String(s.coins), bx + 13, 43);
+    ctx.fillText(String(s.coins), bx + 13, 43.5);
   }
 
   private setCell(ctx: CanvasRenderingContext2D, s: HudState): void {
     const x = CELLS.set.x;
-    eyebrow(ctx, 'SET', x + 16, 19);
+    eyebrow(ctx, 'SET', x + 16, 19, 'left', LABEL);
     boardNumber(ctx, s.level, 2, x + 14, 42, 22);
-    eyebrow(ctx, 'BALLS', x + 64, 19);
-    for (let i = 0; i < 6; i++) {
-      const cx = x + 66 + (i % 3) * 10;
-      const cy = 29 + Math.floor(i / 3) * 9;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-      if (i < s.ballsInPlay) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-      } else {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
+    eyebrow(ctx, 'BALLS', x + 62, 19, 'left', LABEL);
+    // Six sockets, one lit for every ball on the court.
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    for (let i = 0; i < Math.min(6, s.ballsInPlay); i++) {
+      const cx = x + 66.5 + (i % 3) * 12;
+      const cy = 29 + Math.floor(i / 3) * 10;
+      ctx.moveTo(cx + 4, cy);
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
     }
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = Math.max(0, s.ballsInPlay); i < 6; i++) {
+      const cx = x + 66.5 + (i % 3) * 12;
+      const cy = 29 + Math.floor(i / 3) * 10;
+      ctx.moveTo(cx + 3.4, cy);
+      ctx.arc(cx, cy, 3.4, 0, Math.PI * 2);
+    }
+    ctx.stroke();
   }
 
   private powerCell(ctx: CanvasRenderingContext2D, s: HudState): void {
@@ -358,11 +368,29 @@ export class HudRenderer {
       // Nothing running: say what the cell is for, quietly, like the other
       // cells, rather than leaving an empty panel.
       const x = CELLS.power.x;
-      eyebrow(ctx, 'POWER', x + 16, 19);
-      ctx.font = sansFont(10, 600);
+      eyebrow(ctx, 'POWER', x + 16, 19, 'left', LABEL);
+      // An empty socket the shape of a capsule, with the way in marked.
+      const sx = x + 14;
+      const sw = 36;
+      slantPath(ctx, sx, 25, sw, 15, 3);
+      ctx.fillStyle = 'rgba(3, 4, 18, 0.75)';
+      ctx.fill();
+      ctx.setLineDash([3, 2.5]);
+      ctx.strokeStyle = rgba(COURT.mint, 0.8);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(sx + sw / 2 - 2.5, 29.5);
+      ctx.lineTo(sx + sw / 2 + 1.5, 33.5);
+      ctx.lineTo(sx + sw / 2 + 5.5, 29.5);
+      ctx.strokeStyle = rgba(COURT.mint, 0.95);
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.font = sansFont(11, 600);
       ctx.textAlign = 'left';
-      ctx.fillStyle = UI.inkFaint;
-      ctx.fillText('Catch a falling capsule', x + 14, 37);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.fillText('Catch a falling capsule', sx + sw + 9, 36.5);
       return;
     }
     live.forEach((type, i) => {
@@ -418,16 +446,16 @@ export class HudRenderer {
 
   private servesCell(ctx: CanvasRenderingContext2D, s: HudState): void {
     const x = CELLS.serves.x;
-    eyebrow(ctx, 'SPARES', x + 16, 19);
+    eyebrow(ctx, 'SPARES', x + 16, 19, 'left', LABEL);
     if (s.lives === 1) {
       ctx.save();
       if (s.blink !== false) {
         ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(s.time * 5));
       }
-      ctx.font = sansFont(10, 800);
+      ctx.font = sansFont(13, 800);
       ctx.textAlign = 'left';
-      ctx.fillStyle = UI.bad;
-      ctx.fillText('LAST BALL', x + 14, 38);
+      ctx.fillStyle = '#ff8a8a';
+      ctx.fillText('LAST BALL', x + 14, 39);
       ctx.restore();
       return;
     }
@@ -448,14 +476,14 @@ export class HudRenderer {
   private streakCell(ctx: CanvasRenderingContext2D, s: HudState): void {
     const x = CELLS.streak.x;
     const live = s.streak > 0;
-    eyebrow(ctx, 'STREAK', x + 16, 19);
-    const color = live ? STREAK_COLORS[s.streakMult - 1] : UI.inkFaint;
+    eyebrow(ctx, 'STREAK', x + 16, 19, 'left', LABEL);
+    const color = live ? STREAK_COLORS[s.streakMult - 1] : UI.inkMuted;
     const calm = getPlayerSettings().reducedMotion;
     const pop = calm ? 1 : 1 + ease.outCubic(s.streakPulse / 0.35) * 0.35;
     ctx.save();
     ctx.translate(x + 14, 42);
     ctx.scale(pop, pop);
-    ctx.font = displayFont(19);
+    ctx.font = displayFont(21);
     ctx.textAlign = 'left';
     ctx.fillStyle = color;
     ctx.fillText(`x${s.streakMult}`, 0, 0);
@@ -464,8 +492,8 @@ export class HudRenderer {
     // Six segments: the first three light toward x2 (violet), the next
     // three toward x3 (magenta).
     for (let i = 0; i < 6; i++) {
-      const sx = x + 52 + i * 5.6;
-      slantPath(ctx, sx, 31, 3.6, 9, 2);
+      const sx = x + 50 + i * 6;
+      slantPath(ctx, sx, 29, 4.2, 12, 2.4);
       if (i < s.streak) {
         ctx.fillStyle = STREAK_COLORS[i < 3 ? 1 : 2];
         if (s.streakMult === 3) {
@@ -474,14 +502,14 @@ export class HudRenderer {
         ctx.fill();
         ctx.globalAlpha = 1;
       } else {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
         ctx.fill();
       }
     }
-    ctx.font = monoFont(9, 700);
+    ctx.font = monoFont(11, 700);
     ctx.textAlign = 'right';
-    ctx.fillStyle = live ? UI.inkMuted : UI.inkFaint;
-    ctx.fillText(String(s.streak), x + CELLS.streak.w - 2, 19);
+    ctx.fillStyle = live ? UI.ink : UI.inkMuted;
+    ctx.fillText(String(s.streak), x + CELLS.streak.w - 3, 19.5);
   }
 
   // ====================================================== serve card ====

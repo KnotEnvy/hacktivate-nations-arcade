@@ -10,79 +10,16 @@
 
 import { PowerUpType, powerUpStyle } from '../entities/PowerUp';
 import { blink } from '@/games/shared/fx/comfort';
+import { View, WIDE } from './view';
 
-/** Design tokens, mirrored from globals.css so canvas can use them. */
-export const UI = {
-  canvasDeep: '#06070a',
-  surface: 'rgba(16, 18, 25, 0.82)',
-  surfaceSolid: '#101219',
-  line: 'rgba(255, 255, 255, 0.10)',
-  lineStrong: 'rgba(255, 255, 255, 0.18)',
-  ink: '#edeff5',
-  inkMuted: '#a2a9b8',
-  inkFaint: '#6d7484',
-  brand: '#7c6bff',
-  brandBright: '#9182ff',
-  coin: '#f0b429',
-  good: '#34d399',
-  warn: '#fbbf24',
-  bad: '#f87171',
-} as const;
+import { UI, displayFont, monoFont, sansFont } from './hudType';
+import * as tall from './HudTall';
 
-/**
- * next/font exposes the real family name through a CSS variable. Canvas can
- * not read a CSS var inside a font string, so resolve it once here and keep a
- * plain system fallback for jsdom and for the frames before the font loads.
- */
-function resolveFamily(variable: string, fallback: string): string {
-  try {
-    if (typeof document === 'undefined') return fallback;
-    // layout.tsx puts the next/font variables on <body>, not on <html>, so
-    // read the body first and only fall back to the root element.
-    for (const el of [document.body, document.documentElement]) {
-      if (!el) continue;
-      const value = getComputedStyle(el).getPropertyValue(variable).trim();
-      if (value) return `${value}, ${fallback}`;
-    }
-    return fallback;
-  } catch {
-    return fallback;
-  }
-}
+/** The small capital labels over a value: the least any of them is set in. */
+const LABEL = 11;
 
-let displayFamily: string | null = null;
-let sansFamily_: string | null = null;
-let monoFamily: string | null = null;
+export { UI, displayFont, monoFont, sansFamily, sansFont } from './hudType';
 
-/** Orbitron: the wordmark and big numerals only. */
-export function displayFont(size: number, weight = 700): string {
-  if (displayFamily === null) {
-    displayFamily = resolveFamily('--font-orbitron', 'system-ui, sans-serif');
-  }
-  return `${weight} ${size}px ${displayFamily}`;
-}
-
-/** Inter: everything the player reads as prose. */
-export function sansFont(size: number, weight = 600): string {
-  return `${weight} ${size}px ${sansFamily()}`;
-}
-
-/** The resolved Inter family on its own, for callers that build their own
- *  font strings (the score popups draw in the game layer, not the HUD). */
-export function sansFamily(): string {
-  if (sansFamily_ === null) {
-    sansFamily_ = resolveFamily('--font-inter', 'system-ui, sans-serif');
-  }
-  return sansFamily_;
-}
-
-/** JetBrains Mono: anything the player reads as a value. */
-export function monoFont(size: number, weight = 600): string {
-  if (monoFamily === null) {
-    monoFamily = resolveFamily('--font-jetbrains-mono', 'ui-monospace, monospace');
-  }
-  return `${weight} ${size}px ${monoFamily}`;
-}
 
 export interface BossHudState {
   name: string;
@@ -146,21 +83,51 @@ export interface HudState {
 }
 
 export class HudRenderer {
-  private width: number;
+  readonly width: number;
   private height: number;
-  private time = 0;
+  /** Seconds the HUD has been up, for its pulses. */
+  time = 0;
   /** Phone-sized screen: a layout with larger type. Set by the game. */
   compact = false;
   /** Prompts name taps and buttons rather than keys. Set by the game. */
   touch = false;
+
+  /** Where the world sits on the canvas. */
+  view: View = WIDE;
 
   constructor(width: number, height: number) {
     this.width = width;
     this.height = height;
   }
 
+  /** The canvas changed shape. */
+  setView(view: View): void {
+    this.view = view;
+    this.height = view.height;
+  }
+
   update(dt: number): void {
     this.time += dt;
+    // The web font can land after the first frames, so no width is kept long.
+    this.advancesAge += dt;
+    if (this.advancesAge > 2) {
+      this.advancesAge = 0;
+      this.advances.clear();
+    }
+  }
+
+  /** How far one character moves the pen in the font now set. */
+  private advances = new Map<string, number>();
+  private advancesAge = 0;
+
+  private advance(ctx: CanvasRenderingContext2D, ch: string): number {
+    const key = ctx.font + ch;
+    let width = this.advances.get(key);
+    if (width === undefined) {
+      width = ctx.measureText(ch).width;
+      this.advances.set(key, width);
+    }
+    return width;
   }
 
   // ======================================================== in-run HUD ====
@@ -173,6 +140,11 @@ export class HudRenderer {
     ctx.save();
     ctx.textBaseline = 'alphabetic';
 
+    if (this.view.tall) {
+      tall.playing(this, ctx, s, showEventStrip);
+      ctx.restore();
+      return;
+    }
     if (this.compact) {
       this.renderPlayingCompact(ctx, s, showEventStrip);
       ctx.restore();
@@ -300,8 +272,8 @@ export class HudRenderer {
     this.panel(ctx, x, y, w, 98);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = sansFont(9, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(LABEL, 700);
     if (s.practice) {
       this.tracked(ctx, 'HOW TO PLAY', x + 12, y + 19, 1.4);
       ctx.fillStyle = UI.ink;
@@ -326,8 +298,8 @@ export class HudRenderer {
     if (s.cleanDistance >= 250) {
       ctx.textAlign = 'left';
       ctx.fillStyle = UI.good;
-      ctx.font = monoFont(10, 700);
-      ctx.fillText(`CLEAN ${Math.floor(s.cleanDistance)}m`, x + 12, y + 88);
+      ctx.font = monoFont(12, 700);
+      ctx.fillText(`CLEAN ${Math.floor(s.cleanDistance)}m`, x + 12, y + 89);
     }
 
     ctx.textAlign = 'right';
@@ -340,7 +312,7 @@ export class HudRenderer {
   }
 
   /** Lives as chevrons: full ones in the stage accent, spent ones hollow. */
-  private renderLives(
+  renderLives(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
@@ -385,7 +357,7 @@ export class HudRenderer {
     ctx.fillStyle = UI.ink;
     ctx.font = monoFont(19, 700);
     ctx.fillText(`${Math.floor(s.distance)}`, right - 26, 40);
-    ctx.fillStyle = UI.inkFaint;
+    ctx.fillStyle = UI.inkMuted;
     ctx.font = sansFont(11, 700);
     ctx.fillText('M', right - 12, 40);
 
@@ -412,8 +384,8 @@ export class HudRenderer {
     this.panel(ctx, x, y, w, 50);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = sansFont(9, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(LABEL, 700);
     this.tracked(ctx, 'COMBO', x + 12, y + 20, 1.4);
 
     // The number pops on a milestone; the label under it stays put.
@@ -430,7 +402,7 @@ export class HudRenderer {
     if (s.comboMultiplier > 1) {
       ctx.textAlign = 'left';
       ctx.fillStyle = UI.coin;
-      ctx.font = monoFont(10, 700);
+      ctx.font = monoFont(11, 700);
       ctx.fillText(`COINS x${s.comboMultiplier}`, x + 12, y + 38);
     }
 
@@ -498,15 +470,15 @@ export class HudRenderer {
       // One label at a time: a live near-miss chain is the more urgent news
       // (grazing is the other way to charge), then an event about to fire.
       ctx.textAlign = 'left';
-      ctx.font = sansFont(9, 700);
+      ctx.font = sansFont(LABEL, 700);
       const [label, colour] =
         s.grazeStreak > 1
           ? [`NEAR MISS x${s.grazeStreak}`, '#7dd3fc']
           : t > 0.75
             ? ['EVENT READY SOON', UI.coin]
-            : ['EVENT CHARGE', UI.inkFaint];
+            : ['EVENT CHARGE', UI.inkMuted];
       ctx.fillStyle = colour;
-      this.tracked(ctx, label, x, y, 1.3);
+      this.tracked(ctx, label, x, y - 1, 1.2);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
       ctx.fillRect(x, y + 6, barW, 5);
@@ -617,8 +589,8 @@ export class HudRenderer {
 
     // Name plate. The tag sits above the name, not beside it — side by side
     // they collided the moment a boss had a long name.
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = monoFont(9, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = monoFont(11, 700);
     this.trackedCenter(ctx, `BOSS ${boss.number}`, cx, y - 28, 2);
 
     ctx.fillStyle = boss.glowColor;
@@ -716,7 +688,7 @@ export class HudRenderer {
   // ========================================================== full screens ==
 
   /** Scrim used by every full-screen state, so they feel like one family. */
-  private scrim(ctx: CanvasRenderingContext2D, strength = 0.82): void {
+  scrim(ctx: CanvasRenderingContext2D, strength = 0.82): void {
     const g = ctx.createLinearGradient(0, 0, 0, this.height);
     g.addColorStop(0, `rgba(6, 7, 10, ${strength})`);
     g.addColorStop(0.5, `rgba(6, 7, 10, ${Math.min(1, strength + 0.1)})`);
@@ -727,6 +699,7 @@ export class HudRenderer {
 
   /** Where the two menu buttons are, for taps and clicks. */
   menuRects(): { id: 'play' | 'tutorial'; x: number; y: number; w: number; h: number }[] {
+    if (this.view.tall) return tall.menuRects(this);
     const cx = this.width / 2;
     return (['play', 'tutorial'] as const).map((id, i) =>
       this.compact
@@ -740,6 +713,10 @@ export class HudRenderer {
     selection: 'play' | 'tutorial',
     best: number | null
   ): void {
+    if (this.view.tall) {
+      tall.menu(this, ctx, selection, best);
+      return;
+    }
     if (this.compact) {
       this.renderMenuCompact(ctx, selection, best);
       return;
@@ -820,8 +797,8 @@ export class HudRenderer {
     // Best score, when there is one to beat.
     if (best !== null && best > 0) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = UI.inkFaint;
-      ctx.font = sansFont(10, 700);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(LABEL, 700);
       this.trackedCenter(ctx, 'BEST THIS SESSION', cx, 456, 2.5);
       ctx.fillStyle = UI.coin;
       ctx.font = monoFont(18, 700);
@@ -866,6 +843,10 @@ export class HudRenderer {
       { title: 'READY', body: 'That is everything. Good luck out there.', unit: '' },
     ];
     const current = steps[Math.min(step, steps.length - 1)];
+    if (this.view.tall) {
+      tall.tutorial(this, ctx, step, done, needed, current, this.tutorialLines(step));
+      return;
+    }
     if (this.compact) {
       this.renderTutorialCompact(ctx, step, done, needed, current);
       return;
@@ -924,6 +905,18 @@ export class HudRenderer {
     secondsLeft: number,
     totalSeconds: number
   ): void {
+    if (this.view.tall) {
+      tall.bossVictory(
+        this,
+        ctx,
+        bossesDefeated,
+        bonusCoins,
+        nextStage,
+        accent,
+        secondsLeft / totalSeconds
+      );
+      return;
+    }
     if (this.compact) {
       this.renderBossVictoryCompact(
         ctx,
@@ -958,8 +951,8 @@ export class HudRenderer {
       const x = cx - 168 + i * 176;
       this.panel(ctx, x, 262, w, 66, 8);
       ctx.textAlign = 'center';
-      ctx.fillStyle = UI.inkFaint;
-      ctx.font = sansFont(9, 700);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(LABEL, 700);
       this.trackedCenter(ctx, label, x + w / 2, 284, 1.5);
       ctx.fillStyle = color;
       ctx.font = displayFont(24);
@@ -992,6 +985,10 @@ export class HudRenderer {
     grade: { letter: string; color: string; caption: string },
     isNewBest: boolean
   ): void {
+    if (this.view.tall) {
+      tall.recap(this, ctx, stats, score, grade, isNewBest);
+      return;
+    }
     if (this.compact) {
       this.renderRecapCompact(ctx, stats, score, grade, isNewBest);
       return;
@@ -1009,8 +1006,8 @@ export class HudRenderer {
     ctx.fillStyle = UI.ink;
     ctx.font = displayFont(52);
     ctx.fillText(String(score), cx - 54, 116);
-    ctx.fillStyle = UI.inkFaint;
-    ctx.font = sansFont(10, 700);
+    ctx.fillStyle = UI.inkMuted;
+    ctx.font = sansFont(LABEL, 700);
     this.trackedCenter(ctx, 'FINAL SCORE', cx - 54, 136, 2);
 
     // Grade badge.
@@ -1053,8 +1050,8 @@ export class HudRenderer {
       this.panel(ctx, x + 6, y, cellW - 12, cellH, 8);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = UI.inkFaint;
-      ctx.font = sansFont(9, 700);
+      ctx.fillStyle = UI.inkMuted;
+      ctx.font = sansFont(LABEL, 700);
       this.tracked(ctx, stat.label.toUpperCase(), x + 20, y + 24, 1.4);
 
       ctx.fillStyle = stat.highlight ? UI.coin : UI.ink;
@@ -1208,7 +1205,7 @@ export class HudRenderer {
   }
 
   /** The stage hints are written for keys; on a touch screen, name the stick. */
-  private touchWords(body: string): string {
+  touchWords(body: string): string {
     return this.touch ? body.replace('Hold RIGHT', 'Push the stick right') : body;
   }
 
@@ -1338,13 +1335,8 @@ export class HudRenderer {
     ctx.restore();
   }
 
-  private renderTutorialCompact(
-    ctx: CanvasRenderingContext2D,
-    step: number,
-    done: number,
-    needed: number,
-    current: { title: string; body: string; unit: string }
-  ): void {
+  /** A tutorial step in two short lines, naming taps or keys. */
+  tutorialLines(step: number): string[] {
     const touchLines = [
       ['Tap the screen or JUMP.', 'Hold it to jump higher.'],
       ['Hold SLIDE to get under', 'the hanging barriers.'],
@@ -1355,10 +1347,22 @@ export class HudRenderer {
       ['Hold DOWN to get under', 'the hanging barriers.'],
       ['Grab coins without a break', 'to build a combo.'],
     ];
-    const lines = (this.touch ? touchLines : keyLines)[step] ?? [
-      'That is everything.',
-      'Good luck out there.',
-    ];
+    return (
+      (this.touch ? touchLines : keyLines)[step] ?? [
+        'That is everything.',
+        'Good luck out there.',
+      ]
+    );
+  }
+
+  private renderTutorialCompact(
+    ctx: CanvasRenderingContext2D,
+    step: number,
+    done: number,
+    needed: number,
+    current: { title: string; body: string; unit: string }
+  ): void {
+    const lines = this.tutorialLines(step);
     const y = 196;
     ctx.save();
     this.panel(ctx, 40, y, this.width - 80, 150, 10, 0.93);
@@ -1478,7 +1482,7 @@ export class HudRenderer {
 
   // =============================================================== atoms ===
 
-  private panel(
+  panel(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
@@ -1497,7 +1501,7 @@ export class HudRenderer {
     ctx.restore();
   }
 
-  private roundRectPath(
+  roundRectPath(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
@@ -1519,7 +1523,7 @@ export class HudRenderer {
     ctx.closePath();
   }
 
-  private coinGlyph(
+  coinGlyph(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
@@ -1548,7 +1552,7 @@ export class HudRenderer {
     let cursor = x;
     for (const ch of text) {
       ctx.fillText(ch, cursor, y);
-      cursor += ctx.measureText(ch).width + spacing;
+      cursor += this.advance(ctx, ch) + spacing;
     }
   }
 
@@ -1558,7 +1562,7 @@ export class HudRenderer {
     spacing: number
   ): number {
     let total = 0;
-    for (const ch of text) total += ctx.measureText(ch).width + spacing;
+    for (const ch of text) total += this.advance(ctx, ch) + spacing;
     return Math.max(0, total - spacing);
   }
 
@@ -1589,7 +1593,7 @@ export class HudRenderer {
   }
 
   /** Blend two hex colours, for values that heat up as they climb. */
-  private mix(a: string, b: string, t: number): string {
+  mix(a: string, b: string, t: number): string {
     const pa = parseInt(a.slice(1), 16);
     const pb = parseInt(b.slice(1), 16);
     const r = Math.round((pa >> 16) + (((pb >> 16) & 255) - ((pa >> 16) & 255)) * t);
